@@ -467,6 +467,12 @@ that could ever say otherwise.
 - **Some pages cannot be read.** Paywalls, bot checks and JavaScript-only pages
   fail extraction. Those sources reach the model as a headline labelled
   "headline only", and the report says how many of each were used.
+- **A provider that is down is reported as a provider that is down.** If the
+  model API answers with a server error several times in a row, the bot stops
+  asking for the rest of the run and says so at the top of the report: a run
+  with no suggestions is then a broken provider, not a quiet day. The provider's
+  own message is quoted, because "service paused" and "rate limited" call for
+  different responses from you.
 - **A failed news search is reported as a failure, not as no news.** A search
   that errors, times out or is rate limited used to look exactly like a search
   that found nothing, which are opposite facts about the run. They are now

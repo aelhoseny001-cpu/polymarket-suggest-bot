@@ -900,6 +900,45 @@ README describing a bot that no longer exists.
 
 ---
 
+## Round 31 - Read a real run, fix what it exposed
+
+**Problem.** Every round until now tested the code against stubs. The scheduled
+workflow has actually run twice, so this round read those runs instead of
+guessing. It found a crash, a report that hid its most common failure, and a
+provider that is offline.
+
+**What the live runs exposed.**
+
+- **A crash that stopped every run.** Round 26's report check referenced
+  `arbitrage_section`, which only existed as an inline argument, so `cmd_scan`
+  died with a NameError after doing all its work and before writing anything.
+  Two runs were lost to it. Fixed, and the section is now built before the
+  report rather than passed inline.
+- **The report hid the failure that mattered most.** Four markets died as
+  "model answer unusable" and the "Where the others went" list had no line for
+  it, so the report showed zero everywhere and explained nothing. `bad_answer`,
+  `low_confidence` and the new `model_unavailable` are now all counted and shown.
+- **The provider is offline, and the bot called it a bad answer.** JarvisAI
+  answers every request with HTTP 503 and a body saying it is paused for
+  maintenance until early next month, with balances preserved. The bot logged
+  "model call returned HTTP 503" per market and filed each one as `bad_answer`,
+  which reads as "the model had nothing useful to say". Now a 5xx streak of
+  three stops the model calls for the run, and the report carries the provider's
+  own message and says plainly that a run with no suggestions is a broken
+  provider, not a quiet day.
+
+**What this means for the bot tonight.** Until the provider comes back there
+will be no suggestions, and the report will now say why instead of looking calm.
+Nothing else in the pipeline is blocked: the market side, the feed checks, the
+arbitrage scan, the company watch and the record all ran correctly on real data.
+
+**Tests:** a 5xx refusal is counted and quotes the provider's message, three in a
+row stop further calls without charging the budget, `bad_answer` is relabelled
+`model_unavailable` only when the provider is actually down, and the report
+carries the provider line and the three previously hidden counts.
+
+---
+
 ## Next
 
 - **Calibrate the model's own probabilities.** Once enough suggestions have

@@ -183,6 +183,11 @@ MODEL = os.environ.get("MODEL", "gpt-6.3-astra").strip()
 PROTOCOL = os.environ.get("PROTOCOL", "responses").strip().lower()
 LLM_TIMEOUT = 60
 LLM_MAX_OUTPUT_TOKENS = 512
+# A provider that is down for maintenance answers every call with the same
+# error. Retrying it once per market wastes the run and reads, in the report,
+# exactly like a model that had nothing to say. After a few refusals in a row
+# the bot stops asking and says the provider is unavailable.
+MODEL_BLOCK_AFTER = 3
 LLM_SLEEP_SECONDS = 4           # leave time between provider requests
 
 # Companies and sectors. A news watcher, not a trading system: read-only,
@@ -2236,12 +2241,35 @@ def _responses_stream_text(resp):
     return final_text or ("".join(deltas) or None)
 
 
+_MODEL_5XX_STREAK = [0]
+_MODEL_LAST_REFUSAL = [""]
+
+
+def model_unavailable():
+    """True once the provider has refused this run enough times to stop asking."""
+    return _MODEL_5XX_STREAK[0] >= MODEL_BLOCK_AFTER
+
+
+def model_refusal_note():
+    """What the provider said when it refused, for the report."""
+    if not model_unavailable():
+        return ""
+    detail = _MODEL_LAST_REFUSAL[0] or "no detail given"
+    return (f"The model provider refused every call this run (HTTP 5xx: {detail}). "
+            "No forecast could be made, so a run with no suggestions is a broken "
+            "provider, not a quiet day.")
+
+
 def ask_model(prompt, system=SYSTEM_PROMPT, budget=None):
     """Call the configured OpenAI-compatible provider and return model text.
 
     Every call is charged to the run's budget before it is made, so the cap in
     config is enforced even if the pipeline below changes shape.
     """
+    if model_unavailable():
+        # Already refused several times this run. Asking again only wastes time
+        # and would charge the budget for a call the provider never served.
+        return None
     if budget is not None:
         budget.spend()
     if not API_KEY:
@@ -2296,8 +2324,26 @@ def ask_model(prompt, system=SYSTEM_PROMPT, budget=None):
             log("model provider quota or rate limit hit (429) -- stopping this run's evaluations")
             raise QuotaExhausted()
         if response.status_code != 200:
+            if response.status_code >= 500:
+                _MODEL_5XX_STREAK[0] += 1
+                detail = ""
+                try:
+                    body = response.json()
+                    detail = str(((body or {}).get("error") or {}).get("message")
+                                 or (body or {}).get("code") or "")[:160]
+                except ValueError:
+                    detail = ""
+                if detail:
+                    _MODEL_LAST_REFUSAL[0] = detail
+                log(f"model call returned HTTP {response.status_code}"
+                    + (f": {detail}" if detail else ""))
+                if model_unavailable():
+                    log(f"model provider unavailable after {MODEL_BLOCK_AFTER} refusals; "
+                        "no more model calls this run")
+                return None
             log(f"model call returned HTTP {response.status_code}")
             return None
+        _MODEL_5XX_STREAK[0] = 0
         if PROTOCOL == "responses":
             text = _responses_stream_text(response)
             if not text:
@@ -2642,12 +2688,18 @@ def build_latest_report(run_started, counts, quota_hit, suggestions, state,
         f"- News already priced in: {counts.get('already_priced', 0)}",
         f"- No article could be read: {counts.get('no_article_text', 0)}",
         f"- Model had no view: {counts.get('no_view', 0)}",
+        f"- Model answer unusable: {counts.get('bad_answer', 0)}",
+        f"- Model confidence too low: {counts.get('low_confidence', 0)}",
+        f"- Model provider unavailable: {counts.get('model_unavailable', 0)}",
         f"- Two estimates disagreed: {counts.get('estimates_disagree', 0)}",
         f"- Rules could not be read with confidence: {counts.get('rules_unclear', 0)}",
         f"- No reason the market was wrong: {counts.get('no_edge_reason', 0)}",
         f"- Adversary defeated the thesis: {counts.get('defeated_by_adversary', 0)}",
         f"- Edge too small after fees: {counts.get('edge_too_small', 0)}",
     ]
+    provider_note = model_refusal_note()
+    if provider_note:
+        lines += ["", provider_note]
     if api_key_missing:
         lines += ["", "Model setup issue: `API_KEY` is not configured, so no model probabilities could be produced."]
     if quota_hit:
@@ -2772,7 +2824,7 @@ STAGE_RANK = {
     "already_priced": 3,
     "no_book": 4, "wide_spread": 4, "book_error": 4,
     "no_article_text": 5,
-    "bad_answer": 6, "no_view": 6, "low_confidence": 6,
+    "bad_answer": 6, "no_view": 6, "low_confidence": 6, "model_unavailable": 6,
     "estimates_disagree": 7,
     "rules_unclear": 8,
     "no_edge_reason": 9,
@@ -3035,6 +3087,9 @@ def full_analysis(context, budget):
     estimates, reason = run_estimates(context, budget)
     context["estimates"] = estimates
     if reason != "agreed":
+        if reason == "bad_answer" and model_unavailable():
+            # The model never answered, which is not the same as answering badly.
+            return None, "model_unavailable"
         return None, reason
     if estimates.get("resolution_risk") == "unclear":
         log(f"  rules could not be read with confidence: "
@@ -3278,12 +3333,15 @@ def cmd_scan():
     _REDIRECT_FAILURES[0] = 0
     for key in _OTHER_CROWD_FAILURES:
         _OTHER_CROWD_FAILURES[key] = 0
+    _MODEL_5XX_STREAK[0] = 0
+    _MODEL_LAST_REFUSAL[0] = ""
     counts = {"markets_found": 0, "candidates": 0, "screened": 0, "shortlisted": 0,
               "no_news": 0, "news_fetch_failed": 0,
               "already_priced": 0, "no_book": 0, "wide_spread": 0,
               "duplicate_markets_dropped": 0, "rules_too_short": 0,
               "rules_vague": 0, "deadline_mismatch": 0, "rules_unclear": 0,
               "book_error": 0, "no_article_text": 0, "no_view": 0,
+              "bad_answer": 0, "low_confidence": 0, "model_unavailable": 0,
               "estimates_disagree": 0, "no_edge_reason": 0, "low_confidence": 0,
               "bad_answer": 0, "no_fill": 0, "edge_too_small": 0,
               "defeated_by_adversary": 0, "suggested": 0, "errors": 0}
@@ -3463,6 +3521,8 @@ def cmd_scan():
         )
         send_telegram(telegram_text)
 
+    if model_unavailable():
+        run_notes.append(model_refusal_note())
     crowd_note = other_crowd_note()
     if crowd_note:
         run_notes.append(crowd_note)
@@ -3552,6 +3612,7 @@ def cmd_scan():
         "quota_hit": quota_hit,
     })
     state["runs"] = state["runs"][-200:]
+    arbitrage_section = render_arbitrage(arbitrage, arb_stats)
     weekly_section = ""
     if weekly_due(state):
         weekly_section = weekly_summary(state)
@@ -3583,7 +3644,7 @@ def cmd_scan():
             "closest": closest,
         }),
         equity_section=equity_section, equity_stats=equity_stats,
-        arbitrage_section=render_arbitrage(arbitrage, arb_stats),
+        arbitrage_section=arbitrage_section,
     )
     gaps = report_gaps(report, suggestions=report_suggestions,
                        weekly=bool(weekly_section), equity=bool(equity_section),
@@ -3975,6 +4036,7 @@ GATE_LABELS = {
     "no_edge_reason": "No reason given for the market being wrong",
     "low_confidence": "Model confidence too low",
     "bad_answer": "Model answer unusable",
+    "model_unavailable": "The model provider was unavailable",
     "no_fill": "Book could not fill the stake",
     "edge_too_small": "Edge too small after fees",
     "defeated_by_adversary": "Adversary defeated the thesis",
@@ -4941,6 +5003,73 @@ def cmd_selftest():
         _last_news_call[0] = real_throttle_at
         _NEWS_FAILURES[0] = 0
         _NEWS_429_STREAK[0] = 0
+
+    # The provider being down is not the model having nothing to say.
+    real_requests_model = globals()["requests"]
+    real_key = globals()["API_KEY"]
+
+    class _PausedResp:
+        status_code = 503
+
+        def close(self):
+            return None
+
+        def json(self):
+            return {"error": {"message": "service paused for maintenance",
+                              "code": "service_paused"}}
+
+    class _PausedRequests:
+        RequestException = real_requests_model.RequestException
+        HTTPError = real_requests_model.HTTPError
+
+        def __init__(self):
+            self.calls = 0
+
+        def post(self, *args, **kwargs):
+            self.calls += 1
+            return _PausedResp()
+
+    try:
+        globals()["API_KEY"] = "test-key"
+        paused = _PausedRequests()
+        globals()["requests"] = paused
+        _MODEL_5XX_STREAK[0] = 0
+        _MODEL_LAST_REFUSAL[0] = ""
+        check("a healthy provider is not called unavailable", model_unavailable() is False)
+        check("a refusal is not an answer", ask_model("hi") is None)
+        check("the refusal is counted", _MODEL_5XX_STREAK[0] == 1, str(_MODEL_5XX_STREAK))
+        check("the provider's own words are kept",
+              "service paused" in _MODEL_LAST_REFUSAL[0], _MODEL_LAST_REFUSAL[0])
+        check("one refusal is not enough to give up", model_unavailable() is False)
+        for _ in range(MODEL_BLOCK_AFTER):
+            ask_model("hi")
+        check("repeated refusals make the provider unavailable", model_unavailable() is True)
+        calls_before = paused.calls
+        budget = ModelBudget()
+        budget.start_candidate()
+        ask_model("hi", budget=budget)
+        check("a blocked provider is not asked again", paused.calls == calls_before,
+              f"{paused.calls} vs {calls_before}")
+        check("a blocked provider does not charge the budget", budget.used == 0,
+              str(budget.used))
+        note = model_refusal_note()
+        check("the note quotes the provider and refuses to read as a quiet day",
+              "service paused" in note and "not a quiet day" in note, note)
+        provider_report = build_latest_report(
+            now_utc(), {"markets_listed": 300, "markets_found": 5, "bad_answer": 0,
+                        "model_unavailable": 2}, False, [], {},
+            feed_health={"listed": 300, "well_formed": 300, "problems": []})
+        check("the report says the provider refused",
+              "model provider refused every call" in provider_report,
+              provider_report[:400])
+        check("the report counts the failures it used to hide",
+              "Model answer unusable: 0" in provider_report
+              and "Model provider unavailable: 2" in provider_report)
+    finally:
+        globals()["requests"] = real_requests_model
+        globals()["API_KEY"] = real_key
+        _MODEL_5XX_STREAK[0] = 0
+        _MODEL_LAST_REFUSAL[0] = ""
 
     # The report checks itself: a missing section must be named, not assumed.
     full_report = build_latest_report(
