@@ -29,6 +29,7 @@ PROTOCOL. Optional Telegram variables: TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID.
 Persistent outputs are state.json and reports/latest.md; secrets are never written.
 """
 
+import hashlib
 import json
 import os
 import re
@@ -59,6 +60,7 @@ MIN_VOLUME_24H_USD = 1_000      # something has to be trading
 MIN_DAYS_TO_RESOLUTION = 1.0    # too close = no time to be right
 MAX_DAYS_TO_RESOLUTION = 45.0   # too far = the news says nothing useful today
 MAX_MARKETS_PER_RUN = 12        # how many get the free screening pass
+SCREENING_PER_CATEGORY = 3      # so twelve slots are not twelve sports markets
 MAX_SUGGESTIONS_PER_RUN = 3
 
 # Filters on the market itself.
@@ -111,6 +113,8 @@ ARTICLE_TOTAL_CHARS = 3800      # all article text in one prompt
 ARTICLE_TIMEOUT = 20
 ARTICLE_MAX_BYTES = 900_000     # stop downloading a runaway page
 NEWS_DEDUPE_SIMILARITY = 0.55   # title word overlap that means "same story"
+MAX_ARTICLES_PER_PUBLISHER = 2  # one outlet's three versions are not three sources
+MARKET_DEDUPE_SIMILARITY = 0.65 # question overlap that means "same event"
 REQUIRE_ARTICLE_TEXT = True     # no article actually read, no model call
 
 # Recency. A story the market has already traded on is not information: the
@@ -134,6 +138,44 @@ PROTOCOL = os.environ.get("PROTOCOL", "responses").strip().lower()
 LLM_TIMEOUT = 60
 LLM_MAX_OUTPUT_TOKENS = 512
 LLM_SLEEP_SECONDS = 4           # leave time between provider requests
+
+# Companies and sectors. A news watcher, not a trading system: read-only,
+# informational, no broker, no order, no position, no price prediction.
+EQUITIES_ENABLED = os.environ.get("EQUITIES_ENABLED", "true").strip().lower() not in ("0", "false", "no")
+EQUITY_WATCHLIST = (
+    ("NVDA", "Nvidia", "Semiconductors"),
+    ("AAPL", "Apple", "Consumer hardware"),
+    ("MSFT", "Microsoft", "Software"),
+    ("GOOGL", "Alphabet", "Internet and advertising"),
+    ("AMZN", "Amazon", "Retail and cloud"),
+    ("META", "Meta", "Internet and advertising"),
+    ("TSLA", "Tesla", "Autos and energy"),
+    ("JPM", "JPMorgan Chase", "Banks"),
+    ("XOM", "Exxon Mobil", "Energy"),
+    ("LLY", "Eli Lilly", "Healthcare"),
+)
+EQUITY_NEWS_LOOKBACK = "2d"     # Google News window for company news
+# Price chatter is not company news. "JPMorgan Gains in Christmas Eve Session"
+# tells Ahmed nothing about JPMorgan, and it crowds out the reporting that does.
+EQUITY_NOISE_PHRASES = (
+    "stock is up", "stock is down", "shares rise", "shares fall", "shares jump",
+    "gains in", "gaining", "price target", "buy the dip", "analyst sees",
+    "analysts see", "here's why", "what to know", "should you buy",
+    "top gainers", "top losers", "market movers", "stocks to watch",
+    "price prediction", "narrative", "is it time to buy", "time to buy",
+    "outperform rating", "initiates coverage", "sets $", "sees another",
+)
+EQUITY_DOMAIN_BLOCKLIST = (
+    "kalkine.ca", "simplywall.st", "tikr.com", "stocktwits.com", "nai500.com",
+    "biggo.com", "marketbeat.com", "investorplace.com", "insidermonkey.com",
+    "imdb.com", "barchart.com", "zacks.com", "tipranks.com", "benzinga.com",
+    "fool.com", "seekingalpha.com",
+)
+EQUITY_MAX_STORIES_SHOWN = 2    # per company in the report
+EQUITY_MAX_ITEMS_PER_COMPANY = 3
+EQUITY_ARTICLE_LIMIT = 4        # article bodies read across the whole digest
+EQUITY_MIN_INTERVAL_HOURS = 3.0 # refresh the digest a few times a day, not every run
+EQUITY_DIGEST_CALLS = 1         # one model call for the whole digest, hard cap
 
 # Files and time.
 STATE_PATH = os.environ.get("STATE_PATH", os.path.join(os.path.dirname(os.path.abspath(__file__)), "state.json"))
@@ -211,6 +253,82 @@ def save_state(state):
     with open(tmp, "w", encoding="utf-8") as fh:
         json.dump(state, fh, indent=2, ensure_ascii=False)
     os.replace(tmp, STATE_PATH)
+
+
+# ---------------------------------------------------------------------------
+# 0. Categories
+# ---------------------------------------------------------------------------
+#
+# Polymarket does not put a usable category on a market in the public feed, so
+# the category is inferred from the question. It decides which markets get the
+# free screening slots and how the report is grouped; it never decides whether
+# a suggestion is made. Order matters: the first rule that matches wins, which
+# is why sports comes before everything else.
+
+CATEGORY_RULES = (
+    ("Sports", ("vs.", " vs ", "spread:", "moneyline", "game ", "match ", "playoff",
+                "super bowl", "world cup", "nba", "nfl", "mlb", "nhl", "uefa",
+                "champions league", "premier league", "olympic", "grand prix")),
+    ("Crypto", ("bitcoin", "btc", "ethereum", "eth ", "solana", "crypto", "token",
+                "stablecoin", "xrp", "dogecoin", "altcoin", "defi", "blockchain")),
+    ("Economy & Fed", ("fed ", "fomc", "rate cut", "rate hike", "interest rate",
+                       "inflation", "cpi", "gdp", "recession", "unemployment",
+                       "jobs report", "tariff", "treasury", "yield", "ecb",
+                       "central bank")),
+    ("Companies & Earnings", ("earnings", "revenue", "ipo", "stock", "share price",
+                              "market cap", "quarterly", "guidance", "acquisition",
+                              "merger", "buyback", "tesla", "openai", "apple",
+                              "nvidia", "microsoft", "amazon", "spacex", "anthropic")),
+    ("Geopolitics", ("war", "ceasefire", "invade", "invasion", "sanction", "nato",
+                     "iran", "russia", "ukraine", "china", "israel", "gaza",
+                     "nuclear", "missile", "blockade", "taiwan", "venezuela",
+                     "hostage", "strike on")),
+    ("Politics & Elections", ("election", "president", "senate", "congress",
+                              "governor", "parliament", "prime minister", "nominee",
+                              "primary", "poll", "trump", "biden", "vote", "impeach",
+                              "cabinet", "mayor", "referendum", "shutdown")),
+    ("Culture", ("oscar", "grammy", "album", "box office", "movie", "film", "emmy",
+                 "billboard", "taylor swift", "nobel", "eurovision", "series finale")),
+    ("Science & Weather", ("hurricane", "storm", "earthquake", "temperature record",
+                           "climate", "nasa", "vaccine", "fda approval", "asteroid")),
+)
+
+
+def market_category(question):
+    """Best-effort category for grouping and for sharing the screening slots."""
+    text = (question or "").lower()
+    for name, needles in CATEGORY_RULES:
+        if any(needle in text for needle in needles):
+            return name
+    return "Other"
+
+
+def pick_screening_slots(markets, total=MAX_MARKETS_PER_RUN,
+                         per_category=SCREENING_PER_CATEGORY):
+    """Choose which markets get the free screening pass, without starving a
+    category.
+
+    Sorted by volume, the twelve slots fill up with sports and crypto and
+    nothing else is ever looked at. Each category gets a share of the slots
+    first, and whatever is left is filled by volume.
+    """
+    chosen = []
+    used = {}
+    leftovers = []
+    for market in markets:
+        category = market.get("category", "Other")
+        if used.get(category, 0) < per_category:
+            used[category] = used.get(category, 0) + 1
+            chosen.append(market)
+            if len(chosen) >= total:
+                return chosen
+        else:
+            leftovers.append(market)
+    for market in leftovers:
+        if len(chosen) >= total:
+            break
+        chosen.append(market)
+    return chosen
 
 
 # ---------------------------------------------------------------------------
@@ -347,9 +465,11 @@ def parse_market(raw):
         fee_rate = float(fee_schedule.get("rate", DEFAULT_FEE_RATE))
     except (TypeError, ValueError):
         fee_rate = DEFAULT_FEE_RATE
+    question = (raw.get("question") or "").strip()
     return {
         "condition_id": raw.get("conditionId"),
-        "question": (raw.get("question") or "").strip(),
+        "question": question,
+        "category": market_category(question),
         "description": (raw.get("description") or "").strip(),
         "slug": raw.get("slug") or "",
         "event_slug": event_slug or raw.get("slug") or "",
@@ -672,6 +792,51 @@ def _throttle_news():
     _last_news_call[0] = time.time()
 
 
+def fetch_stories_for(query_text, lookback, limit):
+    """One Google News search, parsed and newest first.
+
+    Shared by the market reader and the company reader, so both get the same
+    throttling and the same one-retry-after-a-429 behaviour.
+    """
+    url = (f"{GOOGLE_NEWS}?q={quote_plus(query_text + ' when:' + lookback)}"
+           f"&hl=en-US&gl=US&ceid=US:en")
+    root = None
+    for attempt in (1, 2):
+        _throttle_news()
+        try:
+            resp = requests.get(url, timeout=NEWS_TIMEOUT,
+                                headers={"User-Agent": USER_AGENT})
+            resp.raise_for_status()
+            root = ET.fromstring(resp.content)
+            break
+        except requests.HTTPError as exc:
+            status = getattr(exc.response, "status_code", None)
+            if status == 429 and attempt == 1:
+                log(f"news rate limited for '{query_text[:40]}'; waiting once")
+                time.sleep(NEWS_RETRY_SLEEP_SECONDS)
+                continue
+            log(f"news fetch failed for '{query_text[:40]}': HTTP {status}")
+            break
+        except Exception as exc:
+            log(f"news fetch failed for '{query_text[:40]}': {exc.__class__.__name__}")
+            break
+    if root is None:
+        return []
+    items = []
+    seen = set()
+    for entry in root.findall(".//item"):
+        item = _news_item(entry)
+        if not item:
+            continue
+        key = item["title"].lower()
+        if key in seen:
+            continue
+        seen.add(key)
+        items.append(item)
+    items.sort(key=lambda i: i["published_ts"], reverse=True)
+    return items[:limit]
+
+
 def fetch_news(question):
     """Recent headlines for a market question, newest first. Free, no key."""
     queries = []
@@ -681,50 +846,15 @@ def fetch_news(question):
     short_query = build_query(question, max_terms=4)
     if short_query and short_query != long_query:
         queries.append(short_query)
-
     for query in queries:
-        url = (f"{GOOGLE_NEWS}?q={quote_plus(query + ' when:' + NEWS_LOOKBACK)}"
-               f"&hl=en-US&gl=US&ceid=US:en")
-        root = None
-        for attempt in (1, 2):
-            _throttle_news()
-            try:
-                resp = requests.get(url, timeout=NEWS_TIMEOUT,
-                                    headers={"User-Agent": USER_AGENT})
-                resp.raise_for_status()
-                root = ET.fromstring(resp.content)
-                break
-            except requests.HTTPError as exc:
-                status = getattr(exc.response, "status_code", None)
-                if status == 429 and attempt == 1:
-                    log(f"news rate limited for '{query}'; waiting once")
-                    time.sleep(NEWS_RETRY_SLEEP_SECONDS)
-                    continue
-                log(f"news fetch failed for '{query}': {exc.__class__.__name__} {status or ''}".strip())
-                break
-            except Exception as exc:
-                log(f"news fetch failed for '{query}': {exc.__class__.__name__}")
-                break
-        if root is None:
-            continue
-        items = []
-        seen = set()
-        for entry in root.findall(".//item"):
-            item = _news_item(entry)
-            if not item:
-                continue
-            key = item["title"].lower()
-            if key in seen:
-                continue
-            seen.add(key)
-            items.append(item)
-        items.sort(key=lambda i: i["published_ts"], reverse=True)
+        items = fetch_stories_for(query, NEWS_LOOKBACK, MAX_NEWS_ITEMS)
         if items:
-            return query, items[:MAX_NEWS_ITEMS]
+            return query, items
     return None, []
 
 
 # ---------------------------------------------------------------------------
+# 3b. Evidence# ---------------------------------------------------------------------------
 # 3b. Evidence -- read the article, not the headline
 # ---------------------------------------------------------------------------
 #
@@ -1009,6 +1139,61 @@ def dedupe_news(items, threshold=NEWS_DEDUPE_SIMILARITY):
     return kept, dropped
 
 
+def plan_evidence(items, fetch_limit=ARTICLE_FETCH_LIMIT,
+                  per_publisher=MAX_ARTICLES_PER_PUBLISHER):
+    """Choose which stories to actually read, before reading any of them.
+
+    One outlet running three versions of the same story is not three sources,
+    and a run that reads all three learns one thing. Each publisher gets a
+    limited number of the reading slots, newest story first.
+    """
+    to_fetch = []
+    headline_only = []
+    used = {}
+    for item in items:
+        key = (item.get("publisher") or "").strip().lower()
+        capped = key and used.get(key, 0) >= per_publisher
+        if len(to_fetch) < fetch_limit and not capped:
+            if key:
+                used[key] = used.get(key, 0) + 1
+            to_fetch.append(item)
+        else:
+            headline_only.append(item)
+    return to_fetch, headline_only
+
+
+def dedupe_markets(markets, threshold=MARKET_DEDUPE_SIMILARITY):
+    """One market per event.
+
+    Polymarket lists the same question several ways: "out as leader" and "out
+    as President", or three thresholds of the same price. They share one piece
+    of news, so spending both analysis slots on them spends both on one story.
+    The list arrives sorted by volume, so the busiest market of each group is
+    the one kept.
+    """
+    kept = []
+    dropped = []
+    seen_slugs = set()
+    for market in markets:
+        slug = market.get("event_slug") or ""
+        twin = None
+        if slug and slug in seen_slugs:
+            twin = slug
+        else:
+            for existing in kept:
+                if title_similarity(market["question"],
+                                    existing["question"]) >= threshold:
+                    twin = existing["question"]
+                    break
+        if twin:
+            dropped.append({"question": market["question"], "duplicate_of": twin})
+            continue
+        if slug:
+            seen_slugs.add(slug)
+        kept.append(market)
+    return kept, dropped
+
+
 def gather_evidence(news):
     """Dedupe the stories, then read the body of the newest few.
 
@@ -1017,32 +1202,33 @@ def gather_evidence(news):
     quiet news day.
     """
     unique, dropped = dedupe_news(news)
+    to_fetch, headline_only = plan_evidence(unique)
     evidence = []
-    for index, item in enumerate(unique):
-        if index < ARTICLE_FETCH_LIMIT:
-            if evidence:
-                time.sleep(ARTICLE_SLEEP_SECONDS)
-            evidence.append(fetch_article(item))
-        else:
-            evidence.append({
-                "title": item.get("title", ""),
-                "publisher": item.get("publisher", ""),
-                "published_at": item.get("published_at"),
-                "published_ts": item.get("published_ts", 0.0),
-                "link": item.get("link", ""),
-                "url": None,
-                "domain": "",
-                "text": "",
-                "chars": 0,
-                "parsed": False,
-                "reason": "not_fetched",
-            })
+    for item in to_fetch:
+        if evidence:
+            time.sleep(ARTICLE_SLEEP_SECONDS)
+        evidence.append(fetch_article(item))
+    for item in headline_only:
+        evidence.append({
+            "title": item.get("title", ""),
+            "publisher": item.get("publisher", ""),
+            "published_at": item.get("published_at"),
+            "published_ts": item.get("published_ts", 0.0),
+            "link": item.get("link", ""),
+            "url": None,
+            "domain": "",
+            "text": "",
+            "chars": 0,
+            "parsed": False,
+            "reason": "not_fetched",
+        })
     parsed = [item for item in evidence if item["parsed"]]
     stats = {
         "stories_found": len(news),
         "duplicates_dropped": len(dropped),
         "duplicates": dropped[:10],
-        "articles_tried": min(len(unique), ARTICLE_FETCH_LIMIT),
+        "articles_tried": len(to_fetch),
+        "stories_not_fetched": len(headline_only),
         "articles_parsed": len(parsed),
         "sources_parsed": [item["domain"] for item in parsed],
         "unparsed": [
@@ -1600,9 +1786,9 @@ def _short_utc(ts):
     return datetime.fromtimestamp(float(ts), timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
 
 
-def format_suggestion_markdown(suggestion):
+def format_suggestion_markdown(suggestion, heading="###"):
     lines = [
-        f"### {_markdown_escape(suggestion.get('question', 'Untitled market'))}",
+        f"{heading} {_markdown_escape(suggestion.get('question', 'Untitled market'))}",
         "",
         f"- **Side:** {suggestion['side'].upper()} at {suggestion['vwap']:.3f}",
         f"- **Bot P(YES):** {suggestion['model_probability_yes']:.2f}",
@@ -1633,7 +1819,7 @@ def format_suggestion_markdown(suggestion):
 
 def build_latest_report(run_started, counts, quota_hit, suggestions, state,
                         api_key_missing=False, run_notes=None, model_calls=None,
-                        coverage=None):
+                        coverage=None, equity_section="", equity_stats=None):
     finished = now_utc()
     lines = [
         "# Polymarket suggestions",
@@ -1648,11 +1834,16 @@ def build_latest_report(run_started, counts, quota_hit, suggestions, state,
         + (" (page cap reached, not all of the market)"
            if (coverage or {}).get("truncated") else ""),
         f"- Markets passing the hard filters: {counts.get('markets_found', 0)}",
+        f"- Duplicate markets of the same event: {counts.get('duplicate_markets_dropped', 0)}",
         f"- Markets screened without a model call: {counts.get('candidates', 0)}",
         f"- Markets that reached the full analysis: {counts.get('shortlisted', 0)}",
         f"- Model calls spent: {model_calls if model_calls is not None else 'not recorded'}"
         f" (ceiling {MODEL_CALLS_PER_RUN})",
         f"- Suggestions: {counts.get('suggested', 0)}",
+        "",
+        "Markets passing the filters, by category: "
+        + (", ".join(f"{name} {count}" for name, count
+                     in list((counts.get('by_category') or {}).items())[:8]) or "none"),
         "",
         "Where the others went:",
         f"- No usable news: {counts.get('no_news', 0)}",
@@ -1675,10 +1866,25 @@ def build_latest_report(run_started, counts, quota_hit, suggestions, state,
         lines.extend(f"- {_markdown_escape(note)}" for note in run_notes)
     if suggestions:
         lines += ["", "## Suggestions", ""]
+        grouped = {}
         for suggestion in suggestions:
-            lines.append(format_suggestion_markdown(suggestion))
+            grouped.setdefault(suggestion.get("category") or "Other", []).append(suggestion)
+        for category in sorted(grouped,
+                               key=lambda name: -max(s["net_edge"] for s in grouped[name])):
+            lines += [f"### {_markdown_escape(category)}", ""]
+            for suggestion in grouped[category]:
+                lines.append(format_suggestion_markdown(suggestion, heading="####"))
     elif not api_key_missing and counts.get("markets_found", 0) > 0:
         lines += ["", "## Result", "", "Nothing worth taking today."]
+    if equity_section:
+        stats = equity_stats or {}
+        lines += ["", equity_section.rstrip()]
+        if stats:
+            lines += ["", f"Company watch: {stats.get('companies', 0)} companies, "
+                          f"{stats.get('stories', 0)} stories"
+                          + (f", {stats.get('new', 0)} new since the last check"
+                             if not stats.get("cached") else ", cached from the last check")
+                          + f", {stats.get('model_calls', 0)} model call(s)."]
     lines += ["", "## Calibration so far", "", calibration_report(state)]
     return "\n".join(lines).rstrip() + "\n"
 
@@ -1707,7 +1913,7 @@ def format_suggestion(market, side, evaluation, model, sources, stake, side_prob
     lines = [
         "POLYMARKET - PAPER SUGGESTION (no money, no order)",
         "",
-        f"Market: {market['question']}",
+        f"[{market.get('category', 'Other')}] {market['question']}",
         f"Side: {side.upper()} at {evaluation['vwap']:.3f} "
         f"(best ask {evaluation['best_ask']:.3f}, fee {evaluation['fee_per_share']:.4f}/share)",
         f"Bot P(YES): {model['probability_yes']:.2f}"
@@ -2000,6 +2206,7 @@ def full_analysis(context, budget):
         "created_at": now_utc().isoformat(),
         "condition_id": market["condition_id"],
         "question": market["question"],
+        "category": market.get("category", "Other"),
         "side": best["side"],
         "event_slug": market["event_slug"],
         "end_date": market["end_date"],
@@ -2066,6 +2273,7 @@ def cmd_scan():
     run_started = now_utc()
     counts = {"markets_found": 0, "candidates": 0, "screened": 0, "shortlisted": 0,
               "no_news": 0, "already_priced": 0, "no_book": 0, "wide_spread": 0,
+              "duplicate_markets_dropped": 0,
               "book_error": 0, "no_article_text": 0, "no_view": 0,
               "estimates_disagree": 0, "no_edge_reason": 0, "low_confidence": 0,
               "bad_answer": 0, "no_fill": 0, "edge_too_small": 0,
@@ -2095,6 +2303,10 @@ def cmd_scan():
         markets.append(market)
     markets.sort(key=lambda m: m["volume_24h_usd"], reverse=True)
     counts["markets_found"] = len(markets)
+    markets, duplicate_markets = dedupe_markets(markets)
+    counts["duplicate_markets_dropped"] = len(duplicate_markets)
+    if duplicate_markets:
+        log(f"{len(duplicate_markets)} markets dropped as the same event as another")
     counts["markets_listed"] = coverage.get("markets_listed", 0)
     if coverage.get("stopped_on_error") and not counts["markets_found"]:
         run_notes.append("The market list could not be read this run "
@@ -2106,8 +2318,15 @@ def cmd_scan():
         f"{counts['markets_found']} pass the hard filters")
 
     skip = _recently_suggested(state)
-    pool = [m for m in markets if m["condition_id"] not in skip][:MAX_MARKETS_PER_RUN]
+    eligible = [m for m in markets if m["condition_id"] not in skip]
+    pool = pick_screening_slots(eligible)
     counts["candidates"] = len(pool)
+    by_category = {}
+    for market in markets:
+        by_category[market["category"]] = by_category.get(market["category"], 0) + 1
+    counts["by_category"] = dict(sorted(by_category.items(), key=lambda kv: -kv[1]))
+    log("markets by category: "
+        + ", ".join(f"{name} {count}" for name, count in counts["by_category"].items()))
     log(f"{len(markets)} markets pass filters, screening {len(pool)} without spending a model call")
     if not telegram_configured():
         log("Telegram is not configured; reports/latest.md is the primary output")
@@ -2166,6 +2385,7 @@ def cmd_scan():
         log(f"  -> SUGGESTION {suggestion['side'].upper()} edge {suggestion['net_edge']:+.3f}")
         telegram_text = format_suggestion(
             {"question": suggestion["question"], "event_slug": suggestion["event_slug"],
+             "category": suggestion.get("category", "Other"),
              "end_date": suggestion["end_date"], "days_to_resolution": suggestion["days_to_resolution"]},
             suggestion["side"],
             {"vwap": suggestion["vwap"], "best_ask": suggestion["best_ask"],
@@ -2181,6 +2401,21 @@ def cmd_scan():
             suggestion["side_probability"],
         )
         send_telegram(telegram_text)
+
+    equity_section = ""
+    equity_stats = {}
+    if EQUITIES_ENABLED:
+        equity_budget = ModelBudget(total=EQUITY_DIGEST_CALLS,
+                                    per_candidate=EQUITY_DIGEST_CALLS)
+        try:
+            equity_section, equity_stats = run_equities(state, equity_budget)
+        except Exception as exc:
+            counts["errors"] += 1
+            log(f"equity watch failed: {exc.__class__.__name__}")
+            equity_section = ("## Companies and sectors\n\n"
+                              "The company watch failed this run "
+                              f"({exc.__class__.__name__}).\n")
+        budget.used += equity_budget.used
 
     today = now_utc().strftime("%Y-%m-%d")
     if not API_KEY:
@@ -2221,6 +2456,7 @@ def cmd_scan():
         run_started, counts, quota_hit, report_suggestions, state,
         api_key_missing=not API_KEY, run_notes=run_notes,
         model_calls=budget.used, coverage=coverage,
+        equity_section=equity_section, equity_stats=equity_stats,
     )
     write_latest_report(report)
     save_state(state)
@@ -2343,6 +2579,266 @@ def calibration_report(state):
 def cmd_report():
     print(calibration_report(load_state()))
     return 0
+
+
+# ---------------------------------------------------------------------------
+# 10. Companies and sectors -- a news watcher, not a trading system
+# ---------------------------------------------------------------------------
+#
+# This part reads news about listed companies and groups it by company and by
+# sector. It says what happened and what it means for the business. It does not
+# predict a share price, it does not rate a stock, and there is no broker, no
+# order and no position anywhere in this file. The prediction-market pipeline
+# above is the part that produces scored suggestions; this is a watcher.
+
+EQUITY_SYSTEM_PROMPT = """You are a news editor writing for someone who owns
+shares in these companies. Your job is to say what happened and what it means
+for the business, in one short line per company.
+
+Rules:
+1. Do not predict a share price. Do not say a stock will rise or fall. Do not
+   say buy, sell or hold. That is not your job and you are not able to do it.
+2. Say what the reporting actually says, and what it means for the company's
+   business: demand, costs, regulation, competition, a contract, a lawsuit, a
+   product, a person.
+3. If the stories about a company say nothing that matters to the business, say
+   "nothing material" for it. That is a normal answer.
+4. One line per company, 25 words or fewer. No preamble, no summary at the end.
+
+Return exactly this JSON, no markdown, no extra keys:
+{"notes": {"TICKER": "one line", ...}}"""
+
+
+def equity_story_is_noise(story):
+    """True for price commentary dressed as news."""
+    title = (story.get("title") or "").lower()
+    link = (story.get("link") or "").lower()
+    if any(phrase in title for phrase in EQUITY_NOISE_PHRASES):
+        return True
+    domain = urlparse(link).netloc.lower()
+    return any(blocked in domain for blocked in EQUITY_DOMAIN_BLOCKLIST)
+
+
+def filter_equity_stories(stories):
+    """Keep company news, drop the ticker commentary."""
+    kept, dropped = [], []
+    for story in stories:
+        if equity_story_is_noise(story):
+            dropped.append({"title": story.get("title", ""),
+                            "publisher": story.get("publisher", "")})
+        else:
+            kept.append(story)
+    return kept, dropped
+
+
+def equity_query(ticker, company):
+    """The search that finds news about a company rather than about its price."""
+    return (f'"{company}" (shares OR earnings OR results OR guidance OR '
+            f'regulation OR lawsuit OR demand OR "{ticker}")')
+
+
+def mark_new_items(items, seen):
+    """Flag what is new since the previous run, and return the hashes to keep."""
+    hashes = []
+    marked = []
+    seen = set(seen or [])
+    for item in items:
+        key = _story_hash(item)
+        hashes.append(key)
+        copy = dict(item)
+        copy["is_new"] = key not in seen
+        marked.append(copy)
+    return marked, hashes
+
+
+def _story_hash(item):
+    raw = (item.get("link") or item.get("title") or "").strip().lower()
+    return hashlib.sha1(raw.encode("utf-8")).hexdigest()[:16]
+
+
+def group_equity_items(items):
+    """{sector: {ticker: [items]}} with the newest first inside each company."""
+    grouped = {}
+    for item in items:
+        sector = item.get("sector") or "Other"
+        ticker = item.get("ticker") or "?"
+        grouped.setdefault(sector, {}).setdefault(ticker, []).append(item)
+    for sector in grouped:
+        for ticker in grouped[sector]:
+            grouped[sector][ticker].sort(
+                key=lambda row: row.get("published_ts") or 0.0, reverse=True)
+    return grouped
+
+
+def parse_digest(text, tickers):
+    """Read the digest JSON. Anything missing or malformed is simply absent."""
+    data = _load_json_object(text)
+    if not isinstance(data, dict):
+        return {}
+    notes = data.get("notes")
+    if not isinstance(notes, dict):
+        return {}
+    allowed = {ticker.upper() for ticker in tickers}
+    out = {}
+    for key, value in notes.items():
+        ticker = str(key).strip().upper()
+        if ticker in allowed and isinstance(value, str) and value.strip():
+            out[ticker] = value.strip()[:240]
+    return out
+
+
+def build_digest_prompt(items, watchlist):
+    """One prompt for the whole digest, with the reporting attached."""
+    by_ticker = {}
+    for item in items:
+        by_ticker.setdefault(item.get("ticker"), []).append(item)
+    lines = [
+        "Companies to write about, with the reporting found about each today:",
+        "",
+    ]
+    for ticker, company, sector in watchlist:
+        stories = by_ticker.get(ticker) or []
+        lines.append(f"{ticker} ({company}, {sector}):")
+        if not stories:
+            lines.append("  (no reporting found)")
+            continue
+        for story in stories[:3]:
+            stamp = str(story.get("published_at") or "")[:10]
+            body = (story.get("text") or "").strip()
+            excerpt = f" -- {body[:280]}" if body else ""
+            lines.append(f"  - [{stamp}] {story.get('title', '')} "
+                         f"({story.get('publisher', '')}){excerpt}")
+        lines.append("")
+    lines.append('Return the JSON with one line per ticker.')
+    return "\n".join(lines)
+
+
+def render_equity_section(items, notes, generated_at, cached=False):
+    """The companies section of the report, grouped by sector then company."""
+    if not items and not notes:
+        return ("## Companies and sectors\n\n"
+                "No reporting was found about the watched companies this run.\n")
+    grouped = group_equity_items(items)
+    lines = ["## Companies and sectors", ""]
+    if cached:
+        lines.append(f"(unchanged since {generated_at}; the watch refreshes a few "
+                     "times a day, not every run)")
+        lines.append("")
+    else:
+        lines.append(f"Checked {generated_at}. New since the last check is marked NEW.")
+        lines.append("")
+    lines.append("This is a news watcher. It reports what happened and what it means "
+                 "for the business. It does not predict share prices and it does not "
+                 "place any order.")
+    lines.append("")
+    for sector in sorted(grouped):
+        lines += [f"### {_markdown_escape(sector)}", ""]
+        for ticker in sorted(grouped[sector]):
+            company = ""
+            for story in grouped[sector][ticker]:
+                company = story.get("company") or company
+                break
+            lines.append(f"**{ticker}** {_markdown_escape(company)}")
+            note = (notes or {}).get(ticker)
+            if note:
+                lines.append(f"- What it means: {_markdown_escape(note)}")
+            for story in grouped[sector][ticker][:EQUITY_MAX_STORIES_SHOWN]:
+                stamp = _markdown_escape(str(story.get("published_at") or "")[:10])
+                title = _markdown_escape(story.get("title") or "Untitled")
+                publisher = _markdown_escape(story.get("publisher") or "")
+                link = _safe_markdown_url(story.get("url") or story.get("link"))
+                flag = "**NEW** " if story.get("is_new") else ""
+                read_state = "article read" if story.get("parsed") else "headline only"
+                if link:
+                    lines.append(f"- {flag}[{title}]({link}) - {publisher} ({stamp}); {read_state}")
+                else:
+                    lines.append(f"- {flag}{title} - {publisher} ({stamp}); {read_state}")
+            lines.append("")
+    return "\n".join(lines).rstrip() + "\n"
+
+
+def run_equities(state, budget, fetch_stories=None, ask=None):
+    """Refresh the company watch, at most every EQUITY_MIN_INTERVAL_HOURS.
+
+    Returns (section_markdown, stats). The section is cached between refreshes
+    so a thirty-minute schedule does not hammer Google or the model.
+    """
+    fetch_stories = fetch_stories or fetch_stories_for
+    ask = ask or ask_model
+    equities = state.setdefault("equities", {})
+    equities.setdefault("seen", [])
+    equities.setdefault("last_run", None)
+    now = now_utc()
+
+    last_run = parse_iso(equities.get("last_run"))
+    if (last_run and equities.get("last_section")
+            and (now - last_run).total_seconds() < EQUITY_MIN_INTERVAL_HOURS * 3600):
+        return (equities["last_section"],
+                {"cached": True, "companies": len(EQUITY_WATCHLIST),
+                 "stories": equities.get("last_story_count", 0),
+                 "model_calls": 0})
+
+    items = []
+    failures = []
+    for ticker, company, sector in EQUITY_WATCHLIST:
+        try:
+            stories = fetch_stories(equity_query(ticker, company),
+                                    EQUITY_NEWS_LOOKBACK,
+                                    EQUITY_MAX_ITEMS_PER_COMPANY)
+        except Exception as exc:
+            failures.append(f"{ticker}: {exc.__class__.__name__}")
+            continue
+        stories, noise = filter_equity_stories(stories)
+        if noise:
+            log(f"  {ticker}: {len(noise)} price-commentary story/stories dropped")
+        for story in stories:
+            story = dict(story)
+            story.update({"ticker": ticker, "company": company, "sector": sector})
+            items.append(story)
+
+    items, _dropped = dedupe_news(items)
+    items, hashes = mark_new_items(items, equities.get("seen"))
+
+    # Read the body of the few most recent stories, so the digest has facts
+    # rather than headlines.
+    items.sort(key=lambda row: row.get("published_ts") or 0.0, reverse=True)
+    read = 0
+    for story in items:
+        if read >= EQUITY_ARTICLE_LIMIT:
+            break
+        if not story.get("link"):
+            continue
+        article = fetch_article(story)
+        story["text"] = article.get("text") or ""
+        story["url"] = article.get("url")
+        story["parsed"] = article.get("parsed", False)
+        read += 1
+
+    notes = {}
+    if API_KEY and items:
+        try:
+            text = ask(build_digest_prompt(items, EQUITY_WATCHLIST),
+                       system=EQUITY_SYSTEM_PROMPT, budget=budget)
+            notes = parse_digest(text, [t for t, _c, _s in EQUITY_WATCHLIST])
+        except BudgetExhausted:
+            log("equity digest skipped: run budget exhausted")
+        except Exception as exc:
+            log(f"equity digest failed: {exc.__class__.__name__}")
+
+    generated = now.strftime("%Y-%m-%d %H:%M UTC")
+    section = render_equity_section(items, notes, generated)
+    if failures:
+        section += "\nCompanies whose news could not be fetched: " + ", ".join(failures) + "\n"
+
+    equities["last_run"] = now.isoformat()
+    equities["last_section"] = section
+    equities["last_notes"] = notes
+    equities["last_story_count"] = len(items)
+    equities["seen"] = sorted(set(equities.get("seen") or []) | set(hashes))[-800:]
+    return section, {"cached": False, "companies": len(EQUITY_WATCHLIST),
+                     "stories": len(items), "new": sum(1 for i in items if i.get("is_new")),
+                     "model_calls": budget.used if budget else 0,
+                     "failures": failures}
 
 
 # ---------------------------------------------------------------------------
@@ -2580,6 +3076,148 @@ def cmd_selftest():
         return []
     got, stats = collect_market_pages(_empty)
     check("an empty market list is handled", got == [] and stats["markets_listed"] == 0)
+
+    # --- the company watch ------------------------------------------------
+    check("price chatter is filtered out",
+          equity_story_is_noise({"title": "JPMorgan Gains in Christmas Eve Session"}) is True)
+    check("a real company story survives",
+          equity_story_is_noise({"title": "Tesla plans thousands of new jobs in Germany"}) is False)
+    check("a price-prediction site is filtered out",
+          equity_story_is_noise({"title": "Tesla news",
+                                 "link": "https://www.kalkine.ca/x"}) is True)
+    kept, noise = filter_equity_stories([
+        {"title": "Tesla plans thousands of new jobs in Germany", "link": "https://reuters.com/a"},
+        {"title": "Top gainers today", "link": "https://example.com/b"},
+        {"title": "Tesla sued over fatal crash", "link": "https://apnews.com/c"},
+    ])
+    check("the company filter keeps reporting and drops chatter",
+          len(kept) == 2 and len(noise) == 1, f"kept {len(kept)} noise {len(noise)}")
+
+    check("the company query asks for news, not a quote",
+          "Nvidia" in equity_query("NVDA", "Nvidia") and "NVDA" in equity_query("NVDA", "Nvidia"))
+
+    first_run, hashes = mark_new_items(
+        [{"title": "a", "link": "https://e.com/a"}, {"title": "b", "link": "https://e.com/b"}], [])
+    check("everything is new on the first run", all(i["is_new"] for i in first_run))
+    second_run, _h = mark_new_items(
+        [{"title": "a", "link": "https://e.com/a"}, {"title": "c", "link": "https://e.com/c"}], hashes)
+    check("only the unseen story is new", second_run[0]["is_new"] is False
+          and second_run[1]["is_new"] is True)
+
+    grouped = group_equity_items([
+        {"ticker": "NVDA", "sector": "Semiconductors", "company": "Nvidia",
+         "title": "old", "published_ts": 1.0},
+        {"ticker": "NVDA", "sector": "Semiconductors", "company": "Nvidia",
+         "title": "new", "published_ts": 9.0},
+        {"ticker": "JPM", "sector": "Banks", "company": "JPMorgan", "title": "bank news",
+         "published_ts": 5.0},
+    ])
+    check("stories group by sector and company",
+          set(grouped) == {"Semiconductors", "Banks"} and len(grouped["Semiconductors"]["NVDA"]) == 2)
+    check("the newest story is first inside a company",
+          grouped["Semiconductors"]["NVDA"][0]["title"] == "new")
+
+    notes = parse_digest('{"notes": {"NVDA": "Demand for its chips is still rising.", "BAD": "x"}}',
+                         ["NVDA", "JPM"])
+    check("the digest keeps known tickers", notes.get("NVDA", "").startswith("Demand"))
+    check("the digest drops unknown tickers", "BAD" not in notes)
+    check("a broken digest is empty", parse_digest("not json", ["NVDA"]) == {})
+
+    section = render_equity_section(
+        [{"ticker": "NVDA", "sector": "Semiconductors", "company": "Nvidia",
+          "title": "Chip demand rises", "publisher": "Example", "published_at": "2026-12-25T00:00:00Z",
+          "link": "https://e.com/a", "is_new": True, "parsed": True}],
+        {"NVDA": "Demand is up."}, "2026-12-25 04:00 UTC")
+    check("the company section groups by sector", "### Semiconductors" in section)
+    check("new stories are marked", "**NEW**" in section)
+    check("the company section says it is not a price prediction",
+          "does not predict share prices" in section)
+
+    # The watch caches between refreshes instead of hammering Google every run.
+    calls = {"fetch": 0, "ask": 0}
+
+    def fake_fetch(query, lookback, limit):
+        calls["fetch"] += 1
+        return [{"title": "t", "publisher": "p", "link": "https://e.com/x",
+                 "published_at": "2026-12-25T00:00:00Z", "published_ts": 1.0}]
+
+    def fake_ask(prompt, system=None, budget=None):
+        calls["ask"] += 1
+        if budget is not None:
+            budget.spend()
+        return '{"notes": {"NVDA": "nothing material"}}'
+
+    watch_state = {}
+    real_key = globals()["API_KEY"]
+    globals()["API_KEY"] = "test-key"   # the digest is only attempted with a key
+    section_one, stats_one = run_equities(watch_state, ModelBudget(total=1, per_candidate=1),
+                                          fetch_stories=fake_fetch, ask=fake_ask)
+    fetches_after_first = calls["fetch"]
+    check("the first watch run fetches news", fetches_after_first > 0)
+    section_two, stats_two = run_equities(watch_state, ModelBudget(total=1, per_candidate=1),
+                                          fetch_stories=fake_fetch, ask=fake_ask)
+    check("the second run reuses the cached section",
+          stats_two.get("cached") is True and calls["fetch"] == fetches_after_first)
+    check("the cached section is the same text", section_one == section_two)
+    globals()["API_KEY"] = real_key
+    check("the digest uses exactly one model call", stats_one.get("model_calls") == 1,
+          str(stats_one.get("model_calls")))
+
+    # Categories are inferred, and the screening slots are shared out.
+    check("a sports market is a sports market",
+          market_category("Texans vs. Eagles") == "Sports")
+    check("a fed market is an economy market",
+          market_category("Will the Fed increase interest rates by 25 bps?")
+          == "Economy & Fed")
+    check("a company market is a company market",
+          market_category("Will Tesla report earnings above $25B?")
+          == "Companies & Earnings")
+    check("an election market is a politics market",
+          market_category("Will the Democrats win the Senate in 2026?")
+          == "Politics & Elections")
+    check("an unknown question is Other", market_category("Will it rain in Oslo?") == "Other")
+
+    many = ([{"category": "Sports", "volume_24h_usd": 900000 - i} for i in range(20)]
+            + [{"category": "Politics & Elections", "volume_24h_usd": 1000} for _ in range(3)]
+            + [{"category": "Economy & Fed", "volume_24h_usd": 900} for _ in range(3)])
+    chosen = pick_screening_slots(many, total=6, per_category=2)
+    counts_by_cat = {}
+    for market in chosen:
+        counts_by_cat[market["category"]] = counts_by_cat.get(market["category"], 0) + 1
+    check("screening slots are shared across categories",
+          counts_by_cat.get("Sports") == 2 and counts_by_cat.get("Economy & Fed") == 2,
+          str(counts_by_cat))
+    check("the slot budget is respected", len(chosen) == 6)
+
+    # Reading slots: a publisher cannot take them all.
+    stories = [{"title": f"story {i}", "publisher": pub, "published_ts": 10 - i}
+               for i, pub in enumerate(["tmgm", "tmgm", "tmgm", "tmgm", "bbc", "reuters"])]
+    fetch, rest = plan_evidence(stories, fetch_limit=4, per_publisher=2)
+    check("a publisher cannot take every reading slot",
+          sum(1 for s in fetch if s["publisher"] == "tmgm") == 2, str([s["publisher"] for s in fetch]))
+    check("other publishers still get read", {"bbc", "reuters"} <= {s["publisher"] for s in fetch})
+    check("unread stories are kept as headlines", len(fetch) + len(rest) == len(stories))
+
+    # Markets: the same event listed twice is one market.
+    same_event = [
+        {"question": "Miguel Diaz-Canel out as leader of Cuba by December 31?",
+         "event_slug": "cuba-leader"},
+        {"question": "Miguel Diaz-Canel out as President of Cuba by December 31?",
+         "event_slug": "cuba-leader-2"},
+        {"question": "Will Bitcoin reach $57,500 in December?", "event_slug": "btc-57500"},
+    ]
+    kept, dropped = dedupe_markets(same_event, 0.65)
+    check("near-identical markets collapse to one", len(kept) == 2 and len(dropped) == 1,
+          f"kept {len(kept)}")
+    check("the unrelated market survives", any("Bitcoin" in m["question"] for m in kept))
+    check("the kept market is the first in volume order",
+          kept[0]["question"].startswith("Miguel"))
+    shared_slug = [
+        {"question": "Will X happen by June?", "event_slug": "same-event"},
+        {"question": "Will Y happen by June?", "event_slug": "same-event"},
+    ]
+    kept, dropped = dedupe_markets(shared_slug)
+    check("a shared event slug is one event", len(kept) == 1 and len(dropped) == 1)
 
     # --- the expensive pipeline, with the model stubbed out ---------------
     # These prove the gates actually fire, not that they are described.

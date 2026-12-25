@@ -151,6 +151,57 @@ opportunities.
 
 ---
 
+## Round 5 - One market per event, and a cap per publisher
+
+**Problem.** Two things were quietly wasting the budget. Polymarket lists the
+same question several ways ("out as leader" and "out as President", or three
+thresholds of one price), so both expensive slots could chase one piece of news.
+And one run read three articles from the same site, which is one source
+pretending to be three.
+
+**What changed.**
+
+- Markets are grouped by event slug and by question similarity, and only the
+  busiest market of each group goes forward. On a live run this dropped 72 of
+  123 markets as duplicates of another.
+- A publisher can take at most `MAX_ARTICLES_PER_PUBLISHER` of the reading
+  slots, newest story first. Other publishers keep their places.
+- Tests: near-identical markets collapse, a shared event slug is one event, an
+  unrelated market survives, and a publisher cannot take every reading slot.
+
+---
+
+## Round 6 - Companies, sectors, and the whole world of events
+
+**Problem.** Ahmed asked for the whole world of events, not just politics, and
+for news that moves companies and the economy. Covering everything also means
+the twelve screening slots would fill up with whatever has the most volume.
+
+**What changed.**
+
+- Categories are inferred from the question (Sports, Crypto, Economy and Fed,
+  Companies and Earnings, Geopolitics, Politics and Elections, Culture, Science
+  and Weather, Other) and used for two things only: sharing out the screening
+  slots so one category cannot take them all, and grouping the report.
+- The report groups suggestions by category and prints how many markets passed
+  the filters in each, so coverage is visible per category.
+- A company and sector news watcher was added. It reads news about a short
+  watchlist of companies, drops duplicate stories, filters out price commentary
+  and the sites that mostly publish it, groups what is left by sector and
+  company, marks what is new since the last check, and writes one line per
+  company about what the reporting means for the business.
+- The digest refreshes every three hours, not every run, and costs one model
+  call per refresh. Between refreshes the report says the section is unchanged.
+- **It is a news watcher, not a trading system.** No broker, no order, no
+  position, no price prediction, and the README says so plainly. The
+  prediction-market pipeline remains the part that produces scored suggestions
+  and keeps the calibration record.
+- Tests: the category rules, slot sharing across categories, the story filter,
+  new-since-last-check marking, sector grouping, digest parsing, and the
+  three-hour cache all have checks.
+
+---
+
 ## Next
 
 - Deduplicate markets, not just stories: the same event often has several

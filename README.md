@@ -45,9 +45,40 @@ opinion, not a signal.
 
 It also logs every suggestion in `state.json` so it can be scored later.
 
+## Companies and sectors: a news watcher
+
+The same run also watches news about a short list of listed companies and
+groups it by company and by sector. It flags what is new since the previous
+check and says what the reporting means for the business.
+
+**Read this plainly: this part is a news watcher, not a stock-trading system.**
+It does not predict share prices, it does not rate a stock buy or sell, it has
+no broker connection, no order, no position and no wallet. The prediction-market
+part above is the part that produces scored suggestions and keeps a calibration
+record. The company part only tells you what happened.
+
+- The watchlist is `EQUITY_WATCHLIST` in the settings block: ticker, company and
+  sector. Edit it for the companies you care about.
+- Price commentary is filtered out on purpose. "JPMorgan gains in Christmas Eve
+  session" and "sets $400 price target" are not company news, so they are
+  dropped along with the sites that publish little else.
+- The digest refreshes every `EQUITY_MIN_INTERVAL_HOURS` (3 by default), not on
+  every run, so a thirty-minute schedule does not hammer Google or the model.
+  Between refreshes the report says the section is unchanged and shows the time
+  of the last check.
+- It costs one model call per refresh, capped at `EQUITY_DIGEST_CALLS`.
+
 ## What it never does
 
 - No order placement, no signing, no wallet, no private key, no deposits.
+- No broker, no brokerage account, no equities order. The company watch reads
+  news and stops there.
+- **Never give a private key to an unreviewed bot.** Several public trading bots
+  have been reported to steal keys. That is one reason this stays paper-only and
+  keyless: it has nothing worth stealing.
+- It talks to Polymarket's public HTTP APIs directly, so it depends on no
+  Polymarket SDK at all. (Polymarket's older `py-clob-client` is archived and
+  they now point builders at a newer client; this project needs neither.)
 - Every Polymarket call is an HTTP GET on a public endpoint. There is no POST to
   any trading endpoint anywhere in the code, and the self test checks for that.
 - It does not ask you for estimates. It forms its own view, badly or well.
