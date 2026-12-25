@@ -10,6 +10,59 @@ the calibration record is the only judge of whether it works.
 
 ---
 
+## The night in plain words (read this first)
+
+**بالعربي:** البوت بقى بيقول الحقيقة في كل الحالات. لو مزوّد الموديل رفض كل
+الطلبات، التقرير بيقول كده وبيوضح السبب وبيقول المزوّد قال إيه. ولو تشغيل وقع،
+التقرير بيفتح بسطر بيقول إنه وقع وإيه الخطأ، وإن أي كلام تحته من آخر تشغيل خلص.
+والتقرير كمان بقى بيقول آخر مرة اشتغل إمتى، عشان لو GitHub فوّت مواعيد التشغيل
+تبان بدل ما تبان كأن السوق هادي. مراقبة أخبار الشركات بقت بترمي أي خبر مش بيذكر
+اسم الشركة. وفيه مزوّد تاني متظبط وجاهز، بس محتاج مفتاح. Ahmed قرر يستنى
+JarvisAI ترجع أول الشهر بدل ما يحط مفتاح دلوقتي، ومفيش حاجة محتاجة تتعمل: أول ما
+ترجع، التشغيل اللي بعده هيشتغل بيها عادي.
+
+**The short version.** The bot is honest now, and it can show its work. Before
+tonight it was possible for a run to fail, or for the provider to refuse every
+call, and for the report to read as if nothing had happened. Every one of those
+paths now says what happened, in the report Ahmed actually reads.
+
+**What changed, without the jargon.**
+
+- **A refused provider is reported as a refused provider.** The report names it
+  and quotes what it said. It used to print "not used this run", which was false.
+- **A crash leaves a note.** If a run dies, the report opens with the time, the
+  command and the error, and says plainly that everything below came from the
+  last run that finished. A crashed run used to leave the repository untouched
+  and a red light nobody would see.
+- **A silent schedule is visible.** Every report says when the previous run was
+  and how long ago that was. GitHub drops scheduled runs under load; when slots
+  were missed the report names them, so a schedule that stopped cannot pass for
+  a quiet market.
+- **The company watch only shows company news.** Stories that never name the
+  company are dropped. It had been printing a cricket scorecard under Amazon.
+- **A second provider is ready, unused.** If the first refuses, the second
+  answers and the report says which one did. The free Google AI Studio key is
+  the documented option; no key is set.
+- **Arithmetic mispricings are priced for real.** Sets of outcomes that must pay
+  $1 but cost less are walked against the actual order book at a $100 stake, and
+  re-checked before they are reported.
+- **The report checks itself, and the tests grew.** A run refuses to call its
+  report complete if a section it promised is missing. The offline suite that
+  guards all of this went from a handful of checks to 339, and every setting in
+  the README table is verified against the code, so the documentation cannot
+  quietly drift out of date.
+
+**Where it stands tonight.** JarvisAI, the only provider with a key, is paused
+for maintenance until early next month and refuses every call. Runs still happen:
+they list markets, check order books, read news, price mispricings, refresh the
+company watch and write a full report. They simply record the refusal and make
+no suggestions, and the report says the run had no forecast because the provider
+was down, not because the market was quiet. Ahmed decided to wait for JarvisAI
+rather than add a second key. Nothing needs doing: when it comes back, the next
+scheduled run uses it with no change to this repository.
+
+---
+
 ## Round 1 - Read the article, not the headline
 
 **Problem.** The first version sent the model six headlines. A headline is a

@@ -15,6 +15,45 @@ opinion, not a signal.
 
 ---
 
+## Where the bot stands right now (25 December 2026)
+
+**The provider is down, and that is the only thing missing.** JarvisAI, the only
+provider with a key configured, is paused for maintenance until early next
+month. Its own reply says so and says balances and progress are kept: every call
+comes back HTTP 503 with a `service_paused` message. This is not a fault in the
+bot and nothing in this repository needs changing for it.
+
+What a run does in the meantime, unchanged: it lists every open market, filters
+them, reads the order books, reads the news, prices arithmetic mispricings,
+refreshes the company watch and writes the full report. What it cannot do is ask
+a model for a probability, so it records `Model provider: primary
+(gpt-6.3-astra) refused every call`, quotes the provider's own message, and
+makes no suggestions. A zero-suggestion run in this state is a provider outage,
+not a quiet market, and the report says exactly that.
+
+Ahmed decided on 25 December to wait for JarvisAI rather than add a second key.
+When the provider returns, the next scheduled run uses it with no change here.
+If that decision changes, the two routes are:
+
+- **Keep JarvisAI as the first choice and add a second provider.** Create a free
+  Google AI Studio key and add it as the `FALLBACK_API_KEY` secret; the bot calls
+  it automatically when the first provider refuses, and the report names which
+  provider answered. Steps are in [a second provider](#optional-a-second-provider-so-one-outage-is-not-a-dead-month)
+  below.
+- **Move to another provider entirely.** Set `API_KEY`, `BASE_URL`, `MODEL` and
+  `PROTOCOL` for that provider. `PROTOCOL` is `responses` for the streaming
+  Responses API and `chat_completions` for an OpenAI-compatible endpoint; the
+  same selector works for both the primary and the fallback.
+
+Two things to know about the schedule while it waits. GitHub delivers scheduled
+runs late or drops them under load, so the workflow's thirty-minute cron is
+closer to one run an hour in practice; every report now prints the gap since the
+previous run and says when scheduled slots were missed. And a run that crashes
+still commits a note at the top of `reports/latest.md` saying it failed, so a
+broken run is visible in the repository instead of only in a log that expires.
+
+---
+
 ## What it does each run
 
 1. **Finds markets.** Enumerates every open market on Polymarket from the public
@@ -139,6 +178,8 @@ Scope note: JarvisAI describes keys as for personal coding, while this bot sends
 Data note: JarvisAI says requests may be routed upstream and authorized inputs may be used for model training or data products. This bot sends public market/news text, not private information.
 
 `MODEL` is an environment variable; for another provider, set its model ID and update `BASE_URL` and `PROTOCOL` to match. You can choose Opus only through a provider that offers it. JarvisAI’s published guide lists `gpt-6.3-astra`, not Opus.
+
+To leave JarvisAI altogether, change four settings and nothing else: `API_KEY` to the new provider's key, `BASE_URL` to its OpenAI-compatible base URL, `MODEL` to the model ID it publishes, and `PROTOCOL` to `chat_completions` unless it documents the Responses API. The bot speaks both, and the report always names the provider that answered, so a switch is visible in the output rather than assumed.
 
 Provider guide: <https://jarvisai.to/guide/>. Scope rules: <https://jarvisai.to/legal/rules>. Data policy: <https://jarvisai.to/legal/data>.
 
