@@ -5182,7 +5182,11 @@ Rules:
 4. One line per company, 25 words or fewer. No preamble, no summary at the end.
 
 Return exactly this JSON, no markdown, no extra keys:
-{"notes": {"TICKER": "one line", ...}}"""
+{"notes": {"TICKER": {"line": "one line", "sources": [1, 2]}, ...}}
+
+"sources" holds the numbers of the stories that line rests on. If the stories
+say nothing that matters to the business, write "nothing material" and leave
+"sources" empty."""
 
 
 def _alnum(text):
@@ -5337,8 +5341,25 @@ def parse_digest(text, tickers):
     out = {}
     for key, value in notes.items():
         ticker = str(key).strip().upper()
-        if ticker in allowed and isinstance(value, str) and value.strip():
-            out[ticker] = value.strip()[:240]
+        if ticker not in allowed:
+            continue
+        if isinstance(value, str) and value.strip():
+            # The old shape: a line with no story behind it. Kept, and marked as
+            # uncited, so an older answer is not thrown away or passed off as
+            # sourced.
+            out[ticker] = {"line": value.strip()[:240], "sources": [], "cited": False}
+            continue
+        if isinstance(value, dict):
+            line = str(value.get("line") or value.get("text") or "").strip()
+            if not line:
+                continue
+            sources = []
+            for source in (value.get("sources") or []):
+                try:
+                    sources.append(int(source))
+                except (TypeError, ValueError):
+                    continue
+            out[ticker] = {"line": line[:240], "sources": sources, "cited": bool(sources)}
     return out
 
 
@@ -5357,14 +5378,16 @@ def build_digest_prompt(items, watchlist):
         if not stories:
             lines.append("  (no reporting found)")
             continue
-        for story in stories[:3]:
+        for index, story in enumerate(stories[:3], start=1):
             stamp = str(story.get("published_at") or "")[:10]
             body = (story.get("text") or "").strip()
             excerpt = f" -- {body[:280]}" if body else ""
-            lines.append(f"  - [{stamp}] {story.get('title', '')} "
+            lines.append(f"  {index}. [{stamp}] {story.get('title', '')} "
                          f"({story.get('publisher', '')}){excerpt}")
         lines.append("")
-    lines.append('Return the JSON with one line per ticker.')
+    lines.append('Return the JSON with one line per ticker, and say which numbered '
+                 'story or stories that line rests on. A line with no story behind '
+                 'it is recorded as uncited.')
     return "\n".join(lines)
 
 
@@ -5406,7 +5429,13 @@ def render_equity_section(items, notes, generated_at, cached=False,
             lines.append(f"**{ticker}** {_markdown_escape(company)}")
             note = (notes or {}).get(ticker)
             if note:
-                lines.append(f"- What it means: {_markdown_escape(note)}")
+                text = note.get("line") if isinstance(note, dict) else str(note)
+                cited = (note.get("sources") if isinstance(note, dict) else []) or []
+                if cited:
+                    from_what = " (from " + ", ".join(f"story {n}" for n in cited) + ")"
+                else:
+                    from_what = " (no story cited)"
+                lines.append(f"- What it means: {_markdown_escape(text)}{from_what}")
             for story in grouped[sector][ticker][:EQUITY_MAX_STORIES_SHOWN]:
                 stamp = _markdown_escape(str(story.get("published_at") or "")[:10])
                 title = _markdown_escape(story.get("title") or "Untitled")
@@ -7244,9 +7273,35 @@ def cmd_selftest():
 
     notes = parse_digest('{"notes": {"NVDA": "Demand for its chips is still rising.", "BAD": "x"}}',
                          ["NVDA", "JPM"])
-    check("the digest keeps known tickers", notes.get("NVDA", "").startswith("Demand"))
+    check("the digest keeps known tickers",
+          notes.get("NVDA", {}).get("line", "").startswith("Demand"), str(notes.get("NVDA")))
+    check("a digest line with no story behind it is marked uncited",
+          notes.get("NVDA", {}).get("cited") is False)
     check("the digest drops unknown tickers", "BAD" not in notes)
     check("a broken digest is empty", parse_digest("not json", ["NVDA"]) == {})
+    _cited = parse_digest(json.dumps({"notes": {"NVDA": {"line": "Demand is up.",
+                                                         "sources": [1, "2", "x"]}}}),
+                          ["NVDA", "JPM"])
+    check("a cited digest line keeps its story numbers",
+          _cited["NVDA"]["sources"] == [1, 2] and _cited["NVDA"]["cited"] is True,
+          str(_cited))
+    _cited_section = render_equity_section(
+        [{"ticker": "NVDA", "sector": "Semiconductors", "company": "Nvidia",
+          "title": "Chip demand rises", "publisher": "Example",
+          "published_at": "2026-12-25T00:00:00Z", "link": "https://e.com/a",
+          "is_new": False, "parsed": True}],
+        _cited, "2026-12-25 04:00 UTC")
+    check("the company section says which story a line rests on",
+          "(from story 1, story 2)" in _cited_section, _cited_section[:300])
+    _uncited_section = render_equity_section(
+        [{"ticker": "NVDA", "sector": "Semiconductors", "company": "Nvidia",
+          "title": "Chip demand rises", "publisher": "Example",
+          "published_at": "2026-12-25T00:00:00Z", "link": "https://e.com/a",
+          "is_new": False, "parsed": True}],
+        {"NVDA": {"line": "Demand is up.", "sources": [], "cited": False}},
+        "2026-12-25 04:00 UTC")
+    check("an uncited line says so instead of looking sourced",
+          "(no story cited)" in _uncited_section, _uncited_section[:300])
 
     section = render_equity_section(
         [{"ticker": "NVDA", "sector": "Semiconductors", "company": "Nvidia",

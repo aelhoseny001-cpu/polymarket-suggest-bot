@@ -1112,6 +1112,30 @@ one failure mode the bot could not report on itself.
 
 ---
 
+## Round 49 - "What it means" now says which story it means it from
+
+**Problem.** The company watch asks the model for one line per company on what
+the reporting means for the business. Nothing tied that line to a story. The
+stories are listed underneath, so a line looked sourced while being a summary of
+whatever the model happened to weigh - the same unsourced-claim problem round 48
+fixed on the prediction-market side, in the other half of the report.
+
+**What changed.** The prompt numbers the stories it attaches, and the answer now
+carries the numbers the line rests on: `{"NVDA": {"line": "...", "sources": [1,
+2]}}`. The report prints "What it means: ... (from story 1, story 2)", and a line
+with nothing behind it prints "(no story cited)" rather than looking like it came
+from the list. An answer in the old shape - a bare string - is still accepted,
+marked uncited, so an older cached section or a model that ignores the new schema
+degrades visibly instead of silently.
+
+**Why it is a report change and not a gate.** The digest is a news watcher, not a
+scored signal, and refusing to print an uncited line would mean printing nothing
+on the days the model is lazy. Saying "(no story cited)" is the honest middle: it
+tells the reader how much weight the line can carry.
+
+**Cost.** Four new offline checks (425 total): the cited shape, the old shape
+marked uncited, the render with a citation, and the render without one.
+
 ## Round 48 - Both sides of the argument, in the call the objection already cost
 
 From the TradingAgents paper (arXiv 2412.20138): the adversarial stage is not one

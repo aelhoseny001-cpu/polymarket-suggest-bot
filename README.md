@@ -139,6 +139,9 @@ record. The company part only tells you what happened.
   every run, so a thirty-minute schedule does not hammer Google or the model.
   Between refreshes the report says the section is unchanged and shows the time
   of the last check.
+- Each "what it means" line says which of the stories above it rests on
+  ("from story 1, story 2"), and a line with nothing behind it says "(no story
+  cited)" rather than looking sourced.
 - It costs one model call per refresh, capped at `EQUITY_DIGEST_CALLS`.
 
 ## Who is on the other side
