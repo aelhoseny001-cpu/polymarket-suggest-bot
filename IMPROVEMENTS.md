@@ -658,6 +658,35 @@ can audit is a promise, not a control.
 
 ---
 
+## Round 23 - Keep the record from filling up with unscoreable entries
+
+**Problem.** A suggestion whose market is delisted, or whose resolution lookup
+keeps failing, stayed open forever. It was never scored, but it also never left:
+the open list grew without bound and the record quietly held entries that could
+never be judged, which is the kind of thing that makes a record look healthier
+than it is. The dropped-candidate record had the same failure.
+
+**What changed.**
+
+- After a documented grace window (14 days past the resolution date), an entry
+  with no outcome available is marked `unresolved` with the reason recorded,
+  instead of staying open indefinitely. A market that closed yesterday may
+  simply not have reported yet, so nothing inside the window is touched.
+- Unresolved entries are excluded from every score, because they were never
+  scored, and counted separately: the record now says "could not be judged: N"
+  next to resolved and still-open, and the weekly read carries the same count.
+- The outcome is never inferred from the market price or from the news. An entry
+  that cannot be judged is recorded as one that could not be judged, which is a
+  fact about the record rather than a guess about the forecast.
+- The dropped-candidate record follows the same rule, since it has the same
+  failure mode and feeds the same kind of judgement about the gates.
+- Tests: an entry 20 days past its date is marked and one 5 days past is not, an
+  entry with no resolution date is left alone, a resolved entry is untouched,
+  the reason survives pruning, the record counts the unjudged separately, and
+  the weekly read carries the count.
+
+---
+
 ## Next
 
 - **Calibrate the model's own probabilities.** Once enough suggestions have

@@ -262,6 +262,7 @@ this list cannot quietly go out of date.
 | `EQUITY_MIN_INTERVAL_HOURS` | `3.0` | How often the company watch refreshes. |
 | `EQUITY_DIGEST_CALLS` | `1` | Model calls per company digest, hard cap. |
 | `GATE_HISTORY_RUNS` | `48` | Runs the gate table looks back over. |
+| `UNRESOLVED_GRACE_DAYS` | `14` | Days past the resolution date before a suggestion with no outcome is marked unresolved. |
 | `WEEKLY_INTERVAL_DAYS` | `7` | How often the report carries the weekly read of the record. |
 | `WEEKLY_MIN_RESOLVED` | `5` | Resolved suggestions before the weekly read attempts a score at all. |
 | `CALIBRATION_MIN_RESOLVED` | `30` | Resolved suggestions needed before a calibration curve is fitted. |
@@ -475,6 +476,11 @@ that could ever say otherwise.
   than expected, prices that no longer add up to one, missing token ids, end
   dates that do not parse, questions that are blank. A failure is printed as a
   feed problem in the report, so a broken night cannot read as a quiet one.
+- **A suggestion can go unscored.** If a market is delisted or its resolution
+  lookup keeps failing, the entry is marked unresolved once it is 14 days past
+  its resolution date, and counted separately. It is never scored from the
+  price or the news, and the record says how many entries could not be judged
+  rather than quietly carrying them as pending forever.
 - **The gates are filters, not proof.** Two estimates agreeing can both be wrong
   in the same direction, and an adversarial pass that finds nothing is not
   evidence that there is nothing to find.

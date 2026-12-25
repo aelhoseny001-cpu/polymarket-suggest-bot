@@ -96,6 +96,11 @@ FEED_PRICE_SUM_TOLERANCE = 0.02 # a binary market's two prices add up to one
 # The weekly read. A bot that only speaks when it has a suggestion teaches
 # nothing about whether it works, so once a week the report says how the record
 # stands, including the honest case where there is nothing to score yet.
+# Unresolved entries. A market can be delisted, or its resolution lookup can keep
+# failing, and an entry that can never be scored must not sit in the record
+# looking like a pending result. Past this window the entry is marked unresolved
+# and counted separately. The outcome is never guessed.
+UNRESOLVED_GRACE_DAYS = 14
 WEEKLY_INTERVAL_DAYS = 7
 WEEKLY_MIN_RESOLVED = 5         # below this the weekly read says "not yet"
 RELIABILITY_MIN_RESOLVED = 10   # resolved suggestions before the table is shown
@@ -3617,6 +3622,7 @@ RESOLVED_KEEP_FIELDS = (
     "end_date", "market_price_yes", "model_probability_yes", "side_probability",
     "confidence", "net_edge", "stake_usd", "fee_usd", "status", "outcome_yes",
     "brier", "market_brier", "pnl_usd", "won", "resolved_at", "dropped_by",
+    "unresolved_reason",
 )
 
 
@@ -3633,8 +3639,41 @@ def prune_resolved(item):
     return item
 
 
+def mark_unresolved(items, now=None, grace_days=UNRESOLVED_GRACE_DAYS):
+    """Entries whose market never reported an outcome, marked honestly.
+
+    Only entries already past their resolution date by the grace window are
+    touched: a market that closed yesterday may simply not have reported yet.
+    The outcome is never inferred from the price or from the news. An entry
+    that cannot be judged is recorded as one that could not be judged, which
+    is a fact about the record, not about the forecast.
+    """
+    now = now or now_utc()
+    marked = 0
+    for item in items or []:
+        if item.get("status") != "open":
+            continue
+        end = parse_iso(item.get("end_date"))
+        if not end:
+            continue
+        if (now - end).days < grace_days:
+            continue
+        item["status"] = "unresolved"
+        item["unresolved_reason"] = (
+            f"no outcome available {grace_days} days after the resolution date")
+        item["resolved_at"] = now.isoformat()
+        prune_resolved(item)
+        marked += 1
+    return marked
+
+
 def cmd_resolve():
     state = load_state()
+    stale = mark_unresolved(state["suggestions"])
+    stale_shadow = mark_unresolved(state.get("shadow") or [])
+    if stale or stale_shadow:
+        log(f"marked {stale} suggestion(s) and {stale_shadow} dropped candidate(s) "
+            f"as unresolved: no outcome was available in time")
     open_items = [s for s in state["suggestions"] if s.get("status") == "open"]
     if not open_items:
         log("no open suggestions to resolve")
@@ -3811,13 +3850,15 @@ def weekly_summary(state, now=None):
     made = [item for item in items if in_period(item)]
     resolved_period = [item for item in made if item.get("status") == "resolved"]
     still_open = [item for item in made if item.get("status") == "open"]
+    unjudged = [item for item in items if item.get("status") == "unresolved"]
     all_resolved = [item for item in items if item.get("status") == "resolved"]
 
     lines = ["## The week in the record", "",
              f"Period: {start.strftime('%Y-%m-%d')} to {now.strftime('%Y-%m-%d')}",
              f"- Suggestions made: {len(made)}",
              f"- Resolved in the period: {len(resolved_period)}",
-             f"- Still open: {len(still_open)}"]
+             f"- Still open: {len(still_open)}",
+             f"- Could not be judged: {len(unjudged)}"]
 
     if len(all_resolved) < WEEKLY_MIN_RESOLVED:
         lines += ["",
@@ -3901,6 +3942,7 @@ def calibration_report(state):
     items = state.get("suggestions", [])
     resolved = [s for s in items if s.get("status") == "resolved"]
     open_items = [s for s in items if s.get("status") == "open"]
+    unresolved = [s for s in items if s.get("status") == "unresolved"]
     lines = [
         "POLYMARKET SUGGESTION BOT -- RECORD",
         f"Generated: {now_utc().strftime('%Y-%m-%d %H:%M UTC')}",
@@ -3908,6 +3950,9 @@ def calibration_report(state):
         f"Suggestions made: {len(items)}",
         f"Resolved: {len(resolved)}",
         f"Still open: {len(open_items)}",
+        f"Could not be judged: {len(unresolved)} "
+        f"(no outcome was published within {UNRESOLVED_GRACE_DAYS} days of the "
+        f"resolution date; excluded from every score below)",
     ]
     if resolved:
         brier = sum(s["brier"] for s in resolved) / len(resolved)
@@ -4573,6 +4618,43 @@ def cmd_selftest():
     except BudgetExhausted:
         stopped = True
     check("the budget refuses the call past its ceiling", stopped and ledger_budget.used == 1)
+
+    # Unscoreable entries. A market that never reports must not look pending.
+    def _stale_item(days_past, status="open", side="yes"):
+        return {"id": "x", "condition_id": "0xabc", "question": "Will X happen?",
+                "side": side, "end_date": (now_utc() - timedelta(days=days_past)).isoformat(),
+                "model_probability_yes": 0.6, "market_price_yes": 0.5,
+                "stake_usd": 20.0, "fee_usd": 0.1, "status": status}
+
+    stale_items = [_stale_item(20), _stale_item(5)]
+    marked = mark_unresolved(stale_items)
+    check("an entry long past its date is marked unresolved", marked == 1, str(marked))
+    check("the marked entry carries its reason",
+          stale_items[0]["status"] == "unresolved"
+          and "no outcome available" in stale_items[0]["unresolved_reason"])
+    check("a recent entry is left alone", stale_items[1]["status"] == "open")
+    check("an entry with no resolution date is left alone",
+          mark_unresolved([{"status": "open"}]) == 0)
+    check("a resolved entry is never re-marked",
+          mark_unresolved([_stale_item(40, status="resolved")]) == 0)
+    kept = prune_resolved(dict(stale_items[0]))
+    check("the reason survives pruning", "unresolved_reason" in kept)
+
+    unjudged_state = {"suggestions": [
+        dict(stale_items[0]),
+        {"id": "y", "condition_id": "0xdef", "question": "Will Y happen?", "side": "yes",
+         "end_date": (now_utc() - timedelta(days=1)).isoformat(), "status": "resolved",
+         "model_probability_yes": 0.7, "market_price_yes": 0.5, "brier": 0.09,
+         "market_brier": 0.25, "won": True, "stake_usd": 20.0, "pnl_usd": 3.0,
+         "confidence": "medium", "created_at": now_utc().isoformat()},
+    ], "runs": [], "shadow": []}
+    record = calibration_report(unjudged_state)
+    check("the record counts what could not be judged", "Could not be judged: 1" in record,
+          record[:300])
+    check("an unjudged entry is kept out of the score",
+          "Resolved: 1" in record and "Mean Brier score: 0.0900" in record, record[:400])
+    check("the weekly read counts what could not be judged",
+          "Could not be judged: 1" in weekly_summary(unjudged_state))
 
     def _dupes(offset, size):
         return [{"id": "same", "conditionId": "0xsame"}] * size if offset < 200 else []
