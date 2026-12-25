@@ -4633,6 +4633,55 @@ def weekly_due(state, now=None):
     return (now - last).total_seconds() >= WEEKLY_INTERVAL_DAYS * 86400
 
 
+def _short_question(item, limit=60):
+    """A market question cut to fit a sentence, with the escape Markdown needs."""
+    text = str(item.get("question") or "untitled market").strip()
+    if len(text) > limit:
+        text = text[:limit - 1].rstrip() + "\u2026"
+    return _markdown_escape(text)
+
+
+def weekly_recap(state, start, now, settled, made, still_open):
+    """The week in one line, for someone who reads only the first line.
+
+    Everything here is already in the record. The point is that a person who
+    reads one line learns what was suggested, what it is worth on paper, and
+    how often it was right - without adding up four other lines to find out.
+    An open suggestion is not valued: nothing in the record says what it would
+    fetch today, and inventing a mark would be a made-up number.
+    """
+    if not settled:
+        if still_open:
+            return (f"**Recap.** {_count(len(made), 'suggestion')} this week, "
+                    f"{len(still_open)} still open, none settled yet, so there is "
+                    "nothing to score.")
+        if made:
+            return (f"**Recap.** {_count(len(made), 'suggestion')} this week, none "
+                    "settled yet, so there is nothing to score.")
+        return ("**Recap.** Nothing was suggested this week and nothing settled, so "
+                "the record did not move.")
+    pnl = sum(item.get("pnl_usd") or 0.0 for item in settled)
+    staked = sum(item.get("stake_usd") or 0.0 for item in settled)
+    wins = sum(1 for item in settled if item.get("won"))
+    if made:
+        opener = f"{_count(len(made), 'suggestion')} this week"
+    else:
+        # A settlement can arrive in a week with no new suggestions; saying
+        # "0 suggestions this week, 9 settled" reads like a contradiction.
+        opener = "nothing new suggested this week"
+    line = (f"**Recap.** {opener}, {_count(len(settled), 'settled', 'settled')}: "
+            f"{_money(pnl, signed=True)} on {_money(staked)} staked, hit rate "
+            f"{100.0 * wins / len(settled):.0f}%.")
+    if len(settled) > 1:
+        best = max(settled, key=lambda i: i.get("pnl_usd") or 0.0)
+        worst = min(settled, key=lambda i: i.get("pnl_usd") or 0.0)
+        line += (f" Best {_money(best.get('pnl_usd') or 0.0, signed=True)} "
+                 f"({_short_question(best)}); worst "
+                 f"{_money(worst.get('pnl_usd') or 0.0, signed=True)} "
+                 f"({_short_question(worst)}).")
+    return line
+
+
 def weekly_summary(state, now=None):
     """A short read of the record: what happened, and what it cannot say yet.
 
@@ -4662,6 +4711,7 @@ def weekly_summary(state, now=None):
     all_resolved = [item for item in items if item.get("status") == "resolved"]
 
     lines = ["## The week in the record", "",
+             weekly_recap(state, start, now, resolved_period, made, still_open), "",
              f"Period: {start.strftime('%Y-%m-%d')} to {now.strftime('%Y-%m-%d')}",
              f"- Suggestions made this week: {len(made)}",
              f"- Settled this week: {len(resolved_period)}"
@@ -5525,6 +5575,26 @@ def cmd_selftest():
           "Settled this week: 1" in _settled_week, _settled_week.splitlines()[:8])
     check("the weekly read says the settled one was made earlier",
           "made before this week" in _settled_week)
+    # The recap card: one line at the top of the weekly read that answers what a
+    # person opens the page to ask.
+    _recap = weekly_recap(None, now_utc(), now_utc(),
+                          [{"won": True, "pnl_usd": 5.0, "stake_usd": 20.0,
+                            "question": "Did the thing happen?"},
+                           {"won": False, "pnl_usd": -20.0, "stake_usd": 20.0,
+                            "question": "Did the other thing happen?"}],
+                          [], [])
+    check("the recap states the paper result and the hit rate",
+          "-$15.00" in _recap and "50%" in _recap, _recap)
+    check("the recap names the best and the worst",
+          "Best +$5.00" in _recap and "worst -$20.00" in _recap, _recap)
+    check("the recap says settled, not settleds", "settleds" not in _recap, _recap)
+    check("the recap explains a settlement with no new suggestions",
+          "nothing new suggested this week" in _recap, _recap)
+    check("the recap refuses to score what has not settled",
+          "nothing to score" in weekly_recap(None, now_utc(), now_utc(), [],
+                                             [{"question": "q"}], [{"question": "q"}]))
+    check("an empty week says the record did not move",
+          "did not move" in weekly_recap(None, now_utc(), now_utc(), [], [], []))
     check("money puts the sign before the dollar sign", _money(-55.0, signed=True) == "-$55.00",
           _money(-55.0, signed=True))
     check("a plain amount has no plus", _money(180.0) == "$180.00", _money(180.0))

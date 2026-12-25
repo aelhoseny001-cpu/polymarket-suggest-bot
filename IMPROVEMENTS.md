@@ -1112,6 +1112,32 @@ one failure mode the bot could not report on itself.
 
 ---
 
+## Round 46 - A recap card at the top of the weekly read
+
+Ahmed sent a reel with a recap card and asked for one here. Everything it needs
+was already in the record, so this round is presentation only.
+
+**What it says, in one line, before anything else:**
+
+    **Recap.** 2 suggestions this week, 3 settled: -$12.40 on $60.00 staked,
+    hit rate 67%. Best +$5.00 (Will the Fed cut rates in January?); worst
+    -$20.00 (Will Israel and Iran sign before 31 January?).
+
+**What it refuses to say.** An open suggestion is not valued. Nothing in the
+record says what it would fetch today, and marking it at its entry price or at
+its side's probability would be inventing a number - the one thing this file is
+not allowed to do. Open ones are counted, not priced, and the card says "nothing
+to score" when nothing has settled.
+
+**Two things the first draft got wrong**, both caught by reading the output
+rather than the code: it said "9 settleds", and in a week with no new
+suggestions but several settlements it opened with "0 suggestions this week, 9
+settled", which reads like a contradiction. It now says "nothing new suggested
+this week, 9 settled".
+
+**Cost.** Six new offline checks (404 total), covering the settled case, the
+settled-with-nothing-new case, the nothing-settled case and the empty week.
+
 ## Round 45 - The week that settled nine things and reported none
 
 **Problem.** I rendered the weekly read and the calibration page with a real
