@@ -83,11 +83,16 @@ broken run is visible in the repository instead of only in a log that expires.
    stories, unwraps each Google link to the publisher's own page, and reads the
    article text. Sources it could not read are passed on labelled "headline
    only", and the log and the report say which ones were actually read.
-3. **Asks the model twice.** Two independent estimates under different framings:
+3. **Asks the model twice, then argues both sides.** Two independent estimates
+   under different framings:
    one as a forecaster, one as a price-setter. If the two disagree by more than
    `ESTIMATE_TOLERANCE`, nothing is sent. The model is told to answer "no view"
    when the reporting does not actually settle anything, and that answer is
-   honoured: nothing is sent.
+   honoured: nothing is sent. The candidate that clears the arithmetic then faces
+   one more call that returns the strongest case for it, the strongest case
+   against it, and a risk view with both in front of it; each case must cite the
+   sources it rests on, and an uncited case is recorded as not run rather than as
+   a cleared objection.
 4. **Prices the entry.** The real cost of buying is not the headline price. It
    walks the live order book for the stake, adds the market's own taker fee, and
    compares that effective cost to the model's probability. Below a 6-point gap
@@ -381,6 +386,7 @@ this list cannot quietly go out of date.
 | `WEEKLY_MIN_RESOLVED` | `5` | Resolved suggestions before the weekly read attempts a score at all. |
 | `BENCHMARK_PER_RUN` | `2` | Market prices recorded per run as the baseline a forecast has to beat. |
 | `WHALES_ENABLED` | `True` | Show who holds the largest position on each side of a suggestion. Context only, never a gate. |
+| `ADVERSARY_MODE` | `bull_bear` | `bull_bear` asks for a case for, a case against and a risk view in one call; `single` asks one reader to object. |
 | `CALIBRATION_MIN_RESOLVED` | `30` | Resolved suggestions needed before a calibration curve is fitted. |
 | `BASE_URL` | `https://jarvisai.to/v1` | OpenAI-compatible API base URL. |
 | `API_KEY` | unset | Provider key from the environment; never put it in a source file. |

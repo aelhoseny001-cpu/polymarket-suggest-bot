@@ -1112,6 +1112,37 @@ one failure mode the bot could not report on itself.
 
 ---
 
+## Round 48 - Both sides of the argument, in the call the objection already cost
+
+From the TradingAgents paper (arXiv 2412.20138): the adversarial stage is not one
+reader asked to object, it is a case for the position, a case against it, and a
+risk view on top. This round adds that, and it costs nothing extra.
+
+**What changed.** The single "break this thesis" call is replaced by one call
+that returns three parts: the strongest case FOR the thesis, the strongest case
+AGAINST it, and a risk verdict that has both in front of it. It is one call, not
+three, so the per-market ceiling of four calls does not move and the run budget
+does not either. The report shows both cases, each with the sources it cites,
+and says the pass cost one call.
+
+**The source rule.** Each case must cite at least one numbered source from the
+evidence list. A case that cites none is recorded as *not run*, not as a cleared
+objection: an unsourced argument is an opinion, and the point of the stage is
+that the reasoning can be checked. This is the honest reading of "every number
+must carry its source" - I cannot verify a number's provenance inside a sentence,
+but I can refuse to treat an uncited argument as a passed gate.
+
+**The risk of changing a prompt blind.** The provider is down, so this prompt has
+never met a real model. If a model ignores the new shape and answers the old
+single-objection JSON, the verdict is still used and the report says which shape
+actually came back ("the model answered as a single objection instead of the
+bull/bear structure"). Nothing silently becomes "not run" because a provider
+disliked a schema. `ADVERSARY_MODE=single` restores the old stage exactly.
+
+**Cost.** Eleven new offline checks (421 total): the three-part parse, a missing
+case, an uncited case, the old-shape fallback, one call per pass, and the report
+showing both sides.
+
 ## Round 47 - Whale wallets: checked the API, then added the line
 
 Ahmed asked for whale-wallet tracking as a signal. The first job was to find out

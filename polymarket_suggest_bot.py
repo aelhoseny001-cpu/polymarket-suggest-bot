@@ -217,6 +217,16 @@ FALLBACK_API_KEY = os.environ.get("FALLBACK_API_KEY", "").strip()
 FALLBACK_MODEL = os.environ.get("FALLBACK_MODEL", "gemini-2.5-flash").strip()
 FALLBACK_PROTOCOL = os.environ.get("FALLBACK_PROTOCOL", "chat_completions").strip()
 
+# The adversarial stage. "single" asks one reader to break the thesis; "bull_bear"
+# asks for the strongest case for it, the strongest case against it, and a risk
+# view on top - all in one call, so it costs exactly what the single objection
+# cost and the per-market call ceiling does not move. A structure that needed
+# more calls would have to be a mode the budget can refuse, and the report would
+# have to say which mode ran; this one fits, so the report says which mode ran
+# anyway.
+ADVERSARY_MODE = os.environ.get("ADVERSARY_MODE", "bull_bear").strip().lower()
+ADVERSARY_MODES = ("bull_bear", "single")
+
 MODEL_BLOCK_AFTER = 3
 SCHEDULE_INTERVAL_MINUTES = 30  # what the workflow's cron asks for
 SCHEDULE_GAP_WARN_MINUTES = 90  # three missed slots is worth saying out loud
@@ -2210,6 +2220,104 @@ Return exactly this JSON, no markdown, no extra keys:
  "reason": "one short line naming the concrete objection, or why there is none"}"""
 
 
+BULL_BEAR_PROMPT = """You are three readers of the same evidence, answering in
+one reply. Someone is about to act on the view below, and the point is to show
+them both sides before they do.
+
+1. The bull: the strongest case FOR the thesis that the evidence actually
+   supports. Not cheerleading - the specific facts that make it right.
+2. The bear: the strongest case AGAINST it. A real reason only: the reporting
+   does not say what the thesis claims, the market has already priced it, the
+   rules resolve on something else, the timing is wrong, or the base rate makes
+   this the unlikely reading. Not "more research is needed", not mere
+   uncertainty.
+3. The risk view: with both cases in front of you, does the thesis survive the
+   bear case? Say defeated only if the bear case is strong enough that you would
+   not act on the thesis yourself.
+
+Every case must cite at least one numbered source from the evidence list, by
+its number. An argument with no source is an opinion, and it will be recorded as
+one.
+
+Return exactly this JSON, no markdown, no extra keys:
+{"bull": {"case": "one or two sentences", "sources": [1, 2]},
+ "bear": {"case": "one or two sentences", "sources": [3]},
+ "risk": {"verdict": "survived" or "defeated", "reason": "one short line",
+          "confidence": "low" or "medium" or "high"}}"""
+
+
+def parse_bull_bear(text):
+    """Read the three-part answer. None means nothing usable came back."""
+    data = _load_json_object(text)
+    if not isinstance(data, dict):
+        return None
+    out = {}
+    for key in ("bull", "bear"):
+        part = data.get(key)
+        if not isinstance(part, dict):
+            return None
+        case = str(part.get("case") or "").strip()
+        if not case:
+            return None
+        sources = []
+        for value in (part.get("sources") or []):
+            try:
+                sources.append(int(value))
+            except (TypeError, ValueError):
+                continue
+        out[key] = {"case": case[:400], "sources": sources}
+    risk = data.get("risk")
+    if not isinstance(risk, dict):
+        return None
+    verdict = str(risk.get("verdict") or "").strip().lower()
+    if verdict not in ("survived", "defeated"):
+        return None
+    out["risk"] = {"verdict": verdict,
+                   "reason": str(risk.get("reason") or "").strip()[:300],
+                   "confidence": str(risk.get("confidence") or "").strip().lower()[:10]}
+    return out
+
+
+def run_bull_bear(market, evidence, side, price, probability, market_price_yes,
+                  why_wrong, budget):
+    """Bull, bear and risk view in one call: the same budget as one objection.
+
+    A case that cites no source is recorded as not run rather than as a cleared
+    objection: an unsourced argument is an opinion, and the whole point of this
+    stage is that the reasoning can be checked.
+    """
+    prompt = build_adversary_prompt(market, evidence, side, price, probability,
+                                    market_price_yes, why_wrong)
+    answer = ask_model(prompt, system=BULL_BEAR_PROMPT, budget=budget)
+    parsed = parse_bull_bear(answer)
+    if parsed is None:
+        # A model that answers the old single-objection shape is still answering.
+        # The verdict is used, and the report says which shape actually came back,
+        # so a prompt the provider does not follow is visible instead of silent.
+        legacy = parse_adversary(answer)
+        if legacy is not None:
+            log("  bull/bear: the model answered as a single objection")
+            return {"verdict": "defeated" if legacy["defeats"] else "survived",
+                    "defeats": legacy["defeats"], "mode": "single",
+                    "reason": legacy["reason"] or "no reason given",
+                    "fell_back": True}
+        log("  bull/bear: no usable answer, recorded as not run")
+        return {"verdict": "not_run", "defeats": False, "mode": "bull_bear",
+                "reason": "the bull/bear call returned nothing usable"}
+    uncited = [name for name in ("bull", "bear") if evidence and not parsed[name]["sources"]]
+    if uncited:
+        log(f"  bull/bear: the {' and '.join(uncited)} case cited no source")
+        return {"verdict": "not_run", "defeats": False, "mode": "bull_bear",
+                "bull": parsed["bull"], "bear": parsed["bear"], "risk": parsed["risk"],
+                "reason": f"the {' and '.join(uncited)} case cited no source, so the "
+                          "argument could not be checked"}
+    defeats = parsed["risk"]["verdict"] == "defeated"
+    log(f"  bull/bear: {parsed['risk']['verdict']} ({parsed['risk']['reason'][:80]})")
+    return {"verdict": "defeated" if defeats else "survived", "defeats": defeats,
+            "mode": "bull_bear", "reason": parsed["risk"]["reason"] or "no reason given",
+            "bull": parsed["bull"], "bear": parsed["bear"], "risk": parsed["risk"]}
+
+
 def build_prompt(market, evidence, yes_ask, no_ask, market_price_yes=None):
     rules = market["description"][:1200] if market["description"] else "(no resolution rules published)"
     price_line = f"Current market prices: YES best ask {yes_ask}, NO best ask {no_ask}"
@@ -2792,13 +2900,33 @@ def _gates_block(suggestion):
         lines.append(f"- Why the market is wrong: "
                      f"{_markdown_escape(suggestion['why_price_is_wrong'])}")
     verdict = adversary.get("verdict")
+    mode = adversary.get("mode") or "single"
+    if mode == "bull_bear":
+        lines.append("- Adversarial pass: bull and bear cases with a risk view, "
+                     "one call (the same budget as a single objection)")
+        for name in ("bull", "bear"):
+            part = adversary.get(name) or {}
+            if part.get("case"):
+                label = "For the thesis" if name == "bull" else "Against it"
+                cited = ", ".join(str(n) for n in part.get("sources") or []) or "none"
+                lines.append(f"  - {label}: {_markdown_escape(part['case'])} "
+                             f"(sources: {cited})")
+    if adversary.get("fell_back"):
+        lines.append("- Adversarial pass: the model answered as a single objection "
+                     "instead of the bull/bear structure, so that is what ran")
     if verdict == "survived":
-        lines.append(f"- Adversarial pass: survived. "
+        lines.append(f"- Risk view: survived. {_markdown_escape(adversary.get('reason', ''))}"
+                     if mode == "bull_bear" else
+                     f"- Adversarial pass: survived. "
                      f"{_markdown_escape(adversary.get('reason', ''))}")
     elif verdict == "not_run":
-        lines.append("- Adversarial pass: could not be run, so it did not clear anything")
+        lines.append("- Risk view: could not be run, so it did not clear anything"
+                     if mode == "bull_bear" else
+                     "- Adversarial pass: could not be run, so it did not clear anything")
     elif verdict == "defeated":
-        lines.append("- Adversarial pass: defeated (this should never be published)")
+        lines.append("- Risk view: defeated (this should never be published)"
+                     if mode == "bull_bear" else
+                     "- Adversarial pass: defeated (this should never be published)")
     return lines
 
 
@@ -3641,9 +3769,15 @@ def full_analysis(context, budget):
         return None, "edge_too_small"
 
     evaluation = best["evaluation"]
-    adversary = run_adversary(
-        market, evidence, best["side"], evaluation["vwap"], p_yes,
-        market_price_yes, estimates["why_price_is_wrong"], budget)
+    if ADVERSARY_MODE == "bull_bear":
+        adversary = run_bull_bear(
+            market, evidence, best["side"], evaluation["vwap"], p_yes,
+            market_price_yes, estimates["why_price_is_wrong"], budget)
+    else:
+        adversary = run_adversary(
+            market, evidence, best["side"], evaluation["vwap"], p_yes,
+            market_price_yes, estimates["why_price_is_wrong"], budget)
+        adversary.setdefault("mode", "single")
     if adversary["defeats"]:
         return None, "defeated_by_adversary"
 
@@ -7422,6 +7556,71 @@ def cmd_selftest():
                                       why="", price_yes=0.30)
     check("a different number with no reason is dropped",
           suggestion is None and reason == "no_edge_reason", str(reason))
+
+    # Bull, bear and risk view in one call: the TradingAgents habit, inside the
+    # same per-market ceiling as the single objection it replaces.
+    _bb_evidence = [{"title": "t", "publisher": "p", "published_at": "2026-12-20T00:00:00Z",
+                     "published_ts": 1.0, "link": "https://e.com/a", "url": "https://e.com/a",
+                     "domain": "e.com", "text": "A fact.", "chars": 7, "parsed": True,
+                     "reason": "ok"}]
+    _bb_market = {"condition_id": "0xabc", "question": "Q?", "description": "d" * 80,
+                  "end_date": "2027-01-01T00:00:00Z", "days_to_resolution": 5.0,
+                  "resolution_source": "https://example.com/rules"}
+
+    def _bb_run(answer, budget=None):
+        real = globals()["ask_model"]
+
+        def _stub_ask(prompt, system=None, budget=None):
+            if budget is not None:
+                budget.spend()
+            return answer
+        globals()["ask_model"] = _stub_ask
+        try:
+            budget = budget or ModelBudget()
+            budget.start_candidate()
+            return run_bull_bear(_bb_market, _bb_evidence, "yes", 0.44, 0.62, 0.42,
+                                 "the market is asleep", budget), budget
+        finally:
+            globals()["ask_model"] = real
+
+    _bb_good = json.dumps({"bull": {"case": "The framework was signed.", "sources": [1]},
+                           "bear": {"case": "Talks have collapsed before.", "sources": [1]},
+                           "risk": {"verdict": "survived", "reason": "the bear case is older",
+                                    "confidence": "medium"}})
+    _bb, _bb_budget = _bb_run(_bb_good)
+    check("a bull/bear answer survives on its risk view",
+          _bb["verdict"] == "survived" and _bb["mode"] == "bull_bear", str(_bb)[:120])
+    check("both cases are kept with the sources they cite",
+          _bb["bull"]["sources"] == [1] and "signed" in _bb["bull"]["case"])
+    check("bull, bear and risk cost one call, not three", _bb_budget.used == 1,
+          str(_bb_budget.used))
+    _bb_defeated = json.dumps({"bull": {"case": "a", "sources": [1]},
+                               "bear": {"case": "b", "sources": [1]},
+                               "risk": {"verdict": "defeated", "reason": "the rules say otherwise"}})
+    check("a defeated thesis is defeated", _bb_run(_bb_defeated)[0]["defeats"] is True)
+    _bb_uncited = json.dumps({"bull": {"case": "a", "sources": [1]},
+                              "bear": {"case": "b", "sources": []},
+                              "risk": {"verdict": "survived", "reason": "r"}})
+    _bb_bad = _bb_run(_bb_uncited)[0]
+    check("a case that cites no source is not a cleared objection",
+          _bb_bad["verdict"] == "not_run" and "cited no source" in _bb_bad["reason"],
+          str(_bb_bad)[:160])
+    _bb_legacy = _bb_run(json.dumps({"defeats_thesis": False, "reason": "no objection"}))[0]
+    check("a model that answers the old shape is used, not thrown away",
+          _bb_legacy["verdict"] == "survived" and _bb_legacy["fell_back"] is True)
+    check("the old shape is reported as the single-objection pass",
+          _bb_legacy["mode"] == "single")
+    check("an answer that is neither shape is recorded as not run",
+          _bb_run("not json at all")[0]["verdict"] == "not_run")
+    check("a bull/bear answer with no bear case is not usable",
+          parse_bull_bear(json.dumps({"bull": {"case": "a", "sources": [1]},
+                                      "risk": {"verdict": "survived"}})) is None)
+    _bb_block = "\n".join(_gates_block({"adversary": _bb, "estimates": {}}))
+    check("the report shows both cases and the sources they cite",
+          "For the thesis" in _bb_block and "Against it" in _bb_block
+          and "sources: 1" in _bb_block, _bb_block[:200])
+    check("the report says the pass cost one call",
+          "one call" in _bb_block, _bb_block[:200])
 
     suggestion, _r, _c, _b = _run([0.55, 0.53], {"nonsense": True})
     check("an unreadable adversary is recorded as not run",
