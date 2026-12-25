@@ -63,6 +63,9 @@ jobs:
         run: python polymarket_suggest_bot.py scan
 
       - name: Commit state and latest report
+        # Runs even when an earlier step failed, so a crash still commits the
+        # note the bot writes at the top of reports/latest.md.
+        if: always()
         run: |
           if [ -s state.json ] || [ -s reports/latest.md ]; then
             git config user.name "suggestion-bot"
