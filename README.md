@@ -102,8 +102,11 @@ record. The company part only tells you what happened.
 - The watchlist is `EQUITY_WATCHLIST` in the settings block: ticker, company and
   sector. Edit it for the companies you care about.
 - Price commentary is filtered out on purpose. "JPMorgan gains in Christmas Eve
-  session" and "sets $400 price target" are not company news, so they are
-  dropped along with the sites that publish little else.
+  session", "sets $400 price target" and "Apple vs Amazon: which is the better
+  buy" are not company news, so they are dropped along with the sites that
+  publish little else. The site list is checked against the publisher's own
+  name, not only its web address: a Google News link points at Google until it
+  is unwrapped, so a domain check alone let kalkine.ca and TipRanks through.
 - A story that never names the company or its ticker is dropped too. Google News
   returns pages that only share a word with the query - a search for Amazon once
   came back with a cricket scorecard - and a story that does not mention the

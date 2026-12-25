@@ -1112,6 +1112,36 @@ one failure mode the bot could not report on itself.
 
 ---
 
+## Round 38 - The company watch still printed price chatter, and one paper on teeth
+
+**Problem.** The filter that keeps "JPMorgan gains in Christmas Eve session" out
+of the company section had two holes, both visible in the 25 December report.
+The site blocklist was checked against the story's link, and a Google News link
+points at news.google.com until it is unwrapped, so the list did nothing for the
+stories it was written for: kalkine.ca and TipRanks reached the report as
+company news. And the company-name check used a word boundary, which treats a
+hyphen as one, so "Published Meta-Analyses" counted as a story about Meta and a
+paper on dental disorders was filed under META.
+
+**What changed.** The blocklist is now checked against the publisher's name as
+well as the link, so it fires whether or not the link was unwrapped. The name
+match no longer accepts a token that is part of a hyphenated compound. And the
+noise list gained the classes that actually leaked: "better buy", "best idea",
+"stock picks", "shares bought by" (a 13F filing is not news), "can cut the
+risk". mlq.ai joined the blocked sites; it had only been blocked on the market
+side.
+
+**Measured on the live feed, same run, same ten companies.** Kept stories went
+from 21 to 11 and dropped from 9 to 19. All ten newly dropped stories were
+price commentary or filings: the "Which Is the Better Buy?" comparison, the
+kalkine.ca session round-up, the TipRanks "Best Idea" note, the pension fund's
+shares-bought filing, the Meta-Analyses paper. Real reporting survived: Tesla's
+German approval, Exxon's move to Texas, Alphabet's revenue facts.
+
+**Cost.** No extra HTTP call: the publisher name was already in the feed. Ten new
+offline checks (349 total), including one that a real acquisition story is not
+caught by the new phrases.
+
 ## Round 37 - The company watch showed stories that were not about the company
 
 **Problem.** The live report at 09:02 UTC listed a Cricbuzz cricket scorecard

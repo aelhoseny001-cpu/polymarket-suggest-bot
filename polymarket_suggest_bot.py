@@ -227,9 +227,16 @@ EQUITY_NOISE_PHRASES = (
     "top gainers", "top losers", "market movers", "stocks to watch",
     "price prediction", "narrative", "is it time to buy", "time to buy",
     "outperform rating", "initiates coverage", "sets $", "sees another",
+    # The classes below are what still reached the report on 25 December, when
+    # the kept list carried "Which Is the Better Buy?", "Names Alphabet a Best
+    # Idea" and a 13F filing about shares bought by a pension fund.
+    "better buy", "best idea", "stock picks", "picks for", "to buy ahead",
+    "buy or sell", "buy, sell or hold", "shares bought by", "shares sold by",
+    "stake sale", "how much would", "can cut the risk",
 )
 EQUITY_DOMAIN_BLOCKLIST = (
     "kalkine.ca", "simplywall.st", "tikr.com", "stocktwits.com", "nai500.com",
+    "mlq.ai",
     "biggo.com", "marketbeat.com", "investorplace.com", "insidermonkey.com",
     "imdb.com", "barchart.com", "zacks.com", "tipranks.com", "benzinga.com",
     "fool.com", "seekingalpha.com",
@@ -4529,6 +4536,31 @@ Return exactly this JSON, no markdown, no extra keys:
 {"notes": {"TICKER": "one line", ...}}"""
 
 
+def _alnum(text):
+    """Lower-case letters and digits only, so 'TipRanks' and 'tipranks.com' match."""
+    return re.sub(r"[^a-z0-9]", "", str(text or "").lower())
+
+
+def publisher_is_blocked(publisher):
+    """True when the publisher's own name is a site on the blocklist.
+
+    The link on a Google News item points at news.google.com, not at the
+    publisher, so the domain check alone never fired for the sites the list was
+    written for. The source name is in the feed whether or not the link is
+    unwrapped, so the name is checked too.
+    """
+    name = _alnum(publisher)
+    if not name:
+        return False
+    for blocked in EQUITY_DOMAIN_BLOCKLIST:
+        if name == _alnum(blocked):
+            return True
+        label = _alnum(blocked.split(".")[0])
+        if len(label) >= 4 and label in name:
+            return True
+    return False
+
+
 def equity_story_is_noise(story):
     """True for price commentary dressed as news."""
     title = (story.get("title") or "").lower()
@@ -4536,7 +4568,9 @@ def equity_story_is_noise(story):
     if any(phrase in title for phrase in EQUITY_NOISE_PHRASES):
         return True
     domain = urlparse(link).netloc.lower()
-    return any(blocked in domain for blocked in EQUITY_DOMAIN_BLOCKLIST)
+    if any(blocked in domain for blocked in EQUITY_DOMAIN_BLOCKLIST):
+        return True
+    return publisher_is_blocked(story.get("publisher"))
 
 
 def filter_equity_stories(stories):
@@ -4577,10 +4611,16 @@ def equity_story_names_company(story, ticker, company):
     title = str(story.get("title") or "")
     if not title.strip():
         return False
-    if re.search(r"\b" + re.escape(str(ticker or "")) + r"\b", title, re.IGNORECASE):
+    def _names(word):
+        # A hyphen is a word boundary to \b, so "Meta-Analyses" counted as a
+        # story about Meta and a paper on dental disorders reached the report.
+        pattern = r"(?<![\w-])" + re.escape(str(word or "")) + r"(?![\w-])"
+        return bool(re.search(pattern, title, re.IGNORECASE))
+
+    if _names(ticker):
         return True
     for token in _company_name_tokens(company):
-        if re.search(r"\b" + re.escape(token) + r"\b", title, re.IGNORECASE):
+        if _names(token):
             return True
     return False
 
@@ -6191,6 +6231,35 @@ def cmd_selftest():
     ])
     check("the company filter keeps reporting and drops chatter",
           len(kept) == 2 and len(noise) == 1, f"kept {len(kept)} noise {len(noise)}")
+
+    # What the live feed still got past the filter on 25 December. Every title
+    # below reached the report that morning.
+    check("a blocked site is caught by its publisher name",
+          equity_story_is_noise({"title": "Visa and JPMorgan Gain as Payments Names Nudge Higher",
+                                 "publisher": "kalkine.ca"}) is True)
+    check("a blocked site named without its domain is caught too",
+          equity_story_is_noise({"title": "Baird Names Alphabet a Best Idea for 2027",
+                                 "publisher": "TipRanks"}) is True)
+    check("a publisher that is not on the list is not blocked",
+          equity_story_is_noise({"title": "Tesla plans thousands of new jobs in Germany",
+                                 "publisher": "Reuters"}) is False)
+    check("a comparison headline is price commentary",
+          equity_story_is_noise({"title": "Apple (AAPL) vs. Amazon (AMZN): Which Is the Better Buy?"}) is True)
+    check("a filing about shares bought by a fund is not company news",
+          equity_story_is_noise({"title": "2,901 Amazon.com Shares Bought by Kentucky Retirement Systems"}) is True)
+    check("a real acquisition story survives the new phrases",
+          equity_story_is_noise({"title": "Tesla Wins German Approval to Buy EMAG Assets"}) is False)
+    check("a real corporate move survives the new phrases",
+          equity_story_is_noise({"title": "Exxon Looks to Ditch New Jersey Incorporation for Texas"}) is False)
+    check("a hyphenated compound is not the company",
+          equity_story_names_company(
+              {"title": "Pulmonary Diseases: An Overview of Published Meta-Analyses"},
+              "META", "Meta") is False)
+    check("the company still matches when it stands alone",
+          equity_story_names_company(
+              {"title": "Meta Platforms reports quarterly results"}, "META", "Meta"))
+    check("a hyphen next to the ticker does not count either",
+          equity_story_names_company({"title": "JPM-adjacent funds"}, "JPM", "JPMorgan Chase") is False)
 
     check("the company query asks for news, not a quote",
           "Nvidia" in equity_query("NVDA", "Nvidia") and "NVDA" in equity_query("NVDA", "Nvidia"))
