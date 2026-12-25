@@ -1,12 +1,12 @@
 # Polymarket suggestions
 
-Updated: 2026-12-25 10:00 UTC
+Updated: 2026-12-25 10:59 UTC
 
 Paper only. No order was placed.
 
 **Nothing worth taking this run.** That is the normal case, and the counts below say where everything stopped.
-- Arithmetic mispricings: none, after checking 5 two-sided books and 96 multi-outcome sets.
-- Markets: 2,094 open markets listed, 116 passed the hard filters, 5 reached the full analysis.
+- Arithmetic mispricings: none, after checking 5 two-sided books and 88 multi-outcome sets.
+- Markets: 2,092 open markets listed, 113 passed the hard filters, 5 reached the full analysis.
 - Companies: 10 watched, 23 stories, unchanged since the last check.
 - Closest call: Will the Fed increase interest rates by 25 bps after the January 2027 meeting? (stopped because the model had no usable view).
 
@@ -14,14 +14,14 @@ Paper only. No order was placed.
 
 These need no view about the future. If a set of outcomes that must pay exactly $1 can be bought for less than $1 after fees, the profit is arithmetic. It is still paper only: nothing is bought here.
 
-None found this run. Checked 5 two-sided books and 96 multi-outcome sets, and priced 0 of them at the real asks.
+None found this run. Checked 5 two-sided books and 88 multi-outcome sets, and priced 0 of them at the real asks.
 
 ## This run
-- Started: 2026-12-25 10:00 UTC
-- Previous completed run: 2026-12-25 09:01 UTC (58 minutes before this one)
-- Open markets listed: 2094
-- Markets passing the hard filters: 116
-- Market feed health: ok (2094 of 2094 markets well formed)
+- Started: 2026-12-25 10:58 UTC
+- Previous completed run: 2026-12-25 10:00 UTC (58 minutes before this one)
+- Open markets listed: 2092
+- Markets passing the hard filters: 113
+- Market feed health: ok (2092 of 2092 markets well formed)
 - Duplicate markets of the same event: 64
 - Markets screened without a model call: 12
 - Markets that reached the full analysis: 5
@@ -30,18 +30,19 @@ None found this run. Checked 5 two-sided books and 96 multi-outcome sets, and pr
 - Suggestions: 0
 - Model provider: primary (gpt-6.3-astra) refused every call
 
-Markets passing the filters, by category: Other 27, Geopolitics 8, Crypto 5, Politics & Elections 4, Economy & Fed 3, Companies & Earnings 2, Culture 1, Science & Weather 1
+Markets passing the filters, by category: Other 25, Geopolitics 8, Crypto 5, Politics & Elections 4, Economy & Fed 3, Companies & Earnings 1, Culture 1, Science & Weather 1
 
 Where the others went:
-- Rules could not settle the question: 2
+- Rules could not settle the question: 1
 - No usable news: 0
 - News search failed: 0
-- News already priced in: 5
+- News already priced in: 6
 - No article could be read: 0
 - Model had no view: 0
 - Model answer unusable: 1
 - Model confidence too low: 0
 - Model provider unavailable: 1
+- No model key configured: 0
 - Two estimates disagreed: 0
 - Rules could not be read with confidence: 0
 - No reason the market was wrong: 0
@@ -129,22 +130,22 @@ Nothing has been dropped after a model probability yet, so there is nothing to j
 
 ## Which gates do the work
 
-Removals over the last 7 runs:
+Removals over the last 8 runs:
 
-- Duplicate market of an event already in the list: 442
-- News the market has already priced: 39
-- Question date contradicts the resolution date: 10
-- Model answer unusable: 8
-- The model provider was unavailable: 6
+- Duplicate market of an event already in the list: 506
+- News the market has already priced: 45
+- Question date contradicts the resolution date: 11
+- Model answer unusable: 9
+- The model provider was unavailable: 7
 
-Gates that have not fired yet: Order book could not be read; Adversary defeated the thesis; Edge too small after fees; Two estimates disagreed; Model confidence too low; The news search failed (rate limit or network); and 10 more.
+Gates that have not fired yet: Order book could not be read; Adversary defeated the thesis; Edge too small after fees; Two estimates disagreed; Model confidence too low; No model key was configured; and 11 more.
 
 A gate that never fires is not necessarily a dead gate. It may be the reason a bad suggestion was never sent, and a gate that stays quiet costs nothing. The number worth watching is not how often a gate fires but whether the suggestions that survive it are right.
 
 ## Calibration so far
 
 POLYMARKET SUGGESTION BOT -- RECORD
-Generated: 2026-12-25 10:00 UTC
+Generated: 2026-12-25 10:59 UTC
 
 Suggestions made: 0
 Resolved: 0
