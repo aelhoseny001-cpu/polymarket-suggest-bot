@@ -867,6 +867,39 @@ already bitten twice - once with the news fetch, once with the arbitrage prices.
 
 ---
 
+## Round 30 - Check the README against the code it describes
+
+**Problem.** The README is the part Ahmed actually reads, and it has been edited
+piecemeal across thirty rounds. The settings table was already checked against
+the code, but everything else in it - the prose, the numbers, the described
+behaviour - was checked by nothing, so a threshold could move and leave the
+README describing a bot that no longer exists.
+
+**What was found and fixed.**
+
+- Ten settings that a reader would want were missing from the table: the
+  arbitrage stake and fill rules, the incomplete-set threshold, the shadow cap,
+  the reliability minimum, the two rate-limit give-up rules, the market page cap
+  and the company-watch switch. They are documented now, and the table check
+  keeps them honest.
+- Nothing in the prose was actually false, which is worth saying: the described
+  gates, the weekly read, the feed health line, the record and its unresolved
+  entries, the rules fingerprint and the spend ledger all still happen as
+  written. The arbitrage row was the exception - it still called the gap a
+  "guaranteed profit", which round 28 established it is not.
+
+**What now keeps it honest.**
+
+- A new self-test reads the README and checks twelve numbers quoted in prose
+  against the constants they came from: the two-markets and four-calls ceilings,
+  the 6-point edge, the 10-point estimate tolerance, the 3-point disagreement
+  floor, the 4-point spread and move thresholds, the 14-day unresolved window,
+  the half-dollar incomplete-set rule, the $100 reference stake, and the
+  three-refusal give-up rule. A threshold that moves now fails the test instead
+  of quietly leaving the README wrong.
+
+---
+
 ## Next
 
 - **Calibrate the model's own probabilities.** Once enough suggestions have

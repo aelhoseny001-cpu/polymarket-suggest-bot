@@ -5273,6 +5273,30 @@ def cmd_selftest():
                 mismatched.append(f"{name}: README says {documented}, code says {actual}")
         check("every documented setting matches the code", not mismatched, "; ".join(mismatched[:4]))
 
+    # The README quotes numbers in prose. Pin each one to the constant it came
+    # from, so a later change to a threshold cannot leave the README lying.
+    if os.path.exists(readme_path):
+        prose_claims = [
+            ("at most two markets per run", MAX_FULL_ANALYSIS_PER_RUN == 2),
+            ("no market may spend more than four model calls",
+             MAX_MODEL_CALLS_PER_CANDIDATE == 4),
+            ("Below a 6-point gap", round(MIN_EDGE * 100) == 6),
+            ("Under a 6-point gap after fees", round(MIN_EDGE * 100) == 6),
+            ("(10 points)", round(ESTIMATE_TOLERANCE * 100) == 10),
+            ("three points from the market's own price",
+             round(PRICE_DISAGREEMENT_FLOOR * 100) == 3),
+            ("a spread under 4 points", round(MAX_SPREAD * 100) == 4),
+            ("4 points or more", round(SIGNIFICANT_MOVE * 100) == 4),
+            ("once it is 14 days past", UNRESOLVED_GRACE_DAYS == 14),
+            ("less than half of $1", abs(ARB_MIN_SET_SUM - 0.5) < 1e-9),
+            ("$100 per leg", ARB_REFERENCE_STAKE_USD == 100.0),
+            ("three rate-limited searches in a row", NEWS_BLOCK_AFTER == 3),
+        ]
+        stale = [phrase for phrase, holds in prose_claims
+                 if phrase in readme and not holds]
+        check("every number the README quotes in prose still matches the code",
+              not stale, "; ".join(stale[:3]))
+
     # The five-line summary at the top.
     quiet = render_morning_summary({
         "suggestions": 0, "arbitrage_found": 0, "arbitrage_checked": 3, "arbitrage_sets": 80,
