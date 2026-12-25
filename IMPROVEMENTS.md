@@ -1059,6 +1059,34 @@ one failure mode the bot could not report on itself.
 
 ---
 
+## Round 37 - The company watch showed stories that were not about the company
+
+**Problem.** The live report at 09:02 UTC listed a Cricbuzz cricket scorecard
+under AMZN. Google News answers a search for "Amazon" with pages that merely
+share a word with it, and the only filter in place was a list of price-chatter
+phrases and blocked sites. A story that never names the company tells Ahmed
+nothing about it, and printing it under the ticker makes the whole watch look
+careless.
+
+**What changed.**
+
+- Every company story must now name the company or its ticker in the headline:
+  the ticker as a whole word, or a distinctive word of the company name with
+  legal suffixes ignored, so "JPMorgan Chase" matches "JPMorgan" and "Holdings
+  group" does not match "Exxon Mobil". Stories that fail are dropped and counted
+  in the run log, so the drop is visible without cluttering the report.
+- The five-line summary's closest-call line read "stopped at the model had no
+  usable view", which is not a sentence. It now reads "(stopped because the
+  model had no usable view)", and the section below says "stopped here: model
+  answer unusable" instead of capitalising a label in mid-sentence.
+- Tests: a scorecard headline is dropped, a headline naming the company or the
+  ticker is kept, a ticker inside a longer word does not count, legal suffixes
+  are not treated as a name, an empty title is dropped, and the existing company
+  fixtures now use headlines that name the company, which is what real ones do.
+  339 offline checks.
+
+---
+
 ## Next
 
 - **Calibrate the model's own probabilities.** Once enough suggestions have

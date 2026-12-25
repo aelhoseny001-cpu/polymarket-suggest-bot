@@ -65,6 +65,11 @@ record. The company part only tells you what happened.
 - Price commentary is filtered out on purpose. "JPMorgan gains in Christmas Eve
   session" and "sets $400 price target" are not company news, so they are
   dropped along with the sites that publish little else.
+- A story that never names the company or its ticker is dropped too. Google News
+  returns pages that only share a word with the query - a search for Amazon once
+  came back with a cricket scorecard - and a story that does not mention the
+  company cannot say anything about it. What was dropped is counted in the run
+  log, not in the report.
 - The digest refreshes every `EQUITY_MIN_INTERVAL_HOURS` (3 by default), not on
   every run, so a thirty-minute schedule does not hammer Google or the model.
   Between refreshes the report says the section is unchanged and shows the time

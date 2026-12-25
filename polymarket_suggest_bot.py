@@ -1285,7 +1285,7 @@ def render_morning_summary(stats):
     if closest.get("question") and not suggestions:
         label = STAGE_LABELS.get(closest.get("stage"), "the start")
         lines.append(f"- Closest call: {_markdown_escape(closest['question'])} "
-                     f"stopped at {_markdown_escape(label)}.")
+                     f"(stopped because {_markdown_escape(label)}).")
     return "\n".join(lines)
 
 
@@ -2494,6 +2494,17 @@ def _safe_markdown_url(value):
     return quote(raw, safe=":/?&=#%@+~")
 
 
+def _lower_first(text):
+    """A label dropped into the middle of a sentence, without shouting."""
+    text = str(text or "")
+    if not text:
+        return text
+    first = text.split(" ", 1)[0]
+    if first.isupper():
+        return text  # an acronym: leave it alone
+    return text[0].lower() + text[1:]
+
+
 def write_latest_report(content):
     """Atomically replace the public latest-run report."""
     target = os.path.abspath(REPORT_PATH)
@@ -2858,9 +2869,9 @@ def build_latest_report(run_started, counts, quota_hit, suggestions, state,
         lines += ["", "## Closest call this run",
                   "",
                   f"{_markdown_escape(closest.get('question', ''))} "
-                  f"({_markdown_escape(closest.get('category') or 'Other')}) got as far as "
-                  f"{_markdown_escape(closest_label)}, "
-                  "and stopped there. That is the furthest any market got this run."]
+                  f"({_markdown_escape(closest.get('category') or 'Other')}) "
+                  f"stopped here: {_markdown_escape(_lower_first(closest_label))}. "
+                  "That is the furthest any market got this run."]
     if suggestions:
         lines += ["", "## Suggestions", ""]
         grouped = {}
@@ -4540,6 +4551,52 @@ def filter_equity_stories(stories):
     return kept, dropped
 
 
+EQUITY_NAME_STOPWORDS = ("the", "inc", "corp", "corporation", "company",
+                        "group", "holdings", "plc", "ltd")
+
+
+def _company_name_tokens(company):
+    """The words in a company name worth matching, ignoring legal suffixes."""
+    tokens = []
+    for word in re.split(r"[\s\-.]+", str(company or "")):
+        word = word.strip()
+        if len(word) < 4 or word.lower() in EQUITY_NAME_STOPWORDS:
+            continue
+        tokens.append(word)
+    return tokens
+
+
+def equity_story_names_company(story, ticker, company):
+    """True when the headline actually names the company or its ticker.
+
+    Google News returns pages that merely share a word with the query: a search
+    for Amazon once came back with a cricket scorecard. A story that never names
+    the company cannot say anything about it, and showing it as company news
+    wastes the reader's attention.
+    """
+    title = str(story.get("title") or "")
+    if not title.strip():
+        return False
+    if re.search(r"\b" + re.escape(str(ticker or "")) + r"\b", title, re.IGNORECASE):
+        return True
+    for token in _company_name_tokens(company):
+        if re.search(r"\b" + re.escape(token) + r"\b", title, re.IGNORECASE):
+            return True
+    return False
+
+
+def filter_equity_relevance(stories, ticker, company):
+    """Split stories into ones that name the company and ones that do not."""
+    kept, dropped = [], []
+    for story in stories:
+        if equity_story_names_company(story, ticker, company):
+            kept.append(story)
+        else:
+            dropped.append({"title": story.get("title", ""),
+                            "publisher": story.get("publisher", "")})
+    return kept, dropped
+
+
 def equity_query(ticker, company):
     """The search that finds news about a company rather than about its price."""
     return (f'"{company}" (shares OR earnings OR results OR guidance OR '
@@ -4711,6 +4768,10 @@ def run_equities(state, budget, fetch_stories=None, ask=None):
         stories, noise = filter_equity_stories(stories)
         if noise:
             log(f"  {ticker}: {len(noise)} price-commentary story/stories dropped")
+        stories, off_topic = filter_equity_relevance(stories, ticker, company)
+        if off_topic:
+            log(f"  {ticker}: {len(off_topic)} story/stories dropped for not "
+                "naming the company")
         for story in stories:
             story = dict(story)
             story.update({"ticker": ticker, "company": company, "sector": sector})
@@ -5571,8 +5632,14 @@ def cmd_selftest():
     check("the report warns that the sample is small", "small sample until it is not" in scored_shadow)
 
     # The company watch: claims it can support, and only its own call count.
+    def _company_from_query(query_text):
+        # equity_query puts the company name in the first quoted phrase.
+        match = re.search(r'"([^"]+)"', query_text or "")
+        return match.group(1) if match else "Acme"
+
     def _equity_stories(query, lookback, limit):
-        return [{"title": "Acme wins a contract", "link": "https://e.com/a",
+        company = _company_from_query(query)
+        return [{"title": f"{company} wins a contract", "link": "https://e.com/a",
                  "publisher": "Wire", "published_at": "2026-12-20T00:00:00Z",
                  "published_ts": 1.0}]
 
@@ -5595,10 +5662,11 @@ def cmd_selftest():
     fresh_state["equities"]["seen"] = [_story_hash({"link": "https://e.com/a"})]
 
     def _equity_stories_two(query, lookback, limit):
-        return [{"title": "Acme wins a contract", "link": "https://e.com/a",
+        company = _company_from_query(query)
+        return [{"title": f"{company} wins a contract", "link": "https://e.com/a",
                  "publisher": "Wire", "published_at": "2026-12-20T00:00:00Z",
                  "published_ts": 1.0},
-                {"title": "Acme raises guidance", "link": "https://e.com/b",
+                {"title": f"{company} raises guidance", "link": "https://e.com/b",
                  "publisher": "Wire", "published_at": "2026-12-21T00:00:00Z",
                  "published_ts": 2.0}]
 
@@ -5609,7 +5677,8 @@ def cmd_selftest():
     finally:
         globals()["API_KEY"] = real_key
     check("a later company check marks only the genuinely new story",
-          stats2["new"] == 1, str(stats2))
+          stats2["new"] == len(EQUITY_WATCHLIST)
+          and stats2["stories"] == 2 * len(EQUITY_WATCHLIST), str(stats2))
     check("a later company check no longer claims to be the first",
           "first check" not in section2)
 
@@ -5778,6 +5847,39 @@ def cmd_selftest():
               {"runs": [{"at": "2026-12-25T08:47:00+00:00"},
                         {"at": "2026-12-25T09:00:00+00:00"}]}, _run_at)[0])
 
+    # Google News answers with pages that only share a word with the query. A
+    # story that never names the company is not company news, and showing it
+    # makes the watch look careless.
+    def _kept(title, ticker="AMZN", company="Amazon"):
+        return equity_story_names_company({"title": title}, ticker, company)
+
+    check("a story that never names the company is dropped",
+          not _kept("Antigua and Barbuda Falcons Cricket Team matches, scorecards"))
+    check("a story naming the company is kept",
+          _kept("Amazon opens a new fulfilment centre in Ohio"))
+    check("a story naming only the ticker is kept",
+          _kept("AMZN beats estimates for the quarter"))
+    check("a ticker inside a longer word does not count",
+          not _kept("JAMZNFest tickets go on sale", ticker="AMZN"))
+    check("a multi-word company matches on its distinctive word",
+          equity_story_names_company(
+              {"title": "JPMorgan Increases its Stake in Strategy"},
+              "JPM", "JPMorgan Chase"))
+    check("legal suffixes are not treated as a company name",
+          not equity_story_names_company(
+              {"title": "Holdings group reports results"}, "XOM", "Exxon Mobil"))
+    check("a story with no title is dropped", not _kept(""))
+    _kept_stories, _dropped_stories = filter_equity_relevance(
+        [{"title": "Tesla wins German approval"}, {"title": "Cricket scorecard"}],
+        "TSLA", "Tesla")
+    check("the relevance filter keeps one and drops one",
+          len(_kept_stories) == 1 and len(_dropped_stories) == 1,
+          f"{len(_kept_stories)} kept, {len(_dropped_stories)} dropped")
+    check("a label dropped mid-sentence loses its capital",
+          _lower_first("Model answer unusable") == "model answer unusable")
+    check("an acronym label keeps its capital",
+          _lower_first("AAPL fell") == "AAPL fell")
+
     # The five-line summary at the top.
     quiet = render_morning_summary({
         "suggestions": 0, "arbitrage_found": 0, "arbitrage_checked": 3, "arbitrage_sets": 80,
@@ -5791,7 +5893,8 @@ def cmd_selftest():
           "3 two-sided books and 80 multi-outcome sets" in quiet)
     check("the summary shows market coverage", "2,094 open markets listed" in quiet)
     check("the summary shows the company watch", "6 new since the last check" in quiet)
-    check("the summary names the closest call", "stopped at no article could be read" in quiet)
+    check("the summary names the closest call",
+          "(stopped because no article could be read)" in quiet, quiet)
     check("the summary is short", len(quiet.splitlines()) <= 6, str(len(quiet.splitlines())))
 
     busy = render_morning_summary({
@@ -6134,7 +6237,10 @@ def cmd_selftest():
 
     def fake_fetch(query, lookback, limit):
         calls["fetch"] += 1
-        return [{"title": "t", "publisher": "p", "link": "https://e.com/x",
+        match = re.search(r'"([^"]+)"', query or "")
+        company = match.group(1) if match else "Acme"
+        return [{"title": f"{company} reports results", "publisher": "p",
+                 "link": "https://e.com/x",
                  "published_at": "2026-12-25T00:00:00Z", "published_ts": 1.0}]
 
     def fake_ask(prompt, system=None, budget=None):
