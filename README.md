@@ -105,6 +105,25 @@ Sources: <https://help.polymarket.com/en/articles/13364163-geographic-restrictio
 
 The bot does not need Telegram to run. If you want Telegram messages as an extra, create a bot with **@BotFather**, start a chat with it, then add both `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` as repository secrets. If either is missing, the workflow still writes `reports/latest.md` and does not try to send Telegram messages.
 
+### Optional: a second provider, so one outage is not a dead month
+
+The bot can use two providers. The second is only called when the first refuses
+with a server error or cannot be reached, and every report names which one
+answered, so a fallback is never silent. If the fallback has no key, nothing
+changes: the bot uses the primary only.
+
+Google AI Studio is the practical second provider because it needs no card:
+
+1. Open <https://aistudio.google.com/apikey> and create an API key.
+2. Add it to the repository as a secret named `FALLBACK_API_KEY`
+   (Settings, Secrets and variables, Actions, New repository secret).
+3. Leave `FALLBACK_BASE_URL`, `FALLBACK_MODEL` and `FALLBACK_PROTOCOL` as they
+   are, or change the model to whatever your key serves.
+
+Nothing here is configured by the bot itself, and the bot never asks you for a
+card. If no fallback key is set, the report says the primary provider is the
+only one, which is the truth.
+
 ### Required: JarvisAI API key
 
 Ahmed chose JarvisAI’s `gpt-6.3-astra` model. Its guide lists `https://jarvisai.to/v1` as the base URL and requires the Responses API with streaming. The project defaults to those settings; `API_KEY` is read from the environment.
@@ -278,6 +297,10 @@ this list cannot quietly go out of date.
 | `BASE_URL` | `https://jarvisai.to/v1` | OpenAI-compatible API base URL. |
 | `API_KEY` | unset | Provider key from the environment; never put it in a source file. |
 | `MODEL` | `gpt-6.3-astra` | Model ID published by JarvisAI; override for another provider. |
+| `FALLBACK_API_KEY` | unset | Optional second provider, used only when the first refuses. |
+| `FALLBACK_BASE_URL` | `https://generativelanguage.googleapis.com/v1beta/openai` | Google AI Studio's OpenAI-compatible endpoint. |
+| `FALLBACK_MODEL` | `gemini-2.5-flash` | Model the fallback asks for; change it to whatever your key serves. |
+| `FALLBACK_PROTOCOL` | `chat_completions` | Google's compatible endpoint speaks Chat Completions, not Responses. |
 | `PROTOCOL` | `responses` | `responses` (streaming) or `chat_completions`; JarvisAI documents Responses only. |
 | `REPORT_PATH` | `reports/latest.md` | Latest run report; replaced on each scan. |
 | `TELEGRAM_BOT_TOKEN` / `TELEGRAM_CHAT_ID` | unset | Optional. Telegram sends only if both are set. |
