@@ -365,6 +365,13 @@ that could ever say otherwise.
 - **Some pages cannot be read.** Paywalls, bot checks and JavaScript-only pages
   fail extraction. Those sources reach the model as a headline labelled
   "headline only", and the report says how many of each were used.
+- **Google can refuse the redirect handshake.** When it does, no article bodies
+  can be read, so no suggestion is made that run. The reader stops after three
+  refusals rather than making the block worse, and the report says the reader
+  was blocked. A run where nothing could be read is a fetching problem, not a
+  quiet news day, and the report distinguishes them.
+- **A market with unclear rules is skipped.** If the resolution rules are too
+  short, vague, or contradict the date in the question, no forecast is made.
 - **Google News is not everything.** It misses paywalled, regional and non-English
   reporting.
 - **The gates are filters, not proof.** Two estimates agreeing can both be wrong

@@ -117,6 +117,16 @@ MAX_ARTICLES_PER_PUBLISHER = 2  # one outlet's three versions are not three sour
 MARKET_DEDUPE_SIMILARITY = 0.65 # question overlap that means "same event"
 REQUIRE_ARTICLE_TEXT = True     # no article actually read, no model call
 
+# Resolution rules. A market that cannot be settled unambiguously cannot be
+# analysed: the model would be forecasting a question nobody can answer.
+RESOLUTION_RULE_MIN_CHARS = 60
+RESOLUTION_DATE_TOLERANCE_DAYS = 3
+VAGUE_RULE_PHRASES = (
+    "tbd", "to be determined", "to be announced", "at the discretion",
+    "at its sole discretion", "subject to change", "reasonable interpretation",
+    "as deemed", "may be resolved at", "at the sponsor", "in the opinion of the",
+)
+
 # Recency. A story the market has already traded on is not information: the
 # price already contains it, so a "misprising" found afterwards is imaginary.
 PRICE_HISTORY_INTERVAL = "1m"   # window for the price history read
@@ -482,7 +492,78 @@ def parse_market(raw):
         "market_yes_price": prices[0],
         "fee_rate": fee_rate,
         "fees_enabled": bool(raw.get("feesEnabled")),
+        "resolution_source": (raw.get("resolutionSource") or "").strip(),
     }
+
+
+# ---------------------------------------------------------------------------
+# 1b. Can this market be settled at all?
+# ---------------------------------------------------------------------------
+#
+# The model is asked for the probability that a question resolves YES. If the
+# question cannot be settled unambiguously, that number is meaningless however
+# careful the reasoning behind it. This check runs before any news is fetched,
+# so an unsettleable market costs nothing.
+
+_MONTHS = {
+    "january": 1, "february": 2, "march": 3, "april": 4, "may": 5, "june": 6,
+    "july": 7, "august": 8, "september": 9, "october": 10, "november": 11,
+    "december": 12,
+}
+
+
+def question_deadline(question):
+    """The month and day written in the question, if it names one."""
+    match = re.search(
+        r"\b(january|february|march|april|may|june|july|august|september|october|"
+        r"november|december)\s+(\d{1,2})(?:st|nd|rd|th)?\b",
+        (question or "").lower())
+    if not match:
+        return None
+    month = _MONTHS[match.group(1)]
+    day = int(match.group(2))
+    if not 1 <= day <= 31:
+        return None
+    return month, day
+
+
+def deadline_matches_end(question, end_date):
+    """Is the date in the question close to the market's resolution date?
+
+    Markets often resolve a few days after the deadline they name, so a small
+    gap is normal. A gap of weeks means the question and the rules disagree,
+    and a forecast of one of them is a forecast of the wrong thing.
+    """
+    deadline = question_deadline(question)
+    end = parse_iso(end_date) if end_date else None
+    if not deadline or not end:
+        return True
+    month, day = deadline
+    best = None
+    for year in (end.year - 1, end.year, end.year + 1):
+        try:
+            candidate = datetime(year, month, day, tzinfo=timezone.utc)
+        except ValueError:
+            continue
+        gap = abs((candidate - end).days)
+        best = gap if best is None else min(best, gap)
+    if best is None:
+        return True
+    return best <= RESOLUTION_DATE_TOLERANCE_DAYS
+
+
+def resolution_rules_ok(market):
+    """(True, "ok") if the market can be settled, else (False, reason)."""
+    rules = (market.get("description") or "").strip()
+    if len(rules) < RESOLUTION_RULE_MIN_CHARS:
+        return False, "rules_too_short"
+    low = rules.lower()
+    for phrase in VAGUE_RULE_PHRASES:
+        if phrase in low:
+            return False, "rules_vague"
+    if not deadline_matches_end(market.get("question"), market.get("end_date")):
+        return False, "deadline_mismatch"
+    return True, "ok"
 
 
 # ---------------------------------------------------------------------------
@@ -1108,6 +1189,13 @@ ARTICLE_USER_AGENT = (
 )
 GOOGLE_NEWS_BATCHEXECUTE = "https://news.google.com/_/DotsSplashUi/data/batchexecute"
 
+# If Google refuses the redirect handshake a few times in a row, it is blocking
+# this runner rather than misbehaving once. Trying the rest of the run only
+# wastes time and makes the block worse, so the reader gives up for the run and
+# the report says the article reader was blocked.
+_REDIRECT_FAILURES = [0]
+REDIRECT_BLOCK_AFTER = 3
+
 # Tags whose contents are never article prose.
 _HTML_SKIP_TAGS = {
     "script", "style", "noscript", "svg", "iframe", "form", "button", "select",
@@ -1235,6 +1323,7 @@ def resolve_publisher_url(link):
     if not article_id:
         return None
     try:
+        _throttle_news()
         page = requests.get(link, timeout=ARTICLE_TIMEOUT,
                             headers={"User-Agent": ARTICLE_USER_AGENT})
         page.raise_for_status()
@@ -1252,19 +1341,40 @@ def resolve_publisher_url(link):
          "X", "X", 1, [1, 1, 1], 1, 1, None, 0, 0, None, 0],
         article_id, int(stamp.group(1)), signature.group(1),
     ])
-    try:
-        resp = requests.post(
-            GOOGLE_NEWS_BATCHEXECUTE,
-            data={"f.req": json.dumps([[["Fbv4je", inner]]])},
-            timeout=ARTICLE_TIMEOUT,
-            headers={
-                "User-Agent": ARTICLE_USER_AGENT,
-                "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8",
-            },
-        )
-        resp.raise_for_status()
-    except requests.RequestException as exc:
-        log(f"  redirect lookup failed: {exc.__class__.__name__}")
+    if _REDIRECT_FAILURES[0] >= REDIRECT_BLOCK_AFTER:
+        return None
+    resp = None
+    for attempt in (1, 2):
+        _throttle_news()
+        try:
+            resp = requests.post(
+                GOOGLE_NEWS_BATCHEXECUTE,
+                data={"f.req": json.dumps([[["Fbv4je", inner]]])},
+                timeout=ARTICLE_TIMEOUT,
+                headers={
+                    "User-Agent": ARTICLE_USER_AGENT,
+                    "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8",
+                },
+            )
+            resp.raise_for_status()
+            break
+        except requests.HTTPError as exc:
+            status = getattr(exc.response, "status_code", None)
+            if status == 429 and attempt == 1:
+                log("  redirect lookup rate limited; waiting once")
+                time.sleep(NEWS_RETRY_SLEEP_SECONDS)
+                continue
+            if status == 429:
+                _REDIRECT_FAILURES[0] += 1
+                if _REDIRECT_FAILURES[0] == REDIRECT_BLOCK_AFTER:
+                    log("  Google is refusing the redirect handshake; "
+                        "the article reader is giving up for this run")
+            log(f"  redirect lookup failed: HTTP {status}")
+            return None
+        except requests.RequestException as exc:
+            log(f"  redirect lookup failed: {exc.__class__.__name__}")
+            return None
+    if resp is None:
         return None
     match = re.search(r'https?://(?!news\.google\.)[^\\"\s]+', resp.text)
     if not match:
@@ -2087,6 +2197,8 @@ def build_latest_report(run_started, counts, quota_hit, suggestions, state,
                      in list((counts.get('by_category') or {}).items())[:8]) or "none"),
         "",
         "Where the others went:",
+        f"- Rules could not settle the question: "
+        f"{counts.get('rules_too_short', 0) + counts.get('rules_vague', 0) + counts.get('deadline_mismatch', 0)}",
         f"- No usable news: {counts.get('no_news', 0)}",
         f"- News already priced in: {counts.get('already_priced', 0)}",
         f"- No article could be read: {counts.get('no_article_text', 0)}",
@@ -2189,6 +2301,12 @@ def format_suggestion(market, side, evaluation, model, sources, stake, side_prob
 CONFIDENCE_RANK = {"low": 0, "medium": 1, "high": 2}
 
 
+# Reasons a market can leave before any model call is paid for. A market that
+# dies here does not use one of the two analysis slots: the next in line takes
+# the place, and the model-call budget is still the hard ceiling.
+PRE_MODEL_DROPS = {"no_article_text"}
+
+
 class BudgetExhausted(Exception):
     """The per-run model call budget is used up."""
 
@@ -2258,6 +2376,10 @@ def cheap_screen(market):
     Returns (context, reason). A context means the market earned a place in
     the queue for the expensive stage; nothing here is a suggestion.
     """
+    settleable, rules_reason = resolution_rules_ok(market)
+    if not settleable:
+        return None, rules_reason
+
     query, news = fetch_news(market["question"])
     if not news:
         return None, "no_news"
@@ -2512,9 +2634,11 @@ def full_analysis(context, budget):
 def cmd_scan():
     state = load_state()
     run_started = now_utc()
+    _REDIRECT_FAILURES[0] = 0
     counts = {"markets_found": 0, "candidates": 0, "screened": 0, "shortlisted": 0,
               "no_news": 0, "already_priced": 0, "no_book": 0, "wide_spread": 0,
-              "duplicate_markets_dropped": 0,
+              "duplicate_markets_dropped": 0, "rules_too_short": 0,
+              "rules_vague": 0, "deadline_mismatch": 0,
               "book_error": 0, "no_article_text": 0, "no_view": 0,
               "estimates_disagree": 0, "no_edge_reason": 0, "low_confidence": 0,
               "bad_answer": 0, "no_fill": 0, "edge_too_small": 0,
@@ -2601,15 +2725,16 @@ def cmd_scan():
         log(f"arbitrage scan failed: {exc.__class__.__name__}")
 
     shortlist.sort(key=lambda item: item["score"], reverse=True)
-    selected = shortlist[:MAX_FULL_ANALYSIS_PER_RUN]
-    counts["shortlisted"] = len(selected)
-    log(f"{len(shortlist)} markets reached the full stage; analysing {len(selected)} "
-        f"(budget {MODEL_CALLS_PER_RUN} calls)")
+    counts["shortlisted"] = len(shortlist)
+    log(f"{len(shortlist)} markets reached the full stage "
+        f"(budget {MODEL_CALLS_PER_RUN} calls, at most "
+        f"{MAX_FULL_ANALYSIS_PER_RUN} markets reach the model)")
 
     # Stage two: the expensive path, on the few that earned it.
     sent = 0
-    for context in selected:
-        if sent >= MAX_SUGGESTIONS_PER_RUN or quota_hit:
+    analysed = 0
+    for context in shortlist:
+        if analysed >= MAX_FULL_ANALYSIS_PER_RUN or sent >= MAX_SUGGESTIONS_PER_RUN or quota_hit:
             break
         budget.start_candidate()
         log(f"analysing: {context['market']['question'][:80]}")
@@ -2627,6 +2752,9 @@ def cmd_scan():
             log(f"error on '{context['market']['question'][:50]}': {exc.__class__.__name__}")
             continue
         counts[reason] = counts.get(reason, 0) + 1
+        if reason not in PRE_MODEL_DROPS:
+            # This market reached the model, so it used one of the two slots.
+            analysed += 1
         if not suggestion:
             log(f"  -> {reason}")
             continue
@@ -2682,6 +2810,15 @@ def cmd_scan():
             f"Market page: https://polymarket.com/event/{slug}",
             "No prediction involved. Check the prices before believing it.",
         ]))
+
+    if _REDIRECT_FAILURES[0] >= REDIRECT_BLOCK_AFTER:
+        run_notes.append("Google refused the article-redirect handshake this run, so "
+                         "no article bodies could be read. The reader stopped trying "
+                         "rather than hammering it.")
+    if counts["shortlisted"] and counts.get("no_article_text", 0) >= counts["shortlisted"]:
+        run_notes.append("No article could be read for any candidate this run. "
+                         "That is more likely a fetching or rate-limit problem than "
+                         "a quiet news day, and it is worth checking the log.")
 
     today = now_utc().strftime("%Y-%m-%d")
     if not API_KEY:
@@ -3344,6 +3481,29 @@ def cmd_selftest():
         return []
     got, stats = collect_market_pages(_empty)
     check("an empty market list is handled", got == [] and stats["markets_listed"] == 0)
+
+    # A market that cannot be settled is not a forecast, it is a guess.
+    clear = {"question": "Will the ceasefire hold through December 31, 2026?",
+             "description": ("This market resolves YES if the ceasefire remains in effect "
+                             "through 23:59 UTC on December 31, 2026, according to the "
+                             "official statements of both parties."),
+             "end_date": "2026-12-31T00:00:00Z"}
+    check("a clear market passes the rules check", resolution_rules_ok(clear) == (True, "ok"))
+    check("empty rules are refused",
+          resolution_rules_ok({**clear, "description": ""})[1] == "rules_too_short")
+    check("vague rules are refused",
+          resolution_rules_ok({**clear, "description": "Resolution: TBD by the team after "
+                                                       "the event, at their discretion."})[1] == "rules_vague")
+    check("a question whose date contradicts the resolution date is refused",
+          resolution_rules_ok({**clear, "end_date": "2027-02-15T00:00:00Z"})[1] == "deadline_mismatch")
+    check("a few days of slack is allowed",
+          deadline_matches_end("Will it happen by December 31?", "2027-01-03T00:00:00Z") is True)
+    check("a question with no date is not failed",
+          deadline_matches_end("Will the bill pass?", "2027-02-15T00:00:00Z") is True)
+    check("the deadline is read from the question",
+          question_deadline("Will X happen by March 3rd?") == (3, 3))
+    check("a month without a day is not a deadline",
+          question_deadline("Will X happen in March?") is None)
 
     # Arithmetic mispricings: the only suggestions with no opinion in them.
     cheap_pair = binary_complement_gap(

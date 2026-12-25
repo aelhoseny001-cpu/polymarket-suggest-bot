@@ -235,6 +235,42 @@ forecast because they can be checked with a calculator.
 
 ---
 
+## Round 8 - Only forecast a question that can be settled
+
+**Problem.** The model was asked for the probability that a market resolves YES
+even when the market's own rules could not settle it: a description of two
+lines, a rule that says "TBD", or a question that names December 31 while the
+market resolves in mid-February. A careful forecast of an unclear question is
+still a guess, and it looks exactly like a real one in the report.
+
+**What changed.**
+
+- A rules check runs before any news is fetched, so an unsettleable market
+  costs nothing. It drops three shapes: rules shorter than
+  `RESOLUTION_RULE_MIN_CHARS`, rules containing a vague phrase ("TBD", "at the
+  discretion", "subject to change", "reasonable interpretation"), and a
+  question whose written deadline is more than three days from the market's
+  resolution date. Three days of slack is deliberate: markets often resolve a
+  few days after the deadline they name, and a small gap is normal.
+- The report counts those drops separately from "no news", so it is visible
+  whether the bot is finding nothing or being handed unclear questions.
+- **A market that dies before the first model call no longer wastes a slot.**
+  The next market in the ranked list takes its place. The spend ceiling is
+  unchanged, because the budget still caps total calls at eight.
+- **The article reader now gives up instead of hammering.** Google rate-limits
+  the redirect handshake (HTTP 429) when it is asked too often; during testing
+  it started refusing every lookup. The reader now spaces those requests like
+  the RSS ones, retries once, and after three refusals stops for the run. The
+  report then says the article reader was blocked, and says that a run where no
+  article could be read is more likely a fetching problem than a quiet news day.
+  That distinction matters: the two look identical in a bare report.
+- Tests: a clear market passes, empty rules and vague rules are refused, a
+  question whose date contradicts the resolution date is refused, a few days of
+  slack is allowed, a question with no date is not failed, and a month without a
+  day is not read as a deadline.
+
+---
+
 ## Next
 
 - **Calibrate the model's own probabilities.** Once enough suggestions have
