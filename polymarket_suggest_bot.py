@@ -69,6 +69,7 @@ MAX_PRICE = 0.95
 MAX_SPREAD = 0.04               # best ask - best bid, in probability points
 MAX_SLIPPAGE = 0.02             # vwap - best ask for the paper stake
 RESUGGEST_COOLDOWN_DAYS = 14    # don't re-send the same market for two weeks
+GATE_HISTORY_RUNS = 48          # runs the gate table looks back over
 
 # Edge. Net edge = model probability - effective entry cost (price + fee).
 MIN_EDGE = 0.06                 # 6 points after fees, before we bother him
@@ -2238,6 +2239,9 @@ def build_latest_report(run_started, counts, quota_hit, suggestions, state,
                           + (f", {stats.get('new', 0)} new since the last check"
                              if not stats.get("cached") else ", cached from the last check")
                           + f", {stats.get('model_calls', 0)} model call(s)."]
+    gate_section = render_gate_history(state)
+    if gate_section:
+        lines += ["", gate_section.rstrip()]
     lines += ["", "## Calibration so far", "", calibration_report(state)]
     return "\n".join(lines).rstrip() + "\n"
 
@@ -2936,6 +2940,83 @@ def cmd_resolve():
     return 0
 
 
+GATE_LABELS = {
+    "rules_too_short": "Rules too short to settle the question",
+    "rules_vague": "Rules too vague to settle the question",
+    "deadline_mismatch": "Question date contradicts the resolution date",
+    "duplicate_markets_dropped": "Duplicate market of an event already in the list",
+    "no_news": "No news found",
+    "already_priced": "News the market has already priced",
+    "wide_spread": "Spread too wide",
+    "no_book": "No order book",
+    "book_error": "Order book could not be read",
+    "no_article_text": "No article could be read",
+    "no_view": "Model had no view",
+    "estimates_disagree": "Two estimates disagreed",
+    "no_edge_reason": "No reason given for the market being wrong",
+    "low_confidence": "Model confidence too low",
+    "bad_answer": "Model answer unusable",
+    "no_fill": "Book could not fill the stake",
+    "edge_too_small": "Edge too small after fees",
+    "defeated_by_adversary": "Adversary defeated the thesis",
+    "suggested": "Reached the report",
+}
+
+
+def gate_totals(state, runs=GATE_HISTORY_RUNS):
+    """How many candidates each gate removed, over the last `runs` runs."""
+    totals = {}
+    window = (state.get("runs") or [])[-runs:]
+    for run in window:
+        for key, value in (run.get("counts") or {}).items():
+            if key not in GATE_LABELS:
+                continue
+            try:
+                totals[key] = totals.get(key, 0) + int(value or 0)
+            except (TypeError, ValueError):
+                continue
+    return totals, len(window)
+
+
+def render_gate_history(state, runs=GATE_HISTORY_RUNS):
+    """Which gates are doing the work, and which have never fired.
+
+    Written to be read as evidence about the pipeline, not as a scoreboard. A
+    gate that never fires is not automatically useless: it may be the reason a
+    bad suggestion was never sent, and it costs nothing when it stays quiet.
+    """
+    totals, window = gate_totals(state, runs)
+    if window < 2:
+        return ""
+    ordered = sorted(((key, count) for key, count in totals.items()
+                      if count and key != "suggested"), key=lambda pair: -pair[1])
+    quiet = sorted(key for key in GATE_LABELS
+                   if not totals.get(key) and key != "suggested")
+    lines = ["## Which gates do the work", "",
+             f"Removals over the last {window} runs:", ""]
+    if ordered:
+        for key, count in ordered:
+            lines.append(f"- {GATE_LABELS[key]}: {count}")
+    else:
+        lines.append("- Nothing was removed, which would be odd. Check the log.")
+    if totals.get("suggested"):
+        lines.append(f"- Suggestions made: {totals['suggested']}")
+    if quiet:
+        shown = quiet[:6]
+        more = len(quiet) - len(shown)
+        note = "; ".join(GATE_LABELS[key] for key in shown)
+        if more:
+            note += f"; and {more} more"
+        lines += ["", "Gates that have not fired yet: " + note + "."]
+    lines += ["",
+              "A gate that never fires is not necessarily a dead gate. It may be "
+              "the reason a bad suggestion was never sent, and a gate that stays "
+              "quiet costs nothing. The number worth watching is not how often a "
+              "gate fires but whether the suggestions that survive it are right.",
+              ""]
+    return "\n".join(lines)
+
+
 def calibration_report(state):
     items = state.get("suggestions", [])
     resolved = [s for s in items if s.get("status") == "resolved"]
@@ -3504,6 +3585,26 @@ def cmd_selftest():
           question_deadline("Will X happen by March 3rd?") == (3, 3))
     check("a month without a day is not a deadline",
           question_deadline("Will X happen in March?") is None)
+
+    # Gate history: which gates are doing the work.
+    fake_state = {"runs": [
+        {"counts": {"already_priced": 5, "no_news": 1, "suggested": 0, "errors": 2}},
+        {"counts": {"already_priced": 4, "no_news": 3, "suggested": 1}},
+        {"counts": {"no_article_text": 2, "suggested": 1}},
+    ]}
+    totals, window = gate_totals(fake_state)
+    check("gate totals add up across runs",
+          totals.get("already_priced") == 9 and totals.get("no_news") == 4 and window == 3,
+          str(totals))
+    check("non-gate counters are not counted as gates", "errors" not in totals)
+    text = render_gate_history(fake_state)
+    check("the busiest gate is listed first",
+          text.index("already priced") < text.index("No news found"))
+    check("quiet gates are named", "have not fired yet" in text)
+    check("the honest note about quiet gates is present",
+          "not necessarily a dead gate" in text)
+    check("one run is not enough for a history",
+          render_gate_history({"runs": [{"counts": {"no_news": 2}}]}) == "")
 
     # Arithmetic mispricings: the only suggestions with no opinion in them.
     cheap_pair = binary_complement_gap(

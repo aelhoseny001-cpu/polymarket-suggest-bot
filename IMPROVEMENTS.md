@@ -271,6 +271,29 @@ still a guess, and it looks exactly like a real one in the report.
 
 ---
 
+## Round 9 - Show which gates are doing the work
+
+**Problem.** Eight gates now stand between a market and a suggestion, and there
+was no way to see which of them were doing anything. A gate that removes
+nothing might be useless, or might be the reason nothing bad was ever sent.
+
+**What changed.**
+
+- Every run already recorded what it removed. The report now aggregates the
+  last `GATE_HISTORY_RUNS` runs into one table: how many candidates each gate
+  removed, busiest first, with the suggestions that got through underneath.
+- Gates that have not fired are named separately, with a plain note that a
+  quiet gate is not a dead gate: it may be the reason a bad suggestion was never
+  sent, and it costs nothing when it stays quiet. The number worth watching is
+  whether the suggestions that survive are right, not how often a gate fires.
+- Nothing is invented when the history is short: with fewer than two runs the
+  section does not appear at all.
+- Tests: totals add up across runs, non-gate counters are ignored, the busiest
+  gate is listed first, quiet gates are named, the honest note is present, and a
+  single run produces no section.
+
+---
+
 ## Next
 
 - **Calibrate the model's own probabilities.** Once enough suggestions have
