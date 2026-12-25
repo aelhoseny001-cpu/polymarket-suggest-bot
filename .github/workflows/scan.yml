@@ -16,6 +16,9 @@ concurrency:
 jobs:
   scan:
     runs-on: ubuntu-latest
+    # A hung run would sit in the concurrency group and hold off every later
+    # scheduled run. A normal run takes a few minutes; twenty is generous.
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
 
