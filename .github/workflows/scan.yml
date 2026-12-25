@@ -37,6 +37,10 @@ jobs:
           BASE_URL: https://jarvisai.to/v1
           MODEL: gpt-6.3-astra
           PROTOCOL: responses
+          FALLBACK_API_KEY: ${{ secrets.FALLBACK_API_KEY }}
+          FALLBACK_BASE_URL: https://generativelanguage.googleapis.com/v1beta/openai
+          FALLBACK_MODEL: gemini-2.5-flash
+          FALLBACK_PROTOCOL: chat_completions
           DRY_RUN: "false"
         run: python polymarket_suggest_bot.py resolve
 
@@ -51,6 +55,10 @@ jobs:
           BASE_URL: https://jarvisai.to/v1
           MODEL: gpt-6.3-astra
           PROTOCOL: responses
+          FALLBACK_API_KEY: ${{ secrets.FALLBACK_API_KEY }}
+          FALLBACK_BASE_URL: https://generativelanguage.googleapis.com/v1beta/openai
+          FALLBACK_MODEL: gemini-2.5-flash
+          FALLBACK_PROTOCOL: chat_completions
           DRY_RUN: "false"
         run: python polymarket_suggest_bot.py scan
 
