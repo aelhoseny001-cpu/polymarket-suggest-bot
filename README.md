@@ -238,6 +238,26 @@ All at the top of `polymarket_suggest_bot.py`.
 | `TELEGRAM_BOT_TOKEN` / `TELEGRAM_CHAT_ID` | unset | Optional. Telegram sends only if both are set. |
 | `RESUGGEST_COOLDOWN_DAYS` | `14` | Don't re-send the same market for two weeks. |
 
+## Arithmetic before opinion
+
+The report opens with a section that needs no forecast at all. If a set of
+outcomes that must pay exactly $1 can be bought for less than $1 after fees,
+the profit is arithmetic. Two shapes are checked every run:
+
+- one binary market: `ask(YES) + ask(NO) + fees < 1`
+- one event with several mutually exclusive outcomes: the sum of every YES ask,
+  with fees, is below $1
+
+A set that costs less than half of $1 is treated as an incomplete outcome list,
+not as free money, because Polymarket lists only the still-open outcomes of an
+event that is partly resolved. Every candidate is re-priced from the real order
+books before it is reported, so a gap that exists only in the mid prices is
+thrown away and the log says so.
+
+These are the only suggestions in the project whose edge is arithmetic rather
+than opinion, which is why they go first in the report and why they are held to
+the same honesty rule: a small gap can disappear before anyone acts on it.
+
 ## How a suggestion is produced
 
 Most runs produce nothing, and that is the design. A suggestion has to survive
@@ -330,6 +350,16 @@ sits where the market price was, the model is echoing the market and there is no
 edge. If Brier is worse than 0.25, it is worse than saying "50/50" and should be
 turned off or reworked.
 
+## How this stays honest about going live
+
+This project is paper by default and has no path to live capital, on purpose.
+The posture worth copying from better-known open-source traders is a graduation
+ladder: a strategy runs paper until it has a resolved record long enough to mean
+something, then a small real size, and only then more. Most strategies should
+stay on probation permanently, and most of these will. Nothing here is ready for
+real money, and the calibration record in `reports/latest.md` is the only thing
+that could ever say otherwise.
+
 ## Limits you should know about
 
 - **Some pages cannot be read.** Paywalls, bot checks and JavaScript-only pages
@@ -347,8 +377,14 @@ turned off or reworked.
 - **Fees are computed from the published formula.** The real fill can differ by a
   cent or two, especially on thin books.
 - **No real-money path.** Real-money use raises separate platform, legal, payment, and wallet issues; this kit deliberately has no way to trade.
-- **A quiet day is normal.** Political markets are usually priced correctly. Most
+- **A quiet day is normal.** Prediction markets are usually priced correctly. Most
   days the honest answer is "nothing worth taking", and the bot says so.
+- **Arithmetic mispricings are rare and small.** The scan usually finds nothing,
+  and the report says how many books and sets it checked.
+- **The model's probabilities are not yet recalibrated.** Once enough suggestions
+  have resolved, the raw probability should be mapped through a fitted
+  calibration curve and both numbers kept in the log. Until then, treat the
+  number as raw.
 
 ## Files in this folder
 

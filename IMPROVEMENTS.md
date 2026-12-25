@@ -202,18 +202,57 @@ the twelve screening slots would fill up with whatever has the most volume.
 
 ---
 
+## Round 7 - Arithmetic mispricings, before any opinion
+
+**Problem.** Every suggestion so far rested on a judgement about the future.
+Some mispricings need no judgement at all, and those are worth more than a
+forecast because they can be checked with a calculator.
+
+**What changed.**
+
+- Two shapes are checked every run, priced from real order books, after fees:
+  - one binary market, both sides: `ask(YES) + ask(NO) + fees < 1`
+  - one negative-risk event with several mutually exclusive outcomes: the sum
+    of every YES ask, with fees, below $1
+- The cheap screen runs over every enumerated market (it is arithmetic on data
+  already in hand). Only the top candidates are re-priced from the books, capped
+  at `ARB_MAX_CANDIDATES` per run, so the scan costs a handful of requests.
+- A set that costs less than half of $1 is treated as an incomplete outcome
+  list, not free money, because Polymarket lists only the open outcomes of an
+  event that is partly resolved. Sets with any closed outcome are skipped, and
+  the log says why.
+- The section goes at the top of the report, because it is the only part whose
+  edge is arithmetic rather than opinion. A found mispricing is also sent to
+  Telegram, and an empty scan says how many books and sets were checked, so
+  "nothing found" is visible rather than assumed.
+- Measured on a live run: 3 two-sided books and 80 multi-outcome sets screened,
+  2 candidates re-priced from the books, and both thrown away because the gap
+  was in the mid prices and not in the asks. That is the honest result, and it
+  is the result the code is built to produce.
+- Tests: the complement arithmetic, fees killing a thin gap, a missing book not
+  counting as an arbitrage, the incomplete-set floor, negative-risk filtering,
+  and the rendered report showing the exact prices.
+
+---
+
 ## Next
 
-- Deduplicate markets, not just stories: the same event often has several
-  near-identical markets, and the bot can spend its two slots on the same news.
-- Resolution-rule checks: reject markets whose rules are ambiguous or whose
+- **Calibrate the model's own probabilities.** Once enough suggestions have
+  resolved, fit a mapping (Platt scaling) from the raw probability to the
+  observed outcome rate, and keep both the raw and the calibrated number in the
+  log. The raw estimate stays visible; the fitted one corrects its known bias.
+  This needs resolved data first, so it is deliberately not built yet.
+- **Compare against other crowds.** Manifold and Metaculus publish free APIs of
+  crowd forecasts. Where a matching question exists, three independent numbers
+  (their crowd, the Polymarket price, our model) disagreeing is a better signal
+  than one model's view. Each API must be verified live before it is wired in.
+- **Resolution-rule checks.** Reject markets whose rules are ambiguous or whose
   resolution source is unclear, before spending anything on them.
-- Market-structure checks: flag markets where the two sides do not sum to one,
-  or where the book is one-sided.
-- Track, per gate, how many suggestions each gate removed, and whether the ones
-  it removed would have won. That is the only way to know which gates earn their
-  place.
-- A weekly summary message with the calibration record, not just per-run noise.
+- **Learn which gates earn their place.** Track, per gate, how many suggestions
+  it removed and whether those would have won. A gate that removes winners is a
+  gate to loosen; a gate that removes losers is doing its job.
+- **A weekly summary message** with the calibration record, not just per-run
+  noise.
 
 ## Rejected
 

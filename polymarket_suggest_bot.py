@@ -717,6 +717,242 @@ def evaluate_recency(state, newest_news_ts, slack_hours=RECENCY_SLACK_HOURS):
 
 
 # ---------------------------------------------------------------------------
+# 2c. Arithmetic mispricings -- no prediction required
+# ---------------------------------------------------------------------------
+#
+# Every other suggestion in this file rests on a judgement about the future.
+# These do not. If the ask prices of a set of outcomes that must pay exactly $1
+# add up to less than $1, buying the whole set is profitable whatever happens.
+# That is arithmetic, not opinion, so it goes at the top of the report.
+#
+# Two shapes are checked:
+#   1. one binary market, both sides: ask(YES) + ask(NO) < 1
+#   2. one event with several mutually exclusive outcomes (negative-risk):
+#      the sum of every YES ask < 1
+#
+# The second is only valid when the event lists every outcome. Polymarket lists
+# a partial set for events that are already partly resolved, which produces
+# sets that add up to a few cents and mean nothing, so a set that costs less
+# than half of $1 is treated as an incomplete list, not as free money.
+
+ARB_MIN_GAP = 0.02          # guaranteed profit in dollars per $1 set, after fees
+ARB_MIN_SET_SUM = 0.50      # below this the outcome list is incomplete, not cheap
+ARB_MAX_CANDIDATES = 3      # events confirmed with real books per run
+ARB_MAX_SET_MARKETS = 12    # outcomes per event we are willing to price
+
+
+def yes_price(raw):
+    """The market's own YES price from Gamma, or None."""
+    try:
+        prices = json.loads(raw.get("outcomePrices") or "[]")
+        return float(prices[0]) if len(prices) == 2 else None
+    except (ValueError, TypeError):
+        return None
+
+
+def binary_complement_gap(yes_book, no_book, fee_rate):
+    """What buying one share of each side costs, against the $1 it must pay."""
+    yes_ask = best_prices(yes_book)[1]
+    no_ask = best_prices(no_book)[1]
+    if yes_ask is None or no_ask is None:
+        return None
+    fee = taker_fee_per_share(yes_ask, fee_rate) + taker_fee_per_share(no_ask, fee_rate)
+    cost = yes_ask + no_ask + fee
+    return {
+        "yes_ask": round(yes_ask, 4),
+        "no_ask": round(no_ask, 4),
+        "fee": round(fee, 5),
+        "cost": round(cost, 5),
+        "gap": round(1.0 - cost, 5),
+        "is_arbitrage": cost <= 1.0 - ARB_MIN_GAP,
+    }
+
+
+def screen_event_sets(raw_markets):
+    """Cheap first pass: events whose listed outcomes add up to less than $1."""
+    groups = {}
+    for raw in raw_markets:
+        if not raw.get("negRisk"):
+            continue
+        events = raw.get("events") or []
+        slug = events[0].get("slug") if events and isinstance(events[0], dict) else None
+        slug = slug or raw.get("slug")
+        if not slug:
+            continue
+        groups.setdefault(slug, []).append(raw)
+
+    candidates = []
+    for slug, markets in groups.items():
+        if len(markets) < 2:
+            continue
+        prices = [yes_price(market) for market in markets]
+        if any(price is None for price in prices):
+            continue
+        total = sum(prices)
+        if ARB_MIN_SET_SUM <= total <= 1.0 - ARB_MIN_GAP:
+            candidates.append({
+                "event_slug": slug,
+                "listed_markets": len(markets),
+                "sum": round(total, 4),
+                "gap": round(1.0 - total, 4),
+            })
+    candidates.sort(key=lambda row: -row["gap"])
+    return candidates
+
+
+def confirm_event_set(candidate):
+    """Fetch the event's full outcome list and price buying one share of each.
+
+    Returns a confirmed mispricing, or None with the reason recorded in the
+    log. A set that is partly resolved, too large, or that stops being cheap
+    once the real ask prices are used is not reported.
+    """
+    try:
+        events = get_json(f"{GAMMA}/events", params={"slug": candidate["event_slug"]},
+                          host="gamma-api.polymarket.com")
+    except Exception as exc:
+        log(f"  event lookup failed for {candidate['event_slug']}: {exc.__class__.__name__}")
+        return None
+    if not isinstance(events, list) or not events:
+        return None
+    markets = events[0].get("markets") or []
+    if len(markets) < 2 or len(markets) > ARB_MAX_SET_MARKETS:
+        log(f"  {candidate['event_slug']}: {len(markets)} outcomes, not priced as a set")
+        return None
+    if any(market.get("closed") for market in markets):
+        log(f"  {candidate['event_slug']}: partly resolved, so the set is not whole")
+        return None
+
+    legs = []
+    total_cost = 0.0
+    for market in markets:
+        try:
+            tokens = json.loads(market.get("clobTokenIds") or "[]")
+        except (ValueError, TypeError):
+            return None
+        if not tokens:
+            return None
+        try:
+            book = fetch_book(tokens[0])
+        except Exception as exc:
+            log(f"  book fetch failed for one outcome: {exc.__class__.__name__}")
+            return None
+        ask = best_prices(book)[1]
+        if ask is None:
+            return None
+        schedule = market.get("feeSchedule") or {}
+        try:
+            fee_rate = float(schedule.get("rate", DEFAULT_FEE_RATE))
+        except (TypeError, ValueError):
+            fee_rate = DEFAULT_FEE_RATE
+        fee = taker_fee_per_share(ask, fee_rate)
+        total_cost += ask + fee
+        legs.append({
+            "question": (market.get("question") or "").strip(),
+            "ask": round(ask, 4),
+            "fee_per_share": round(fee, 5),
+        })
+
+    if total_cost > 1.0 - ARB_MIN_GAP:
+        log(f"  {candidate['event_slug']}: costs {total_cost:.4f} at the real asks, "
+            "so the gap was in the mid prices")
+        return None
+    return {
+        "event_slug": candidate["event_slug"],
+        "cost": round(total_cost, 4),
+        "gap": round(1.0 - total_cost, 4),
+        "outcomes": len(legs),
+        "legs": legs,
+    }
+
+
+def scan_arbitrage(raw_markets, screened_contexts):
+    """Both shapes of arithmetic mispricing, within a fixed budget.
+
+    Returns (found, stats). Everything here is read-only and priced from real
+    asks, so a result can be checked by hand against the market page.
+    """
+    found = []
+    checked_complements = 0
+    for context in screened_contexts:
+        market = context["market"]
+        result = binary_complement_gap(context["yes_book"], context["no_book"],
+                                       market["fee_rate"])
+        if not result:
+            continue
+        checked_complements += 1
+        if result["is_arbitrage"]:
+            found.append({
+                "kind": "two-sided",
+                "question": market["question"],
+                "event_slug": market["event_slug"],
+                "cost": result["cost"],
+                "gap": result["gap"],
+                "legs": [
+                    {"question": f"{market['question']} -- YES", "ask": result["yes_ask"],
+                     "fee_per_share": round(result["fee"] / 2.0, 5)},
+                    {"question": f"{market['question']} -- NO", "ask": result["no_ask"],
+                     "fee_per_share": round(result["fee"] / 2.0, 5)},
+                ],
+            })
+
+    candidates = screen_event_sets(raw_markets)
+    confirmed_sets = 0
+    for candidate in candidates[:ARB_MAX_CANDIDATES]:
+        confirmed = confirm_event_set(candidate)
+        if not confirmed:
+            continue
+        confirmed_sets += 1
+        found.append({"kind": "whole-set", **confirmed})
+
+    found.sort(key=lambda row: -row["gap"])
+    stats = {
+        "complements_checked": checked_complements,
+        "set_candidates": len(candidates),
+        "sets_confirmed": confirmed_sets,
+        "found": len(found),
+    }
+    return found, stats
+
+
+def render_arbitrage(found, stats):
+    """The top-of-report section. Arithmetic first, opinion second."""
+    lines = ["## Arithmetic mispricings", ""]
+    lines.append("These need no view about the future. If a set of outcomes that must "
+                 "pay exactly $1 can be bought for less than $1 after fees, the profit "
+                 "is arithmetic. It is still paper only: nothing is bought here.")
+    lines.append("")
+    if not found:
+        lines.append(f"None found this run. Checked {stats.get('complements_checked', 0)} "
+                     f"two-sided books and {stats.get('set_candidates', 0)} multi-outcome "
+                     f"sets, and priced {stats.get('sets_confirmed', 0)} of them at the "
+                     "real asks.")
+        lines.append("")
+        return "\n".join(lines)
+
+    for item in found:
+        title = item.get("question") or item.get("event_slug", "untitled set")
+        lines.append(f"### {_markdown_escape(title)}")
+        lines.append("")
+        lines.append(f"- **Cost to buy every outcome:** ${item['cost']:.4f}")
+        lines.append(f"- **Guaranteed payout:** $1.0000")
+        lines.append(f"- **Gap after fees:** {item['gap']:+.4f} per $1 set")
+        lines.append(f"- **Outcomes:** {len(item.get('legs') or [])}")
+        slug = quote(str(item.get("event_slug") or ""), safe="-._")
+        lines.append(f"- **Market page:** https://polymarket.com/event/{slug}")
+        lines.append("")
+        lines.append("Prices that break the constraint:")
+        for leg in (item.get("legs") or [])[:ARB_MAX_SET_MARKETS]:
+            lines.append(f"- {_markdown_escape(leg['question'])} at ask {leg['ask']:.3f} "
+                         f"(fee {leg['fee_per_share']:.4f}/share)")
+        lines.append("")
+    lines.append("A gap this size is small and can disappear before anyone acts on it. "
+                 "Check the prices on the market page before believing it.")
+    lines.append("")
+    return "\n".join(lines)
+
+
+# ---------------------------------------------------------------------------
 # 3. News
 # ---------------------------------------------------------------------------# ---------------------------------------------------------------------------
 # 3. News
@@ -1819,7 +2055,8 @@ def format_suggestion_markdown(suggestion, heading="###"):
 
 def build_latest_report(run_started, counts, quota_hit, suggestions, state,
                         api_key_missing=False, run_notes=None, model_calls=None,
-                        coverage=None, equity_section="", equity_stats=None):
+                        coverage=None, equity_section="", equity_stats=None,
+                        arbitrage_section=""):
     finished = now_utc()
     lines = [
         "# Polymarket suggestions",
@@ -1828,6 +2065,10 @@ def build_latest_report(run_started, counts, quota_hit, suggestions, state,
         "",
         "Paper only. No order was placed.",
         "",
+    ]
+    if arbitrage_section:
+        lines += [arbitrage_section.rstrip(), ""]
+    lines += [
         "## This run",
         f"- Started: {run_started.strftime('%Y-%m-%d %H:%M UTC')}",
         f"- Open markets listed: {counts.get('markets_listed', 0)}"
@@ -2348,6 +2589,17 @@ def cmd_scan():
         counts["screened"] += 1
         shortlist.append(context)
 
+    arbitrage, arb_stats = [], {}
+    try:
+        arbitrage, arb_stats = scan_arbitrage(raw_markets, shortlist)
+        counts["arbitrage_found"] = len(arbitrage)
+        counts["arbitrage_checked"] = arb_stats.get("complements_checked", 0)
+        if arbitrage:
+            log(f"ARBITRAGE: {len(arbitrage)} set(s) priced below $1")
+    except Exception as exc:
+        counts["errors"] += 1
+        log(f"arbitrage scan failed: {exc.__class__.__name__}")
+
     shortlist.sort(key=lambda item: item["score"], reverse=True)
     selected = shortlist[:MAX_FULL_ANALYSIS_PER_RUN]
     counts["shortlisted"] = len(selected)
@@ -2417,6 +2669,20 @@ def cmd_scan():
                               f"({exc.__class__.__name__}).\n")
         budget.used += equity_budget.used
 
+    if arbitrage:
+        best_arb = arbitrage[0]
+        slug = quote(str(best_arb.get("event_slug") or ""), safe="-._")
+        send_telegram("\n".join([
+            "POLYMARKET - ARITHMETIC MISPRICING (paper only)",
+            "",
+            f"{best_arb.get('question') or best_arb.get('event_slug')}",
+            f"Buying every outcome costs ${best_arb['cost']:.4f} and pays $1.0000",
+            f"Gap after fees: {best_arb['gap']:+.4f}",
+            "",
+            f"Market page: https://polymarket.com/event/{slug}",
+            "No prediction involved. Check the prices before believing it.",
+        ]))
+
     today = now_utc().strftime("%Y-%m-%d")
     if not API_KEY:
         log("API_KEY missing; latest report will note that model evaluation could not run")
@@ -2448,6 +2714,7 @@ def cmd_scan():
         "finished_at": now_utc().isoformat(),
         "counts": counts,
         "coverage": coverage,
+        "arbitrage": arb_stats,
         "model_calls": budget.used,
         "quota_hit": quota_hit,
     })
@@ -2457,6 +2724,7 @@ def cmd_scan():
         api_key_missing=not API_KEY, run_notes=run_notes,
         model_calls=budget.used, coverage=coverage,
         equity_section=equity_section, equity_stats=equity_stats,
+        arbitrage_section=render_arbitrage(arbitrage, arb_stats),
     )
     write_latest_report(report)
     save_state(state)
@@ -3076,6 +3344,51 @@ def cmd_selftest():
         return []
     got, stats = collect_market_pages(_empty)
     check("an empty market list is handled", got == [] and stats["markets_listed"] == 0)
+
+    # Arithmetic mispricings: the only suggestions with no opinion in them.
+    cheap_pair = binary_complement_gap(
+        {"asks": [{"price": "0.40", "size": "1000"}]},
+        {"asks": [{"price": "0.55", "size": "1000"}]}, 0.0)
+    check("buying both sides for under $1 is an arbitrage",
+          cheap_pair["is_arbitrage"] is True and abs(cheap_pair["gap"] - 0.05) < 1e-9,
+          str(cheap_pair))
+    dear_pair = binary_complement_gap(
+        {"asks": [{"price": "0.55", "size": "1000"}]},
+        {"asks": [{"price": "0.50", "size": "1000"}]}, 0.0)
+    check("buying both sides for over $1 is not", dear_pair["is_arbitrage"] is False)
+    fee_killed = binary_complement_gap(
+        {"asks": [{"price": "0.50", "size": "1000"}]},
+        {"asks": [{"price": "0.48", "size": "1000"}]}, 0.10)
+    check("fees can kill an arbitrage", fee_killed["is_arbitrage"] is False, str(fee_killed))
+    check("a missing book is not an arbitrage",
+          binary_complement_gap({"asks": []}, {"asks": [{"price": "0.4", "size": "1"}]}, 0.0) is None)
+
+    def _raw(slug, price, neg=True, closed=False):
+        return {"negRisk": neg, "closed": closed, "outcomePrices": json.dumps([str(price), str(1 - price)]),
+                "events": [{"slug": slug}]}
+
+    candidates = screen_event_sets([
+        _raw("cheap-set", 0.30), _raw("cheap-set", 0.30), _raw("cheap-set", 0.30),
+        _raw("fair-set", 0.50), _raw("fair-set", 0.50),
+        _raw("incomplete", 0.001), _raw("incomplete", 0.001),
+        _raw("not-negrisk", 0.20, neg=False), _raw("not-negrisk", 0.20, neg=False),
+    ])
+    slugs = [c["event_slug"] for c in candidates]
+    check("a set that costs 0.90 for $1 is a candidate", "cheap-set" in slugs, str(slugs))
+    check("a set that costs $1 is not", "fair-set" not in slugs)
+    check("a set that costs two cents is treated as incomplete", "incomplete" not in slugs)
+    check("events without negative risk are ignored", "not-negrisk" not in slugs)
+
+    arb_text = render_arbitrage([], {"complements_checked": 4, "set_candidates": 1,
+                                     "sets_confirmed": 0})
+    check("an empty arbitrage scan says so", "None found this run" in arb_text)
+    arb_text = render_arbitrage([{"kind": "whole-set", "event_slug": "x", "cost": 0.94,
+                                  "gap": 0.06, "outcomes": 2,
+                                  "legs": [{"question": "A", "ask": 0.5, "fee_per_share": 0.0},
+                                           {"question": "B", "ask": 0.44, "fee_per_share": 0.0}]}],
+                                {})
+    check("a found arbitrage shows the exact prices",
+          "0.500" in arb_text and "0.440" in arb_text and "+0.0600" in arb_text)
 
     # --- the company watch ------------------------------------------------
     check("price chatter is filtered out",
