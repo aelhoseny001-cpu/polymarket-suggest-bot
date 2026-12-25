@@ -594,6 +594,42 @@ existed and nobody read it.
 
 ---
 
+## Round 21 - A second other crowd, read honestly
+
+**Problem.** One model's number against one market price is a disagreement
+between two things. The Manifold comparison added a third number where a
+near-identical question existed, but only from one other platform, and a single
+cross-platform match is a curiosity rather than a check.
+
+**What changed.**
+
+- The Metaculus public API is now read too, keyless. It has no usable search
+  parameter: a search is ignored and the whole open set comes back. So one page
+  of 120 open questions is fetched per run, cached for the run, and matched
+  locally by title with the same similarity bar the Manifold comparison uses.
+- Only binary questions are comparable. The crowd number is taken from the
+  recency-weighted aggregate, and when a question has no aggregate yet the
+  question is skipped. A missing crowd number is reported as missing and never
+  as a crowd of zero, which would have read as agreement with everything.
+- Each suggestion now shows all three numbers side by side, with a link to the
+  Metaculus question, and the same sentence the Manifold line carries: a
+  similar question is not the same question, so check the rules and the
+  deadline before reading anything into the gap. It stays information, never a
+  gate.
+- Tests: a matching title is found and its numbers are carried through, a
+  distant title is not matched, a question with no crowd number is skipped, a
+  non-binary question is skipped, an empty page produces no line rather than an
+  error, and the line itself says the questions are not the same question.
+
+**Measured limit, stated rather than hidden.** In a live sample of 100 open
+Metaculus questions, exactly one exposed a community number through the public
+API; the question detail endpoint does not add it either. So this comparison
+will fire rarely, and the code says nothing rather than substituting a zero.
+The plumbing is right and costs one request per run; if Metaculus later exposes
+aggregates more widely, the comparison starts appearing without another change.
+
+---
+
 ## Next
 
 - **Calibrate the model's own probabilities.** Once enough suggestions have

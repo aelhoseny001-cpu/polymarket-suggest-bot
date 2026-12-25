@@ -225,6 +225,17 @@ MANIFOLD_TIMEOUT = 20
 MANIFOLD_MIN_SIMILARITY = 0.75   # only a near-identical question is compared
 MANIFOLD_COMPARE_LIMIT = 3       # comparisons per run
 
+# Metaculus, the second other crowd. Its public API answers without a key, but
+# it has no working search parameter: a search is ignored and the whole open
+# set comes back. So one page of open questions is fetched per run and matched
+# by title locally, the same way Manifold matches. Many open questions have no
+# crowd number yet, and a missing number is reported as missing, never as zero.
+METACULUS_API = "https://www.metaculus.com/api2"
+METACULUS_TIMEOUT = 20
+METACULUS_PAGE_SIZE = 120        # open questions read once per run
+METACULUS_CACHE_SECONDS = 1800   # one fetch per run, not one per suggestion
+METACULUS_MIN_SIMILARITY = 0.75  # only a near-identical question is compared
+
 # Files and time.
 STATE_PATH = os.environ.get("STATE_PATH", os.path.join(os.path.dirname(os.path.abspath(__file__)), "state.json"))
 REPORT_PATH = os.environ.get("REPORT_PATH", os.path.join(os.path.dirname(os.path.abspath(__file__)), "reports", "latest.md"))
@@ -2377,6 +2388,12 @@ def format_suggestion_markdown(suggestion, heading="###"):
         link = _safe_markdown_url((suggestion.get("manifold") or {}).get("url"))
         if link:
             lines.append(f"[The Manifold question]({link})")
+    metaculus_text = metaculus_line(suggestion.get("metaculus"))
+    if metaculus_text:
+        lines += ["", _markdown_escape(metaculus_text)]
+        link = _safe_markdown_url((suggestion.get("metaculus") or {}).get("url"))
+        if link:
+            lines.append(f"[The Metaculus question]({link})")
     lines.append("")
     lines.extend(_gates_block(suggestion))
     slug = quote(str(suggestion.get("event_slug") or ""), safe="-._")
@@ -3207,6 +3224,15 @@ def cmd_scan():
                         f"vs ours {suggestion['model_probability_yes']:.2f}")
             except Exception as exc:
                 log(f"  manifold comparison failed: {exc.__class__.__name__}")
+            try:
+                suggestion["metaculus"] = metaculus_comparison(
+                    suggestion["question"], suggestion["market_price_yes"],
+                    suggestion["model_probability_yes"])
+                if suggestion["metaculus"]:
+                    log(f"  metaculus: {suggestion['metaculus']['probability']:.2f} "
+                        f"vs ours {suggestion['model_probability_yes']:.2f}")
+            except Exception as exc:
+                log(f"  metaculus comparison failed: {exc.__class__.__name__}")
         state["suggestions"].append(suggestion)
         report_suggestions.append(suggestion)
         sent += 1
@@ -3426,6 +3452,115 @@ def manifold_line(comparison):
             f"(Polymarket {comparison['polymarket_price']:.2f}, bot "
             f"{comparison['model_probability']:.2f}). A similar question is not the same "
             f"question: check the rules before reading anything into the gap.")
+
+
+_METACULUS_CACHE = {"at": 0.0, "questions": []}
+
+
+def metaculus_questions():
+    """Open Metaculus questions, fetched once and reused for the whole run."""
+    now_ts = time.time()
+    if (now_ts - _METACULUS_CACHE["at"]) < METACULUS_CACHE_SECONDS:
+        return _METACULUS_CACHE["questions"]
+    try:
+        resp = requests.get(
+            f"{METACULUS_API}/questions/",
+            params={"limit": METACULUS_PAGE_SIZE, "status": "open",
+                    "order_by": "-nr_forecasters"},
+            timeout=METACULUS_TIMEOUT,
+            headers={"User-Agent": USER_AGENT, "Accept": "application/json"},
+        )
+        resp.raise_for_status()
+        data = resp.json()
+    except Exception as exc:
+        log(f"  metaculus fetch failed: {exc.__class__.__name__}")
+        _METACULUS_CACHE.update({"at": now_ts, "questions": []})
+        return []
+    results = data.get("results") if isinstance(data, dict) else None
+    questions = results if isinstance(results, list) else []
+    _METACULUS_CACHE.update({"at": now_ts, "questions": questions})
+    log(f"  metaculus: {len(questions)} open questions read")
+    return questions
+
+
+def metaculus_crowd(result):
+    """The community number for one Metaculus question, or None.
+
+    None is the common answer: the question is new, or nobody has forecast it
+    yet. A missing crowd number is not a crowd of zero, and it is never read as
+    agreement with anything.
+    """
+    question = (result or {}).get("question") or {}
+    if question.get("type") != "binary":
+        return None
+    latest = ((question.get("aggregations") or {}).get("recency_weighted") or {}).get("latest")
+    if not isinstance(latest, dict):
+        return None
+    centers = latest.get("centers")
+    if not isinstance(centers, list) or not centers:
+        return None
+    try:
+        value = float(centers[0])
+    except (TypeError, ValueError):
+        return None
+    if not 0.0 <= value <= 1.0:
+        return None
+    return round(value, 4)
+
+
+def metaculus_best_match(question, questions=None,
+                         min_similarity=METACULUS_MIN_SIMILARITY):
+    """The closest open binary Metaculus question that has a crowd number."""
+    pool = metaculus_questions() if questions is None else questions
+    best = None
+    for result in pool or []:
+        if not isinstance(result, dict):
+            continue
+        probability = metaculus_crowd(result)
+        if probability is None:
+            continue
+        similarity = title_similarity(question, result.get("title") or "")
+        if similarity < min_similarity:
+            continue
+        if best is None or similarity > best["similarity"]:
+            question_id = result.get("id")
+            best = {
+                "question": result.get("title") or "",
+                "url": (f"https://www.metaculus.com/questions/{question_id}/"
+                        if question_id else ""),
+                "probability": probability,
+                "forecasters": result.get("nr_forecasters"),
+                "similarity": round(similarity, 3),
+            }
+    return best
+
+
+def metaculus_comparison(question, polymarket_price, model_probability, questions=None):
+    """Three numbers for the report, or None when nothing close exists."""
+    match = metaculus_best_match(question, questions=questions)
+    if not match:
+        return None
+    return {
+        **match,
+        "polymarket_price": round(float(polymarket_price), 4),
+        "model_probability": round(float(model_probability), 4),
+        "gap_vs_polymarket": round(match["probability"] - float(polymarket_price), 4),
+        "gap_vs_model": round(match["probability"] - float(model_probability), 4),
+    }
+
+
+def metaculus_line(comparison):
+    """One line for the report, or an empty string when there is nothing to say."""
+    if not comparison:
+        return ""
+    forecasters = comparison.get("forecasters")
+    crowd = (f"{forecasters} forecasters"
+             if isinstance(forecasters, int) and forecasters > 0 else "its crowd")
+    return (f"Metaculus's {crowd} have {comparison['probability']:.2f} on a similar "
+            f"question (Polymarket {comparison['polymarket_price']:.2f}, bot "
+            f"{comparison['model_probability']:.2f}). A similar question is not the same "
+            f"question: check the rules and the deadline before reading anything into "
+            f"the gap.")
 
 
 # ---------------------------------------------------------------------------
@@ -4591,6 +4726,50 @@ def cmd_selftest():
     check("the comparison line warns that the question may differ",
           "similar question is not the same question" in line)
     check("no comparison means no line", manifold_line(None) == "")
+
+    # Metaculus: a second other crowd, matched locally because it has no search.
+    def _mc(title, prob=0.62, forecasters=12, qtype="binary", question_id=7):
+        return {"id": question_id, "title": title, "nr_forecasters": forecasters,
+                "question": {"type": qtype,
+                             "aggregations": {"recency_weighted":
+                                              {"latest": ({"centers": [prob]}
+                                                          if prob is not None else None)}}}}
+
+    fed_pool = [
+        _mc("Will the Fed raise interest rates in January 2027?"),
+        _mc("Will the Fed raise interest rates in January 2027?", prob=None),
+        _mc("Will the Fed raise interest rates in January 2027?", qtype="numeric"),
+        _mc("Completely unrelated question about football", prob=0.5),
+    ]
+    mc_match = metaculus_best_match("Will the Fed raise interest rates in January 2027?",
+                                    questions=fed_pool)
+    check("the Metaculus match is found and its crowd carried through",
+          mc_match and abs(mc_match["probability"] - 0.62) < 1e-9, str(mc_match))
+    check("a question with no crowd number is skipped",
+          metaculus_crowd(fed_pool[1]) is None)
+    check("a non-binary Metaculus question is not compared",
+          metaculus_crowd(fed_pool[2]) is None)
+    check("an unrelated Metaculus question is not compared",
+          metaculus_best_match("Will the Fed raise interest rates in January 2027?",
+                               questions=[fed_pool[3]]) is None)
+    check("an empty Metaculus page gives no comparison",
+          metaculus_comparison("Will the Fed raise interest rates in January 2027?",
+                               0.4, 0.55, questions=[]) is None)
+    mc_comparison = metaculus_comparison(
+        "Will the Fed raise interest rates in January 2027?", 0.40, 0.55,
+        questions=fed_pool)
+    check("the Metaculus comparison shows all three numbers",
+          abs(mc_comparison["gap_vs_polymarket"] - 0.22) < 1e-9
+          and abs(mc_comparison["gap_vs_model"] - 0.07) < 1e-9, str(mc_comparison))
+    check("the Metaculus link points at the question",
+          mc_comparison["url"] == "https://www.metaculus.com/questions/7/",
+          mc_comparison["url"])
+    mc_line = metaculus_line(mc_comparison)
+    check("the Metaculus line names the forecasters",
+          "12 forecasters" in mc_line, mc_line[:80])
+    check("the Metaculus line warns that the question may differ",
+          "not the same question" in mc_line)
+    check("no Metaculus comparison means no line", metaculus_line(None) == "")
 
     # Gate history: which gates are doing the work.
     fake_state = {"runs": [

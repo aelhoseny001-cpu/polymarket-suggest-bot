@@ -256,6 +256,8 @@ this list cannot quietly go out of date.
 | `SINCE_NEWS_MOVE` | `0.03` | Price drift since a story that means it is already priced. |
 | `ARB_MIN_GAP` | `0.02` | Guaranteed profit per $1 set before an arbitrage is reported. |
 | `MANIFOLD_MIN_SIMILARITY` | `0.75` | Only a near-identical question is compared across platforms. |
+| `METACULUS_MIN_SIMILARITY` | `0.75` | Same bar for the Metaculus crowd comparison. |
+| `METACULUS_PAGE_SIZE` | `120` | Open Metaculus questions read once per run; there is no usable search. |
 | `EQUITY_MIN_INTERVAL_HOURS` | `3.0` | How often the company watch refreshes. |
 | `EQUITY_DIGEST_CALLS` | `1` | Model calls per company digest, hard cap. |
 | `GATE_HISTORY_RUNS` | `48` | Runs the gate table looks back over. |
@@ -479,11 +481,17 @@ that could ever say otherwise.
   days the honest answer is "nothing worth taking", and the bot says so.
 - **Arithmetic mispricings are rare and small.** The scan usually finds nothing,
   and the report says how many books and sets it checked.
-- **Another crowd is shown when there is one.** Where Manifold has a
-  near-identical question, the report shows its crowd probability beside ours.
-  It is information, never a gate: a similar question can have different rules,
-  a different deadline or a different subject, so the link is always shown and
-  most markets have no match at all.
+- **Another crowd is shown when there is one.** Where Manifold or Metaculus has
+  a near-identical question, the report shows that crowd's probability beside
+  ours, with a link. It is information, never a gate: a similar question can
+  have different rules, a different deadline or a different subject, so the
+  link is always shown and most markets have no match at all. Metaculus has no
+  usable search, so one page of its open questions is read per run and matched
+  by title; many of those questions have no crowd number yet, and a missing
+  number is reported as missing rather than treated as a crowd of zero. In a
+  live sample of 100 open Metaculus questions only one exposed a community
+  number, so expect this comparison to be rare. When there is no number,
+  nothing is shown.
 - **The model's probabilities are not yet recalibrated.** Once enough suggestions
   have resolved, the raw probability should be mapped through a fitted
   calibration curve and both numbers kept in the log. Until then, treat the
