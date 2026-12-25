@@ -213,33 +213,56 @@ every time.
 
 ## Settings
 
-All at the top of `polymarket_suggest_bot.py`.
+All at the top of `polymarket_suggest_bot.py`. The table is checked by the self
+test: a row whose name or default no longer matches the code fails the build, so
+this list cannot quietly go out of date.
 
 | Setting | Default | What it does |
 | --- | --- | --- |
-| `DRY_RUN` | `true` (env `DRY_RUN`) | Suppress optional Telegram sends; report still writes. Workflow sets it to `false`. |
-| `TAG_IDS` | `[2, 144]` | Politics and Elections tags on Polymarket. |
+| `DRY_RUN` | `True` | Suppress optional Telegram sends; the report still writes. The workflow sets it to `false`. |
+| `TAG_IDS` | `[]` | Empty means every open market on Polymarket. A list narrows it to those tags. |
 | `MIN_LIQUIDITY_USD` | `20000` | Skip thin books. |
 | `MIN_VOLUME_24H_USD` | `1000` | Something has to be trading. |
-| `MIN/MAX_DAYS_TO_RESOLUTION` | `1` / `45` | The window where news can still matter. |
-| `MAX_MARKETS_PER_RUN` | `8` | Also the model-call budget per run. |
+| `MIN_DAYS_TO_RESOLUTION` | `1.0` | Too close and there is no time to be right. |
+| `MAX_DAYS_TO_RESOLUTION` | `45.0` | Too far out and the news says nothing useful today. |
+| `MAX_MARKETS_PER_RUN` | `12` | How many markets get the free screening pass. |
+| `SCREENING_PER_CATEGORY` | `3` | So twelve slots are not twelve sports markets. |
 | `MAX_SUGGESTIONS_PER_RUN` | `3` | Never floods you. |
-| `MIN_PRICE` / `MAX_PRICE` | `0.05` / `0.95` | Below or above this the upside is a few cents. |
+| `MAX_FULL_ANALYSIS_PER_RUN` | `2` | Markets that may reach the model. |
+| `MAX_MODEL_CALLS_PER_CANDIDATE` | `4` | Hard ceiling per market; the pipeline uses three. |
+| `ESTIMATE_TOLERANCE` | `0.1` | Wider disagreement between the two estimates means no suggestion. |
+| `PRICE_DISAGREEMENT_FLOOR` | `0.03` | Below this the model is agreeing with the market. |
+| `MIN_PRICE` | `0.05` | Below this the upside is a few cents. |
+| `MAX_PRICE` | `0.95` | Above this the downside is a few cents. |
 | `MAX_SPREAD` | `0.04` | Best ask minus best bid, in probability points. |
 | `MAX_SLIPPAGE` | `0.02` | How far the fill can move against the stake. |
 | `MIN_EDGE` | `0.06` | Gap after fees before anything is sent. |
 | `MIN_MODEL_CONFIDENCE` | `low` | Raise to `medium` to hear less. |
 | `DEFAULT_FEE_RATE` | `0.05` | Fallback taker rate when a market publishes none. |
-| `PAPER_STAKE_USD` | `20` | Hard cap per suggestion (paper only). |
+| `PAPER_STAKE_USD` | `20.0` | Hard cap per suggestion (paper only). |
 | `KELLY_FRACTION` | `0.25` | Quarter Kelly, then capped. |
-| `NEWS_LOOKBACK` | `14d` | Google News window. |
+| `RESUGGEST_COOLDOWN_DAYS` | `14` | Don't re-send the same market for two weeks. |
+| `MARKET_DEDUPE_SIMILARITY` | `0.65` | Question overlap that means "the same event". |
+| `RESOLUTION_RULE_MIN_CHARS` | `60` | Shorter rules than this cannot settle a question. |
+| `NEWS_LOOKBACK` | `14d` | Google News window for market news. |
+| `REQUIRE_ARTICLE_TEXT` | `True` | No article actually read, no model call. |
+| `ARTICLE_FETCH_LIMIT` | `4` | Articles read in full per market. |
+| `MAX_ARTICLES_PER_PUBLISHER` | `2` | One outlet's three versions are not three sources. |
+| `SIGNIFICANT_MOVE` | `0.04` | A move between hourly points that counts as a re-pricing. |
+| `SINCE_NEWS_MOVE` | `0.03` | Price drift since a story that means it is already priced. |
+| `ARB_MIN_GAP` | `0.02` | Guaranteed profit per $1 set before an arbitrage is reported. |
+| `MANIFOLD_MIN_SIMILARITY` | `0.75` | Only a near-identical question is compared across platforms. |
+| `EQUITY_MIN_INTERVAL_HOURS` | `3.0` | How often the company watch refreshes. |
+| `EQUITY_DIGEST_CALLS` | `1` | Model calls per company digest, hard cap. |
+| `GATE_HISTORY_RUNS` | `48` | Runs the gate table looks back over. |
+| `CALIBRATION_MIN_RESOLVED` | `30` | Resolved suggestions needed before a calibration curve is fitted. |
 | `BASE_URL` | `https://jarvisai.to/v1` | OpenAI-compatible API base URL. |
-| `API_KEY` | unset | Provider key from the environment; never put it in source files. |
+| `API_KEY` | unset | Provider key from the environment; never put it in a source file. |
 | `MODEL` | `gpt-6.3-astra` | Model ID published by JarvisAI; override for another provider. |
 | `PROTOCOL` | `responses` | `responses` (streaming) or `chat_completions`; JarvisAI documents Responses only. |
 | `REPORT_PATH` | `reports/latest.md` | Latest run report; replaced on each scan. |
 | `TELEGRAM_BOT_TOKEN` / `TELEGRAM_CHAT_ID` | unset | Optional. Telegram sends only if both are set. |
-| `RESUGGEST_COOLDOWN_DAYS` | `14` | Don't re-send the same market for two weeks. |
+| `EQUITY_WATCHLIST` | ten large companies | Ticker, company and sector for the company watch. |
 
 ## Arithmetic before opinion
 

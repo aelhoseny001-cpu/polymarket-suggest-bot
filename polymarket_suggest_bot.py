@@ -3917,6 +3917,27 @@ def cmd_selftest():
     check("the record explains why the comparison matters",
           "adding noise, not information" in record)
 
+    # The README's settings table must match the code, or it is a lie.
+    readme_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "README.md")
+    if os.path.exists(readme_path):
+        with open(readme_path, "r", encoding="utf-8") as fh:
+            readme = fh.read()
+        rows = re.findall(r"^\| `([A-Z][A-Z0-9_]+)` \| `([^`]*)` \|", readme, re.MULTILINE)
+        check("the README settings table was found", len(rows) >= 20, str(len(rows)))
+        mismatched = []
+        for name, documented in rows:
+            actual = globals().get(name, "<missing>")
+            if actual == "<missing>":
+                mismatched.append(f"{name} is documented but does not exist")
+                continue
+            if name in ("BASE_URL", "MODEL", "PROTOCOL"):
+                continue  # environment overrides make the runtime value the truth
+            if name == "REPORT_PATH":
+                continue  # documented as the relative default; resolved at runtime
+            if str(actual) != documented:
+                mismatched.append(f"{name}: README says {documented}, code says {actual}")
+        check("every documented setting matches the code", not mismatched, "; ".join(mismatched[:4]))
+
     # The five-line summary at the top.
     quiet = render_morning_summary({
         "suggestions": 0, "arbitrage_found": 0, "arbitrage_checked": 3, "arbitrage_sets": 80,

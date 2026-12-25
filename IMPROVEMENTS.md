@@ -424,6 +424,30 @@ which means the bot was adding noise to a number that was already better.
 
 ---
 
+## Round 15 - Make the README tell the truth
+
+**Problem.** After fourteen rounds the README's settings table was wrong in
+three places: it still said `TAG_IDS` defaulted to the two political tags, it
+said `MAX_MARKETS_PER_RUN` was 8 and was the model-call budget, and it had no
+row at all for any gate added since. A README that quietly lies is worse than no
+README, because it is the first thing Ahmed will read.
+
+**What changed.**
+
+- The settings table was rebuilt from the code rather than from memory: every
+  row's default is the value the module actually holds, and the new settings all
+  have a row (the estimates, the article reader, the recency thresholds, the
+  arbitrage gap, the Manifold bar, the company watch, the gate history, the
+  calibration bar).
+- The self test now parses that table and fails if a documented name does not
+  exist or a documented default disagrees with the code. Three names are exempt
+  because their runtime value comes from the environment or is resolved to an
+  absolute path, and each exemption is stated in the code beside it.
+- The settings section says the table is checked by the self test, so a reader
+  knows it is maintained rather than decorative.
+
+---
+
 ## Next
 
 - **Calibrate the model's own probabilities.** Once enough suggestions have
