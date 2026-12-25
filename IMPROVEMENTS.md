@@ -991,6 +991,31 @@ avoid, and only a real run could show it.
 
 ---
 
+## Round 34 - A crash used to leave no trace in the repository
+
+**Problem.** The workflow's commit step ran only if every earlier step
+succeeded. Run #2 of the live workflow died on a `NameError`, and the
+repository showed nothing: no new report, no note, an unchanged file. The only
+trace was a run log that expires. A silent failure reads exactly like a quiet
+day, which is the failure mode this project keeps finding and fixing elsewhere.
+
+**What changed.**
+
+- The bot catches an unhandled error in `scan` or `resolve` and writes a banner
+  at the top of `reports/latest.md`: the time, the command and the error, with
+  any key from the environment scrubbed out. The previous report stays
+  underneath, and the banner says plainly that nothing below it came from the
+  failed run. The next completed run replaces the whole file, so the note
+  cannot linger and be read as current.
+- The commit step in the workflow is now `if: always()`, so that note reaches
+  the repository even when the scan step itself failed.
+- Tests: a crash writes the banner above the old report and names the error, a
+  key inside an error message is redacted, a later good run clears the note,
+  and the workflow file is checked for the `if: always()` commit step. 320
+  offline checks.
+
+---
+
 ## Next
 
 - **Calibrate the model's own probabilities.** Once enough suggestions have

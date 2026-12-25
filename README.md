@@ -228,7 +228,11 @@ python polymarket_suggest_bot.py selftest   offline checks; no network, no keys
 ```
 
 The GitHub workflow runs `selftest`, `resolve`, `report` and `scan` in that order
-every time.
+every time. If a step fails, the commit step still runs, and the bot writes a short
+note at the top of `reports/latest.md`: the time, the command, and the error, with
+any key scrubbed out. The text below that note is the last report that completed,
+so a red run is visible in the repository instead of only in a run log that
+expires after ninety days.
 
 ## Settings
 
@@ -599,4 +603,5 @@ reports/latest.md              main output, replaced after each run
 | `model quota hit (429)` | Provider rate or usage limit reached. Check its account dashboard and reduce `MAX_MARKETS_PER_RUN`. |
 | `no markets came back from Gamma` | Filters too tight, or Polymarket changed a parameter. Lower `MIN_LIQUIDITY_USD` and try again. |
 | No Telegram message | Normal if the optional Telegram secrets are not set. Open `reports/latest.md` in the repository for the run output. |
+| `reports/latest.md` starts with "This run failed before it finished" | The last run crashed before it could write a report. The note names the command and the error, and the run log has the traceback. Nothing below the note came from that run; it is the previous report, left in place so a crash cannot erase the record. |
 | `state.json` or `reports/latest.md` missing in the repo | The workflow could not commit outputs. Check **Settings > Actions > General > Workflow permissions**. |

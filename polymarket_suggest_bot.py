@@ -2502,6 +2502,46 @@ def write_latest_report(content):
     os.replace(tmp, target)
 
 
+def _crash_detail(exc, limit=300):
+    """One safe line describing a crash, with any live key scrubbed out."""
+    text = " ".join(str(f"{type(exc).__name__}: {exc}").split())
+    for secret in (API_KEY, FALLBACK_API_KEY,
+                   os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()):
+        if secret and len(secret) >= 8:
+            text = text.replace(secret, "<redacted>")
+    if len(text) > limit:
+        text = text[:limit - 1].rstrip() + "..."
+    return text or "no detail given"
+
+
+def note_run_failure(command, exc, when=None):
+    """Leave a plain trace in the report when a run dies before writing one.
+
+    A crash used to leave nothing in the repository: the workflow skipped its
+    commit step, so the only trace was a run log that expires. This puts a
+    banner at the top of reports/latest.md, keeps whatever report was there
+    before, and says plainly that the text below came from an earlier run.
+    """
+    stamp = when or now_utc().strftime("%Y-%m-%d %H:%M UTC")
+    banner = (
+        f"> **This run failed before it finished.** {stamp} ({command}): "
+        f"{_crash_detail(exc)}\n"
+        ">\n"
+        "> Nothing below came from the failed run. Any report text that follows "
+        "is from the last run that completed.\n\n"
+    )
+    try:
+        target = os.path.abspath(REPORT_PATH)
+        previous = ""
+        if os.path.exists(target):
+            with open(target, "r", encoding="utf-8") as fh:
+                previous = fh.read()
+        write_latest_report(banner + previous)
+        return True
+    except Exception:
+        return False
+
+
 def _suggestion_sources(suggestion):
     """Normalised source list; accepts older state files that stored headlines."""
     items = suggestion.get("sources")
@@ -5616,6 +5656,54 @@ def cmd_selftest():
         check("every number the README quotes in prose still matches the code",
               not stale, "; ".join(stale[:3]))
 
+    # A crashed run must leave a trace in the repository, not only in a run log
+    # that expires. The banner has to say the text below is from an earlier run.
+    import tempfile as _tempfile
+    _saved_globals = {"REPORT_PATH": REPORT_PATH, "API_KEY": API_KEY}
+    _tmpdir = _tempfile.mkdtemp()
+    try:
+        globals()["REPORT_PATH"] = os.path.join(_tmpdir, "latest.md")
+        write_latest_report("# Earlier run\n\nA report from a run that finished.")
+        _ok = note_run_failure("scan", RuntimeError("boom in arbitrage_section"))
+        with open(REPORT_PATH, "r", encoding="utf-8") as fh:
+            _crash_text = fh.read()
+        check("a crashed run leaves a note in the report",
+              _ok and "This run failed before it finished" in _crash_text)
+        check("the crash note names the command and the error",
+              "(scan)" in _crash_text and "RuntimeError" in _crash_text
+              and "arbitrage_section" in _crash_text, _crash_text[:140])
+        check("the crash note says the text below is from an earlier run",
+              "from the last run that completed" in _crash_text)
+        check("the earlier report is kept below the note",
+              "A report from a run that finished." in _crash_text)
+        check("the note sits above the earlier report",
+              _crash_text.index("This run failed") < _crash_text.index("# Earlier run"))
+        globals()["API_KEY"] = "sk-test-should-not-appear-123456"
+        note_run_failure("scan", RuntimeError("bad request with sk-test-should-not-appear-123456"))
+        with open(REPORT_PATH, "r", encoding="utf-8") as fh:
+            _secret_text = fh.read()
+        check("a key in the crash message is redacted",
+              "sk-test-should-not-appear-123456" not in _secret_text
+              and "<redacted>" in _secret_text, _secret_text[:140])
+        write_latest_report("# New run\n\nAll good.")
+        with open(REPORT_PATH, "r", encoding="utf-8") as fh:
+            check("a completed run clears the crash note",
+                  "This run failed" not in fh.read())
+    finally:
+        globals()["REPORT_PATH"] = _saved_globals["REPORT_PATH"]
+        globals()["API_KEY"] = _saved_globals["API_KEY"]
+
+    # The workflow is what makes the note reach the repo: the commit step has to
+    # run even when an earlier step failed.
+    workflow_path = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                 ".github", "workflows", "scan.yml")
+    if os.path.exists(workflow_path):
+        with open(workflow_path, "r", encoding="utf-8") as fh:
+            workflow = fh.read()
+        _commit_block = workflow.split("Commit state and latest report", 1)[-1]
+        check("the workflow commits outputs even when a step failed",
+              "if: always()" in _commit_block, _commit_block[:200])
+
     # The five-line summary at the top.
     quiet = render_morning_summary({
         "suggestions": 0, "arbitrage_found": 0, "arbitrage_checked": 3, "arbitrage_sets": 80,
@@ -6306,4 +6394,15 @@ def main(argv):
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv))
+    _command = (sys.argv[1] if len(sys.argv) > 1 else "scan").strip().lower()
+    try:
+        sys.exit(main(sys.argv))
+    except SystemExit:
+        raise
+    except BaseException as exc:
+        # A crash must leave a trace in the repository, not only in a run log
+        # that expires. The banner goes in the report; the traceback still
+        # prints and the exit code stays non-zero.
+        if _command in ("scan", "resolve"):
+            note_run_failure(_command, exc)
+        raise
