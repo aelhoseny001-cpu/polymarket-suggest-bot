@@ -533,6 +533,38 @@ vague phrases and a date mismatch before any of this.
 
 ---
 
+## Round 19 - Tell a broken feed apart from a quiet night
+
+**Problem.** Everything the bot reports rests on somebody else's API. If that
+API renames a field, returns an empty page, or starts listing forty markets
+instead of two thousand, nothing raises: the filters just find nothing, the
+report says no suggestions, and it reads exactly like a quiet night with no
+news. A silent break would also corrupt the calibration record, because a run
+that saw a fraction of the market is not the same test as a run that saw all
+of it.
+
+**What changed.**
+
+- A feed health check now runs on the raw payload, before any filtering:
+  enough open markets listed to be the real market, prices that add up to one
+  within two points, two non-empty token ids per market, an end date that
+  parses, and a question that is not blank.
+- Any failure is named in the report as a feed problem, with the sentence that
+  makes it unambiguous: a run like this is a broken feed, not a quiet night. It
+  also goes into the run notes and the log.
+- The report gains a feed health line next to the coverage numbers, so the two
+  are read together: how much of the market was seen, and whether what was seen
+  looked like a market at all.
+- Thresholds are in the settings table and enforced in code: `MIN_MARKETS_EXPECTED`,
+  `FEED_HEALTH_MIN_SHARE`, `FEED_PRICE_SUM_TOLERANCE`. They were picked against
+  the live feed, where 100 of 100 sampled markets had prices summing to exactly
+  1.0, so the tolerance catches a shape change rather than ordinary noise.
+- Tests: a healthy feed reports nothing, a short feed is a problem, prices that
+  do not sum to one are a problem, missing token ids are a problem, an empty
+  feed is a problem, and the report line prints the healthy case.
+
+---
+
 ## Next
 
 - **Calibrate the model's own probabilities.** Once enough suggestions have

@@ -245,6 +245,9 @@ this list cannot quietly go out of date.
 | `MARKET_DEDUPE_SIMILARITY` | `0.65` | Question overlap that means "the same event". |
 | `RESOLUTION_RULE_MIN_CHARS` | `60` | Shorter rules than this cannot settle a question. |
 | `RESOLUTION_RISK_LEVELS` | `('clear', 'technicality', 'unclear')` | How the model must say the question would settle; `unclear` drops the candidate. |
+| `MIN_MARKETS_EXPECTED` | `200` | Fewer open markets than this means the feed is broken, not quiet. |
+| `FEED_HEALTH_MIN_SHARE` | `0.9` | Share of listed markets that must look well formed before the feed counts as healthy. |
+| `FEED_PRICE_SUM_TOLERANCE` | `0.02` | How far a binary market's two prices may stray from adding up to one. |
 | `NEWS_LOOKBACK` | `14d` | Google News window for market news. |
 | `REQUIRE_ARTICLE_TEXT` | `True` | No article actually read, no model call. |
 | `ARTICLE_FETCH_LIMIT` | `4` | Articles read in full per market. |
@@ -440,6 +443,11 @@ that could ever say otherwise.
   the report says that rather than implying the rules were clear.
 - **Google News is not everything.** It misses paywalled, regional and non-English
   reporting.
+- **The feed itself is checked every run.** Before anything is filtered, the raw
+  market list is checked for the things that quietly break a bot: fewer markets
+  than expected, prices that no longer add up to one, missing token ids, end
+  dates that do not parse, questions that are blank. A failure is printed as a
+  feed problem in the report, so a broken night cannot read as a quiet one.
 - **The gates are filters, not proof.** Two estimates agreeing can both be wrong
   in the same direction, and an adversarial pass that finds nothing is not
   evidence that there is nothing to find.

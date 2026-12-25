@@ -86,6 +86,13 @@ SHADOW_REASONS = ("estimates_disagree", "no_edge_reason", "edge_too_small",
 # shadow record like every other drop that got a real number.
 RESOLUTION_RISK_LEVELS = ("clear", "technicality", "unclear")
 RESOLUTION_RISK_RANK = {"clear": 0, "not_stated": 1, "technicality": 2, "unclear": 3}
+# Feed health. The market API belongs to somebody else and can change shape
+# without telling anyone. A run that quietly sees forty markets instead of two
+# thousand is a broken run, not a quiet night, and the report has to say which
+# one it was. These are cheap invariants over the raw payload.
+MIN_MARKETS_EXPECTED = 200      # below this, the feed is truncated or changed
+FEED_HEALTH_MIN_SHARE = 0.90    # share of listed markets that must look well formed
+FEED_PRICE_SUM_TOLERANCE = 0.02 # a binary market's two prices add up to one
 RELIABILITY_MIN_RESOLVED = 10   # resolved suggestions before the table is shown
 
 # Edge. Net edge = model probability - effective entry cost (price + fee).
@@ -467,6 +474,60 @@ def fetch_markets():
     log(f"enumerated {stats['markets_listed']} open markets in {stats['pages']} page(s)"
         + (" (page cap reached, coverage incomplete)" if stats["truncated"] else ""))
     return markets, stats
+
+
+def feed_health(raw_markets):
+    """Do the markets just fetched still look like markets?
+
+    Everything downstream trusts this feed: the coverage number, the filters,
+    and the price the edge is measured against. A renamed field or a silently
+    empty page raises nothing by itself; it just makes a busy night look quiet.
+    These invariants are cheap, they run on the raw payload before anything is
+    filtered, and each failure is named in the report.
+    """
+    listed = len(raw_markets or [])
+    problems = []
+    if listed < MIN_MARKETS_EXPECTED:
+        problems.append(f"only {listed} open markets were listed, under the "
+                        f"{MIN_MARKETS_EXPECTED} this bot expects, so the feed is "
+                        f"truncated or has changed")
+    if not listed:
+        return {"listed": 0, "well_formed": 0, "problems": problems}
+
+    well_formed = 0
+    counts = {"prices": 0, "token ids": 0, "end dates": 0, "questions": 0}
+    for raw in raw_markets:
+        if not isinstance(raw, dict) or not (raw.get("question") or "").strip():
+            counts["questions"] += 1
+            continue
+        ok = True
+        try:
+            prices = [float(p) for p in json.loads(raw.get("outcomePrices") or "[]")]
+            tokens = [str(t) for t in json.loads(raw.get("clobTokenIds") or "[]")]
+        except (ValueError, TypeError):
+            counts["prices"] += 1
+            continue
+        if len(prices) != 2 or abs(sum(prices) - 1.0) > FEED_PRICE_SUM_TOLERANCE:
+            counts["prices"] += 1
+            ok = False
+        if len(tokens) != 2 or not all(tokens):
+            counts["token ids"] += 1
+            ok = False
+        if not parse_iso(raw.get("endDate")):
+            counts["end dates"] += 1
+            ok = False
+        if ok:
+            well_formed += 1
+
+    share = well_formed / float(listed)
+    for name, count in counts.items():
+        if count and (count / float(listed)) > (1.0 - FEED_HEALTH_MIN_SHARE):
+            problems.append(f"{count} of {listed} markets had unusable {name}")
+    if share < FEED_HEALTH_MIN_SHARE:
+        problems.append(f"only {int(round(share * 100))}% of the listed markets were "
+                        f"well formed, under the {int(round(FEED_HEALTH_MIN_SHARE * 100))}% "
+                        f"this bot expects")
+    return {"listed": listed, "well_formed": well_formed, "problems": problems}
 
 
 def parse_market(raw):
@@ -2222,6 +2283,18 @@ def _gates_block(suggestion):
     return lines
 
 
+def _feed_health_line(health):
+    """One line saying whether the feed looked like a feed this run."""
+    if not health:
+        return "not checked"
+    problems = health.get("problems") or []
+    if not problems:
+        return (f"ok ({health.get('well_formed', 0)} of "
+                f"{health.get('listed', 0)} markets well formed)")
+    return (f"{len(problems)} problem(s): " + "; ".join(problems)
+            + ". A run like this is a broken feed, not a quiet night.")
+
+
 def _resolution_line(suggestion):
     """One plain sentence about how the question settles, and how sure we are."""
     info = suggestion.get("resolution") or {}
@@ -2307,7 +2380,8 @@ def format_suggestion_markdown(suggestion, heading="###"):
 
 def build_latest_report(run_started, counts, quota_hit, suggestions, state,
                         api_key_missing=False, run_notes=None, model_calls=None,
-                        coverage=None, equity_section="", equity_stats=None,
+                        coverage=None, feed_health=None, equity_section="",
+                        equity_stats=None,
                         arbitrage_section="", closest=None, morning=""):
     finished = now_utc()
     lines = [
@@ -2329,6 +2403,7 @@ def build_latest_report(run_started, counts, quota_hit, suggestions, state,
         + (" (page cap reached, not all of the market)"
            if (coverage or {}).get("truncated") else ""),
         f"- Markets passing the hard filters: {counts.get('markets_found', 0)}",
+        f"- Market feed health: {_feed_health_line(feed_health)}",
         f"- Duplicate markets of the same event: {counts.get('duplicate_markets_dropped', 0)}",
         f"- Markets screened without a model call: {counts.get('candidates', 0)}",
         f"- Markets that reached the full analysis: {counts.get('shortlisted', 0)}",
@@ -2998,6 +3073,12 @@ def cmd_scan():
         run_notes.append(f"Market fetch failed ({exc.__class__.__name__}).")
         log(f"market fetch failed: {exc.__class__.__name__}")
 
+    health = feed_health(raw_markets)
+    counts["feed_problems"] = len(health["problems"])
+    for problem in health["problems"]:
+        run_notes.append(f"Market feed health: {problem}.")
+        log(f"feed health: {problem}")
+
     seen = set()
     markets = []
     for raw in raw_markets:
@@ -3220,6 +3301,7 @@ def cmd_scan():
         run_started, counts, quota_hit, report_suggestions, state,
         api_key_missing=not API_KEY, run_notes=run_notes,
         model_calls=budget.used, coverage=coverage, closest=closest,
+        feed_health=health,
         morning=render_morning_summary({
             "suggestions": counts.get("suggested", 0),
             "arbitrage_found": counts.get("arbitrage_found", 0),
@@ -4113,6 +4195,48 @@ def cmd_selftest():
     got, stats = collect_market_pages(fetch, page_size=100, max_pages=4)
     check("the page cap is honoured", len(got) == 400 and stats["pages"] == 4, str(stats))
     check("hitting the page cap is reported as incomplete", stats["truncated"] is True)
+
+    # The feed itself. A renamed field or an empty page must not read as a quiet
+    # night, so these invariants run on the raw payload before anything else.
+    def _raw_market(price=0.4, token="101", end="2027-01-01T00:00:00Z",
+                    question="Will X happen?"):
+        return {"question": question,
+                "outcomePrices": json.dumps([price, round(1.0 - price, 6)]),
+                "clobTokenIds": json.dumps([token, token + "b"]),
+                "endDate": end}
+
+    healthy_feed = [_raw_market() for _ in range(300)]
+    check("a healthy feed reports no problems", feed_health(healthy_feed)["problems"] == [],
+          str(feed_health(healthy_feed)["problems"])[:120])
+    check("the healthy share is reported",
+          feed_health(healthy_feed)["well_formed"] == 300)
+    short_feed = feed_health(healthy_feed[:20])
+    check("a feed that is too short is a problem",
+          any("under the" in p for p in short_feed["problems"]), str(short_feed["problems"])[:120])
+    check("an empty feed is a problem", feed_health([])["problems"] != [])
+    skewed = [{"question": "Will X happen?",
+               "outcomePrices": json.dumps([0.9, 0.9]),
+               "clobTokenIds": json.dumps(["101", "102"]),
+               "endDate": "2027-01-01T00:00:00Z"} for _ in range(300)]
+    check("prices that do not add up to one are a problem",
+          any("prices" in p for p in feed_health(skewed)["problems"]))
+    tokenless = [_raw_market(token="") for _ in range(300)]
+    check("missing token ids are a problem",
+          any("token ids" in p for p in feed_health(tokenless)["problems"]))
+    dateless = [_raw_market(end="not a date") for _ in range(300)]
+    check("end dates that do not parse are a problem",
+          any("end dates" in p for p in feed_health(dateless)["problems"]))
+    nameless = [_raw_market(question="  ") for _ in range(300)]
+    check("blank questions are a problem",
+          any("questions" in p for p in feed_health(nameless)["problems"]))
+    check("a healthy feed reads as healthy in the report",
+          _feed_health_line(feed_health(healthy_feed)).startswith("ok (300 of 300"))
+    check("a broken feed says it is broken, not quiet",
+          "broken feed, not a quiet night" in _feed_health_line(short_feed))
+    check("the report carries the feed health line",
+          "Market feed health: ok" in build_latest_report(
+              now_utc(), {"markets_listed": 300, "markets_found": 0}, False, [], {},
+              feed_health=feed_health(healthy_feed)))
 
     def _dupes(offset, size):
         return [{"id": "same", "conditionId": "0xsame"}] * size if offset < 200 else []
