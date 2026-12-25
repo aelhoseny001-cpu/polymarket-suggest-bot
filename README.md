@@ -31,6 +31,11 @@ a model for a probability, so it records `Model provider: primary
 makes no suggestions. A zero-suggestion run in this state is a provider outage,
 not a quiet market, and the report says exactly that.
 
+A base URL that is not HTTPS, a protocol that is not one of the two supported
+values, or a host that does not answer are all reported as a setup problem on
+this side ("could not be reached"), never as the provider refusing a call - the
+two send a reader to different places.
+
 If the key itself is missing or misconfigured, the run says that in its own
 words - `Model provider: not configured (no API key is set)` and a
 `No model key configured` count - and it stops before reading articles, because

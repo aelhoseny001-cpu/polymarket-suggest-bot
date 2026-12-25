@@ -1112,6 +1112,31 @@ one failure mode the bot could not report on itself.
 
 ---
 
+## Round 42 - "The provider refused" was also the message for "we never called it"
+
+**Problem.** I tried to run the whole suggestion path against a local stub
+provider to see what a real first suggestion looks like, and the run refused my
+plain-HTTP address - correctly, a key should never go over plain HTTP. But the
+report then said: "The model provider refused every call this run (HTTP 5xx: base
+URL must use HTTPS)". Two things wrong in one line. The provider had not refused
+anything, and there was no 5xx: the call never left the building because our own
+configuration was wrong. Anyone reading that goes looking at the provider instead
+of at `BASE_URL`.
+
+**What changed.** A call that never got an answer (status 0: wrong or plain-HTTP
+base URL, protocol mismatch, unreachable host) is now reported as its own thing,
+separately from a provider that answered with an error. The line reads "could not
+be reached (setup problem)" and the note says to check `BASE_URL`, `PROTOCOL` and
+that the host answers. A real 5xx still reads as a refusal and names the status
+the provider returned.
+
+**Why it matters now.** The provider is due back early next month. If the base
+URL, the protocol or the route is wrong on that day, the report has to say so
+instead of sending Ahmed to complain to a provider that is working fine.
+
+**Cost.** Five new offline checks (380 total). No new HTTP call and no change to
+what the bot does - only to what it says when the call cannot be made.
+
 ## Round 41 - A record with nothing to compare against
 
 **Problem.** The calibration page scores the model's Brier against the market's

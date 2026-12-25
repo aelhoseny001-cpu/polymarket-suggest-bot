@@ -2389,6 +2389,10 @@ def _responses_stream_text(resp):
 
 _MODEL_5XX_STREAK = [0]
 _MODEL_LAST_REFUSAL = [""]
+# 0 means the call never reached the provider (bad URL, plain HTTP, no route),
+# which is a setup problem on this side; 5xx means the provider answered and
+# refused. They read very differently in the report and must not be merged.
+_MODEL_LAST_STATUS = [0]
 _ANSWERED_BY = [""]
 _MODEL_ATTEMPTS = [0]
 _NO_PROVIDER_LOGGED = [False]
@@ -2404,6 +2408,8 @@ def model_provider_line():
     if _MODEL_ATTEMPTS[0]:
         # The provider was called and refused. Saying "not used" here would be
         # a quiet lie in a line the reader trusts.
+        if _MODEL_LAST_STATUS[0] == 0:
+            return f"primary ({MODEL}) could not be reached (setup problem)"
         return ("refused by both providers" if FALLBACK_API_KEY
                 else f"primary ({MODEL}) refused every call")
     if not configured_providers():
@@ -2439,13 +2445,23 @@ def model_unavailable():
 
 
 def model_refusal_note():
-    """What the provider said when it refused, for the report."""
+    """What the provider said when it refused, for the report.
+
+    A provider that never answered is not a provider that refused. The first is
+    a setup problem on this side - a wrong base URL, a plain-HTTP address, a
+    protocol mismatch, no route to the host - and saying "the provider refused"
+    sends the reader to look in the wrong place.
+    """
     if not model_unavailable():
         return ""
     detail = _MODEL_LAST_REFUSAL[0] or "no detail given"
-    return (f"The model provider refused every call this run (HTTP 5xx: {detail}). "
-            "No forecast could be made, so a run with no suggestions is a broken "
-            "provider, not a quiet day.")
+    if _MODEL_LAST_STATUS[0] == 0:
+        return (f"The model provider could not be reached this run ({detail}). That is a "
+                "setup problem on this side, not the provider refusing: check BASE_URL, "
+                "PROTOCOL and that the host answers. No forecast could be made.")
+    return (f"The model provider refused every call this run "
+            f"(HTTP {_MODEL_LAST_STATUS[0]}: {detail}). No forecast could be made, so a "
+            "run with no suggestions is a broken provider, not a quiet day.")
 
 
 def _provider(name, base_url, api_key, model, protocol):
@@ -2561,6 +2577,7 @@ def ask_model(prompt, system=SYSTEM_PROMPT, budget=None):
         if status >= 500 or status == 0:
             if provider["name"] == "primary":
                 _MODEL_5XX_STREAK[0] += 1
+                _MODEL_LAST_STATUS[0] = status
                 if detail:
                     _MODEL_LAST_REFUSAL[0] = detail
                 log(f"primary model provider refused (HTTP {status}"
@@ -2569,6 +2586,9 @@ def ask_model(prompt, system=SYSTEM_PROMPT, budget=None):
                     log(f"primary provider unavailable after {MODEL_BLOCK_AFTER} "
                         "refusals; the fallback is used from here")
             else:
+                _MODEL_LAST_STATUS[0] = status
+                if detail:
+                    _MODEL_LAST_REFUSAL[0] = detail
                 log(f"fallback model provider refused (HTTP {status}"
                     + (f": {detail}" if detail else "") + ")")
             continue
@@ -3745,6 +3765,7 @@ def cmd_scan():
         _OTHER_CROWD_FAILURES[key] = 0
     _MODEL_5XX_STREAK[0] = 0
     _MODEL_LAST_REFUSAL[0] = ""
+    _MODEL_LAST_STATUS[0] = 0
     _ANSWERED_BY[0] = ""
     _MODEL_ATTEMPTS[0] = 0
     _NO_PROVIDER_LOGGED[0] = False
@@ -5751,6 +5772,26 @@ def cmd_selftest():
     check("a run with no key says so instead of blaming the model",
           model_provider_line() == "not configured (no API key is set)", model_provider_line())
     globals()["API_KEY"] = _real_key_line
+    # A provider that never answered is not a provider that refused: a wrong
+    # base URL or a plain-HTTP address is a setup problem on this side.
+    _MODEL_ATTEMPTS[0] = MODEL_BLOCK_AFTER
+    _MODEL_5XX_STREAK[0] = MODEL_BLOCK_AFTER
+    _MODEL_LAST_STATUS[0] = 0
+    _MODEL_LAST_REFUSAL[0] = "base URL must use HTTPS"
+    check("a provider that could not be reached is not called a refusal",
+          "could not be reached" in model_refusal_note()
+          and "refused every call" not in model_refusal_note(), model_refusal_note())
+    check("the note names the setup problem", "base URL must use HTTPS" in model_refusal_note())
+    check("the provider line says setup problem, not refusal",
+          "setup problem" in model_provider_line(), model_provider_line())
+    _MODEL_LAST_STATUS[0] = 503
+    _MODEL_LAST_REFUSAL[0] = "service_paused: maintenance until early next month"
+    check("a provider that answered 503 is called a refusal",
+          "refused every call" in model_refusal_note()
+          and "HTTP 503" in model_refusal_note(), model_refusal_note())
+    check("a 503 is not reported as a setup problem",
+          "setup problem" not in model_refusal_note())
+    _MODEL_5XX_STREAK[0] = 0
     _MODEL_ATTEMPTS[0] = 2
     check("a run whose calls were refused says so rather than claiming it never asked",
           "refused" in model_provider_line() and "not used" not in model_provider_line(),
