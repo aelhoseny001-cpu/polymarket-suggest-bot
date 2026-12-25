@@ -2183,7 +2183,7 @@ def format_suggestion_markdown(suggestion, heading="###"):
 def build_latest_report(run_started, counts, quota_hit, suggestions, state,
                         api_key_missing=False, run_notes=None, model_calls=None,
                         coverage=None, equity_section="", equity_stats=None,
-                        arbitrage_section=""):
+                        arbitrage_section="", closest=None):
     finished = now_utc()
     lines = [
         "# Polymarket suggestions",
@@ -2234,6 +2234,13 @@ def build_latest_report(run_started, counts, quota_hit, suggestions, state,
     if run_notes:
         lines += ["", "Run notes:"]
         lines.extend(f"- {_markdown_escape(note)}" for note in run_notes)
+    if closest and closest.get("reason") and not suggestions:
+        lines += ["", "## Closest call this run",
+                  "",
+                  f"{_markdown_escape(closest.get('question', ''))} "
+                  f"({_markdown_escape(closest.get('category') or 'Other')}) got as far as "
+                  f"{_markdown_escape(STAGE_LABELS.get(closest.get('stage'), 'the start'))}, "
+                  "and stopped there. That is the furthest any market got this run."]
     if suggestions:
         lines += ["", "## Suggestions", ""]
         grouped = {}
@@ -2325,6 +2332,41 @@ CONFIDENCE_RANK = {"low": 0, "medium": 1, "high": 2}
 # dies here does not use one of the two analysis slots: the next in line takes
 # the place, and the model-call budget is still the hard ceiling.
 PRE_MODEL_DROPS = {"no_article_text"}
+
+
+# How far a candidate got before it stopped. Used only to show the closest
+# call of the run, so a quiet day can be told apart from a broken one.
+STAGE_RANK = {
+    "rules_too_short": 1, "rules_vague": 1, "deadline_mismatch": 1,
+    "no_news": 2,
+    "already_priced": 3,
+    "no_book": 4, "wide_spread": 4, "book_error": 4,
+    "no_article_text": 5,
+    "bad_answer": 6, "no_view": 6, "low_confidence": 6,
+    "estimates_disagree": 7,
+    "no_edge_reason": 8,
+    "no_fill": 9, "edge_too_small": 9,
+    "defeated_by_adversary": 10,
+    "suggested": 11,
+}
+
+STAGE_LABELS = {
+    1: "the rules could not settle the question",
+    2: "no news was found",
+    3: "the market had already moved on the news",
+    4: "the order book was unusable",
+    5: "no article could be read",
+    6: "the model had no usable view",
+    7: "the two estimates disagreed",
+    8: "no reason was given for the market being wrong",
+    9: "the edge was too small after fees",
+    10: "the adversarial pass defeated the thesis",
+    11: "it became a suggestion",
+}
+
+
+def stage_of(reason):
+    return STAGE_RANK.get(reason, 0)
 
 
 class BudgetExhausted(Exception):
@@ -2718,6 +2760,7 @@ def cmd_scan():
 
     # Stage one: free checks only. This is where most markets leave.
     shortlist = []
+    closest = {}
     for market in pool:
         log(f"screening: {market['question'][:80]}")
         try:
@@ -2728,6 +2771,10 @@ def cmd_scan():
             continue
         if not context:
             counts[reason] = counts.get(reason, 0) + 1
+            if stage_of(reason) > stage_of(closest.get("reason")):
+                closest = {"reason": reason, "question": market["question"],
+                           "category": market.get("category", "Other"),
+                           "stage": stage_of(reason)}
             log(f"  -> {reason}")
             continue
         counts["screened"] += 1
@@ -2772,6 +2819,10 @@ def cmd_scan():
             log(f"error on '{context['market']['question'][:50]}': {exc.__class__.__name__}")
             continue
         counts[reason] = counts.get(reason, 0) + 1
+        if stage_of(reason) > stage_of(closest.get("reason")):
+            closest = {"reason": reason, "question": context["market"]["question"],
+                       "category": context["market"].get("category", "Other"),
+                       "stage": stage_of(reason)}
         if reason not in PRE_MODEL_DROPS:
             # This market reached the model, so it used one of the two slots.
             analysed += 1
@@ -2889,7 +2940,7 @@ def cmd_scan():
     report = build_latest_report(
         run_started, counts, quota_hit, report_suggestions, state,
         api_key_missing=not API_KEY, run_notes=run_notes,
-        model_calls=budget.used, coverage=coverage,
+        model_calls=budget.used, coverage=coverage, closest=closest,
         equity_section=equity_section, equity_stats=equity_stats,
         arbitrage_section=render_arbitrage(arbitrage, arb_stats),
     )
@@ -3751,6 +3802,14 @@ def cmd_selftest():
           question_deadline("Will X happen by March 3rd?") == (3, 3))
     check("a month without a day is not a deadline",
           question_deadline("Will X happen in March?") is None)
+
+    # The closest call of a run.
+    check("a later stage outranks an earlier one",
+          stage_of("edge_too_small") > stage_of("already_priced"))
+    check("a suggestion is the furthest stage", stage_of("suggested") == max(STAGE_RANK.values()))
+    check("an unknown reason ranks at zero", stage_of("something_new") == 0)
+    check("every ranked stage has a label",
+          all(rank in STAGE_LABELS for rank in set(STAGE_RANK.values())))
 
     # Calibration: evidence now, a curve only when there is enough of it.
     def _resolved(pairs):

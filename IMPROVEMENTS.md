@@ -354,6 +354,26 @@ is a calibration curve, and the obvious mistake is fitting one to five results.
 
 ---
 
+## Round 12 - Say how close a quiet run came
+
+**Problem.** A run with no suggestions printed a table of counts. That tells
+Ahmed nothing about whether the bot was working and the market was efficient, or
+the bot was broken. The two look the same from a row of zeros.
+
+**What changed.**
+
+- Every candidate now carries how far it got, and the report names the furthest
+  one: the question, its category, and the exact stage it stopped at, in plain
+  words ("got as far as the edge was too small after fees").
+- It only appears when there are no suggestions, so it does not clutter a run
+  that worked.
+- The stages are ranked in one place, so the ordering is testable rather than
+  implied by the order of a chain of if-statements.
+- Tests: a later stage outranks an earlier one, a suggestion is the furthest
+  stage, an unknown reason ranks at zero, and every ranked stage has a label.
+
+---
+
 ## Next
 
 - **Calibrate the model's own probabilities.** Once enough suggestions have

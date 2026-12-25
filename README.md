@@ -334,6 +334,11 @@ Everything it rejected is counted in the run log, so you can see whether it is
 finding nothing because the market is efficient or because the filters are too
 tight.
 
+A run with no suggestions names the closest call: which market got furthest,
+and the exact stage it stopped at. That is the difference between "the market
+was efficient today" and "something is broken", which otherwise look identical
+in a report full of zeros.
+
 ## How you will know whether it works
 
 `resolve` checks every open suggestion against the market's real resolution and
