@@ -1,0 +1,68 @@
+name: polymarket-suggest
+
+# Public-runner schedule: every thirty minutes; times are approximate under GitHub load.
+on:
+  schedule:
+    - cron: "17,47 * * * *" # UTC; staggered away from the top of the hour.
+  workflow_dispatch:          # lets you run it by hand from the Actions tab
+
+permissions:
+  contents: write             # needed to commit state.json back to the repo
+
+concurrency:
+  group: polymarket-suggest
+  cancel-in-progress: false
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        run: python -m pip install --quiet -r requirements.txt
+
+      - name: Self test (offline, no keys)
+        run: python polymarket_suggest_bot.py selftest
+
+      - name: Resolve markets that closed
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          API_KEY: ${{ secrets.API_KEY }}
+          BASE_URL: https://jarvisai.to/v1
+          MODEL: gpt-6.3-astra
+          PROTOCOL: responses
+          DRY_RUN: "false"
+        run: python polymarket_suggest_bot.py resolve
+
+      - name: Print the record into the run log
+        run: python polymarket_suggest_bot.py report
+
+      - name: Scan and write report
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          API_KEY: ${{ secrets.API_KEY }}
+          BASE_URL: https://jarvisai.to/v1
+          MODEL: gpt-6.3-astra
+          PROTOCOL: responses
+          DRY_RUN: "false"
+        run: python polymarket_suggest_bot.py scan
+
+      - name: Commit state and latest report
+        run: |
+          if [ -s state.json ] || [ -s reports/latest.md ]; then
+            git config user.name "suggestion-bot"
+            git config user.email "actions@users.noreply.github.com"
+            if [ -s state.json ]; then git add state.json; fi
+            if [ -s reports/latest.md ]; then git add reports/latest.md; fi
+            if ! git diff --cached --quiet; then
+              git commit -m "update: paper suggestions and report"
+              git push
+            fi
+          fi
