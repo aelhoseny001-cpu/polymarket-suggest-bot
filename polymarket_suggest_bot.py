@@ -49,12 +49,16 @@ import requests
 DRY_RUN = os.environ.get("DRY_RUN", "true").strip().lower() not in ("0", "false", "no")
 
 # Market discovery (Gamma API).
-TAG_IDS = [2, 144]              # 2 = Politics, 144 = Elections (both verified live)
+# Empty means every open market on Polymarket. A tag list narrows it; the whole
+# market is the default because a slice of it is a slice of the opportunities.
+TAG_IDS = []
+MARKET_PAGE_SIZE = 100          # Gamma's own page ceiling
+MAX_MARKET_PAGES = 40           # 4000 markets; a safety stop, not a target
 MIN_LIQUIDITY_USD = 20_000      # skip thin books; illiquid markets misprice for a reason
 MIN_VOLUME_24H_USD = 1_000      # something has to be trading
 MIN_DAYS_TO_RESOLUTION = 1.0    # too close = no time to be right
 MAX_DAYS_TO_RESOLUTION = 45.0   # too far = the news says nothing useful today
-MAX_MARKETS_PER_RUN = 8         # also the LLM call budget for one run
+MAX_MARKETS_PER_RUN = 12        # how many get the free screening pass
 MAX_SUGGESTIONS_PER_RUN = 3
 
 # Filters on the market itself.
@@ -94,6 +98,9 @@ KELLY_FRACTION = 0.25           # quarter Kelly, then capped above
 NEWS_LOOKBACK = "14d"           # Google News "when:" operator
 MAX_NEWS_ITEMS = 8
 NEWS_TIMEOUT = 25
+NEWS_SLEEP_SECONDS = 1.2        # Google rate-limits a burst of searches
+NEWS_RETRY_SLEEP_SECONDS = 6.0  # one patient retry when it says 429
+ARTICLE_SLEEP_SECONDS = 0.4     # be a polite reader of publishers' pages
 
 # Evidence. Reading the article costs a handful of HTTP GETs. Not reading it
 # costs the whole point of the run, so these limits are generous on purpose.
@@ -210,31 +217,102 @@ def save_state(state):
 # 1. Market discovery
 # ---------------------------------------------------------------------------
 
-def fetch_markets():
-    """Open binary political markets, liquid enough to be worth reading."""
-    end_min = now_utc() + timedelta(days=MIN_DAYS_TO_RESOLUTION)
-    end_max = now_utc() + timedelta(days=MAX_DAYS_TO_RESOLUTION)
+def _market_page(offset, page_size, tag_id=None):
+    """One page of open markets from Gamma. Read-only GET."""
+    params = {
+        "limit": page_size,
+        "offset": offset,
+        "active": "true",
+        "closed": "false",
+        "order": "volume24hr",
+        "ascending": "false",
+    }
+    if tag_id is not None:
+        params["tag_id"] = tag_id
+    batch = get_json(f"{GAMMA}/markets", params=params, host="gamma-api.polymarket.com")
+    return batch if isinstance(batch, list) else []
+
+
+def collect_market_pages(fetch_page, page_size=MARKET_PAGE_SIZE,
+                         max_pages=MAX_MARKET_PAGES):
+    """Walk the open market set page by page.
+
+    Takes the page fetcher as an argument so the loop can be tested without a
+    network. Returns (markets, stats); stats says how much of the market this
+    run actually saw, because a coverage number that is never written down is
+    a coverage number nobody can improve.
+    """
     markets = []
-    for tag_id in TAG_IDS:
-        params = {
-            "limit": 100,
-            "active": "true",
-            "closed": "false",
-            "tag_id": tag_id,
-            "liquidity_num_min": MIN_LIQUIDITY_USD,
-            "end_date_min": end_min.strftime("%Y-%m-%dT%H:%M:%SZ"),
-            "end_date_max": end_max.strftime("%Y-%m-%dT%H:%M:%SZ"),
-            "order": "volume24hr",
-            "ascending": "false",
-        }
+    seen = set()
+    pages = 0
+    truncated = False
+    stopped_on_error = None
+    for page_index in range(max_pages):
         try:
-            batch = get_json(f"{GAMMA}/markets", params=params, host="gamma-api.polymarket.com")
-        except Exception as exc:  # network, HTTP, JSON -- all the same to us here
-            log(f"market fetch failed for tag {tag_id}: {exc}")
+            batch = fetch_page(page_index * page_size, page_size)
+        except Exception as exc:
+            # Gamma answers 422 past the end of the result set instead of
+            # returning an empty page, so a failure here normally means "done".
+            stopped_on_error = exc.__class__.__name__
+            log(f"market page at offset {page_index * page_size} stopped the walk: "
+                f"{exc.__class__.__name__}")
+            break
+        pages += 1
+        if not batch:
+            break
+        for raw in batch:
+            key = raw.get("id") or raw.get("conditionId")
+            if not key or key in seen:
+                continue
+            seen.add(key)
+            markets.append(raw)
+        if len(batch) < page_size:
+            break
+        if page_index == max_pages - 1:
+            truncated = True
+    stats = {
+        "pages": pages,
+        "markets_listed": len(markets),
+        "truncated": truncated,
+        "stopped_on_error": stopped_on_error,
+        "page_size": page_size,
+        "max_pages": max_pages,
+    }
+    return markets, stats
+
+
+def fetch_markets():
+    """Every open market on Polymarket, not a tag slice of it.
+
+    Gamma caps a page at 100 and has no total-count header, so the set is
+    enumerated page by page. With no tag filter this covers the whole open
+    market; the cheap filters then decide what is worth a second look.
+    """
+    tag_ids = TAG_IDS or [None]
+    markets = []
+    seen = set()
+    stats = {"pages": 0, "markets_listed": 0, "truncated": False,
+             "page_size": MARKET_PAGE_SIZE, "max_pages": MAX_MARKET_PAGES,
+             "tags": [t for t in tag_ids if t is not None]}
+    for tag_id in tag_ids:
+        try:
+            batch, tag_stats = collect_market_pages(
+                lambda offset, size, tag_id=tag_id: _market_page(offset, size, tag_id))
+        except Exception as exc:
+            log(f"market fetch failed ({'all markets' if tag_id is None else f'tag {tag_id}'}): {exc}")
             continue
-        log(f"tag {tag_id}: {len(batch)} markets")
-        markets.extend(batch)
-    return markets
+        stats["pages"] += tag_stats["pages"]
+        stats["truncated"] = stats["truncated"] or tag_stats["truncated"]
+        for raw in batch:
+            key = raw.get("id") or raw.get("conditionId")
+            if not key or key in seen:
+                continue
+            seen.add(key)
+            markets.append(raw)
+    stats["markets_listed"] = len(markets)
+    log(f"enumerated {stats['markets_listed']} open markets in {stats['pages']} page(s)"
+        + (" (page cap reached, coverage incomplete)" if stats["truncated"] else ""))
+    return markets, stats
 
 
 def parse_market(raw):
@@ -257,6 +335,7 @@ def parse_market(raw):
         return None
     liquidity = float(raw.get("liquidityNum") or 0)
     volume = float(raw.get("volume24hr") or 0)
+    # A market with no book and no volume is not a market, whatever its tag.
     if liquidity < MIN_LIQUIDITY_USD or volume < MIN_VOLUME_24H_USD:
         return None
     if prices[0] < MIN_PRICE or prices[0] > MAX_PRICE:
@@ -582,6 +661,17 @@ def _news_item(entry):
     }
 
 
+_last_news_call = [0.0]
+
+
+def _throttle_news():
+    """Space out Google News requests. A burst gets a 429 and loses the market."""
+    wait = NEWS_SLEEP_SECONDS - (time.time() - _last_news_call[0])
+    if wait > 0:
+        time.sleep(wait)
+    _last_news_call[0] = time.time()
+
+
 def fetch_news(question):
     """Recent headlines for a market question, newest first. Free, no key."""
     queries = []
@@ -595,12 +685,27 @@ def fetch_news(question):
     for query in queries:
         url = (f"{GOOGLE_NEWS}?q={quote_plus(query + ' when:' + NEWS_LOOKBACK)}"
                f"&hl=en-US&gl=US&ceid=US:en")
-        try:
-            resp = requests.get(url, timeout=NEWS_TIMEOUT, headers={"User-Agent": USER_AGENT})
-            resp.raise_for_status()
-            root = ET.fromstring(resp.content)
-        except Exception as exc:
-            log(f"news fetch failed for '{query}': {exc}")
+        root = None
+        for attempt in (1, 2):
+            _throttle_news()
+            try:
+                resp = requests.get(url, timeout=NEWS_TIMEOUT,
+                                    headers={"User-Agent": USER_AGENT})
+                resp.raise_for_status()
+                root = ET.fromstring(resp.content)
+                break
+            except requests.HTTPError as exc:
+                status = getattr(exc.response, "status_code", None)
+                if status == 429 and attempt == 1:
+                    log(f"news rate limited for '{query}'; waiting once")
+                    time.sleep(NEWS_RETRY_SLEEP_SECONDS)
+                    continue
+                log(f"news fetch failed for '{query}': {exc.__class__.__name__} {status or ''}".strip())
+                break
+            except Exception as exc:
+                log(f"news fetch failed for '{query}': {exc.__class__.__name__}")
+                break
+        if root is None:
             continue
         items = []
         seen = set()
@@ -915,6 +1020,8 @@ def gather_evidence(news):
     evidence = []
     for index, item in enumerate(unique):
         if index < ARTICLE_FETCH_LIMIT:
+            if evidence:
+                time.sleep(ARTICLE_SLEEP_SECONDS)
             evidence.append(fetch_article(item))
         else:
             evidence.append({
@@ -1525,7 +1632,8 @@ def format_suggestion_markdown(suggestion):
 
 
 def build_latest_report(run_started, counts, quota_hit, suggestions, state,
-                        api_key_missing=False, run_notes=None, model_calls=None):
+                        api_key_missing=False, run_notes=None, model_calls=None,
+                        coverage=None):
     finished = now_utc()
     lines = [
         "# Polymarket suggestions",
@@ -1536,7 +1644,10 @@ def build_latest_report(run_started, counts, quota_hit, suggestions, state,
         "",
         "## This run",
         f"- Started: {run_started.strftime('%Y-%m-%d %H:%M UTC')}",
-        f"- Markets passing filters: {counts.get('markets_found', 0)}",
+        f"- Open markets listed: {counts.get('markets_listed', 0)}"
+        + (" (page cap reached, not all of the market)"
+           if (coverage or {}).get("truncated") else ""),
+        f"- Markets passing the hard filters: {counts.get('markets_found', 0)}",
         f"- Markets screened without a model call: {counts.get('candidates', 0)}",
         f"- Markets that reached the full analysis: {counts.get('shortlisted', 0)}",
         f"- Model calls spent: {model_calls if model_calls is not None else 'not recorded'}"
@@ -1674,21 +1785,23 @@ def _recently_suggested(state):
     return fresh
 
 
-def cheap_score(market, recency, newest_news_ts):
+def cheap_score(market, recency, newest_news_ts, news):
     """Ranking for the expensive stage, from free information only.
 
     A busy book is a real market. News the price has not absorbed yet is the
     only kind that can be an edge. Both push a market up the list; neither
     decides anything on its own.
     """
-    score = min(market["volume_24h_usd"], 50_000) / 50_000.0
-    score += min(market["liquidity_usd"], 200_000) / 200_000.0
+    score = 0.30 * min(market["volume_24h_usd"], 50_000) / 50_000.0
+    score += 0.10 * min(market["liquidity_usd"], 200_000) / 200_000.0
     if recency.get("gate") == "news_after_move":
         move = recency.get("move") or {}
         gap_hours = max(0.0, (newest_news_ts - float(move.get("ts") or 0.0)) / 3600.0)
-        score += min(gap_hours, 48.0) / 48.0
+        score += 0.35 * min(gap_hours, 48.0) / 48.0
     elif recency.get("gate") == "no_move":
-        score += 0.25
+        score += 0.20
+    # How much the free pass already found: more distinct stories is more to read.
+    score += 0.25 * min(len(news), 8) / 8.0
     return round(score, 4)
 
 
@@ -1727,7 +1840,7 @@ def cheap_screen(market):
         "no_book": no_book,
         "yes_ask": yes_ask,
         "no_ask": no_ask,
-        "score": cheap_score(market, recency, newest_news_ts),
+        "score": cheap_score(market, recency, newest_news_ts, news),
     }, "screened"
 
 
@@ -1962,8 +2075,10 @@ def cmd_scan():
     quota_hit = False
     budget = ModelBudget()
 
+    coverage = {"markets_listed": 0, "pages": 0, "truncated": False}
     try:
-        raw_markets = fetch_markets() or []
+        raw_markets, coverage = fetch_markets()
+        raw_markets = raw_markets or []
     except Exception as exc:
         raw_markets = []
         counts["errors"] += 1
@@ -1980,6 +2095,15 @@ def cmd_scan():
         markets.append(market)
     markets.sort(key=lambda m: m["volume_24h_usd"], reverse=True)
     counts["markets_found"] = len(markets)
+    counts["markets_listed"] = coverage.get("markets_listed", 0)
+    if coverage.get("stopped_on_error") and not counts["markets_found"]:
+        run_notes.append("The market list could not be read this run "
+                         f"({coverage['stopped_on_error']}).")
+    if coverage.get("truncated"):
+        run_notes.append("The market list hit its page cap, so this run did not see "
+                         "every open market. Raise MAX_MARKET_PAGES to cover more.")
+    log(f"coverage: {counts['markets_listed']} open markets listed, "
+        f"{counts['markets_found']} pass the hard filters")
 
     skip = _recently_suggested(state)
     pool = [m for m in markets if m["condition_id"] not in skip][:MAX_MARKETS_PER_RUN]
@@ -2088,6 +2212,7 @@ def cmd_scan():
         "at": run_started.isoformat(),
         "finished_at": now_utc().isoformat(),
         "counts": counts,
+        "coverage": coverage,
         "model_calls": budget.used,
         "quota_hit": quota_hit,
     })
@@ -2095,7 +2220,7 @@ def cmd_scan():
     report = build_latest_report(
         run_started, counts, quota_hit, report_suggestions, state,
         api_key_missing=not API_KEY, run_notes=run_notes,
-        model_calls=budget.used,
+        model_calls=budget.used, coverage=coverage,
     )
     write_latest_report(report)
     save_state(state)
@@ -2424,6 +2549,37 @@ def cmd_selftest():
     # Resolution
     check("resolved yes", outcome_from_market({"closed": True, "outcomePrices": '["1", "0"]'}) == 1)
     check("unresolved stays open", outcome_from_market({"closed": False, "outcomePrices": '["1", "0"]'}) is None)
+
+    # Market enumeration: the whole open set, page by page.
+    def _fake_pages(total, page_size=100):
+        rows = [{"id": f"m{i}", "conditionId": f"0x{i}"} for i in range(total)]
+        calls = []
+
+        def fetch(offset, size):
+            calls.append(offset)
+            return rows[offset:offset + size]
+        return fetch, calls
+
+    fetch, calls = _fake_pages(250)
+    got, stats = collect_market_pages(fetch, page_size=100, max_pages=10)
+    check("every page is collected", len(got) == 250 and stats["pages"] == 3, str(stats))
+    check("enumeration stops at a short page", calls == [0, 100, 200], str(calls))
+    check("coverage is reported", stats["markets_listed"] == 250 and not stats["truncated"])
+
+    fetch, calls = _fake_pages(1000)
+    got, stats = collect_market_pages(fetch, page_size=100, max_pages=4)
+    check("the page cap is honoured", len(got) == 400 and stats["pages"] == 4, str(stats))
+    check("hitting the page cap is reported as incomplete", stats["truncated"] is True)
+
+    def _dupes(offset, size):
+        return [{"id": "same", "conditionId": "0xsame"}] * size if offset < 200 else []
+    got, stats = collect_market_pages(_dupes, page_size=100, max_pages=10)
+    check("duplicate markets are collapsed", len(got) == 1, str(len(got)))
+
+    def _empty(offset, size):
+        return []
+    got, stats = collect_market_pages(_empty)
+    check("an empty market list is handled", got == [] and stats["markets_listed"] == 0)
 
     # --- the expensive pipeline, with the model stubbed out ---------------
     # These prove the gates actually fire, not that they are described.

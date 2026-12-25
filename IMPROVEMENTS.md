@@ -106,6 +106,51 @@ wrong, and there was nothing in the pipeline that could tell.
 
 ---
 
+## Round 4 - Cover the whole market, not a slice of it
+
+**Problem.** The first version asked Gamma for markets tagged Politics and
+Elections. That is a few hundred markets out of more than two thousand open on
+Polymarket. Ahmed asked for the whole market, and a slice is a slice of the
+opportunities.
+
+**What changed.**
+
+- Market discovery now enumerates every open market, page by page, with no tag
+  filter. Gamma caps a page at 100 and has no total-count header, so the set is
+  walked until the pages run out. Measured on a live run: 2,096 open markets in
+  21 pages, against roughly 190 before.
+- The hard filters now run locally over all of them: liquidity, 24-hour volume,
+  a two-sided book, price bounds, and the 1 to 45 day resolution window. 124
+  markets survived on the measured run, against 41 before.
+- `MAX_MARKETS_PER_RUN` went from 8 to 12, so more of the surviving markets get
+  the free screening pass before the two expensive slots are spent.
+- Ranking is now about how much the free pass already knows: volume, liquidity,
+  how much newer the newest story is than the market's last move, and how many
+  distinct stories were found. The best-informed two get the model calls.
+- Coverage is recorded and printed every run: markets listed, markets passing
+  the hard filters, and whether the page cap cut the list short. A number that
+  is never written down is a number nobody can improve.
+- Raising coverage exposed a real problem: Google News rate-limits a burst of
+  searches, so twelve markets in ten seconds started returning 429 and losing
+  their news. News requests are now spaced 1.2 seconds apart, with one patient
+  retry after a 429, and article fetches pause briefly between pages. Without
+  that fix, wider coverage would have made the output worse, not better.
+- Tests cover the enumeration itself: pages assemble in order, a short page ends
+  the walk, the page cap is honoured and reported as incomplete, duplicate
+  markets collapse, and an empty list is handled.
+
+**Measured before and after (same machine, same minute):**
+
+| | before | after |
+|---|---|---|
+| open markets listed | ~190 | 2,096 |
+| pass the hard filters | 41 | 124 |
+| screened free | 8 | 12 |
+| reach the full analysis | 2 | 2 |
+| model calls | 4 | 4 |
+
+---
+
 ## Next
 
 - Deduplicate markets, not just stories: the same event often has several

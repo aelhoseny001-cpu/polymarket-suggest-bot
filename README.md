@@ -17,11 +17,13 @@ opinion, not a signal.
 
 ## What it does each run
 
-1. **Finds markets.** Pulls open markets from Polymarket's public Gamma API,
-   filtered to Politics and Elections tags, at least $20,000 liquidity, at least
-   $1,000 traded in 24 hours, and resolving between 1 and 45 days from now.
-   Too far out and the news says nothing; too close and there is no time to be
-   right.
+1. **Finds markets.** Enumerates every open market on Polymarket from the public
+   Gamma API, page by page, then filters locally: at least $20,000 liquidity, at
+   least $1,000 traded in 24 hours, a two-sided book, and a resolution date
+   between 1 and 45 days from now. Too far out and the news says nothing; too
+   close and there is no time to be right. A run currently lists around 2,000
+   open markets and around 120 survive the hard filters. The report says how
+   many were listed, so a shrinking or truncated market list is visible.
 2. **Reads the reporting.** Builds a keyword search from the market question and
    pulls recent stories from Google News RSS (free, no key). It drops duplicate
    stories, unwraps each Google link to the publisher's own page, and reads the
@@ -245,6 +247,12 @@ number.
    is dropped and the objection is logged. If that call fails, the report says
    the adversarial pass did not run, so a broken call never looks like a cleared
    objection.
+
+Coverage comes before depth. Every run lists the whole open market set, applies
+the free filters to all of it, screens the twelve that look most promising, and
+then ranks them by how much the free pass already found: fresh news the price has
+not absorbed, a busy book, and more distinct stories to read. Only the top two
+reach the expensive stage.
 
 Spending is capped in code, not by intention: at most two markets per run reach
 the full analysis, and no market may spend more than four model calls on itself.
