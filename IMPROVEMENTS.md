@@ -565,6 +565,35 @@ of it.
 
 ---
 
+## Round 20 - Speak once a week, even when there is nothing to say
+
+**Problem.** The bot only spoke when it had a suggestion. Most runs produce
+none, which is the design, but it meant silence carried no information at all:
+a week with no suggestions looked the same whether the gates were working
+properly or the whole thing had quietly stopped finding anything. The record
+existed and nobody read it.
+
+**What changed.**
+
+- Once a week, a run now writes a short section on the record itself: the
+  period, suggestions made, resolved in the period, still open, and the
+  all-time Brier score against the price at the moment of each suggestion. The
+  same text is sent to Telegram as its own message.
+- When there is too little resolved data, it says exactly that: below five
+  resolved suggestions it states the tally and then states plainly that this is
+  a week with nothing to score yet, not a good week or a bad week.
+- It also reports where candidates went over the recent runs and how the
+  dropped candidates that have since resolved were scored, because a week with
+  no suggestions is evidence about the gates, not about the forecast.
+- The section closes with what the record cannot yet answer: whether the
+  model's probabilities are calibrated, how many resolved suggestions that
+  needs, and that until then the numbers stay raw.
+- Tests: the first run is due, a stamped run is not, a week-old stamp is due
+  again, the empty record says it is empty rather than good, a scored record
+  shows the Brier comparison, and the report carries the section.
+
+---
+
 ## Next
 
 - **Calibrate the model's own probabilities.** Once enough suggestions have

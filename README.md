@@ -259,6 +259,8 @@ this list cannot quietly go out of date.
 | `EQUITY_MIN_INTERVAL_HOURS` | `3.0` | How often the company watch refreshes. |
 | `EQUITY_DIGEST_CALLS` | `1` | Model calls per company digest, hard cap. |
 | `GATE_HISTORY_RUNS` | `48` | Runs the gate table looks back over. |
+| `WEEKLY_INTERVAL_DAYS` | `7` | How often the report carries the weekly read of the record. |
+| `WEEKLY_MIN_RESOLVED` | `5` | Resolved suggestions before the weekly read attempts a score at all. |
 | `CALIBRATION_MIN_RESOLVED` | `30` | Resolved suggestions needed before a calibration curve is fitted. |
 | `BASE_URL` | `https://jarvisai.to/v1` | OpenAI-compatible API base URL. |
 | `API_KEY` | unset | Provider key from the environment; never put it in a source file. |
@@ -386,6 +388,21 @@ market price on the candidates the gates threw away. If it was, that is a reason
 to look at which gate is too strict, not a reason to remove a gate on its own.
 A gate that removes winners is a gate to loosen; a gate that removes losers is
 doing its job.
+
+## The weekly read
+
+Once a week the report carries a short section on the record itself: how many
+suggestions were made in the period, how many resolved, how many are still
+open, and the all-time Brier score against the price at the moment of each
+suggestion. The same text is sent to Telegram as its own message, so the week
+is answered even on the runs where nothing was suggested.
+
+Most weeks it says there is nothing to score yet, and that is the honest
+answer rather than a hedge: below `WEEKLY_MIN_RESOLVED` resolved suggestions it
+states the tally and then states what the tally cannot answer. It also carries
+where candidates went over the recent runs and how the dropped candidates that
+have since resolved were scored, because a week with no suggestions is
+evidence about the gates, not about the forecast.
 
 ## How you will know whether it works
 

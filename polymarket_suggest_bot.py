@@ -93,6 +93,11 @@ RESOLUTION_RISK_RANK = {"clear": 0, "not_stated": 1, "technicality": 2, "unclear
 MIN_MARKETS_EXPECTED = 200      # below this, the feed is truncated or changed
 FEED_HEALTH_MIN_SHARE = 0.90    # share of listed markets that must look well formed
 FEED_PRICE_SUM_TOLERANCE = 0.02 # a binary market's two prices add up to one
+# The weekly read. A bot that only speaks when it has a suggestion teaches
+# nothing about whether it works, so once a week the report says how the record
+# stands, including the honest case where there is nothing to score yet.
+WEEKLY_INTERVAL_DAYS = 7
+WEEKLY_MIN_RESOLVED = 5         # below this the weekly read says "not yet"
 RELIABILITY_MIN_RESOLVED = 10   # resolved suggestions before the table is shown
 
 # Edge. Net edge = model probability - effective entry cost (price + fee).
@@ -288,6 +293,7 @@ def load_state():
     state.setdefault("suggestions", [])
     state.setdefault("runs", [])
     state.setdefault("last_summary_date", None)
+    state.setdefault("last_weekly_at", None)
     return state
 
 
@@ -2380,8 +2386,8 @@ def format_suggestion_markdown(suggestion, heading="###"):
 
 def build_latest_report(run_started, counts, quota_hit, suggestions, state,
                         api_key_missing=False, run_notes=None, model_calls=None,
-                        coverage=None, feed_health=None, equity_section="",
-                        equity_stats=None,
+                        coverage=None, feed_health=None, weekly_section="",
+                        equity_section="", equity_stats=None,
                         arbitrage_section="", closest=None, morning=""):
     finished = now_utc()
     lines = [
@@ -2465,6 +2471,8 @@ def build_latest_report(run_started, counts, quota_hit, suggestions, state,
                           + (f", {stats.get('new', 0)} new since the last check"
                              if not stats.get("cached") else ", cached from the last check")
                           + f", {stats.get('model_calls', 0)} model call(s)."]
+    if weekly_section:
+        lines += ["", weekly_section.rstrip()]
     shadow_section = shadow_report(state)
     if shadow_section:
         lines += ["", shadow_section.rstrip()]
@@ -3297,11 +3305,22 @@ def cmd_scan():
         "quota_hit": quota_hit,
     })
     state["runs"] = state["runs"][-200:]
+    weekly_section = ""
+    if weekly_due(state):
+        weekly_section = weekly_summary(state)
+        state["last_weekly_at"] = now_utc().isoformat()
+        run_notes.append("This run carried the weekly read of the record.")
+        log("weekly read of the record produced")
+        try:
+            send_telegram(weekly_section)
+        except Exception as exc:
+            log(f"weekly send failed: {exc.__class__.__name__}")
+
     report = build_latest_report(
         run_started, counts, quota_hit, report_suggestions, state,
         api_key_missing=not API_KEY, run_notes=run_notes,
         model_calls=budget.used, coverage=coverage, closest=closest,
-        feed_health=health,
+        feed_health=health, weekly_section=weekly_section,
         morning=render_morning_summary({
             "suggestions": counts.get("suggested", 0),
             "arbitrage_found": counts.get("arbitrage_found", 0),
@@ -3612,6 +3631,95 @@ def reliability_table(resolved):
               "table is the raw evidence a calibration curve would be fitted to; "
               "it is not itself a correction."]
     return lines
+
+
+def weekly_due(state, now=None):
+    """Is this run the weekly one? First run counts as due."""
+    now = now or now_utc()
+    last = parse_iso(state.get("last_weekly_at"))
+    if not last:
+        return True
+    return (now - last).total_seconds() >= WEEKLY_INTERVAL_DAYS * 86400
+
+
+def weekly_summary(state, now=None):
+    """A short read of the record: what happened, and what it cannot say yet.
+
+    This is written for the weeks where nothing was suggested, which will be
+    most of them. Silence is not evidence of a working bot or of a broken one,
+    so the weekly read states the tally and then states plainly what the tally
+    is not yet able to answer.
+    """
+    now = now or now_utc()
+    last = parse_iso(state.get("last_weekly_at"))
+    start = last or (now - timedelta(days=WEEKLY_INTERVAL_DAYS))
+    items = state.get("suggestions", [])
+
+    def in_period(item):
+        created = parse_iso(item.get("created_at"))
+        return created is None or created >= start
+
+    made = [item for item in items if in_period(item)]
+    resolved_period = [item for item in made if item.get("status") == "resolved"]
+    still_open = [item for item in made if item.get("status") == "open"]
+    all_resolved = [item for item in items if item.get("status") == "resolved"]
+
+    lines = ["## The week in the record", "",
+             f"Period: {start.strftime('%Y-%m-%d')} to {now.strftime('%Y-%m-%d')}",
+             f"- Suggestions made: {len(made)}",
+             f"- Resolved in the period: {len(resolved_period)}",
+             f"- Still open: {len(still_open)}"]
+
+    if len(all_resolved) < WEEKLY_MIN_RESOLVED:
+        lines += ["",
+                  f"Nothing here is scored yet: {len(all_resolved)} resolved "
+                  f"suggestion(s) in total, and {WEEKLY_MIN_RESOLVED} is the point "
+                  "where a first look is worth taking. This is not a good week or a "
+                  "bad week, it is a week with nothing to score yet."]
+    else:
+        brier = sum(item["brier"] for item in all_resolved) / len(all_resolved)
+        wins = sum(1 for item in all_resolved if item.get("won"))
+        lines += ["",
+                  f"All-time record: {len(all_resolved)} resolved, mean Brier "
+                  f"{brier:.4f}, hit rate "
+                  f"{100.0 * wins / len(all_resolved):.0f}%."]
+        scored = [item for item in all_resolved
+                  if isinstance(item.get("market_brier"), (int, float))]
+        if scored:
+            market_brier = sum(item["market_brier"] for item in scored) / len(scored)
+            difference = market_brier - brier
+            verdict = ("the bot is ahead of the price" if difference > 0.005
+                       else "the price is ahead of the bot" if difference < -0.005
+                       else "the bot and the price are level")
+            lines.append(f"Against the price at the moment of each suggestion: "
+                         f"{difference:+.4f} Brier points, {verdict}.")
+        lines.append("A Brier score on a handful of results is noise, not a verdict.")
+
+    totals, window = gate_totals(state)
+    if window >= 2:
+        ordered = sorted(((key, count) for key, count in totals.items()
+                          if count and key != "suggested"), key=lambda pair: -pair[1])[:3]
+        if ordered:
+            lines += ["", f"Where candidates went over the last {window} runs: "
+                      + ", ".join(f"{GATE_LABELS[key].lower()} {count}"
+                                  for key, count in ordered) + "."]
+
+    shadow = [item for item in (state.get("shadow") or [])
+              if item.get("status") == "resolved"
+              and isinstance(item.get("brier"), (int, float))]
+    if shadow:
+        shadow_brier = sum(item["brier"] for item in shadow) / len(shadow)
+        lines.append(f"Dropped candidates that have since resolved: {len(shadow)}, "
+                     f"model Brier {shadow_brier:.4f} on them.")
+
+    if len(all_resolved) < CALIBRATION_MIN_RESOLVED:
+        lines += ["",
+                  "What this cannot tell you yet: whether the model's probabilities "
+                  f"are calibrated. That needs {CALIBRATION_MIN_RESOLVED} resolved "
+                  f"suggestions and there are {len(all_resolved)}, so the numbers stay "
+                  "raw and this stays a tally rather than a verdict."]
+    lines.append("")
+    return "\n".join(lines)
 
 
 def calibration_readiness(state):
@@ -4237,6 +4345,36 @@ def cmd_selftest():
           "Market feed health: ok" in build_latest_report(
               now_utc(), {"markets_listed": 300, "markets_found": 0}, False, [], {},
               feed_health=feed_health(healthy_feed)))
+
+    # The weekly read. Most weeks it has nothing to score, and it has to say so
+    # plainly rather than look like a quiet success.
+    check("the first run carries the weekly read", weekly_due({}) is True)
+    check("a run just after one does not",
+          weekly_due({"last_weekly_at": now_utc().isoformat()}) is False)
+    check("a week later it is due again",
+          weekly_due({"last_weekly_at": (now_utc() - timedelta(days=8)).isoformat()}) is True)
+    empty_week = weekly_summary({"suggestions": [], "runs": []})
+    check("an empty record says it is empty, not good",
+          "nothing to score yet" in empty_week and "not a good week" in empty_week)
+    check("the weekly read says what it cannot answer",
+          "cannot tell you yet" in empty_week)
+    scored_week_state = {
+        "suggestions": [
+            {"created_at": now_utc().isoformat(), "status": "resolved", "brier": 0.10,
+             "market_brier": 0.20, "won": True, "stake_usd": 20.0, "pnl_usd": 5.0,
+             "model_probability_yes": 0.7, "confidence": "medium"} for _ in range(6)],
+        "runs": [], "shadow": [],
+    }
+    scored_week = weekly_summary(scored_week_state)
+    check("a scored record shows the comparison",
+          "Against the price" in scored_week and "ahead" in scored_week,
+          scored_week[:120])
+    check("a scored week still calls a handful noise",
+          "noise, not a verdict" in scored_week)
+    check("the report carries the weekly section",
+          "The week in the record" in build_latest_report(
+              now_utc(), {"markets_listed": 300, "markets_found": 0}, False, [], {},
+              weekly_section=weekly_summary({})))
 
     def _dupes(offset, size):
         return [{"id": "same", "conditionId": "0xsame"}] * size if offset < 200 else []
