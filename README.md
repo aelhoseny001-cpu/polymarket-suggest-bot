@@ -232,7 +232,9 @@ every time. If a step fails, the commit step still runs, and the bot writes a sh
 note at the top of `reports/latest.md`: the time, the command, and the error, with
 any key scrubbed out. The text below that note is the last report that completed,
 so a red run is visible in the repository instead of only in a run log that
-expires after ninety days.
+expires after ninety days. The job also has a twenty-minute ceiling: a run that
+hung would otherwise sit in the workflow's concurrency group and hold off every
+later scheduled run for the rest of the day.
 
 ## Settings
 

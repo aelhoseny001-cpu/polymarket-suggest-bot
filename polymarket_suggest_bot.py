@@ -5703,6 +5703,13 @@ def cmd_selftest():
         _commit_block = workflow.split("Commit state and latest report", 1)[-1]
         check("the workflow commits outputs even when a step failed",
               "if: always()" in _commit_block, _commit_block[:200])
+        # A hung run would sit in the concurrency group and hold off every later
+        # scheduled run, so the job needs a ceiling.
+        _job_head = workflow.split("steps:", 1)[0]
+        _timeout = re.search(r"timeout-minutes:\s*(\d+)", _job_head)
+        check("the workflow caps a hung run at twenty minutes",
+              bool(_timeout) and int(_timeout.group(1)) == 20,
+              _job_head[-200:])
 
     # The five-line summary at the top.
     quiet = render_morning_summary({

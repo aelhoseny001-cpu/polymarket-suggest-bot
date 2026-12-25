@@ -1016,6 +1016,24 @@ day, which is the failure mode this project keeps finding and fixing elsewhere.
 
 ---
 
+## Round 35 - A hung run could hold off the whole day's schedule
+
+**Problem.** The workflow runs one job at a time in a named concurrency group
+with `cancel-in-progress: false`. A run that hangs has no ceiling: GitHub would
+let it sit for six hours, and every scheduled run behind it would wait. The
+schedule looks healthy in the Actions tab while nothing runs, which is the same
+kind of quiet failure as round 34's silent crash.
+
+**What changed.**
+
+- The job now carries `timeout-minutes: 20`. A normal run takes a few minutes;
+  a run still going after twenty is stuck and should be killed so the next
+  scheduled slot can start.
+- Tests: the workflow file is checked for the job timeout and its value, next
+  to the check for the always-running commit step. 321 offline checks.
+
+---
+
 ## Next
 
 - **Calibrate the model's own probabilities.** Once enough suggestions have
