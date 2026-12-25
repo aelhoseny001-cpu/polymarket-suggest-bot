@@ -1,52 +1,59 @@
 # Polymarket suggestions
 
-Updated: 2026-12-25 05:39 UTC
+Updated: 2026-12-25 07:48 UTC
 
 Paper only. No order was placed.
 
 **Nothing worth taking this run.** That is the normal case, and the counts below say where everything stopped.
-- Arithmetic mispricings: none, after checking 4 two-sided books and 83 multi-outcome sets.
-- Markets: 2,088 open markets listed, 122 passed the hard filters, 4 reached the full analysis.
-- Companies: 10 watched, 25 stories, 25 new since the last check.
+- Arithmetic mispricings: none, after checking 5 two-sided books and 94 multi-outcome sets.
+- Markets: 2,093 open markets listed, 110 passed the hard filters, 5 reached the full analysis.
+- Companies: 10 watched, 25 stories, unchanged since the last check.
 - Closest call: Will the Fed increase interest rates by 25 bps after the January 2027 meeting? stopped at the model had no usable view.
 
 ## Arithmetic mispricings
 
 These need no view about the future. If a set of outcomes that must pay exactly $1 can be bought for less than $1 after fees, the profit is arithmetic. It is still paper only: nothing is bought here.
 
-None found this run. Checked 4 two-sided books and 83 multi-outcome sets, and priced 0 of them at the real asks.
+None found this run. Checked 5 two-sided books and 94 multi-outcome sets, and priced 0 of them at the real asks.
 
 ## This run
-- Started: 2026-12-25 05:38 UTC
-- Open markets listed: 2088
-- Markets passing the hard filters: 122
-- Market feed health: ok (2088 of 2088 markets well formed)
-- Duplicate markets of the same event: 70
+- Started: 2026-12-25 07:48 UTC
+- Open markets listed: 2093
+- Markets passing the hard filters: 110
+- Market feed health: ok (2093 of 2093 markets well formed)
+- Duplicate markets of the same event: 62
 - Markets screened without a model call: 12
-- Markets that reached the full analysis: 4
-- Model calls spent: 5 (ceiling 8)
+- Markets that reached the full analysis: 5
+- Model calls spent: 3 (ceiling 8)
+- Markets that reached the model: 2 (ceiling 2)
 - Suggestions: 0
 
-Markets passing the filters, by category: Other 27, Geopolitics 8, Crypto 6, Politics & Elections 4, Economy & Fed 3, Companies & Earnings 1, Culture 1, Science & Weather 1
+Markets passing the filters, by category: Other 24, Geopolitics 8, Crypto 6, Politics & Elections 4, Economy & Fed 2, Companies & Earnings 2, Science & Weather 1, Sports 1
 
 Where the others went:
 - Rules could not settle the question: 1
 - No usable news: 0
-- News already priced in: 7
+- News search failed: 0
+- News already priced in: 6
 - No article could be read: 0
 - Model had no view: 0
+- Model answer unusable: 1
+- Model confidence too low: 0
+- Model provider unavailable: 1
 - Two estimates disagreed: 0
 - Rules could not be read with confidence: 0
 - No reason the market was wrong: 0
 - Adversary defeated the thesis: 0
 - Edge too small after fees: 0
 
+The model provider refused every call this run (HTTP 5xx: 贾维斯维护中，下个月初重新上线，余额和进度全部保留。通知见 t.me/jarvisai_do_group). No forecast could be made, so a run with no suggestions is a broken provider, not a quiet day.
+
 Run notes:
-- This run carried the weekly read of the record\.
+- The model provider refused every call this run \(HTTP 5xx: 贾维斯维护中，下个月初重新上线，余额和进度全部保留。通知见 t\.me/jarvisai\_do\_group\)\. No forecast could be made, so a run with no suggestions is a broken provider, not a quiet day\.
 
 ## Closest call this run
 
-Will the Fed increase interest rates by 25 bps after the January 2027 meeting? (Economy & Fed) got as far as the model had no usable view, and stopped there. That is the furthest any market got this run.
+Will the Fed increase interest rates by 25 bps after the January 2027 meeting? (Economy & Fed) got as far as Model answer unusable, and stopped there. That is the furthest any market got this run.
 
 ## Result
 
@@ -115,31 +122,35 @@ This is a news watcher. It reports what happened and what it means for the busin
 - **NEW** [Baird Names Alphabet a ‘Best Idea’ for 2027, Says Microsoft Concerns Are ‘Overdone’ \- TipRanks](https://www.tipranks.com/news/baird-names-alphabet-a-best-idea-for-2027-says-microsoft-concerns-are-overdone) - TipRanks (2026\-12\-25); headline only
 - **NEW** [Trump Targets White\-Collar Job Offshoring, Orders Review of Federal Contractors \- Microsoft \(NASDAQ:MSFT\) \- Benzinga](https://news.google.com/rss/articles/CBMiwgFBVV95cUxNaHJxTUtHSTFHUnFPRk9hTFl5WjRxblR5VHlKZjdDVE42eno5MkU4S0pEbG5YTE9NS0tHQjZteHFSZE56ZTlic3B0X2pZUFpCZmczeFR2WEViWDRSRlZKRTlJaEh4TTlnOHMwckt6MDZLWmwxRGkxYTVQb1JHMm82M1hsUXNtNVR0SHVsQjZlVjFYY2VWczZwcHFTbWlwRGRycndnVEc0eEJlX0ZmTTJ3Y1FKNzd4YUI0cTQxeVJXMjAxQQ?oc=5) - Benzinga (2026\-12\-25); headline only
 
-Company watch: 10 companies, 25 stories, 25 new since the last check, 1 model call(s).
-
-## The week in the record
-
-Period: 2026-12-18 to 2026-12-25
-- Suggestions made: 0
-- Resolved in the period: 0
-- Still open: 0
-
-Nothing here is scored yet: 0 resolved suggestion(s) in total, and 5 is the point where a first look is worth taking. This is not a good week or a bad week, it is a week with nothing to score yet.
-
-What this cannot tell you yet: whether the model's probabilities are calibrated. That needs 30 resolved suggestions and there are 0, so the numbers stay raw and this stays a tally rather than a verdict.
+Company watch: 10 companies, 25 stories, cached from the last check, 0 model call(s).
 
 ## The ones that were dropped
 
 Nothing has been dropped after a model probability yet, so there is nothing to judge the gates on.
 
+## Which gates do the work
+
+Removals over the last 2 runs:
+
+- Duplicate market of an event already in the list: 132
+- News the market has already priced: 13
+- Model answer unusable: 3
+- Question date contradicts the resolution date: 2
+- The model provider was unavailable: 1
+
+Gates that have not fired yet: Order book could not be read; Adversary defeated the thesis; Edge too small after fees; Two estimates disagreed; Model confidence too low; The news search failed (rate limit or network); and 10 more.
+
+A gate that never fires is not necessarily a dead gate. It may be the reason a bad suggestion was never sent, and a gate that stays quiet costs nothing. The number worth watching is not how often a gate fires but whether the suggestions that survive it are right.
+
 ## Calibration so far
 
 POLYMARKET SUGGESTION BOT -- RECORD
-Generated: 2026-12-25 05:39 UTC
+Generated: 2026-12-25 07:48 UTC
 
 Suggestions made: 0
 Resolved: 0
 Still open: 0
+Could not be judged: 0 (no outcome was published within 14 days of the resolution date; excluded from every score below)
 
 Nothing has resolved yet, so there is no score. That is not
 evidence either way. Come back after a few weeks.
