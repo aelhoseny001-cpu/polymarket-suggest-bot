@@ -1290,7 +1290,7 @@ def render_morning_summary(stats):
 
     closest = stats.get("closest") or {}
     if closest.get("question") and not suggestions:
-        label = STAGE_LABELS.get(closest.get("stage"), "the start")
+        label = stage_label(closest)
         lines.append(f"- Closest call: {_markdown_escape(closest['question'])} "
                      f"(stopped because {_markdown_escape(label)}).")
     return "\n".join(lines)
@@ -2264,6 +2264,7 @@ _MODEL_5XX_STREAK = [0]
 _MODEL_LAST_REFUSAL = [""]
 _ANSWERED_BY = [""]
 _MODEL_ATTEMPTS = [0]
+_NO_PROVIDER_LOGGED = [False]
 
 
 def model_provider_line():
@@ -2278,6 +2279,10 @@ def model_provider_line():
         # a quiet lie in a line the reader trusts.
         return ("refused by both providers" if FALLBACK_API_KEY
                 else f"primary ({MODEL}) refused every call")
+    if not configured_providers():
+        # No key is set, so nothing was asked. "Not used this run" leaves the
+        # reader to guess why, and the guess is usually the wrong one.
+        return "not configured (no API key is set)"
     return "not used this run"
 
 
@@ -2852,6 +2857,7 @@ def build_latest_report(run_started, counts, quota_hit, suggestions, state,
         f"- Model answer unusable: {counts.get('bad_answer', 0)}",
         f"- Model confidence too low: {counts.get('low_confidence', 0)}",
         f"- Model provider unavailable: {counts.get('model_unavailable', 0)}",
+        f"- No model key configured: {counts.get('model_not_configured', 0)}",
         f"- Two estimates disagreed: {counts.get('estimates_disagree', 0)}",
         f"- Rules could not be read with confidence: {counts.get('rules_unclear', 0)}",
         f"- No reason the market was wrong: {counts.get('no_edge_reason', 0)}",
@@ -2872,7 +2878,7 @@ def build_latest_report(run_started, counts, quota_hit, suggestions, state,
         lines.extend(f"- {_markdown_escape(note)}" for note in run_notes)
     if closest and closest.get("reason") and not suggestions:
         closest_label = (GATE_LABELS.get(closest.get("reason"))
-                         or STAGE_LABELS.get(closest.get("stage"), "the start"))
+                         or stage_label(closest))
         lines += ["", "## Closest call this run",
                   "",
                   f"{_markdown_escape(closest.get('question', ''))} "
@@ -2974,7 +2980,7 @@ CONFIDENCE_RANK = {"low": 0, "medium": 1, "high": 2}
 # Reasons a market can leave before any model call is paid for. A market that
 # dies here does not use one of the two analysis slots: the next in line takes
 # the place, and the model-call budget is still the hard ceiling.
-PRE_MODEL_DROPS = {"no_article_text"}
+PRE_MODEL_DROPS = {"no_article_text", "model_not_configured"}
 
 
 # How far a candidate got before it stopped. Used only to show the closest
@@ -2986,6 +2992,7 @@ STAGE_RANK = {
     "no_book": 4, "wide_spread": 4, "book_error": 4,
     "no_article_text": 5,
     "bad_answer": 6, "no_view": 6, "low_confidence": 6, "model_unavailable": 6,
+    "model_not_configured": 6,
     "estimates_disagree": 7,
     "rules_unclear": 8,
     "no_edge_reason": 9,
@@ -3008,6 +3015,22 @@ STAGE_LABELS = {
     11: "the adversarial pass defeated the thesis",
     12: "it became a suggestion",
 }
+
+
+# Most reasons share a stage label, but a stage label is written for the
+# ordinary reason at that stage. "No model key is configured" must not be
+# reported as "the model had no usable view", which is a claim about an answer.
+REASON_STAGE_LABELS = {
+    "model_not_configured": "no model key is configured",
+}
+
+
+def stage_label(closest):
+    """The phrase a stopped candidate gets, by its own reason when it has one."""
+    reason = (closest or {}).get("reason")
+    if reason in REASON_STAGE_LABELS:
+        return REASON_STAGE_LABELS[reason]
+    return STAGE_LABELS.get((closest or {}).get("stage"), "the start")
 
 
 def stage_of(reason):
@@ -3235,6 +3258,15 @@ def full_analysis(context, budget):
     Returns (suggestion, reason). Only "suggested" produces a message.
     """
     market = context["market"]
+    if not configured_providers():
+        # Nothing can answer, so reading the articles first is pure waste: it
+        # costs four HTTP fetches per market to reach a stage that cannot run.
+        # The reason is its own, because "the answer was unusable" blames a
+        # model that was never asked.
+        if not _NO_PROVIDER_LOGGED[0]:
+            log("no model provider is configured; the analysis stage cannot run")
+            _NO_PROVIDER_LOGGED[0] = True
+        return None, "model_not_configured"
     evidence, evidence_stats = gather_evidence(context["news"])
     log(f"  evidence: {evidence_stats['stories_found']} stories, "
         f"{evidence_stats['duplicates_dropped']} duplicates dropped, "
@@ -3498,6 +3530,7 @@ def cmd_scan():
     _MODEL_LAST_REFUSAL[0] = ""
     _ANSWERED_BY[0] = ""
     _MODEL_ATTEMPTS[0] = 0
+    _NO_PROVIDER_LOGGED[0] = False
     counts = {"markets_found": 0, "candidates": 0, "screened": 0, "shortlisted": 0,
               "no_news": 0, "news_fetch_failed": 0,
               "already_priced": 0, "no_book": 0, "wide_spread": 0,
@@ -4198,6 +4231,7 @@ GATE_LABELS = {
     "low_confidence": "Model confidence too low",
     "bad_answer": "Model answer unusable",
     "model_unavailable": "The model provider was unavailable",
+    "model_not_configured": "No model key was configured",
     "no_fill": "Book could not fill the stake",
     "edge_too_small": "Edge too small after fees",
     "defeated_by_adversary": "Adversary defeated the thesis",
@@ -5366,8 +5400,15 @@ def cmd_selftest():
     # The provider line must not claim the provider was never asked.
     _ANSWERED_BY[0] = ""
     _MODEL_ATTEMPTS[0] = 0
+    _real_key_line = globals()["API_KEY"]
+    globals()["API_KEY"] = "test-key"
     check("a run that never asked says the provider was not used",
           model_provider_line() == "not used this run", model_provider_line())
+    globals()["API_KEY"] = ""
+    globals()["FALLBACK_API_KEY"] = ""
+    check("a run with no key says so instead of blaming the model",
+          model_provider_line() == "not configured (no API key is set)", model_provider_line())
+    globals()["API_KEY"] = _real_key_line
     _MODEL_ATTEMPTS[0] = 2
     check("a run whose calls were refused says so rather than claiming it never asked",
           "refused" in model_provider_line() and "not used" not in model_provider_line(),
@@ -6451,6 +6492,8 @@ def cmd_selftest():
 
     def _run(estimates, adversary, why="the market is asleep", price_yes=0.55, budget=None):
         fake_ask, state = _stub(estimates, adversary, why)
+        real_key_run = globals()["API_KEY"]
+        globals()["API_KEY"] = "test-key"   # a configured provider, stubbed below
         globals()["ask_model"] = fake_ask
         globals()["gather_evidence"] = _stub_gather
         try:
@@ -6459,8 +6502,39 @@ def cmd_selftest():
             suggestion, reason = full_analysis(_test_context(price_yes), budget)
             return suggestion, reason, state["n"], budget
         finally:
+            globals()["API_KEY"] = real_key_run
             globals()["ask_model"] = real_ask
             globals()["gather_evidence"] = real_gather
+
+    # No key is not a bad answer. The market stops before any article is read,
+    # because there is nothing to ask at the end of that reading.
+    _no_key_gathered = {"called": False}
+
+    def _gather_should_not_run(news):
+        _no_key_gathered["called"] = True
+        return _stub_gather(news)
+
+    _real_gather_nokey = globals()["gather_evidence"]
+    _real_key_nokey = globals()["API_KEY"]
+    globals()["gather_evidence"] = _gather_should_not_run
+    globals()["API_KEY"] = ""
+    globals()["FALLBACK_API_KEY"] = ""
+    try:
+        _nk_budget = ModelBudget()
+        _nk_budget.start_candidate()
+        _nk_suggestion, _nk_reason = full_analysis(_test_context(0.55), _nk_budget)
+    finally:
+        globals()["gather_evidence"] = _real_gather_nokey
+        globals()["API_KEY"] = _real_key_nokey
+    check("a market with no provider configured says so, not bad answer",
+          _nk_suggestion is None and _nk_reason == "model_not_configured", str(_nk_reason))
+    check("no article is fetched for a market that cannot be asked about",
+          _no_key_gathered["called"] is False)
+    check("that reason spends no model call", _nk_budget.used == 0, str(_nk_budget.used))
+    check("the closest-call line does not blame the model for a missing key",
+          stage_label({"reason": "model_not_configured", "stage": 6}) == "no model key is configured")
+    check("every drop reason has a label in the gate table",
+          "model_not_configured" in GATE_LABELS)
 
     suggestion, reason, calls, _b = _run([0.55, 0.53], {"defeats_thesis": False, "reason": "no objection"})
     check("agreeing estimates produce a suggestion",
@@ -6531,6 +6605,8 @@ def cmd_selftest():
                                "resolution_risk": risk,
                                "resolution_note": "a note about the rules",
                                "used_sources": [1]})
+        real_key_risk = globals()["API_KEY"]
+        globals()["API_KEY"] = "test-key"   # a configured provider, stubbed below
         globals()["ask_model"] = fake
         globals()["gather_evidence"] = _stub_gather
         try:
@@ -6538,6 +6614,7 @@ def cmd_selftest():
             _budget.start_candidate()
             return full_analysis(_test_context(), _budget)
         finally:
+            globals()["API_KEY"] = real_key_risk
             globals()["ask_model"] = real_ask
             globals()["gather_evidence"] = real_gather
 

@@ -1112,6 +1112,34 @@ one failure mode the bot could not report on itself.
 
 ---
 
+## Round 39 - A missing key was reported as a bad answer
+
+**Problem.** A run with no `API_KEY` set printed "Model answer unusable: 2" and
+"Markets that reached the model: 2", and the closest-call line said "the model
+had no usable view". No model had been asked anything. Worse, the run spent the
+evidence stage first - a news search and four article fetches per market - to
+reach a stage that could not run, so a broken key cost real HTTP work and
+produced a report that blamed the model for it. The refusal case was fixed
+earlier; this is the same defect on the other path, and it is the one a
+misconfigured secret would hit.
+
+**What changed.** A run with no configured provider now stops before the
+evidence stage with its own reason, `model_not_configured`, and the report says
+so in its own words: "Model provider: not configured (no API key is set)",
+"No model key configured: 5", "Markets that reached the model: 0". The
+closest-call line reads "stopped because no model key is configured" instead of
+blaming an answer that was never given. It spends no model call, so it does not
+consume one of the two analysis slots.
+
+**Measured, same state, same 12 screened markets, before and after.** HTTP calls
+111 to 87, wall time 38.9s to 17.6s, and the four article fetches and two news
+searches that bought nothing are gone. In production this path never runs - the
+workflow always sets the key - so this is a safety net, not a per-run speedup,
+and the numbers above are the safety net's cost when a key is missing.
+
+**Cost.** Six new offline checks (355 total), including one that no article is
+fetched for a market that cannot be asked about.
+
 ## Round 38 - The company watch still printed price chatter, and one paper on teeth
 
 **Problem.** The filter that keeps "JPMorgan gains in Christmas Eve session" out

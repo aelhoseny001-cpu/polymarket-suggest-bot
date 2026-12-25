@@ -31,6 +31,12 @@ a model for a probability, so it records `Model provider: primary
 makes no suggestions. A zero-suggestion run in this state is a provider outage,
 not a quiet market, and the report says exactly that.
 
+If the key itself is missing or misconfigured, the run says that in its own
+words - `Model provider: not configured (no API key is set)` and a
+`No model key configured` count - and it stops before reading articles, because
+there is nothing to ask at the end of that reading. It does not report a missing
+key as a bad model answer.
+
 Ahmed decided on 25 December to wait for JarvisAI rather than add a second key.
 When the provider returns, the next scheduled run uses it with no change here.
 If that decision changes, the two routes are:
