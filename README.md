@@ -345,6 +345,18 @@ or loss. `report` prints:
 - paper P&L,
 - the same numbers split by the model's own confidence label.
 
+Once ten suggestions have resolved, the record also prints a reliability table:
+the suggestions grouped by what the bot predicted, with the rate they actually
+resolved YES. A bucket predicting 0.6 to 0.8 that resolves YES 75% of the time
+is roughly honest; one that resolves 30% of the time is not, and the table shows
+it without any statistics to hide behind. Buckets with one or two results are
+labelled as noise.
+
+A calibration curve, which would map the raw probability to a corrected one, is
+deliberately not fitted yet: that needs at least 30 resolved suggestions, and
+fitting one to five results would make the numbers look better than they are.
+Until then the model's number is raw and the record says so.
+
 Read it after a few dozen resolved suggestions, not after five. If the hit rate
 sits where the market price was, the model is echoing the market and there is no
 edge. If Brier is worse than 0.25, it is worse than saying "50/50" and should be

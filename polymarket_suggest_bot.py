@@ -70,6 +70,8 @@ MAX_SPREAD = 0.04               # best ask - best bid, in probability points
 MAX_SLIPPAGE = 0.02             # vwap - best ask for the paper stake
 RESUGGEST_COOLDOWN_DAYS = 14    # don't re-send the same market for two weeks
 GATE_HISTORY_RUNS = 48          # runs the gate table looks back over
+CALIBRATION_MIN_RESOLVED = 30   # resolved suggestions before a curve is fitted
+RELIABILITY_MIN_RESOLVED = 10   # resolved suggestions before the table is shown
 
 # Edge. Net edge = model probability - effective entry cost (price + fee).
 MIN_EDGE = 0.06                 # 6 points after fees, before we bother him
@@ -3124,6 +3126,49 @@ def render_gate_history(state, runs=GATE_HISTORY_RUNS):
     return "\n".join(lines)
 
 
+def reliability_table(resolved):
+    """Predicted versus observed, by probability bucket.
+
+    This is the evidence a calibration curve would be fitted to, shown as it
+    is. Buckets with no results are left out rather than filled in, and a
+    bucket with two results is labelled as thin rather than presented as a
+    finding.
+    """
+    buckets = [(0.0, 0.2), (0.2, 0.4), (0.4, 0.6), (0.6, 0.8), (0.8, 1.01)]
+    lines = ["| Predicted | Suggestions | Mean predicted | Resolved YES | Rate |",
+             "| --- | --- | --- | --- | --- |"]
+    any_rows = False
+    for low, high in buckets:
+        group = [s for s in resolved
+                 if low <= float(s.get("model_probability_yes") or 0.0) < high]
+        if not group:
+            continue
+        any_rows = True
+        predicted = sum(float(s["model_probability_yes"]) for s in group) / len(group)
+        yes = sum(1 for s in group if s.get("outcome_yes") == 1)
+        lines.append(f"| {low:.1f} to {high:.1f} | {len(group)} | {predicted:.2f} | "
+                     f"{yes} | {100.0 * yes / len(group):.0f}% |")
+    if not any_rows:
+        return []
+    lines += ["",
+              "A bucket with one or two suggestions is noise, not a finding. The "
+              "table is the raw evidence a calibration curve would be fitted to; "
+              "it is not itself a correction."]
+    return lines
+
+
+def calibration_readiness(state):
+    """How far the record is from being able to support a fitted correction."""
+    resolved = [s for s in state.get("suggestions", []) if s.get("status") == "resolved"]
+    return {
+        "resolved": len(resolved),
+        "needed": max(0, CALIBRATION_MIN_RESOLVED - len(resolved)),
+        "ready": len(resolved) >= CALIBRATION_MIN_RESOLVED,
+        "table_ready": len(resolved) >= RELIABILITY_MIN_RESOLVED,
+        "resolved_items": resolved,
+    }
+
+
 def calibration_report(state):
     items = state.get("suggestions", [])
     resolved = [s for s in items if s.get("status") == "resolved"]
@@ -3162,6 +3207,20 @@ def calibration_report(state):
     else:
         lines += ["", "Nothing has resolved yet, so there is no score. That is not"]
         lines.append("evidence either way. Come back after a few weeks.")
+
+    readiness = calibration_readiness(state)
+    if readiness["table_ready"]:
+        lines += ["", "### Predicted versus observed", ""]
+        lines += reliability_table(readiness["resolved_items"])
+    if readiness["ready"]:
+        lines += ["", "There are enough resolved suggestions to fit a calibration "
+                      "curve now. That is the next piece of work, and until it is "
+                      "done the model's number stays raw."]
+    else:
+        lines += ["", f"The model's probabilities are raw. {readiness['resolved']} of "
+                      f"{CALIBRATION_MIN_RESOLVED} resolved suggestions needed before a "
+                      "calibration curve is fitted; fitting one to fewer results would "
+                      "make the numbers look better than they are."]
     if open_items:
         lines += ["", "Open paper suggestions:"]
         for s in open_items[:15]:
@@ -3692,6 +3751,30 @@ def cmd_selftest():
           question_deadline("Will X happen by March 3rd?") == (3, 3))
     check("a month without a day is not a deadline",
           question_deadline("Will X happen in March?") is None)
+
+    # Calibration: evidence now, a curve only when there is enough of it.
+    def _resolved(pairs):
+        return [{"status": "resolved", "model_probability_yes": p, "outcome_yes": o}
+                for p, o in pairs]
+
+    thin = {"suggestions": _resolved([(0.7, 1), (0.7, 0), (0.3, 0)])}
+    check("a thin record is not ready for a curve", calibration_readiness(thin)["ready"] is False)
+    check("the shortfall is counted",
+          calibration_readiness(thin)["needed"] == CALIBRATION_MIN_RESOLVED - 3)
+    check("a thin record shows no reliability table",
+          reliability_table(calibration_readiness(thin)["resolved_items"]) == []
+          or calibration_readiness(thin)["table_ready"] is False)
+
+    many = {"suggestions": _resolved([(0.7, 1)] * 8 + [(0.7, 0)] * 2 + [(0.3, 0)] * 5)}
+    readiness = calibration_readiness(many)
+    check("enough results make the table available", readiness["table_ready"] is True)
+    table = reliability_table(readiness["resolved_items"])
+    check("the table has a row per populated bucket",
+          any("0.6 to 0.8" in row for row in table) and any("0.2 to 0.4" in row for row in table))
+    check("the table reports the observed rate",
+          any("| 10 | 0.70 | 8 | 80% |" in row for row in table), str(table))
+    check("an empty bucket is left out", not any("0.0 to 0.2" in row for row in table))
+    check("the table says small buckets are noise", any("noise, not a finding" in row for row in table))
 
     # Another crowd, for comparison only.
     def _fake_search(question):

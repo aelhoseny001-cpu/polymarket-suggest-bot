@@ -324,6 +324,36 @@ let Ahmed see whether anyone else agreed.
 
 ---
 
+## Round 11 - Show the evidence, refuse to fit it early
+
+**Problem.** The record reported a Brier score and a hit rate, and nothing that
+showed whether the bot's probabilities mean what they say. The obvious next step
+is a calibration curve, and the obvious mistake is fitting one to five results.
+
+**What changed.**
+
+- Once ten suggestions have resolved, the record prints a reliability table:
+  suggestions grouped by predicted probability, with the rate they actually
+  resolved YES. A bucket predicting 0.6 to 0.8 that resolves 75% of the time is
+  roughly honest; one that resolves 30% of the time is not, and the table shows
+  it with nothing to hide behind. Empty buckets are left out rather than filled
+  in, and small buckets are labelled as noise.
+- Below ten resolved suggestions the table is not printed at all, and the record
+  says why instead of printing an empty table.
+- A calibration curve is explicitly not fitted. The record states how many
+  resolved suggestions exist, that 30 are needed, and that fitting a curve to
+  fewer would make the numbers look better than they are. When the record does
+  reach 30, it says the curve is the next piece of work rather than pretending
+  one exists.
+- The raw components of every suggestion were already stored (both estimates,
+  the combined probability, the outcome). Nothing is thrown away that a later
+  fit would need.
+- Tests: a thin record is not ready, the shortfall is counted, the table is
+  withheld below the threshold, a populated bucket shows the right observed
+  rate, an empty bucket is left out, and the noise warning is present.
+
+---
+
 ## Next
 
 - **Calibrate the model's own probabilities.** Once enough suggestions have
