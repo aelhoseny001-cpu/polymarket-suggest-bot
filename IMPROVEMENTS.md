@@ -832,6 +832,41 @@ printed.
 
 ---
 
+## Round 29 - Sweep for claims the run did not establish
+
+**Problem.** This round read the file end to end looking for wording that claims
+more than the run proved, for counts shown without their denominator, and for
+failure paths that return a default that reads as success. That last pattern had
+already bitten twice - once with the news fetch, once with the arbitrage prices.
+
+**What was found and fixed.**
+
+- A failed Manifold or Metaculus request was indistinguishable from "no similar
+  question exists". Both left a blank where a comparison would have been, and a
+  blank reads as a fact about the world rather than a fact about the network.
+  Failures are now counted per source and the report carries one line saying the
+  comparison was unavailable, with the explicit note that this is not evidence
+  that no equivalent question exists.
+- The `ARB_MIN_GAP` comment still called the gap a guaranteed profit. It is not:
+  it is a gap measured against books that can move before anyone acts, which is
+  exactly why the rendered section says so. The comment now says that too.
+
+**What was checked and left alone.**
+
+- Every rate, score and count in the report already carries its denominator:
+  "none, after checking N two-sided books and M sets", "N of M scored entries",
+  "over N runs", "1 of 2".
+- No generated text claims "best", "only" or "first" about a market, a forecast
+  or a result. The one place a first appears is the company watch, which since
+  round 25 says plainly that it has nothing to compare against.
+- The market list, the news search, the redirect handshake and the article
+  reader all distinguish "nothing found" from "the fetch failed", and each says
+  so in the report.
+- Certainty language is confined to the prompts, where it is a prohibition
+  ("never claim certainty", probabilities clamped to 0.03-0.97), not a claim.
+
+---
+
 ## Next
 
 - **Calibrate the model's own probabilities.** Once enough suggestions have

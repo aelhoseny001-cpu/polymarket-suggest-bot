@@ -521,6 +521,10 @@ that could ever say otherwise.
   written, and a gap that does not survive is dropped and counted.
 - **Arithmetic mispricings are rare and small.** The scan usually finds nothing,
   and the report says how many books and sets it checked.
+- **A comparison that could not be fetched is reported as such.** If Manifold or
+  Metaculus cannot be reached, the report says the comparison was unavailable
+  rather than leaving a blank where a comparison would have been: a blank reads
+  as "no similar question exists", which is a different fact.
 - **Another crowd is shown when there is one.** Where Manifold or Metaculus has
   a near-identical question, the report shows that crowd's probability beside
   ours, with a link. It is information, never a gate: a similar question can

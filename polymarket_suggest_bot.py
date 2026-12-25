@@ -940,7 +940,7 @@ def evaluate_recency(state, newest_news_ts, slack_hours=RECENCY_SLACK_HOURS):
 # sets that add up to a few cents and mean nothing, so a set that costs less
 # than half of $1 is treated as an incomplete list, not as free money.
 
-ARB_MIN_GAP = 0.02          # guaranteed profit in dollars per $1 set, after fees
+ARB_MIN_GAP = 0.02          # gap in dollars per $1 set, after fees, before anyone acts
 ARB_MIN_SET_SUM = 0.50      # below this the outcome list is incomplete, not cheap
 ARB_MAX_CANDIDATES = 3      # events confirmed with real books per run
 ARB_MAX_SET_MARKETS = 12    # outcomes per event we are willing to price
@@ -3276,6 +3276,8 @@ def cmd_scan():
     state = load_state()
     run_started = now_utc()
     _REDIRECT_FAILURES[0] = 0
+    for key in _OTHER_CROWD_FAILURES:
+        _OTHER_CROWD_FAILURES[key] = 0
     counts = {"markets_found": 0, "candidates": 0, "screened": 0, "shortlisted": 0,
               "no_news": 0, "news_fetch_failed": 0,
               "already_priced": 0, "no_book": 0, "wide_spread": 0,
@@ -3461,6 +3463,11 @@ def cmd_scan():
         )
         send_telegram(telegram_text)
 
+    crowd_note = other_crowd_note()
+    if crowd_note:
+        run_notes.append(crowd_note)
+        log(crowd_note)
+
     equity_section = ""
     equity_stats = {}
     equity_calls = 0
@@ -3622,6 +3629,7 @@ def manifold_search(term):
         data = resp.json()
     except Exception as exc:
         log(f"  manifold search failed: {exc.__class__.__name__}")
+        _OTHER_CROWD_FAILURES["manifold"] += 1
         return []
     return data if isinstance(data, list) else []
 
@@ -3679,6 +3687,28 @@ def manifold_line(comparison):
             f"question: check the rules before reading anything into the gap.")
 
 
+# A comparison that failed to load and a comparison that found no match look
+# the same in the report, and they mean opposite things: one is a market with no
+# equivalent question, the other is a blind spot. These counters let the run say
+# which one happened.
+_OTHER_CROWD_FAILURES = {"manifold": 0, "metaculus": 0}
+
+
+def other_crowd_note():
+    """One honest line when an outside comparison could not be fetched."""
+    parts = []
+    if _OTHER_CROWD_FAILURES["manifold"]:
+        parts.append(f"Manifold could not be fetched "
+                     f"({_OTHER_CROWD_FAILURES['manifold']} failed request(s))")
+    if _OTHER_CROWD_FAILURES["metaculus"]:
+        parts.append(f"Metaculus could not be fetched "
+                     f"({_OTHER_CROWD_FAILURES['metaculus']} failed request(s))")
+    if not parts:
+        return ""
+    return ("Outside comparison unavailable: " + "; ".join(parts) + ". A missing "
+            "comparison here is not evidence that no similar question exists.")
+
+
 _METACULUS_CACHE = {"at": 0.0, "questions": []}
 
 
@@ -3699,6 +3729,7 @@ def metaculus_questions():
         data = resp.json()
     except Exception as exc:
         log(f"  metaculus fetch failed: {exc.__class__.__name__}")
+        _OTHER_CROWD_FAILURES["metaculus"] += 1
         _METACULUS_CACHE.update({"at": now_ts, "questions": []})
         return []
     results = data.get("results") if isinstance(data, dict) else None
@@ -5387,6 +5418,46 @@ def cmd_selftest():
     check("the Metaculus line warns that the question may differ",
           "not the same question" in mc_line)
     check("no Metaculus comparison means no line", metaculus_line(None) == "")
+
+    # A comparison that failed to load is not "no similar question exists".
+    check("no outside failure means no note", other_crowd_note() == "")
+    _OTHER_CROWD_FAILURES["manifold"] = 1
+    note = other_crowd_note()
+    check("a failed Manifold fetch is stated", "Manifold could not be fetched" in note, note)
+    check("the note refuses to read a blank as a fact",
+          "not evidence that no similar question exists" in note)
+    _OTHER_CROWD_FAILURES["metaculus"] = 2
+    check("both failures are named in one line",
+          "Manifold could not be fetched" in other_crowd_note()
+          and "Metaculus could not be fetched" in other_crowd_note())
+    _OTHER_CROWD_FAILURES["manifold"] = 0
+    _OTHER_CROWD_FAILURES["metaculus"] = 0
+
+    real_requests_crowd = globals()["requests"]
+
+    class _BrokenRequests:
+        RequestException = real_requests_crowd.RequestException
+        HTTPError = real_requests_crowd.HTTPError
+
+        def get(self, *args, **kwargs):
+            raise real_requests_crowd.RequestException("down")
+
+    try:
+        globals()["requests"] = _BrokenRequests()
+        _OTHER_CROWD_FAILURES["manifold"] = 0
+        manifold_search("bitcoin")
+        check("a failed Manifold search is counted",
+              _OTHER_CROWD_FAILURES["manifold"] == 1, str(_OTHER_CROWD_FAILURES))
+        _METACULUS_CACHE.update({"at": 0.0, "questions": []})
+        _OTHER_CROWD_FAILURES["metaculus"] = 0
+        metaculus_questions()
+        check("a failed Metaculus fetch is counted",
+              _OTHER_CROWD_FAILURES["metaculus"] == 1, str(_OTHER_CROWD_FAILURES))
+    finally:
+        globals()["requests"] = real_requests_crowd
+        _OTHER_CROWD_FAILURES["manifold"] = 0
+        _OTHER_CROWD_FAILURES["metaculus"] = 0
+        _METACULUS_CACHE.update({"at": 0.0, "questions": []})
 
     # Gate history: which gates are doing the work.
     fake_state = {"runs": [
