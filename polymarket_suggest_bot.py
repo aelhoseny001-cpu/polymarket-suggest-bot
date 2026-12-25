@@ -78,7 +78,14 @@ CALIBRATION_MIN_RESOLVED = 30   # resolved suggestions before a curve is fitted
 # suggestions; they are only scored later.
 SHADOW_MAX = 120
 SHADOW_REASONS = ("estimates_disagree", "no_edge_reason", "edge_too_small",
-                  "no_fill", "defeated_by_adversary")
+                  "no_fill", "defeated_by_adversary", "rules_unclear")
+# Resolution risk. The rules settle a market, not the plain reading of its
+# title. Both estimates are asked how the question would actually settle; if
+# either says the rules cannot be read with confidence, the probability is an
+# answer to a different question, so the candidate is dropped and kept in the
+# shadow record like every other drop that got a real number.
+RESOLUTION_RISK_LEVELS = ("clear", "technicality", "unclear")
+RESOLUTION_RISK_RANK = {"clear": 0, "not_stated": 1, "technicality": 2, "unclear": 3}
 RELIABILITY_MIN_RESOLVED = 10   # resolved suggestions before the table is shown
 
 # Edge. Net edge = model probability - effective entry cost (price + fee).
@@ -1715,6 +1722,12 @@ Rules you must follow:
    it is misreading, or what it cannot price yet. If you cannot say why the
    market is wrong, set "why_price_is_wrong" to null. A different number with
    no reason is not a finding.
+9. Settle the question by the rules as written, not by the plain reading of the
+   title. If the rules leave room for the market to resolve against the obvious
+   meaning on a technicality, set "resolution_risk" to "technicality". If the
+   rules are ambiguous, contradictory, or the thing that decides them cannot be
+   checked, set it to "unclear". Use "clear" only when the rules name what
+   decides it. Say what decides it, or what is unclear, in "resolution_note".
 
 Return exactly this JSON, no markdown, no extra keys:
 {"speaks_to_question": true|false,
@@ -1723,6 +1736,8 @@ Return exactly this JSON, no markdown, no extra keys:
  "reason": "one short line",
  "base_rate": "one line: where a well-informed person starts on an event like this",
  "why_price_is_wrong": "one line, or null",
+ "resolution_risk": "clear"|"technicality"|"unclear",
+ "resolution_note": "one short line: what decides it, or what is unclear",
  "used_sources": [indices of the sources you actually used]}"""
 
 
@@ -1742,6 +1757,9 @@ Work like this:
    "speaks_to_question": false with a null probability. That is the common case
    and it is not a failure.
 4. Never claim certainty. Probabilities stay inside 0.03 to 0.97.
+5. Read the resolution rules as a settler would, not as a reader of the title.
+   If a technicality could settle it the other way, say "technicality". If the
+   rules cannot be read with confidence, say "unclear".
 
 Return exactly this JSON, no markdown, no extra keys:
 {"speaks_to_question": true|false,
@@ -1750,6 +1768,8 @@ Return exactly this JSON, no markdown, no extra keys:
  "reason": "one short line",
  "base_rate": "one line: the starting point for this class of event",
  "why_price_is_wrong": "one line, or null",
+ "resolution_risk": "clear"|"technicality"|"unclear",
+ "resolution_note": "one short line: what decides it, or what is unclear",
  "used_sources": [indices of the sources you actually used]}"""
 
 
@@ -1788,6 +1808,7 @@ def build_prompt(market, evidence, yes_ask, no_ask, market_price_yes=None):
     lines = [
         f"Market question: {market['question']}",
         f"Resolution rules: {rules}",
+        f"Resolution source: {market.get('resolution_source') or '(not stated by the market)'}",
         f"Resolves: {market['end_date'][:10]} ({market['days_to_resolution']} days from now)",
         price_line,
         "",
@@ -1821,6 +1842,23 @@ def _load_json_object(text):
     return data if isinstance(data, dict) else None
 
 
+def _resolution_risk(data):
+    """How the model says the question would actually settle.
+
+    "not_stated" is not the same as "clear": a model that says nothing about the
+    rules has not told us they are clear, so the report says so rather than
+    inventing confidence it was never given.
+    """
+    risk = str(data.get("resolution_risk") or "").strip().lower()
+    if risk not in RESOLUTION_RISK_LEVELS:
+        risk = "not_stated"
+    note = data.get("resolution_note")
+    note = str(note).strip()[:200] if isinstance(note, str) else ""
+    if note.lower() in ("null", "none", "n/a"):
+        note = ""
+    return risk, note
+
+
 def parse_model_answer(text, source_count):
     """Validate the model's JSON. Anything malformed means 'no view'."""
     data = _load_json_object(text)
@@ -1832,9 +1870,11 @@ def parse_model_answer(text, source_count):
         speaks = speaks.strip().lower() in ("true", "yes", "1")
     prob = data.get("probability_yes")
     if speaks is not True or prob is None:
+        risk, note = _resolution_risk(data)
         return {"speaks_to_question": False, "probability_yes": None,
                 "confidence": "low", "reason": (data.get("reason") or "no view").strip()[:300],
-                "base_rate": "", "why_price_is_wrong": "", "used_sources": []}
+                "base_rate": "", "why_price_is_wrong": "", "used_sources": [],
+                "resolution_risk": risk, "resolution_note": note}
     try:
         prob = float(prob)
     except (TypeError, ValueError):
@@ -1862,6 +1902,7 @@ def parse_model_answer(text, source_count):
         why_wrong = ""
     base_rate = data.get("base_rate")
     base_rate = str(base_rate).strip()[:300] if isinstance(base_rate, str) else ""
+    risk, risk_note = _resolution_risk(data)
     return {
         "speaks_to_question": True,
         "probability_yes": prob,
@@ -1869,6 +1910,8 @@ def parse_model_answer(text, source_count):
         "reason": (data.get("reason") or "").strip()[:300],
         "base_rate": base_rate,
         "why_price_is_wrong": why_wrong,
+        "resolution_risk": risk,
+        "resolution_note": risk_note,
         "used_sources": used,
     }
 
@@ -2158,6 +2201,7 @@ def _gates_block(suggestion):
                      f"{stats.get('articles_tried', 0)} read, "
                      f"{stats.get('duplicates_dropped', 0)} duplicate stories dropped")
     lines.append(f"- Recency: {_markdown_escape(_recency_line(suggestion))}")
+    lines.append(f"- How it settles: {_markdown_escape(_resolution_line(suggestion))}")
     if estimates:
         lines.append(f"- Two independent estimates: {estimates.get('first', 0):.2f} and "
                      f"{estimates.get('second', 0):.2f}, spread {estimates.get('spread', 0):.3f} "
@@ -2176,6 +2220,24 @@ def _gates_block(suggestion):
     elif verdict == "defeated":
         lines.append("- Adversarial pass: defeated (this should never be published)")
     return lines
+
+
+def _resolution_line(suggestion):
+    """One plain sentence about how the question settles, and how sure we are."""
+    info = suggestion.get("resolution") or {}
+    risk = info.get("risk") or "not_stated"
+    source = str(info.get("source") or "").strip()
+    base = f"the rules name {source}" if source else "no source is named in the market"
+    if risk == "clear":
+        text = f"{base}; the model read the rules as clear"
+    elif risk == "technicality":
+        text = f"{base}; a technicality could settle it the other way"
+    elif risk == "unclear":
+        text = f"{base}; the model could not read the rules with confidence"
+    else:
+        text = f"{base}; the model did not comment on the rules"
+    note = str(info.get("note") or "").strip()
+    return f"{text} ({note})" if note else text
 
 
 def _recency_line(suggestion):
@@ -2215,6 +2277,7 @@ def format_suggestion_markdown(suggestion, heading="###"):
         f"- **Confidence:** {_markdown_escape(suggestion['confidence'])}",
         f"- **Paper stake:** ${suggestion['stake_usd']:.2f}",
         f"- **Resolves:** {_markdown_escape(str(suggestion['end_date'])[:10])}",
+        f"- **Settles by:** {_markdown_escape(_resolution_line(suggestion))}",
         f"- **Why:** {_markdown_escape(suggestion.get('reason', 'no reason given'))}",
         "",
         "**Sources used:**",
@@ -2285,6 +2348,7 @@ def build_latest_report(run_started, counts, quota_hit, suggestions, state,
         f"- No article could be read: {counts.get('no_article_text', 0)}",
         f"- Model had no view: {counts.get('no_view', 0)}",
         f"- Two estimates disagreed: {counts.get('estimates_disagree', 0)}",
+        f"- Rules could not be read with confidence: {counts.get('rules_unclear', 0)}",
         f"- No reason the market was wrong: {counts.get('no_edge_reason', 0)}",
         f"- Adversary defeated the thesis: {counts.get('defeated_by_adversary', 0)}",
         f"- Edge too small after fees: {counts.get('edge_too_small', 0)}",
@@ -2411,10 +2475,11 @@ STAGE_RANK = {
     "no_article_text": 5,
     "bad_answer": 6, "no_view": 6, "low_confidence": 6,
     "estimates_disagree": 7,
-    "no_edge_reason": 8,
-    "no_fill": 9, "edge_too_small": 9,
-    "defeated_by_adversary": 10,
-    "suggested": 11,
+    "rules_unclear": 8,
+    "no_edge_reason": 9,
+    "no_fill": 10, "edge_too_small": 10,
+    "defeated_by_adversary": 11,
+    "suggested": 12,
 }
 
 STAGE_LABELS = {
@@ -2425,10 +2490,11 @@ STAGE_LABELS = {
     5: "no article could be read",
     6: "the model had no usable view",
     7: "the two estimates disagreed",
-    8: "no reason was given for the market being wrong",
-    9: "the edge was too small after fees",
-    10: "the adversarial pass defeated the thesis",
-    11: "it became a suggestion",
+    8: "the rules could not be read with confidence",
+    9: "no reason was given for the market being wrong",
+    10: "the edge was too small after fees",
+    11: "the adversarial pass defeated the thesis",
+    12: "it became a suggestion",
 }
 
 
@@ -2542,6 +2608,23 @@ def cheap_screen(market):
     }, "screened"
 
 
+def _worse_risk(first, second):
+    """The more cautious of the two reads. One reader who cannot settle the
+    question is enough: averaging two reads of the rules would hide it."""
+    names = (first.get("resolution_risk") or "not_stated",
+             second.get("resolution_risk") or "not_stated")
+    return max(names, key=lambda name: RESOLUTION_RISK_RANK.get(name, 1))
+
+
+def _worse_risk_note(first, second):
+    """The note that goes with the more cautious read."""
+    rank_first = RESOLUTION_RISK_RANK.get(first.get("resolution_risk") or "not_stated", 1)
+    rank_second = RESOLUTION_RISK_RANK.get(second.get("resolution_risk") or "not_stated", 1)
+    preferred = first if rank_first >= rank_second else second
+    return (preferred.get("resolution_note") or first.get("resolution_note")
+            or second.get("resolution_note") or "")
+
+
 def run_estimates(context, budget):
     """Two independent estimates of the same question, under different framings.
 
@@ -2580,6 +2663,8 @@ def run_estimates(context, budget):
         "why_price_is_wrong": (first.get("why_price_is_wrong")
                                or second.get("why_price_is_wrong") or ""),
         "used_sources": sorted(set(first["used_sources"]) | set(second["used_sources"])),
+        "resolution_risk": _worse_risk(first, second),
+        "resolution_note": _worse_risk_note(first, second),
     }
     log(f"  estimates: {estimates['first']:.3f} and {estimates['second']:.3f} "
         f"(spread {spread:.3f}, tolerance {ESTIMATE_TOLERANCE:.2f})")
@@ -2596,6 +2681,7 @@ def build_adversary_prompt(market, evidence, side, price, probability,
     return "\n".join([
         f"Market question: {market['question']}",
         f"Resolution rules: {rules}",
+        f"Resolution source: {market.get('resolution_source') or '(not stated by the market)'}",
         f"Resolves: {market['end_date'][:10]} ({market['days_to_resolution']} days from now)",
         f"Market's own YES price: {market_price_yes:.2f}",
         "",
@@ -2651,6 +2737,10 @@ def full_analysis(context, budget):
     context["estimates"] = estimates
     if reason != "agreed":
         return None, reason
+    if estimates.get("resolution_risk") == "unclear":
+        log(f"  rules could not be read with confidence: "
+            f"{(estimates.get('resolution_note') or 'no note')[:80]}")
+        return None, "rules_unclear"
     p_yes = estimates["combined"]
     market_price_yes = market["market_yes_price"]
 
@@ -2712,6 +2802,11 @@ def full_analysis(context, budget):
         "reason": estimates["why_price_is_wrong"] or estimates["base_rate"] or "no reason given",
         "base_rate": estimates["base_rate"],
         "why_price_is_wrong": estimates["why_price_is_wrong"],
+        "resolution": {
+            "risk": estimates.get("resolution_risk", "not_stated"),
+            "note": estimates.get("resolution_note", ""),
+            "source": market.get("resolution_source") or "",
+        },
         "best_ask": round(evaluation["best_ask"], 4),
         "vwap": round(evaluation["vwap"], 4),
         "fee_per_share": round(evaluation["fee_per_share"], 5),
@@ -2883,7 +2978,7 @@ def cmd_scan():
     counts = {"markets_found": 0, "candidates": 0, "screened": 0, "shortlisted": 0,
               "no_news": 0, "already_priced": 0, "no_book": 0, "wide_spread": 0,
               "duplicate_markets_dropped": 0, "rules_too_short": 0,
-              "rules_vague": 0, "deadline_mismatch": 0,
+              "rules_vague": 0, "deadline_mismatch": 0, "rules_unclear": 0,
               "book_error": 0, "no_article_text": 0, "no_view": 0,
               "estimates_disagree": 0, "no_edge_reason": 0, "low_confidence": 0,
               "bad_answer": 0, "no_fill": 0, "edge_too_small": 0,
@@ -3331,6 +3426,7 @@ def cmd_resolve():
 GATE_LABELS = {
     "rules_too_short": "Rules too short to settle the question",
     "rules_vague": "Rules too vague to settle the question",
+    "rules_unclear": "The model could not read the rules with confidence",
     "deadline_mismatch": "Question date contradicts the resolution date",
     "duplicate_markets_dropped": "Duplicate market of an event already in the list",
     "no_news": "No news found",
@@ -4526,6 +4622,82 @@ def cmd_selftest():
     check("wide disagreement produces no suggestion",
           suggestion is None and reason == "estimates_disagree", str(reason))
     check("wide disagreement stops before the adversary", calls == 2, str(calls))
+
+    # How the question settles, read from the rules rather than the title.
+    check("the model's resolution risk is read",
+          parse_model_answer(json.dumps({"speaks_to_question": True, "probability_yes": 0.6,
+                                         "confidence": "high", "reason": "r",
+                                         "resolution_risk": "unclear",
+                                         "resolution_note": "who declares it is undefined"}),
+                             2)["resolution_risk"] == "unclear")
+    check("a model that says nothing about the rules is not called clear",
+          parse_model_answer(json.dumps({"speaks_to_question": True, "probability_yes": 0.6,
+                                         "confidence": "high", "reason": "r"}),
+                             2)["resolution_risk"] == "not_stated")
+    check("an invented risk level falls back to not_stated",
+          parse_model_answer(json.dumps({"speaks_to_question": True, "probability_yes": 0.6,
+                                         "confidence": "high", "reason": "r",
+                                         "resolution_risk": "probably fine"}),
+                             2)["resolution_risk"] == "not_stated")
+    check("one unreadable ruleset is enough to be cautious",
+          _worse_risk({"resolution_risk": "clear"}, {"resolution_risk": "unclear"}) == "unclear")
+    check("a technicality outranks silence",
+          _worse_risk({"resolution_risk": "not_stated"},
+                      {"resolution_risk": "technicality"}) == "technicality")
+    check("unclear rules are kept in the dropped record", "rules_unclear" in SHADOW_REASONS)
+    check("unclear rules rank past the estimates",
+          stage_of("rules_unclear") > stage_of("estimates_disagree"))
+    check("a suggestion still ranks above every drop",
+          stage_of("suggested") == max(STAGE_RANK.values()))
+    check("the prompt carries the market's own resolution source",
+          "Resolution source: https://example.com/rules" in build_prompt(
+              {"question": "Q?", "description": "d" * 80,
+               "end_date": "2027-01-01T00:00:00Z", "days_to_resolution": 5.0,
+               "resolution_source": "https://example.com/rules"},
+              [], "0.400", "0.620", 0.42))
+    check("a market with no source says so in the prompt",
+          "(not stated by the market)" in build_prompt(
+              {"question": "Q?", "description": "d" * 80,
+               "end_date": "2027-01-01T00:00:00Z", "days_to_resolution": 5.0,
+               "resolution_source": ""},
+              [], "0.400", "0.620", 0.42))
+    check("the settle line names an unstated source",
+          "no source is named in the market" in
+          _resolution_line({"resolution": {"risk": "technicality"}}))
+
+    def _risk_run(risk):
+        def fake(prompt, system=None, budget=None):
+            if budget is not None:
+                budget.spend()
+            return json.dumps({"speaks_to_question": True, "probability_yes": 0.62,
+                               "confidence": "high", "reason": "r", "base_rate": "b",
+                               "why_price_is_wrong": "the market is asleep",
+                               "resolution_risk": risk,
+                               "resolution_note": "a note about the rules",
+                               "used_sources": [1]})
+        globals()["ask_model"] = fake
+        globals()["gather_evidence"] = _stub_gather
+        try:
+            _budget = ModelBudget()
+            _budget.start_candidate()
+            return full_analysis(_test_context(), _budget)
+        finally:
+            globals()["ask_model"] = real_ask
+            globals()["gather_evidence"] = real_gather
+
+    suggestion, reason = _risk_run("unclear")
+    check("rules that cannot be read drop the candidate", suggestion is None
+          and reason == "rules_unclear", str(reason))
+    suggestion, reason = _risk_run("technicality")
+    check("a technicality is recorded but does not drop the candidate",
+          suggestion is not None and reason == "suggested"
+          and suggestion["resolution"]["risk"] == "technicality", str(reason))
+    check("the suggestion carries the note about the rules",
+          suggestion is not None
+          and "a note about the rules" in _resolution_line(suggestion))
+    check("the report prints how it settles",
+          suggestion is not None
+          and "**Settles by:**" in format_suggestion_markdown(suggestion))
 
     suggestion, reason, _c, _b = _run([0.55, 0.53], {"defeats_thesis": True, "reason": "rules say otherwise"})
     check("a defeated thesis is dropped",

@@ -244,6 +244,7 @@ this list cannot quietly go out of date.
 | `RESUGGEST_COOLDOWN_DAYS` | `14` | Don't re-send the same market for two weeks. |
 | `MARKET_DEDUPE_SIMILARITY` | `0.65` | Question overlap that means "the same event". |
 | `RESOLUTION_RULE_MIN_CHARS` | `60` | Shorter rules than this cannot settle a question. |
+| `RESOLUTION_RISK_LEVELS` | `('clear', 'technicality', 'unclear')` | How the model must say the question would settle; `unclear` drops the candidate. |
 | `NEWS_LOOKBACK` | `14d` | Google News window for market news. |
 | `REQUIRE_ARTICLE_TEXT` | `True` | No article actually read, no model call. |
 | `ARTICLE_FETCH_LIMIT` | `4` | Articles read in full per market. |
@@ -310,14 +311,22 @@ number.
    price-setter starting from the base rate. A spread wider than
    `ESTIMATE_TOLERANCE` (10 points) means the model does not know, and a model
    that does not know is not a signal. The spread is recorded either way.
-5. **The model has to say why the market is wrong.** If its number is more than
+5. **The rules have to be readable too.** Both estimates are asked how the
+   question would actually settle, not only what the answer is: which source
+   decides it, and whether a technicality could settle it the other way. If
+   either says the rules cannot be read with confidence, the candidate is
+   dropped at that point, and its number is kept in the dropped record so the
+   gate can be judged later like any other. Each suggestion carries a "Settles
+   by" line naming the source the market gives and how the model read the rules,
+   including when the market names no source at all.
+6. **The model has to say why the market is wrong.** If its number is more than
    three points from the market's own price, it must name what the market is
    missing, misreading, or unable to price yet. "I think it is higher" with no
    reason is dropped.
-6. **The price has to be worth it.** The real entry cost is the order book walked
+7. **The price has to be worth it.** The real entry cost is the order book walked
    with the stake, plus the market's taker fee. Under a 6-point gap after fees,
    nothing is sent.
-7. **It has to survive an argument.** A final call is asked to destroy the
+8. **It has to survive an argument.** A final call is asked to destroy the
    thesis with the strongest concrete objection the same evidence supports:
    the reporting does not say that, the rules do not mean that, the timing is
    wrong, the base rate disagrees. If it finds a real objection, the suggestion
@@ -425,6 +434,10 @@ that could ever say otherwise.
   quiet news day, and the report distinguishes them.
 - **A market with unclear rules is skipped.** If the resolution rules are too
   short, vague, or contradict the date in the question, no forecast is made.
+  The same applies later: if the model, reading the full rules, says it cannot
+  tell how the question would settle, the candidate is dropped at that point
+  instead of being sent. Plenty of markets name no settling source at all, and
+  the report says that rather than implying the rules were clear.
 - **Google News is not everything.** It misses paywalled, regional and non-English
   reporting.
 - **The gates are filters, not proof.** Two estimates agreeing can both be wrong

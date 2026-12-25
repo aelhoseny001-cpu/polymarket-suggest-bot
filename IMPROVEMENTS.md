@@ -499,6 +499,40 @@ candidates, so there was no way to find out.
 
 ---
 
+## Round 18 - Ask how the question settles, not only what the answer is
+
+**Problem.** Every suggestion was a probability that the question resolves YES.
+Nothing in the pipeline ever asked whether the question resolves the way its
+title reads. A market whose rules let it settle against the plain meaning on a
+technicality is a market where a good forecast of the wrong question gets
+scored as a miss, and the rules were only being checked for length, a list of
+vague phrases and a date mismatch before any of this.
+
+**What changed.**
+
+- Both estimates are now asked how the question would actually settle. Each
+  answer carries `resolution_risk` (`clear`, `technicality`, `unclear`) and a
+  short note naming what decides it or what is unclear. The two reads are
+  combined by taking the more cautious one: one reader who cannot settle the
+  question is enough, because averaging two reads of the rules would hide it.
+- The market's own `resolutionSource` field is now passed to the model in both
+  the estimate prompt and the adversarial prompt. It was being parsed and never
+  used. Where the market names no source, the prompt says so plainly.
+- A candidate whose rules come back `unclear` is dropped as `rules_unclear`
+  after the estimates and before any sizing, so it costs nothing further, and
+  it goes into the shadow record with its number. `technicality` is recorded
+  and printed but does not drop the candidate: a technicality is a risk the
+  reader should see, not a reason to pretend the question is unanswerable.
+- The report gains a "Settles by" line per suggestion and a count of how many
+  candidates went that way, and the gate table tracks it like every other drop.
+- Tests: the risk is read from the answer, a silent model is `not_stated`
+  rather than `clear`, an invented level falls back to `not_stated`, the more
+  cautious of the two reads wins, `unclear` drops the candidate at the right
+  point, `technicality` does not, the prompt carries the source, and the report
+  prints the line.
+
+---
+
 ## Next
 
 - **Calibrate the model's own probabilities.** Once enough suggestions have
@@ -506,12 +540,15 @@ candidates, so there was no way to find out.
   observed outcome rate, and keep both the raw and the calibrated number in the
   log. The raw estimate stays visible; the fitted one corrects its known bias.
   This needs resolved data first, so it is deliberately not built yet.
-- **Compare against other crowds.** Manifold and Metaculus publish free APIs of
-  crowd forecasts. Where a matching question exists, three independent numbers
-  (their crowd, the Polymarket price, our model) disagreeing is a better signal
-  than one model's view. Each API must be verified live before it is wired in.
-- **Resolution-rule checks.** Reject markets whose rules are ambiguous or whose
-  resolution source is unclear, before spending anything on them.
+- **Compare against other crowds.** The Manifold comparison is built and wired
+  in for the first few suggestions per run. The next step is a second crowd
+  source (Metaculus publishes a free API) so a disagreement is not one
+  platform's opinion against ours. Any new API must be verified live before it
+  is wired in.
+- **Resolution-rule checks at the source.** The cheap check and the model's own
+  read of the rules are both in. What is left is mechanical: markets that name
+  no settling source at all could be counted separately, so the record can say
+  whether those resolved worse than the ones that name one.
 - **Learn which gates earn their place.** Track, per gate, how many suggestions
   it removed and whether those would have won. A gate that removes winners is a
   gate to loosen; a gate that removes losers is doing its job.
