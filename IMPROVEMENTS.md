@@ -771,6 +771,36 @@ tell a missing section from a quiet one.
 
 ---
 
+## Round 27 - A failed search is not an empty day
+
+**Problem.** The news fetch returned an empty list for every kind of failure:
+a timeout, a DNS error, a rate limit, a malformed feed. The market then left the
+run as "no news", which is the same label a market with genuinely no coverage
+gets. Those are opposite facts about the run - one says nothing happened, the
+other says the bot could not see - and the report could not tell them apart.
+
+**What changed.**
+
+- The news search now counts failures separately from empty results, and a
+  market that was lost that way leaves as `news_fetch_failed`, with its own line
+  in the report. The count is the honest measure of how much of the run was
+  blind rather than quiet.
+- A rate limit now has a stop rule. One 429 gets the single patient retry it
+  already had; three in a row and the reader stops asking for the rest of the
+  run, because hammering a service that is already refusing makes the block
+  worse and costs the next run too. The log says plainly that it stopped.
+- The closest-call line in the report now names the specific reason rather than
+  a generic stage label, so "the news search failed" reads differently from
+  "no news was found".
+- Checked and left alone: a page that parses to almost nothing is already marked
+  unread with the reason `thin_text` rather than counted as read, and the
+  redirect handshake already has its own give-up rule and its own report note.
+- Tests: a failed search reports failure and an empty one does not, the streak
+  counter stops the reader after the configured number of refusals, and a
+  success resets it.
+
+---
+
 ## Next
 
 - **Calibrate the model's own probabilities.** Once enough suggestions have

@@ -137,6 +137,7 @@ MAX_NEWS_ITEMS = 8
 NEWS_TIMEOUT = 25
 NEWS_SLEEP_SECONDS = 1.2        # Google rate-limits a burst of searches
 NEWS_RETRY_SLEEP_SECONDS = 6.0  # one patient retry when it says 429
+NEWS_BLOCK_AFTER = 3            # consecutive 429s before the reader stops for the run
 ARTICLE_SLEEP_SECONDS = 0.4     # be a polite reader of publishers' pages
 
 # Evidence. Reading the article costs a handful of HTTP GETs. Not reading it
@@ -1276,6 +1277,16 @@ def _news_item(entry):
 
 
 _last_news_call = [0.0]
+# Two counters the report can read. A search that fails is not the same event as
+# a search that found nothing, and after a few 429s in a row the reader stops
+# asking for the rest of the run instead of making the block worse.
+_NEWS_FAILURES = [0]
+_NEWS_429_STREAK = [0]
+
+
+def news_blocked():
+    """True once Google has refused this run enough times to stop asking."""
+    return _NEWS_429_STREAK[0] >= NEWS_BLOCK_AFTER
 
 
 def _throttle_news():
@@ -1292,6 +1303,9 @@ def fetch_stories_for(query_text, lookback, limit):
     Shared by the market reader and the company reader, so both get the same
     throttling and the same one-retry-after-a-429 behaviour.
     """
+    if news_blocked():
+        _NEWS_FAILURES[0] += 1
+        return []
     url = (f"{GOOGLE_NEWS}?q={quote_plus(query_text + ' when:' + lookback)}"
            f"&hl=en-US&gl=US&ceid=US:en")
     root = None
@@ -1309,13 +1323,21 @@ def fetch_stories_for(query_text, lookback, limit):
                 log(f"news rate limited for '{query_text[:40]}'; waiting once")
                 time.sleep(NEWS_RETRY_SLEEP_SECONDS)
                 continue
+            if status == 429:
+                _NEWS_429_STREAK[0] += 1
+                if news_blocked():
+                    log("news reader blocked: Google refused the last "
+                        f"{NEWS_BLOCK_AFTER} searches; stopping news for this run")
             log(f"news fetch failed for '{query_text[:40]}': HTTP {status}")
+            _NEWS_FAILURES[0] += 1
             break
         except Exception as exc:
             log(f"news fetch failed for '{query_text[:40]}': {exc.__class__.__name__}")
+            _NEWS_FAILURES[0] += 1
             break
     if root is None:
         return []
+    _NEWS_429_STREAK[0] = 0
     items = []
     seen = set()
     for entry in root.findall(".//item"):
@@ -1332,7 +1354,13 @@ def fetch_stories_for(query_text, lookback, limit):
 
 
 def fetch_news(question):
-    """Recent headlines for a market question, newest first. Free, no key."""
+    """Recent headlines for a market question, newest first. Free, no key.
+
+    Returns (query, items, failed). `failed` says a search actually failed, so
+    the caller can tell "nothing was published" from "Google refused us": those
+    look identical from the outside and mean opposite things about the run.
+    """
+    failures_before = _NEWS_FAILURES[0]
     queries = []
     long_query = build_query(question, max_terms=6)
     if long_query:
@@ -1343,8 +1371,8 @@ def fetch_news(question):
     for query in queries:
         items = fetch_stories_for(query, NEWS_LOOKBACK, MAX_NEWS_ITEMS)
         if items:
-            return query, items
-    return None, []
+            return query, items, False
+    return None, [], _NEWS_FAILURES[0] > failures_before
 
 
 # ---------------------------------------------------------------------------
@@ -2500,6 +2528,7 @@ def build_latest_report(run_started, counts, quota_hit, suggestions, state,
         f"- Rules could not settle the question: "
         f"{counts.get('rules_too_short', 0) + counts.get('rules_vague', 0) + counts.get('deadline_mismatch', 0)}",
         f"- No usable news: {counts.get('no_news', 0)}",
+        f"- News search failed: {counts.get('news_fetch_failed', 0)}",
         f"- News already priced in: {counts.get('already_priced', 0)}",
         f"- No article could be read: {counts.get('no_article_text', 0)}",
         f"- Model had no view: {counts.get('no_view', 0)}",
@@ -2519,11 +2548,13 @@ def build_latest_report(run_started, counts, quota_hit, suggestions, state,
         lines += ["", "Run notes:"]
         lines.extend(f"- {_markdown_escape(note)}" for note in run_notes)
     if closest and closest.get("reason") and not suggestions:
+        closest_label = (GATE_LABELS.get(closest.get("reason"))
+                         or STAGE_LABELS.get(closest.get("stage"), "the start"))
         lines += ["", "## Closest call this run",
                   "",
                   f"{_markdown_escape(closest.get('question', ''))} "
                   f"({_markdown_escape(closest.get('category') or 'Other')}) got as far as "
-                  f"{_markdown_escape(STAGE_LABELS.get(closest.get('stage'), 'the start'))}, "
+                  f"{_markdown_escape(closest_label)}, "
                   "and stopped there. That is the furthest any market got this run."]
     if suggestions:
         lines += ["", "## Suggestions", ""]
@@ -2627,7 +2658,7 @@ PRE_MODEL_DROPS = {"no_article_text"}
 # call of the run, so a quiet day can be told apart from a broken one.
 STAGE_RANK = {
     "rules_too_short": 1, "rules_vague": 1, "deadline_mismatch": 1,
-    "no_news": 2,
+    "no_news": 2, "news_fetch_failed": 2,
     "already_priced": 3,
     "no_book": 4, "wide_spread": 4, "book_error": 4,
     "no_article_text": 5,
@@ -2733,9 +2764,9 @@ def cheap_screen(market):
     if not settleable:
         return None, rules_reason
 
-    query, news = fetch_news(market["question"])
+    query, news, news_failed = fetch_news(market["question"])
     if not news:
-        return None, "no_news"
+        return None, ("news_fetch_failed" if news_failed else "no_news")
     newest_news_ts = max((item.get("published_ts") or 0.0) for item in news)
     recency = evaluate_recency(move_state(market), newest_news_ts)
     if not recency["passes"]:
@@ -3136,7 +3167,8 @@ def cmd_scan():
     run_started = now_utc()
     _REDIRECT_FAILURES[0] = 0
     counts = {"markets_found": 0, "candidates": 0, "screened": 0, "shortlisted": 0,
-              "no_news": 0, "already_priced": 0, "no_book": 0, "wide_spread": 0,
+              "no_news": 0, "news_fetch_failed": 0,
+              "already_priced": 0, "no_book": 0, "wide_spread": 0,
               "duplicate_markets_dropped": 0, "rules_too_short": 0,
               "rules_vague": 0, "deadline_mismatch": 0, "rules_unclear": 0,
               "book_error": 0, "no_article_text": 0, "no_view": 0,
@@ -3791,6 +3823,7 @@ GATE_LABELS = {
     "deadline_mismatch": "Question date contradicts the resolution date",
     "duplicate_markets_dropped": "Duplicate market of an event already in the list",
     "no_news": "No news found",
+    "news_fetch_failed": "The news search failed (rate limit or network)",
     "already_priced": "News the market has already priced",
     "wide_spread": "Spread too wide",
     "no_book": "No order book",
@@ -4685,6 +4718,89 @@ def cmd_selftest():
           scored_week[:120])
     check("a scored week still calls a handful noise",
           "noise, not a verdict" in scored_week)
+    # A failed news search is not an empty day.
+    real_requests = globals()["requests"]
+    real_news_sleep = globals()["NEWS_SLEEP_SECONDS"]
+    real_news_retry = globals()["NEWS_RETRY_SLEEP_SECONDS"]
+    real_throttle_at = _last_news_call[0]
+    globals()["NEWS_SLEEP_SECONDS"] = 0.0
+    globals()["NEWS_RETRY_SLEEP_SECONDS"] = 0.0
+
+    class _FakeResp:
+        def __init__(self, status=429, content=b""):
+            self.status_code = status
+            self.content = content
+
+        def raise_for_status(self):
+            if self.status_code >= 400:
+                raise real_requests.HTTPError(response=self)
+
+    class _FakeRequests:
+        HTTPError = real_requests.HTTPError
+        RequestException = real_requests.RequestException
+
+        def __init__(self, status=429, content=b""):
+            self.calls = 0
+            self.status = status
+            self.content = content
+
+        def get(self, *args, **kwargs):
+            self.calls += 1
+            return _FakeResp(self.status, self.content)
+
+    try:
+        _NEWS_FAILURES[0] = 0
+        _NEWS_429_STREAK[0] = 0
+        refuser = _FakeRequests(status=429)
+        globals()["requests"] = refuser
+        first = fetch_stories_for("test query", "14d", 5)
+        check("a refused search returns nothing and counts a failure",
+              first == [] and _NEWS_FAILURES[0] == 1, str(_NEWS_FAILURES))
+        check("one refusal does not block the reader yet", news_blocked() is False)
+        for _ in range(NEWS_BLOCK_AFTER):
+            fetch_stories_for("test query", "14d", 5)
+        check("the reader stops after the configured refusals", news_blocked() is True,
+              str(_NEWS_429_STREAK))
+        calls_before = refuser.calls
+        fetch_stories_for("test query", "14d", 5)
+        check("a blocked reader makes no more requests", refuser.calls == calls_before,
+              f"{refuser.calls} vs {calls_before}")
+
+        feed = (b"<rss><channel><item><title>Story - Wire</title>"
+                b"<link>https://e.com/a</link>"
+                b"<pubDate>Wed, 24 Dec 2026 10:00:00 GMT</pubDate>"
+                b"<source>Wire</source></item></channel></rss>")
+        working = _FakeRequests(status=200, content=feed)
+        globals()["requests"] = working
+        # A success is only reachable once the streak is cleared, which is what
+        # the run-level reset does; do it here to exercise the reset path.
+        _NEWS_429_STREAK[0] = 0
+        got = fetch_stories_for("test query", "14d", 5)
+        check("a successful search still returns stories", len(got) == 1, str(got))
+        check("a success clears the refusal streak", _NEWS_429_STREAK[0] == 0)
+
+        empty_feed = (b"<rss><channel></channel></rss>")
+        quiet = _FakeRequests(status=200, content=empty_feed)
+        globals()["requests"] = quiet
+        failures_before = _NEWS_FAILURES[0]
+        _q, _items, failed = fetch_news("Will X happen in 2027?")
+        check("an empty search is not reported as a failure", failed is False,
+              str(_NEWS_FAILURES[0] - failures_before))
+
+        broken = _FakeRequests(status=500)
+        globals()["requests"] = broken
+        failures_before = _NEWS_FAILURES[0]
+        _q, _items, failed = fetch_news("Will X happen in 2027?")
+        check("a broken search is reported as a failure", failed is True)
+        check("the failure was counted", _NEWS_FAILURES[0] > failures_before)
+    finally:
+        globals()["requests"] = real_requests
+        globals()["NEWS_SLEEP_SECONDS"] = real_news_sleep
+        globals()["NEWS_RETRY_SLEEP_SECONDS"] = real_news_retry
+        _last_news_call[0] = real_throttle_at
+        _NEWS_FAILURES[0] = 0
+        _NEWS_429_STREAK[0] = 0
+
     # The report checks itself: a missing section must be named, not assumed.
     full_report = build_latest_report(
         now_utc(), {"markets_listed": 300, "markets_found": 5, "suggested": 1},

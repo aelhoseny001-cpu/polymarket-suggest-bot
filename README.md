@@ -458,6 +458,12 @@ that could ever say otherwise.
 - **Some pages cannot be read.** Paywalls, bot checks and JavaScript-only pages
   fail extraction. Those sources reach the model as a headline labelled
   "headline only", and the report says how many of each were used.
+- **A failed news search is reported as a failure, not as no news.** A search
+  that errors, times out or is rate limited used to look exactly like a search
+  that found nothing, which are opposite facts about the run. They are now
+  counted separately in the report, and after three rate-limited searches in a
+  row the reader stops asking for the rest of the run instead of making the
+  block worse.
 - **Google can refuse the redirect handshake.** When it does, no article bodies
   can be read, so no suggestion is made that run. The reader stops after three
   refusals rather than making the block worse, and the report says the reader
