@@ -1333,14 +1333,23 @@ def render_arbitrage(found, stats):
         return "\n".join(lines)
 
     for item in found:
-        title = item.get("question") or item.get("event_slug", "untitled set")
-        lines.append(f"### {_markdown_escape(title)}")
+        if item.get("question"):
+            lines.append(f"### {_markdown_escape(item['question'])}")
+        else:
+            # A set has no question of its own, only the event it belongs to.
+            # The slug is already safe for a heading: letters, digits, hyphens.
+            slug_title = str(item.get("event_slug") or "untitled set")
+            lines.append(f"### Event {slug_title}")
         lines.append("")
         lines.append(f"- **Cost to buy every outcome:** ${item['cost']:.4f} per $1 set")
         lines.append("- **Payout if every outcome is held:** $1.0000")
         lines.append(f"- **Gap after fees:** {item['gap']:+.4f} per $1 set")
-        if item.get("shares"):
-            lines.append(f"- **Size priced:** {item['shares']:.2f} shares per leg, "
+        shares = item.get("shares") or 0.0
+        if shares:
+            profit = shares * float(item["gap"])
+            staked = shares * float(item["cost"])
+            lines.append(f"- **Profit if it holds:** ${profit:.2f} on ${staked:.2f} staked")
+            lines.append(f"- **Size priced:** {shares:.2f} shares per leg, "
                          f"about ${item.get('stake_usd') or ARB_REFERENCE_STAKE_USD:.0f} "
                          "on each leg")
         lines.append(f"- **Outcomes:** {len(item.get('legs') or [])}")
@@ -1357,11 +1366,14 @@ def render_arbitrage(found, stats):
                      "before this report was written, and the numbers shown are from "
                      "that second read.")
         if stats.get("recheck_dropped"):
-            lines.append(f"{stats['recheck_dropped']} other candidate(s) did not "
-                         "survive the second read and are not shown.")
+            dropped = int(stats["recheck_dropped"])
+            lines.append(f"{_count(dropped, 'other candidate')} did not survive the "
+                         "second read and "
+                         + ("is" if dropped == 1 else "are") + " not shown.")
         lines.append("")
-    lines.append("A gap this size is small and can disappear before anyone acts on it. "
-                 "Check the prices on the market page before believing it.")
+    lines.append("A gap like this can disappear before anyone acts on it, and a thin "
+                 "book or a fee can erase it. Check the prices on the market page before "
+                 "believing it.")
     lines.append("")
     return "\n".join(lines)
 
@@ -3058,7 +3070,7 @@ def build_latest_report(run_started, counts, quota_hit, suggestions, state,
                           f"{stats.get('stories', 0)} stories"
                           + (f", {stats.get('new', 0)} new since the last check"
                              if not stats.get("cached") else ", cached from the last check")
-                          + f", {stats.get('model_calls', 0)} model call(s)."]
+                          + f", {_count(stats.get('model_calls', 0), 'model call')}."]
     if weekly_section:
         lines += ["", weekly_section.rstrip()]
     shadow_section = shadow_report(state)
@@ -3073,6 +3085,16 @@ def build_latest_report(run_started, counts, quota_hit, suggestions, state,
 
 def market_url(market):
     return f"https://polymarket.com/event/{quote(str(market['event_slug']), safe='-._')}"
+
+
+def _count(n, singular, plural=None):
+    """A count with the right word after it. "1 run(s)" is a program talking."""
+    try:
+        n = int(n)
+    except (TypeError, ValueError):
+        n = 0
+    word = singular if n == 1 else (plural or singular + "s")
+    return f"{n} {word}"
 
 
 def _days(value):
@@ -3765,7 +3787,7 @@ def benchmark_summary(state):
         return ""
     mean = sum(entry["brier"] for entry in scored) / len(scored)
     return (f"The price on the same kind of market: {mean:.4f} Brier over "
-            f"{len(scored)} resolved market(s) the bot would have analysed. "
+            f"{_count(len(scored), 'resolved market')} the bot would have analysed. "
             "That is the number a forecast has to beat.")
 
 
@@ -4636,8 +4658,8 @@ def weekly_summary(state, now=None):
 
     if len(all_resolved) < WEEKLY_MIN_RESOLVED:
         lines += ["",
-                  f"Nothing here is scored yet: {len(all_resolved)} resolved "
-                  f"suggestion(s) in total, and {WEEKLY_MIN_RESOLVED} is the point "
+                  f"Nothing here is scored yet: {_count(len(all_resolved), 'resolved suggestion')} "
+                  f"in total, and {WEEKLY_MIN_RESOLVED} is the point "
                   "where a first look is worth taking. This is not a good week or a "
                   "bad week, it is a week with nothing to score yet."]
     else:
@@ -4665,7 +4687,7 @@ def weekly_summary(state, now=None):
         calls = sum(int(run.get("model_calls") or 0) for run in runs_in_period)
         stopped = sum(1 for run in runs_in_period if run.get("budget_hit"))
         lines += ["",
-                  f"Model calls this period: {calls} over {len(runs_in_period)} run(s), "
+                  f"Model calls this period: {calls} over {_count(len(runs_in_period), 'run')}, "
                   f"{calls / len(runs_in_period):.1f} per run against a ceiling of "
                   f"{MODEL_CALLS_PER_RUN}."]
         if stopped:
@@ -6725,6 +6747,24 @@ def cmd_selftest():
     check("the money claim is not called guaranteed", "Guaranteed" not in claim_text,
           claim_text[:200])
     check("the claim states the size it was priced at", "Size priced:" in claim_text)
+    check("the claim states the profit in dollars, not only a rate",
+          "**Profit if it holds:** $12.60 on $197.40 staked" in claim_text,
+          [ln for ln in claim_text.splitlines() if "Profit" in ln])
+    check("a set with no question is headed by its event, not a raw slug",
+          "### Event x" in claim_text)
+    check("one dropped candidate reads as one, not one candidate(s)",
+          "1 other candidate did not survive" in claim_text,
+          [ln for ln in claim_text.splitlines() if "survive" in ln])
+    _two_dropped = render_arbitrage(
+        [{"kind": "whole-set", "event_slug": "y", "cost": 0.94, "gap": 0.06, "outcomes": 2,
+          "shares": 10.0, "stake_usd": 100.0, "rechecked": True, "legs": []}],
+        {"rechecked": 1, "recheck_dropped": 2})
+    check("two dropped candidates read as two",
+          "2 other candidates did not survive" in _two_dropped
+          and "are not shown" in _two_dropped,
+          [ln for ln in _two_dropped.splitlines() if "survive" in ln])
+    check("the count helper says one thing and two things",
+          _count(1, "run") == "1 run" and _count(2, "run") == "2 runs")
     check("the claim says the second read happened",
           "second read" in claim_text and "did not survive" in claim_text)
 

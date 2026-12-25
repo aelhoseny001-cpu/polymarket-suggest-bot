@@ -1112,6 +1112,33 @@ one failure mode the bot could not report on itself.
 
 ---
 
+## Round 44 - The one section that talks about money never said how much
+
+**Problem.** The arithmetic section has never been printed with a real find - no
+run has caught a set priced below $1 yet - so I rendered it by hand with two
+realistic items, the way round 43 rendered a suggestion. It said the gap per $1
+set (+0.0398) and the size (214.30 shares per leg), and left the reader to
+multiply. On a phone, that is the difference between a claim and a fact.
+
+**What changed.**
+
+- **The amount is now stated.** "Profit if it holds: $8.53 on $205.77 staked."
+  The two-sided case makes something else visible too: buying YES and NO at
+  $100 a leg means about $200 is committed, not $100, and the line now says so
+  by showing the real stake.
+- **The caveat stopped assuming the size.** It said "A gap this size is small",
+  which would be false for a large gap. It now says the gap can disappear and
+  that a thin book or a fee can erase it.
+- **A set with no question of its own is headed by its event** ("### Event
+  democratic-nomination-2028") instead of the raw slug with every hyphen escaped.
+- **Plural placeholders are gone from the report.** "1 other candidate(s)" was
+  the same defect as round 43's "1 article(s)", so there is now one helper and
+  it is used everywhere a count reaches the page: the re-check line, the company
+  watch line, the benchmark sentence, the weekly read.
+
+**Cost.** Five new offline checks (393 total), including the exact dollar figure
+for a known item, so the arithmetic in the sentence cannot drift from the item.
+
 ## Round 43 - What the first real suggestion will look like
 
 **Problem.** Nobody had ever read a suggestion. The provider has never answered
