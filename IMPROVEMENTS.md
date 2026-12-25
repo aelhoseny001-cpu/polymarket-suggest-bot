@@ -687,6 +687,34 @@ than it is. The dropped-candidate record had the same failure.
 
 ---
 
+## Round 24 - Notice when a market rewrites its own rules
+
+**Problem.** A suggestion recorded the question and the dates, but nothing about
+the rules text the model actually read. Polymarket markets can edit their
+description after the fact. A market that rewrote its rules before resolving
+would produce a clean-looking score for a forecast made against different rules,
+and nothing in the record would show it.
+
+**What changed.**
+
+- Every suggestion now stores a short fingerprint of the resolution rules: the
+  normalised description plus the resolution source, hashed. Normalising first
+  means a whitespace edit is not reported as a rewrite.
+- At resolution time the market is fetched anyway, so the same fingerprint is
+  computed again and compared. A mismatch flags the entry `rules_changed`.
+- A flagged entry is still scored, because the outcome happened and throwing the
+  result away would be its own kind of dishonesty. The flag is the point: the
+  record counts how many scored entries had rules that moved under them, and the
+  weekly read repeats the count.
+- The flag and the fingerprint survive pruning, so the record keeps what it needs
+  to explain itself.
+- Tests: the fingerprint is stable across whitespace and case, a suggestion
+  carries one, an unchanged market is not flagged, a changed description is
+  flagged and still scored, the flag survives pruning, and the record counts the
+  flagged entries separately.
+
+---
+
 ## Next
 
 - **Calibrate the model's own probabilities.** Once enough suggestions have

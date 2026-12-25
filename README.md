@@ -476,6 +476,11 @@ that could ever say otherwise.
   than expected, prices that no longer add up to one, missing token ids, end
   dates that do not parse, questions that are blank. A failure is printed as a
   feed problem in the report, so a broken night cannot read as a quiet one.
+- **A market can rewrite its own rules.** The rules a forecast was made against
+  are fingerprinted when the suggestion is written, and compared again at
+  resolution. If the description or the resolution source changed, the entry is
+  still scored, because the outcome happened, but it is flagged and counted:
+  the record states how many scored entries had rules that moved under them.
 - **A suggestion can go unscored.** If a market is delisted or its resolution
   lookup keeps failing, the entry is marked unresolved once it is 14 days past
   its resolution date, and counted separately. It is never scored from the

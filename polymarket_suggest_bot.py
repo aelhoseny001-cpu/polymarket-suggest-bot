@@ -661,6 +661,20 @@ def deadline_matches_end(question, end_date):
     return best <= RESOLUTION_DATE_TOLERANCE_DAYS
 
 
+def rules_fingerprint(description, resolution_source=""):
+    """A short fingerprint of the rules a forecast was made against.
+
+    Markets can edit their description after a suggestion is made. Without this,
+    an entry could be scored against rules the forecast never saw and the record
+    would look clean. The text is normalised first so a whitespace change is not
+    reported as a rewrite.
+    """
+    text = re.sub(r"\s+", " ", (description or "")).strip().lower()
+    source = re.sub(r"\s+", " ", (resolution_source or "")).strip().lower()
+    raw = f"{text}|{source}"
+    return hashlib.sha1(raw.encode("utf-8")).hexdigest()[:16]
+
+
 def resolution_rules_ok(market):
     """(True, "ok") if the market can be settled, else (False, reason)."""
     rules = (market.get("description") or "").strip()
@@ -2909,6 +2923,8 @@ def full_analysis(context, budget):
         "reason": estimates["why_price_is_wrong"] or estimates["base_rate"] or "no reason given",
         "base_rate": estimates["base_rate"],
         "why_price_is_wrong": estimates["why_price_is_wrong"],
+        "rules_fingerprint": rules_fingerprint(
+            market.get("description"), market.get("resolution_source")),
         "resolution": {
             "risk": estimates.get("resolution_risk", "not_stated"),
             "note": estimates.get("resolution_note", ""),
@@ -3622,7 +3638,7 @@ RESOLVED_KEEP_FIELDS = (
     "end_date", "market_price_yes", "model_probability_yes", "side_probability",
     "confidence", "net_edge", "stake_usd", "fee_usd", "status", "outcome_yes",
     "brier", "market_brier", "pnl_usd", "won", "resolved_at", "dropped_by",
-    "unresolved_reason",
+    "unresolved_reason", "rules_fingerprint", "rules_changed",
 )
 
 
@@ -3687,7 +3703,15 @@ def cmd_resolve():
         outcome_yes = outcome_from_market(raw)
         if outcome_yes is None:
             continue
+        current = rules_fingerprint((raw or {}).get("description"),
+                                    (raw or {}).get("resolutionSource"))
         for item in items:
+            stored = item.get("rules_fingerprint")
+            if stored and stored != current:
+                # The outcome still happened and is still scored. The flag says
+                # the rules moved under the forecast, which is a fact about the
+                # record and not a reason to throw the result away.
+                item["rules_changed"] = True
             won = (outcome_yes == 1) if item["side"] == "yes" else (outcome_yes == 0)
             payout = item["shares"] if won else 0.0
             item["status"] = "resolved"
@@ -3860,6 +3884,12 @@ def weekly_summary(state, now=None):
              f"- Still open: {len(still_open)}",
              f"- Could not be judged: {len(unjudged)}"]
 
+    moved = [item for item in all_resolved if item.get("rules_changed")]
+    if moved:
+        lines += ["", f"Rules moved under {len(moved)} of the {len(all_resolved)} "
+                  "scored entries after the forecast was made. Those scores are "
+                  "kept and flagged, not silently absorbed."]
+
     if len(all_resolved) < WEEKLY_MIN_RESOLVED:
         lines += ["",
                   f"Nothing here is scored yet: {len(all_resolved)} resolved "
@@ -3955,6 +3985,13 @@ def calibration_report(state):
         f"resolution date; excluded from every score below)",
     ]
     if resolved:
+        changed = [s for s in resolved if s.get("rules_changed")]
+        if changed:
+            lines += ["",
+                      f"Rules changed after the forecast: {len(changed)} of "
+                      f"{len(resolved)} scored entries. They are still scored, "
+                      "because the outcome happened, but the rules those forecasts "
+                      "were made against are not the rules that settled them."]
         brier = sum(s["brier"] for s in resolved) / len(resolved)
         wins = sum(1 for s in resolved if s.get("won"))
         pnl = sum(s.get("pnl_usd") or 0.0 for s in resolved)
@@ -4656,6 +4693,37 @@ def cmd_selftest():
     check("the weekly read counts what could not be judged",
           "Could not be judged: 1" in weekly_summary(unjudged_state))
 
+    # Rules that move under a forecast.
+    check("the fingerprint ignores whitespace and case",
+          rules_fingerprint("Resolves  YES if\nX.", "https://e.com") ==
+          rules_fingerprint(" resolves yes if x. ", "https://e.com"))
+    check("a different source is a different fingerprint",
+          rules_fingerprint("Resolves YES if X.", "https://e.com") !=
+          rules_fingerprint("Resolves YES if X.", "https://other.com"))
+    changed_rules = {"status": "resolved", "brier": 0.04, "market_brier": 0.2,
+                     "won": True, "stake_usd": 20.0, "pnl_usd": 2.0,
+                     "model_probability_yes": 0.8, "market_price_yes": 0.5,
+                     "confidence": "medium", "rules_changed": True}
+    plain_rules = {"status": "resolved", "brier": 0.04, "market_brier": 0.2,
+                   "won": True, "stake_usd": 20.0, "pnl_usd": 2.0,
+                   "model_probability_yes": 0.8, "market_price_yes": 0.5,
+                   "confidence": "medium"}
+    moved_state = {"suggestions": [changed_rules, plain_rules], "runs": [], "shadow": []}
+    moved_record = calibration_report(moved_state)
+    check("the record counts entries whose rules moved",
+          "Rules changed after the forecast: 1 of 2 scored entries" in moved_record,
+          moved_record[:400])
+    check("a changed-rules entry is still scored",
+          "Mean Brier score: 0.0400" in moved_record)
+    check("the flag survives pruning", "rules_changed" in prune_resolved(dict(changed_rules)))
+    check("the fingerprint survives pruning",
+          "rules_fingerprint" in prune_resolved({"rules_fingerprint": "abc", "status": "resolved"}))
+    check("the weekly read counts moved rules",
+          "Rules moved under 1 of the 2" in weekly_summary(moved_state))
+    check("no flag is invented when the rules did not move",
+          "Rules changed after the forecast" not in calibration_report(
+              {"suggestions": [plain_rules], "runs": [], "shadow": []}))
+
     def _dupes(offset, size):
         return [{"id": "same", "conditionId": "0xsame"}] * size if offset < 200 else []
     got, stats = collect_market_pages(_dupes, page_size=100, max_pages=10)
@@ -5203,6 +5271,9 @@ def cmd_selftest():
     check("the adversary verdict is recorded",
           suggestion and suggestion["adversary"]["verdict"] == "survived")
     check("three model calls per suggestion", calls == 3, str(calls))
+    check("a suggestion carries the fingerprint of the rules it was made against",
+          len(suggestion.get("rules_fingerprint") or "") == 16,
+          str(suggestion.get("rules_fingerprint")))
 
     suggestion, reason, calls, _b = _run([0.70, 0.45], {"defeats_thesis": False, "reason": "x"})
     check("wide disagreement produces no suggestion",
