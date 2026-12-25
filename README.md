@@ -287,6 +287,8 @@ this list cannot quietly go out of date.
 | `SHADOW_MAX` | `120` | Dropped candidates kept for later scoring. |
 | `RELIABILITY_MIN_RESOLVED` | `10` | Resolved suggestions before the reliability table is shown. |
 | `NEWS_BLOCK_AFTER` | `3` | Consecutive rate limits before the news reader stops for the run. |
+| `SCHEDULE_INTERVAL_MINUTES` | `30` | What the workflow's cron asks for; used to say when scheduled runs were dropped. |
+| `SCHEDULE_GAP_WARN_MINUTES` | `90` | A gap this long since the last run gets a line in the report naming the dropped slots. |
 | `REDIRECT_BLOCK_AFTER` | `3` | Consecutive redirect refusals before the article reader stops for the run. |
 | `MAX_MARKET_PAGES` | `40` | Page cap on the market enumeration (4,000 markets); hitting it is reported as incomplete. |
 | `EQUITIES_ENABLED` | `True` | Turn the company and sector watch on or off. |

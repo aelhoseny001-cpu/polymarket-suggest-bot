@@ -1034,6 +1034,31 @@ kind of quiet failure as round 34's silent crash.
 
 ---
 
+## Round 36 - The schedule is not running, and nothing said so
+
+**Problem.** The workflow asks for a run every thirty minutes. The live record
+shows two scheduled runs today, at 05:37 and 06:38 UTC, and then nothing for
+over two hours while the workflow stayed active. GitHub drops scheduled runs
+under load and a dropped run leaves no trace of its own: the report just stops
+updating, which from the outside looks exactly like a quiet market. This is the
+one failure mode the bot could not report on itself.
+
+**What changed.**
+
+- Every report now opens its run block with the previous completed run and how
+  many minutes before this one it started, or says plainly that there is no
+  earlier run in the record.
+- When that gap reaches `SCHEDULE_GAP_WARN_MINUTES` (90), the line also says the
+  workflow asks for a run every `SCHEDULE_INTERVAL_MINUTES` (30), roughly how
+  many scheduled runs were dropped, and that a missing report is the schedule,
+  not a quiet market.
+- Tests: a normal gap says nothing extra, a 90-minute gap warns, a gap just
+  under it stays quiet, the count of dropped slots is right, a first run says
+  there is no earlier run, and a run does not count itself as its own
+  predecessor. 329 offline checks.
+
+---
+
 ## Next
 
 - **Calibrate the model's own probabilities.** Once enough suggestions have

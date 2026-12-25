@@ -198,6 +198,8 @@ FALLBACK_MODEL = os.environ.get("FALLBACK_MODEL", "gemini-2.5-flash").strip()
 FALLBACK_PROTOCOL = os.environ.get("FALLBACK_PROTOCOL", "chat_completions").strip()
 
 MODEL_BLOCK_AFTER = 3
+SCHEDULE_INTERVAL_MINUTES = 30  # what the workflow's cron asks for
+SCHEDULE_GAP_WARN_MINUTES = 90  # three missed slots is worth saying out loud
 LLM_SLEEP_SECONDS = 4           # leave time between provider requests
 
 # Companies and sectors. A news watcher, not a trading system: read-only,
@@ -2744,6 +2746,42 @@ def report_gaps(report, suggestions=None, weekly=False, equity=False, arbitrage=
             if REPORT_SECTION_MARKERS[name] not in text]
 
 
+def _previous_run_start(state, run_started):
+    """When the run before this one started, taken from the record."""
+    previous = None
+    for run in (state.get("runs") or []):
+        at = parse_iso(run.get("at"))
+        if at is None:
+            continue
+        if at.tzinfo is None:
+            at = at.replace(tzinfo=timezone.utc)
+        if at < run_started and (previous is None or at > previous):
+            previous = at
+    return previous
+
+
+def schedule_lines(state, run_started):
+    """How long since the last run, and whether the schedule dropped slots.
+
+    The workflow asks for a run every thirty minutes. GitHub drops scheduled
+    runs under load and a dropped run leaves no trace of its own: the report
+    simply stops updating. Saying the gap out loud keeps a silent schedule from
+    reading as a quiet market.
+    """
+    previous = _previous_run_start(state, run_started)
+    if previous is None:
+        return ["- Previous completed run: none in the record yet"]
+    gap = int((run_started - previous).total_seconds() // 60)
+    line = (f"- Previous completed run: "
+            f"{previous.strftime('%Y-%m-%d %H:%M UTC')} ({gap} minutes before this one)")
+    if gap >= SCHEDULE_GAP_WARN_MINUTES:
+        missed = max(1, gap // SCHEDULE_INTERVAL_MINUTES - 1)
+        line += (f". The workflow asks for a run every {SCHEDULE_INTERVAL_MINUTES} minutes, "
+                 f"so GitHub dropped about {missed} scheduled runs in between. "
+                 "A missing report is the schedule, not a quiet market.")
+    return [line]
+
+
 def build_latest_report(run_started, counts, quota_hit, suggestions, state,
                         api_key_missing=False, run_notes=None, model_calls=None,
                         coverage=None, feed_health=None, weekly_section="",
@@ -2765,6 +2803,7 @@ def build_latest_report(run_started, counts, quota_hit, suggestions, state,
     lines += [
         "## This run",
         f"- Started: {run_started.strftime('%Y-%m-%d %H:%M UTC')}",
+        *schedule_lines(state, run_started),
         f"- Open markets listed: {counts.get('markets_listed', 0)}"
         + (" (page cap reached, not all of the market)"
            if (coverage or {}).get("truncated") else ""),
@@ -5710,6 +5749,34 @@ def cmd_selftest():
         check("the workflow caps a hung run at twenty minutes",
               bool(_timeout) and int(_timeout.group(1)) == 20,
               _job_head[-200:])
+
+    # A dropped scheduled run leaves no trace of its own: the report simply
+    # stops updating, which reads exactly like a quiet market. The report has to
+    # say how long it has been, and name the dropped slots when the gap is long.
+    _run_at = datetime(2026, 12, 25, 9, 0, tzinfo=timezone.utc)
+    _fresh = schedule_lines({"runs": [{"at": "2026-12-25T08:47:00+00:00"}]}, _run_at)
+    check("a run says when the previous run was",
+          len(_fresh) == 1 and "13 minutes before this one" in _fresh[0], str(_fresh))
+    check("a normal gap says nothing about the schedule",
+          "dropped" not in _fresh[0], str(_fresh))
+    _late = schedule_lines({"runs": [{"at": "2026-12-25T06:40:00+00:00"}]}, _run_at)
+    check("a long gap names the dropped scheduled runs",
+          "dropped about" in _late[0] and "every 30 minutes" in _late[0], str(_late))
+    check("the gap count is the slots that never ran",
+          "dropped about 3 scheduled runs" in _late[0], str(_late))
+    _edge = schedule_lines({"runs": [{"at": "2026-12-25T07:30:00+00:00"}]}, _run_at)
+    check("the warning starts at the threshold",
+          "dropped" in _edge[0] and "90 minutes" in _edge[0], str(_edge))
+    _just_under = schedule_lines({"runs": [{"at": "2026-12-25T07:31:00+00:00"}]}, _run_at)
+    check("a gap under the threshold stays quiet",
+          "dropped" not in _just_under[0], str(_just_under))
+    _first = schedule_lines({"runs": []}, _run_at)
+    check("a first run says there is no earlier run",
+          "none in the record yet" in _first[0], str(_first))
+    check("the run's own entry is not counted as the previous run",
+          "13 minutes before this one" in schedule_lines(
+              {"runs": [{"at": "2026-12-25T08:47:00+00:00"},
+                        {"at": "2026-12-25T09:00:00+00:00"}]}, _run_at)[0])
 
     # The five-line summary at the top.
     quiet = render_morning_summary({
