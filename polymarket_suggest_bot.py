@@ -71,6 +71,16 @@ MAX_SLIPPAGE = 0.02             # vwap - best ask for the paper stake
 RESUGGEST_COOLDOWN_DAYS = 14    # don't re-send the same market for two weeks
 GATE_HISTORY_RUNS = 48          # runs the gate table looks back over
 CALIBRATION_MIN_RESOLVED = 30   # resolved suggestions before a curve is fitted
+# The benchmark. "Did the model beat the market?" is the only question the record
+# exists to answer, and it cannot be answered from suggestions alone: a handful
+# a week would take months to reach a verdict, and a number with no baseline is
+# not evidence of anything. So the price the market itself showed is recorded for
+# the markets that reach the analysis stage, and scored the same way when they
+# settle. No model is needed for this, so it accumulates while the provider is
+# down.
+BENCHMARK_MAX = 240             # entries kept; the oldest go first
+BENCHMARK_PER_RUN = 2           # the same markets the model would have seen
+BENCHMARK_KEEP_DAYS = 70        # longer than the furthest resolution date
 
 # Shadow record. A candidate that got a model probability and was then dropped
 # is still evidence: if the dropped ones would have been right, the gate that
@@ -3641,6 +3651,92 @@ def shadow_report(state):
     return "\n".join(lines)
 
 
+def record_benchmark(state, contexts, per_run=BENCHMARK_PER_RUN, now=None):
+    """Keep the market's own price for the markets this run would have analysed.
+
+    This is the baseline the model has to beat. It is recorded before any model
+    call, from the price the order book showed at that moment, so it is a fair
+    comparison rather than a number reconstructed later.
+    """
+    now = now or now_utc()
+    entries = state.setdefault("benchmark", [])
+    known = {entry.get("condition_id") for entry in entries}
+    added = 0
+    for context in list(contexts)[:per_run]:
+        market = context["market"]
+        if market["condition_id"] in known:
+            continue
+        entries.append({
+            "condition_id": market["condition_id"],
+            "question": market["question"],
+            "end_date": market["end_date"],
+            "market_yes_price": market["market_yes_price"],
+            "at": now.isoformat(),
+            "status": "open",
+        })
+        known.add(market["condition_id"])
+        added += 1
+    cutoff = now - timedelta(days=BENCHMARK_KEEP_DAYS)
+    kept = [entry for entry in entries
+            if (parse_iso(entry.get("at")) or now) >= cutoff]
+    state["benchmark"] = kept[-BENCHMARK_MAX:]
+    if added:
+        log(f"benchmark: recorded the market price for {added} market(s)")
+    return added
+
+
+def resolve_benchmark(state, fetch=None, now=None):
+    """Score the market's own price once its market has settled.
+
+    Same arithmetic as a suggestion's Brier score, applied to the price instead
+    of to the model's number, so the two are directly comparable.
+    """
+    fetch = fetch or fetch_market_by_condition
+    now = now or now_utc()
+    entries = state.get("benchmark") or []
+    stale = mark_unresolved(entries, now=now)
+    open_items = [entry for entry in entries if entry.get("status") == "open"]
+    by_condition = {}
+    for entry in open_items:
+        by_condition.setdefault(entry["condition_id"], []).append(entry)
+    resolved = 0
+    for condition_id, items in by_condition.items():
+        try:
+            raw = fetch(condition_id)
+        except Exception as exc:
+            log(f"benchmark lookup failed: {exc.__class__.__name__}")
+            continue
+        outcome_yes = outcome_from_market(raw)
+        if outcome_yes is None:
+            continue
+        for entry in items:
+            price = entry.get("market_yes_price")
+            if not isinstance(price, (int, float)):
+                continue
+            entry["status"] = "resolved"
+            entry["outcome_yes"] = outcome_yes
+            entry["brier"] = round((float(price) - outcome_yes) ** 2, 5)
+            entry["resolved_at"] = now.isoformat()
+            prune_resolved(entry)
+            resolved += 1
+    return resolved, stale
+
+
+def benchmark_summary(state):
+    """The price's own record, in the words the calibration page can use."""
+    entries = state.get("benchmark") or []
+    scored = [entry for entry in entries
+              if isinstance(entry, dict)
+              and entry.get("status") == "resolved"
+              and isinstance(entry.get("brier"), (int, float))]
+    if not scored:
+        return ""
+    mean = sum(entry["brier"] for entry in scored) / len(scored)
+    return (f"The price on the same kind of market: {mean:.4f} Brier over "
+            f"{len(scored)} resolved market(s) the bot would have analysed. "
+            "That is the number a forecast has to beat.")
+
+
 def cmd_scan():
     state = load_state()
     run_started = now_utc()
@@ -3760,6 +3856,13 @@ def cmd_scan():
 
     shortlist.sort(key=lambda item: item["score"], reverse=True)
     counts["shortlisted"] = len(shortlist)
+    # The baseline is recorded whether or not a model can answer today, so the
+    # comparison exists on the day the first suggestion lands.
+    try:
+        counts["benchmark_added"] = record_benchmark(state, shortlist)
+    except Exception as exc:
+        counts["errors"] += 1
+        log(f"benchmark record failed: {exc.__class__.__name__}")
     log(f"{len(shortlist)} markets reached the full stage "
         f"(budget {MODEL_CALLS_PER_RUN} calls, at most "
         f"{MAX_FULL_ANALYSIS_PER_RUN} markets reach the model)")
@@ -4286,6 +4389,10 @@ def mark_unresolved(items, now=None, grace_days=UNRESOLVED_GRACE_DAYS):
 
 def cmd_resolve():
     state = load_state()
+    bench_resolved, bench_stale = resolve_benchmark(state)
+    if bench_resolved or bench_stale:
+        log(f"benchmark: scored {bench_resolved} market price(s), "
+            f"{bench_stale} marked unresolved")
     stale = mark_unresolved(state["suggestions"])
     stale_shadow = mark_unresolved(state.get("shadow") or [])
     if stale or stale_shadow:
@@ -4655,6 +4762,9 @@ def calibration_report(state):
                       f"{CALIBRATION_MIN_RESOLVED} resolved suggestions and there are "
                       f"{readiness['resolved']} so far; fitting one to fewer results "
                       "would make the numbers look better than they are."]
+    baseline = benchmark_summary(state)
+    if baseline:
+        lines += ["", "### The baseline", "", baseline]
     if open_items:
         lines += ["", "Open paper suggestions:"]
         for s in open_items[:15]:
@@ -6257,6 +6367,57 @@ def cmd_selftest():
           any("| 10 | 0.70 | 8 | 80% |" in row for row in table), str(table))
     check("an empty bucket is left out", not any("0.0 to 0.2" in row for row in table))
     check("the table says small buckets are noise", any("noise, not a finding" in row for row in table))
+
+    # The benchmark: the market's own price, scored on the same markets, so the
+    # record can answer "did the model beat the price" without waiting months
+    # for enough suggestions to exist.
+    def _ctx(condition_id, price, days=10):
+        return {"market": {"condition_id": condition_id, "question": f"Q {condition_id}?",
+                           "end_date": (now_utc() + timedelta(days=days)).isoformat(),
+                           "market_yes_price": price}}
+
+    bench_state = {}
+    added = record_benchmark(bench_state, [_ctx("0xa", 0.40), _ctx("0xb", 0.60), _ctx("0xc", 0.50)])
+    check("the benchmark keeps the markets the model would have seen",
+          added == BENCHMARK_PER_RUN and len(bench_state["benchmark"]) == BENCHMARK_PER_RUN,
+          str(added))
+    check("the benchmark records the price it saw",
+          bench_state["benchmark"][0]["market_yes_price"] == 0.40)
+    check("the benchmark does not record the same market twice",
+          record_benchmark(bench_state, [_ctx("0xa", 0.40)]) == 0)
+    old_entry = dict(bench_state["benchmark"][0])
+    old_entry["at"] = (now_utc() - timedelta(days=BENCHMARK_KEEP_DAYS + 1)).isoformat()
+    bench_state["benchmark"].append(dict(old_entry, condition_id="0xold1"))
+    bench_state["benchmark"].append(dict(old_entry, condition_id="0xold2"))
+    record_benchmark(bench_state, [_ctx("0xd", 0.30)])
+    check("an entry past the window is dropped",
+          len([e for e in bench_state["benchmark"] if e["condition_id"].startswith("0xold")]) == 0,
+          str([e["condition_id"] for e in bench_state["benchmark"]]))
+
+    resolved_count, _stale = resolve_benchmark(
+        bench_state, fetch=lambda cid: {"closed": True, "outcomePrices": '["1", "0"]'})
+    check("a settled market scores the price it showed",
+          resolved_count >= 1
+          and any(abs(e.get("brier", -1) - 0.36) < 1e-9 for e in bench_state["benchmark"]
+                  if e.get("condition_id") == "0xa")
+          and any(abs(e.get("brier", -1) - 0.16) < 1e-9 for e in bench_state["benchmark"]
+                  if e.get("condition_id") == "0xb"),
+          str([e.get("brier") for e in bench_state["benchmark"]]))
+    unresolved_count, _stale2 = resolve_benchmark(
+        {"benchmark": [{"condition_id": "0xz", "question": "Q?", "market_yes_price": 0.5,
+                        "end_date": (now_utc() - timedelta(days=UNRESOLVED_GRACE_DAYS + 2)).isoformat(),
+                        "at": now_utc().isoformat(), "status": "open"}]},
+        fetch=lambda cid: {"closed": False})
+    check("a benchmark entry that never settles is not scored",
+          unresolved_count == 0)
+    check("the baseline sentence states the number and what it is for",
+          "That is the number a forecast has to beat" in benchmark_summary(bench_state))
+    check("no scored entries means no baseline sentence",
+          benchmark_summary({"benchmark": []}) == "")
+    _bench_report = calibration_report({"suggestions": [],
+                                        "benchmark": bench_state["benchmark"]})
+    check("the calibration page shows the baseline",
+          "### The baseline" in _bench_report)
 
     # Another crowd, for comparison only.
     def _fake_search(question):

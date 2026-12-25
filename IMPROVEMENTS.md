@@ -1112,6 +1112,38 @@ one failure mode the bot could not report on itself.
 
 ---
 
+## Round 41 - A record with nothing to compare against
+
+**Problem.** The calibration page scores the model's Brier against the market's
+own price, but only for markets that became suggestions. With the provider down
+that is zero, and even when it returns a handful of suggestions a week would
+take months to reach a verdict. A score with no baseline is not evidence: it says
+the model was right 60% of the time without saying whether the price already was.
+
+**What changed.** The market's own price is now recorded, every run, for the
+markets that reach the analysis stage - the same markets the model would have
+seen, at the price the book showed at that moment. When the market settles, that
+price is scored with the same arithmetic as a suggestion, so the two numbers are
+directly comparable. The calibration page shows it as "The baseline": the
+price's Brier over the resolved markets, and the sentence that this is the number
+a forecast has to beat.
+
+**Why now.** It needs no model, so it accumulates while the provider is down.
+When the first suggestion lands there is already a baseline to compare it with,
+instead of a promise to start measuring months later. On a live run just now it
+recorded 2 entries with no extra HTTP call: the price was already in the data
+the run had fetched.
+
+**Bounded.** Two markets a run, the same two the model would have analysed; 240
+entries kept, dropped oldest first, and anything past a 70-day window goes -
+longer than the furthest resolution date, so nothing is evicted before it can
+settle. Entries that never settle are marked unresolved and excluded, exactly as
+suggestions are, rather than scored from a guess.
+
+**Cost.** Nine new offline checks (375 total). One of them caught a real bug
+while I wrote it: a malformed state entry took the whole calibration page down,
+which is now skipped instead.
+
 ## Round 40 - One search engine was the whole evidence path
 
 **Problem.** Every market's evidence came from Google News RSS. When Google

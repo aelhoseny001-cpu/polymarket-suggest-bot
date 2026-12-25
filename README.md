@@ -95,7 +95,10 @@ nothing. Under that comes the detail, with the market,
    run summary, and calibration record. If both Telegram secrets are configured, it
    also sends suggestions there. Quiet runs still write a report.
 
-It also logs every suggestion in `state.json` so it can be scored later.
+It also logs every suggestion in `state.json` so it can be scored later, and it
+records the market's own price for the markets that reach the analysis stage, so
+the calibration page can show what a forecast has to beat rather than only what
+the model scored.
 
 ## Companies and sectors: a news watcher
 
@@ -361,6 +364,7 @@ this list cannot quietly go out of date.
 | `UNRESOLVED_GRACE_DAYS` | `14` | Days past the resolution date before a suggestion with no outcome is marked unresolved. |
 | `WEEKLY_INTERVAL_DAYS` | `7` | How often the report carries the weekly read of the record. |
 | `WEEKLY_MIN_RESOLVED` | `5` | Resolved suggestions before the weekly read attempts a score at all. |
+| `BENCHMARK_PER_RUN` | `2` | Market prices recorded per run as the baseline a forecast has to beat. |
 | `CALIBRATION_MIN_RESOLVED` | `30` | Resolved suggestions needed before a calibration curve is fitted. |
 | `BASE_URL` | `https://jarvisai.to/v1` | OpenAI-compatible API base URL. |
 | `API_KEY` | unset | Provider key from the environment; never put it in a source file. |
