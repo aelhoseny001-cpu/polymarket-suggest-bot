@@ -3160,6 +3160,13 @@ def cmd_resolve():
             item["status"] = "resolved"
             item["outcome_yes"] = outcome_yes
             item["brier"] = round((item["model_probability_yes"] - outcome_yes) ** 2, 5)
+            # The market's own price at the moment of the suggestion, scored the
+            # same way. This is the number the bot has to beat to be worth
+            # anything: if it cannot forecast better than the price it read, it
+            # is adding noise, not information.
+            market_price = item.get("market_price_yes")
+            if isinstance(market_price, (int, float)):
+                item["market_brier"] = round((float(market_price) - outcome_yes) ** 2, 5)
             item["pnl_usd"] = round(payout - item["stake_usd"] - item.get("fee_usd", 0.0), 3)
             item["won"] = bool(won)
             item["resolved_at"] = now_utc().isoformat()
@@ -3307,12 +3314,32 @@ def calibration_report(state):
         wins = sum(1 for s in resolved if s.get("won"))
         pnl = sum(s.get("pnl_usd") or 0.0 for s in resolved)
         staked = sum(s["stake_usd"] for s in resolved)
+        market_scored = [s for s in resolved if isinstance(s.get("market_brier"), (int, float))]
         lines += [
             "",
             f"Mean Brier score: {brier:.4f}   (lower is better; 0.25 = always saying 50%)",
             f"Hit rate: {wins}/{len(resolved)} = {100.0 * wins / len(resolved):.0f}%",
             f"Paper P&L: ${pnl:+.2f} on ${staked:.2f} staked "
             f"({100.0 * pnl / staked if staked else 0:+.1f}%)",
+            "",
+        ]
+        if market_scored:
+            market_brier = sum(s["market_brier"] for s in market_scored) / len(market_scored)
+            difference = market_brier - brier
+            verdict = ("the bot is ahead of the price" if difference > 0.005
+                       else "the price is ahead of the bot" if difference < -0.005
+                       else "the bot and the price are level")
+            lines += [
+                f"Market's own Brier: {market_brier:.4f} over {len(market_scored)} of them",
+                f"Against the price: {difference:+.4f} Brier points "
+                f"(a positive number means the bot scored better than the price)"
+                f" - {verdict}.",
+                "",
+                "This is the comparison that decides whether any of this is worth "
+                "keeping. A bot that cannot forecast better than the price it read "
+                "is adding noise, not information.",
+            ]
+        lines += [
             "",
             "By model confidence:",
         ]
@@ -3872,6 +3899,23 @@ def cmd_selftest():
           question_deadline("Will X happen by March 3rd?") == (3, 3))
     check("a month without a day is not a deadline",
           question_deadline("Will X happen in March?") is None)
+
+    # Beating the market price is the only thing that makes this worth keeping.
+    scored = {"suggestions": [
+        {"status": "resolved", "model_probability_yes": 0.7, "outcome_yes": 1,
+         "market_price_yes": 0.6, "market_brier": 0.16, "brier": 0.09,
+         "confidence": "medium", "side": "yes", "stake_usd": 10, "won": True,
+         "pnl_usd": 2.0, "question": "q", "created_at": "2026-12-20T00:00:00Z"},
+        {"status": "resolved", "model_probability_yes": 0.3, "outcome_yes": 0,
+         "market_price_yes": 0.4, "market_brier": 0.16, "brier": 0.09,
+         "confidence": "medium", "side": "no", "stake_usd": 10, "won": True,
+         "pnl_usd": 2.0, "question": "q2", "created_at": "2026-12-20T00:00:00Z"},
+    ], "runs": []}
+    record = calibration_report(scored)
+    check("the record scores the market price too", "Market's own Brier" in record)
+    check("the record says who is ahead", "ahead of the price" in record)
+    check("the record explains why the comparison matters",
+          "adding noise, not information" in record)
 
     # The five-line summary at the top.
     quiet = render_morning_summary({

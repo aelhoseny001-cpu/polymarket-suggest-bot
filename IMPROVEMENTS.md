@@ -401,6 +401,29 @@ sections.
 
 ---
 
+## Round 14 - Score the bot against the price it read
+
+**Problem.** The record scored the bot's own probabilities and nothing else. A
+Brier score of 0.10 sounds good until you notice the market price scored 0.09,
+which means the bot was adding noise to a number that was already better.
+
+**What changed.**
+
+- When a suggestion resolves, the market's own price at the moment of the
+  suggestion is scored the same way and stored alongside the bot's score. The
+  price was already being stored; only the scoring was missing.
+- The record now prints both, the difference, and a plain verdict: the bot is
+  ahead of the price, the price is ahead of the bot, or they are level. A
+  positive difference means the bot scored better, and the line says so rather
+  than leaving the sign to be guessed.
+- It also says why it matters: a bot that cannot forecast better than the price
+  it read is adding noise, not information. That comparison now appears before
+  the confidence breakdown, rather than not at all.
+- Tests: the market score is recorded on resolve, the record shows it, names
+  who is ahead, and explains why the comparison matters.
+
+---
+
 ## Next
 
 - **Calibrate the model's own probabilities.** Once enough suggestions have
