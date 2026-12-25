@@ -1112,6 +1112,38 @@ one failure mode the bot could not report on itself.
 
 ---
 
+## Round 40 - One search engine was the whole evidence path
+
+**Problem.** Every market's evidence came from Google News RSS. When Google
+refuses this runner - three 429s in a row - the reader stops for the rest of the
+run, every market loses its evidence, and the report reads like a quiet day. One
+search engine was a single point of failure sitting under the only part of the
+bot that produces anything.
+
+**What changed.** There is a second free source, GDELT's public article API,
+used only when Google refuses a search or a search fails outright. It needs no
+key, returns the same headline shape, and nothing downstream has to know which
+source answered. The Google query is cut down to what GDELT's query language can
+use (it has no parentheses or OR grouping), the existing blocklist and
+relevance filters still run on its items, and the report says plainly when the
+fallback answered.
+
+**Bounded on purpose.** GDELT asks for one request every five seconds, so the
+fallback is paced at 5.5s and capped at four searches per run. If it answers 429
+itself, it stops for the rest of the run instead of retrying - retrying a
+throttle spends the run and makes the block worse. It can never slow a normal
+run: Google answering means the fallback is never touched.
+
+**What I saw verifying it.** In this environment GDELT answered the first real
+query and then rate-limited this runner with 429 on later attempts, so the
+fallback is not a firehose and is not treated as one. That is the reason for the
+per-run cap and the stop-on-429 rule rather than a retry. It has not yet had to
+rescue a production run, because Google has not yet blocked a whole run there.
+
+**Cost.** Eleven new offline checks (366 total), covering the query cut-down,
+item parsing, the blocklist applying to fallback items, the per-run cap, and
+stop-on-429.
+
 ## Round 39 - A missing key was reported as a bad answer
 
 **Problem.** A run with no `API_KEY` set printed "Model answer unusable: 2" and

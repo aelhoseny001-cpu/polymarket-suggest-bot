@@ -138,6 +138,16 @@ NEWS_TIMEOUT = 25
 NEWS_SLEEP_SECONDS = 1.2        # Google rate-limits a burst of searches
 NEWS_RETRY_SLEEP_SECONDS = 6.0  # one patient retry when it says 429
 NEWS_BLOCK_AFTER = 3            # consecutive 429s before the reader stops for the run
+# A second free news source, used only when Google refuses. One search engine is
+# a single point of failure: when it rate-limits this runner, every market in the
+# run loses its evidence and the report reads like a quiet day. GDELT publishes
+# the same kind of headline list with no key, and asks for one request every five
+# seconds, so it is a fallback and not a second firehose.
+GDELT_API = "https://api.gdeltproject.org/api/v2/doc/doc"
+GDELT_TIMEOUT = 25
+GDELT_SLEEP_SECONDS = 5.5       # GDELT's own limit is one request per five seconds
+GDELT_MAX_CALLS = 4             # searches per run, so a block cannot stall the run
+GDELT_MAX_RECORDS = 25
 ARTICLE_SLEEP_SECONDS = 0.4     # be a polite reader of publishers' pages
 
 # Evidence. Reading the article costs a handful of HTTP GETs. Not reading it
@@ -1416,6 +1426,9 @@ _last_news_call = [0.0]
 # asking for the rest of the run instead of making the block worse.
 _NEWS_FAILURES = [0]
 _NEWS_429_STREAK = [0]
+_GDELT_CALLS = [0]
+_GDELT_LAST_CALL = [0.0]
+_GDELT_ANSWERED = [0]
 
 
 def news_blocked():
@@ -1431,6 +1444,104 @@ def _throttle_news():
     _last_news_call[0] = time.time()
 
 
+_GDELT_STOPWORDS = {"the", "a", "an", "in", "of", "and", "or", "to", "for", "on",
+                    "by", "with", "will", "be", "is", "are", "at", "from", "after",
+                    "before", "this", "that", "it", "as"}
+
+
+def _gdelt_query(query_text):
+    """The part of a search GDELT can use.
+
+    GDELT's query language has no parentheses and no OR grouping, so a query
+    built for Google ("\"Amazon\" (shares OR earnings ...)") would be read as
+    literal noise. The quoted phrases carry the meaning, so they are what is
+    kept; with no phrases, the first few words.
+    """
+    phrases = re.findall(r'"([^"]+)"', str(query_text or ""))
+    if phrases:
+        return " ".join(phrases[:3])
+    words = [w for w in re.split(r"\s+", str(query_text or "")) if w.isalnum()]
+    words = [w for w in words if w.lower() not in _GDELT_STOPWORDS]
+    return " ".join(words[:4])
+
+
+def _gdelt_item(article):
+    """One GDELT article as the same shape the rest of the run expects."""
+    title = str(article.get("title") or "").strip()
+    link = str(article.get("url") or "").strip()
+    if not title or not link:
+        return None
+    when = None
+    try:
+        when = datetime.strptime(str(article.get("seendate") or ""),
+                                 "%Y%m%dT%H%M%SZ").replace(tzinfo=timezone.utc)
+    except (TypeError, ValueError):
+        when = None
+    domain = str(article.get("domain") or urlparse(link).netloc).lower()
+    for blocked in NEWS_DOMAIN_BLOCKLIST:
+        if blocked in domain:
+            return None
+    return {"title": title, "link": link, "publisher": domain,
+            "published_at": when.isoformat() if when else None,
+            "published_ts": when.timestamp() if when else 0.0,
+            "via": "gdelt"}
+
+
+def fetch_stories_gdelt(query_text, lookback, limit):
+    """The same search from a second free source, used only when Google refuses.
+
+    Returns the same item shape as the Google reader, so nothing downstream has
+    to know which source answered. An empty list means the fallback could not
+    help either, and the run reports that as a failed search, not as a quiet
+    market.
+    """
+    if _GDELT_CALLS[0] >= GDELT_MAX_CALLS:
+        log("fallback news source: search budget for this run is spent")
+        return []
+    query = _gdelt_query(query_text)
+    if not query:
+        return []
+    wait = GDELT_SLEEP_SECONDS - (time.time() - _GDELT_LAST_CALL[0])
+    if wait > 0:
+        time.sleep(wait)
+    _GDELT_LAST_CALL[0] = time.time()
+    _GDELT_CALLS[0] += 1
+    params = {"query": query, "mode": "artlist", "maxrecords": GDELT_MAX_RECORDS,
+              "format": "json", "timespan": str(lookback or "7d"), "sort": "datedesc"}
+    try:
+        resp = requests.get(GDELT_API, params=params, timeout=GDELT_TIMEOUT,
+                            headers={"User-Agent": USER_AGENT})
+        resp.raise_for_status()
+        payload = resp.json()
+    except Exception as exc:
+        status = getattr(getattr(exc, "response", None), "status_code", None)
+        if status == 429:
+            # GDELT's own limit is strict and it answers a too-fast caller with
+            # plain text rather than JSON. Retrying it would make the block
+            # worse and spend the run, so the fallback stops for this run.
+            _GDELT_CALLS[0] = GDELT_MAX_CALLS
+            log("fallback news source is rate limiting this runner; "
+                "no more fallback searches this run")
+        else:
+            log(f"fallback news search failed for '{query[:40]}': {exc.__class__.__name__}")
+        return []
+    items, seen = [], set()
+    for article in (payload.get("articles") or []):
+        item = _gdelt_item(article)
+        if not item:
+            continue
+        key = item["title"].lower()
+        if key in seen:
+            continue
+        seen.add(key)
+        items.append(item)
+    items.sort(key=lambda i: i["published_ts"], reverse=True)
+    if items:
+        _GDELT_ANSWERED[0] += 1
+        log(f"fallback news source answered for '{query[:40]}': {len(items)} stories")
+    return items[:limit]
+
+
 def fetch_stories_for(query_text, lookback, limit):
     """One Google News search, parsed and newest first.
 
@@ -1438,8 +1549,12 @@ def fetch_stories_for(query_text, lookback, limit):
     throttling and the same one-retry-after-a-429 behaviour.
     """
     if news_blocked():
-        _NEWS_FAILURES[0] += 1
-        return []
+        # Google has refused this run enough times to stop asking. The fallback
+        # is what keeps a rate limit from turning into a silent no-news run.
+        items = fetch_stories_gdelt(query_text, lookback, limit)
+        if not items:
+            _NEWS_FAILURES[0] += 1
+        return items
     url = (f"{GOOGLE_NEWS}?q={quote_plus(query_text + ' when:' + lookback)}"
            f"&hl=en-US&gl=US&ceid=US:en")
     root = None
@@ -1470,7 +1585,9 @@ def fetch_stories_for(query_text, lookback, limit):
             _NEWS_FAILURES[0] += 1
             break
     if root is None:
-        return []
+        # The failure is already counted above. A failed search still leaves a
+        # market with no evidence, so it gets one attempt at the second source.
+        return fetch_stories_gdelt(query_text, lookback, limit)
     _NEWS_429_STREAK[0] = 0
     items = []
     seen = set()
@@ -2864,6 +2981,10 @@ def build_latest_report(run_started, counts, quota_hit, suggestions, state,
         f"- Adversary defeated the thesis: {counts.get('defeated_by_adversary', 0)}",
         f"- Edge too small after fees: {counts.get('edge_too_small', 0)}",
     ]
+    if _GDELT_ANSWERED[0]:
+        lines += ["", f"Google News refused searches this run, so "
+                      f"{_GDELT_ANSWERED[0]} search(es) were answered by the fallback "
+                      "source (GDELT) instead. The headlines below come from it."]
     provider_note = model_provider_note()
     if provider_note:
         lines += ["", provider_note]
@@ -3531,6 +3652,10 @@ def cmd_scan():
     _ANSWERED_BY[0] = ""
     _MODEL_ATTEMPTS[0] = 0
     _NO_PROVIDER_LOGGED[0] = False
+    _GDELT_CALLS[0] = 0
+    _GDELT_ANSWERED[0] = 0
+    _NEWS_FAILURES[0] = 0
+    _NEWS_429_STREAK[0] = 0
     counts = {"markets_found": 0, "candidates": 0, "screened": 0, "shortlisted": 0,
               "no_news": 0, "news_fetch_failed": 0,
               "already_priced": 0, "no_book": 0, "wide_spread": 0,
@@ -5204,8 +5329,12 @@ def cmd_selftest():
     real_news_sleep = globals()["NEWS_SLEEP_SECONDS"]
     real_news_retry = globals()["NEWS_RETRY_SLEEP_SECONDS"]
     real_throttle_at = _last_news_call[0]
+    real_gdelt_sleep = globals()["GDELT_SLEEP_SECONDS"]
     globals()["NEWS_SLEEP_SECONDS"] = 0.0
     globals()["NEWS_RETRY_SLEEP_SECONDS"] = 0.0
+    globals()["GDELT_SLEEP_SECONDS"] = 0.0
+    _GDELT_CALLS[0] = 0
+    _GDELT_ANSWERED[0] = 0
 
     class _FakeResp:
         def __init__(self, status=429, content=b""):
@@ -5224,9 +5353,11 @@ def cmd_selftest():
             self.calls = 0
             self.status = status
             self.content = content
+            self.urls = []
 
-        def get(self, *args, **kwargs):
+        def get(self, url=None, *args, **kwargs):
             self.calls += 1
+            self.urls.append(url or kwargs.get("url") or "")
             return _FakeResp(self.status, self.content)
 
     try:
@@ -5242,10 +5373,110 @@ def cmd_selftest():
             fetch_stories_for("test query", "14d", 5)
         check("the reader stops after the configured refusals", news_blocked() is True,
               str(_NEWS_429_STREAK))
-        calls_before = refuser.calls
+        google_before = sum(1 for u in refuser.urls if "news.google.com" in u)
         fetch_stories_for("test query", "14d", 5)
-        check("a blocked reader makes no more requests", refuser.calls == calls_before,
-              f"{refuser.calls} vs {calls_before}")
+        google_after = sum(1 for u in refuser.urls if "news.google.com" in u)
+        check("a blocked reader makes no more Google requests", google_after == google_before,
+              f"{google_after} vs {google_before}")
+
+        # One search engine is a single point of failure. When it refuses, the
+        # same search goes to a second free source rather than leaving the run
+        # with no evidence at all.
+        check("a Google query is cut down to what the fallback can use",
+              _gdelt_query('"Amazon" (shares OR earnings OR "AMZN")') == "Amazon AMZN",
+              _gdelt_query('"Amazon" (shares OR earnings OR "AMZN")'))
+        check("a query with no phrases keeps its meaningful words",
+              _gdelt_query("iran ceasefire talks in january") == "iran ceasefire talks january",
+              _gdelt_query("iran ceasefire talks in january"))
+        _parsed = _gdelt_item({"title": "Iran talks resume", "url": "https://example.org/a",
+                               "seendate": "20261224T101500Z", "domain": "example.org"})
+        check("a fallback story parses into the usual shape",
+              _parsed and _parsed["published_at"] == "2026-12-24T10:15:00+00:00"
+              and _parsed["via"] == "gdelt", str(_parsed))
+        check("a blocked site is dropped from the fallback too",
+              _gdelt_item({"title": "x", "url": "https://coindesk.com/b",
+                           "seendate": "20261224T090000Z"}) is None)
+        check("a fallback story with no url is dropped",
+              _gdelt_item({"title": "x", "seendate": "20261224T090000Z"}) is None)
+
+        class _RouteRequests:
+            HTTPError = real_requests.HTTPError
+            RequestException = real_requests.RequestException
+
+            def __init__(self):
+                self.urls = []
+
+            def get(self, url=None, *a, **kw):
+                url = url or kw.get("url") or ""
+                self.urls.append(url)
+                if "gdeltproject" in url:
+                    payload = {"articles": [
+                        {"title": "Iran talks resume in Vienna", "url": "https://example.org/a",
+                         "seendate": "20261224T101500Z", "domain": "example.org"},
+                        {"title": "Bitcoin round-up", "url": "https://coindesk.com/b",
+                         "seendate": "20261224T090000Z", "domain": "coindesk.com"}]}
+                    body = json.dumps(payload).encode()
+
+                    class _R:
+                        status_code = 200
+                        content = body
+
+                        def raise_for_status(self):
+                            return None
+
+                        def json(self):
+                            return payload
+                    return _R()
+                return _FakeResp(429)
+
+        _GDELT_CALLS[0] = 0
+        _GDELT_ANSWERED[0] = 0
+        router = _RouteRequests()
+        globals()["requests"] = router
+        _NEWS_429_STREAK[0] = NEWS_BLOCK_AFTER
+        fallback_items = fetch_stories_for("test query", "14d", 5)
+        check("a blocked reader reads the second source instead of giving up",
+              len(fallback_items) == 1 and fallback_items[0]["via"] == "gdelt",
+              str(fallback_items)[:120])
+        check("the run records that the second source answered", _GDELT_ANSWERED[0] == 1)
+        _GDELT_CALLS[0] = GDELT_MAX_CALLS
+        urls_before = len(router.urls)
+        fetch_stories_for("another query", "14d", 5)
+        check("the second source stops at its per-run budget", len(router.urls) == urls_before,
+              f"{len(router.urls)} vs {urls_before}")
+        # A fallback that is itself rate limited must stop, not retry: retrying
+        # a 429 spends the run and makes the block worse.
+        class _ThrottledRequests:
+            HTTPError = real_requests.HTTPError
+            RequestException = real_requests.RequestException
+
+            def __init__(self):
+                self.urls = []
+
+            def get(self, url=None, *a, **kw):
+                self.urls.append(url or kw.get("url") or "")
+                return _FakeResp(429)
+
+        _GDELT_CALLS[0] = 0
+        throttled = _ThrottledRequests()
+        globals()["requests"] = throttled
+        _NEWS_429_STREAK[0] = NEWS_BLOCK_AFTER
+        fetch_stories_for("test query", "14d", 5)
+        check("a rate-limited fallback stops for the rest of the run",
+              _GDELT_CALLS[0] >= GDELT_MAX_CALLS, str(_GDELT_CALLS[0]))
+        urls_after_throttle = len(throttled.urls)
+        fetch_stories_for("test query", "14d", 5)
+        check("a rate-limited fallback is not asked again",
+              len(throttled.urls) == urls_after_throttle,
+              f"{len(throttled.urls)} vs {urls_after_throttle}")
+        _GDELT_CALLS[0] = 0
+        _GDELT_ANSWERED[0] = 1
+        _fb_report = build_latest_report(
+            now_utc(), {"markets_listed": 300, "markets_found": 5}, False, [], {},
+            api_key_missing=False)
+        check("the report says when the second source answered",
+              "fallback source (GDELT)" in _fb_report)
+        _GDELT_ANSWERED[0] = 0
 
         feed = (b"<rss><channel><item><title>Story - Wire</title>"
                 b"<link>https://e.com/a</link>"
@@ -5278,6 +5509,7 @@ def cmd_selftest():
         globals()["requests"] = real_requests
         globals()["NEWS_SLEEP_SECONDS"] = real_news_sleep
         globals()["NEWS_RETRY_SLEEP_SECONDS"] = real_news_retry
+        globals()["GDELT_SLEEP_SECONDS"] = real_gdelt_sleep
         _last_news_call[0] = real_throttle_at
         _NEWS_FAILURES[0] = 0
         _NEWS_429_STREAK[0] = 0

@@ -69,7 +69,11 @@ broken run is visible in the repository instead of only in a log that expires.
    close and there is no time to be right. A run currently lists around 2,000
    open markets and around 120 survive the hard filters. The report says how
    many were listed, so a shrinking or truncated market list is visible.
-2. **Reads the reporting.** Builds a keyword search from the market question and
+2. **Reads the reporting.** One search engine is a single point of failure, so
+   a second free source (GDELT, no key) answers when Google News refuses a
+   search. It is paced to GDELT's five-second limit, capped at four searches a
+   run, and it stops for the run if it is rate-limited itself; the report says
+   when the fallback answered. Builds a keyword search from the market question and
    pulls recent stories from Google News RSS (free, no key). It drops duplicate
    stories, unwraps each Google link to the publisher's own page, and reads the
    article text. Sources it could not read are passed on labelled "headline
@@ -342,6 +346,7 @@ this list cannot quietly go out of date.
 | `SHADOW_MAX` | `120` | Dropped candidates kept for later scoring. |
 | `RELIABILITY_MIN_RESOLVED` | `10` | Resolved suggestions before the reliability table is shown. |
 | `NEWS_BLOCK_AFTER` | `3` | Consecutive rate limits before the news reader stops for the run. |
+| `GDELT_MAX_CALLS` | `4` | Fallback news searches per run, used only when Google News refuses. |
 | `SCHEDULE_INTERVAL_MINUTES` | `30` | What the workflow's cron asks for; used to say when scheduled runs were dropped. |
 | `SCHEDULE_GAP_WARN_MINUTES` | `90` | A gap this long since the last run gets a line in the report naming the dropped slots. |
 | `REDIRECT_BLOCK_AFTER` | `3` | Consecutive redirect refusals before the article reader stops for the run. |
