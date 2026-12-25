@@ -1112,6 +1112,34 @@ one failure mode the bot could not report on itself.
 
 ---
 
+## Round 43 - What the first real suggestion will look like
+
+**Problem.** Nobody had ever read a suggestion. The provider has never answered
+in production, so every report so far has been a quiet run. I drove the whole
+path with a stubbed model - the real gates, the real book walking, the real
+formatters - and read the output as it would arrive on a phone.
+
+**What it showed.** Three things a person reads, written by a program:
+
+- "Resolves: 2027-01-31 (36.37 days)" - a float in a sentence. Now "in 36 days".
+- "1 article(s) read" - a placeholder where a plural belongs. Now "1 article
+  read", "2 articles read".
+- "Edge after fees: +0.168" - a bare probability that reads like dollars on a
+  phone. Now "+0.168 (+16.8 points)", in the message and in the report.
+
+And one at the very top of the report: "**1 suggestion(s) below.**" Now "1
+suggestion below". That line is the first thing anyone reads on a busy day, and
+it had a placeholder in it.
+
+**What was already right**, worth recording so a later change does not undo it:
+the Telegram message carries no Markdown at all, which matters because the bot
+sends it without a parse mode - asterisks and brackets would arrive as literal
+characters. The message states the uncertainty in its last line, names the
+gates it passed, and links the market page.
+
+**Cost.** Eight new offline checks (388 total), each one pinned to the exact
+string a person reads rather than to the formatter's behaviour.
+
 ## Round 42 - "The provider refused" was also the message for "we never called it"
 
 **Problem.** I tried to run the whole suggestion path against a local stub

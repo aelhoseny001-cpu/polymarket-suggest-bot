@@ -1272,8 +1272,9 @@ def render_morning_summary(stats):
     suggestions = int(stats.get("suggestions") or 0)
     lines = []
     if suggestions:
-        lines.append(f"**{suggestions} suggestion(s) below.** Each one lists the gates "
-                     "it had to pass and the reporting it rests on.")
+        lines.append(f"**{suggestions} suggestion{'s' if suggestions != 1 else ''} below.** "
+                     "Each one lists the gates it had to pass and the reporting it "
+                     "rests on.")
     else:
         lines.append("**Nothing worth taking this run.** That is the normal case, "
                      "and the counts below say where everything stopped.")
@@ -2841,7 +2842,8 @@ def format_suggestion_markdown(suggestion, heading="###"):
         "",
         f"- **Side:** {suggestion['side'].upper()} at {suggestion['vwap']:.3f}",
         f"- **Bot P(YES):** {suggestion['model_probability_yes']:.2f}",
-        f"- **Edge after fees:** {suggestion['net_edge']:+.3f}",
+        f"- **Edge after fees:** {suggestion['net_edge']:+.3f} "
+        f"({suggestion['net_edge'] * 100:+.1f} points)",
         f"- **Confidence:** {_markdown_escape(suggestion['confidence'])}",
         f"- **Paper stake:** ${suggestion['stake_usd']:.2f}",
         f"- **Resolves:** {_markdown_escape(str(suggestion['end_date'])[:10])}",
@@ -3073,6 +3075,14 @@ def market_url(market):
     return f"https://polymarket.com/event/{quote(str(market['event_slug']), safe='-._')}"
 
 
+def _days(value):
+    """Whole days, or the honest absence of a number."""
+    try:
+        return f"{float(value):.0f} days"
+    except (TypeError, ValueError):
+        return "an unknown number of days"
+
+
 def _gates_line(model):
     """The gates in one line, for the Telegram message."""
     estimates = model.get("estimates") or {}
@@ -3084,7 +3094,8 @@ def _gates_line(model):
     elif model.get("adversary_verdict") == "not_run":
         parts.append("adversary not run")
     if model.get("articles_read"):
-        parts.append(f"{model['articles_read']} article(s) read")
+        read = int(model["articles_read"])
+        parts.append(f"{read} article{'s' if read != 1 else ''} read")
     return "Gates: " + (", ".join(parts) if parts else "not recorded")
 
 
@@ -3098,9 +3109,10 @@ def format_suggestion(market, side, evaluation, model, sources, stake, side_prob
         f"(best ask {evaluation['best_ask']:.3f}, fee {evaluation['fee_per_share']:.4f}/share)",
         f"Bot P(YES): {model['probability_yes']:.2f}"
         + (f"   P(this side): {side_probability:.2f}" if side_probability is not None else ""),
-        f"Edge after fees: {evaluation['net_edge']:+.3f}",
+        f"Edge after fees: {evaluation['net_edge']:+.3f} "
+        f"({evaluation['net_edge'] * 100:+.1f} points)",
         f"Confidence: {model['confidence']}   Paper stake: ${stake:.2f}",
-        f"Resolves: {market['end_date'][:10]} ({market['days_to_resolution']} days)",
+        f"Resolves: {market['end_date'][:10]}, in {_days(market.get('days_to_resolution'))}",
         "",
         f"Why: {model['reason'] or 'no reason given'}",
         "",
@@ -6368,7 +6380,7 @@ def cmd_selftest():
         "closest": {"question": "Will X happen?", "stage": 11},
     })
     check("a busy run leads with the suggestions",
-          busy.splitlines()[0].startswith("**2 suggestion(s) below.**"))
+          busy.splitlines()[0].startswith("**2 suggestions below.**"))
     check("a found arbitrage is called out", "1 found" in busy)
     check("a cached company watch says so", "unchanged since the last check" in busy)
     check("no closest call when there are suggestions", "Closest call" not in busy)
@@ -6408,6 +6420,31 @@ def cmd_selftest():
           any("| 10 | 0.70 | 8 | 80% |" in row for row in table), str(table))
     check("an empty bucket is left out", not any("0.0 to 0.2" in row for row in table))
     check("the table says small buckets are noise", any("noise, not a finding" in row for row in table))
+
+    # What a person reads, not what a formatter emits. "36.37 days", "1
+    # article(s)" and "0.168" were all reaching the message.
+    check("days are whole numbers in a sentence", _days(36.37) == "36 days", _days(36.37))
+    check("a missing day count says so instead of printing None",
+          _days(None) == "an unknown number of days", _days(None))
+    check("one article is singular", "1 article read" in _gates_line({"articles_read": 1}))
+    check("two articles are plural", "2 articles read" in _gates_line({"articles_read": 2}))
+    _one_sug = render_morning_summary({"suggestions": 1})
+    check("one suggestion is singular at the top of the report",
+          "1 suggestion below" in _one_sug and "(s)" not in _one_sug, _one_sug[:60])
+    _two_sug = render_morning_summary({"suggestions": 2})
+    check("two suggestions are plural at the top of the report",
+          "2 suggestions below" in _two_sug, _two_sug[:60])
+    _edge_text = format_suggestion(
+        {"question": "Q?", "event_slug": "e", "category": "Other", "end_date": "2027-01-31T00:00:00Z",
+         "days_to_resolution": 36.37},
+        "yes", {"vwap": 0.44, "best_ask": 0.44, "fee_per_share": 0.0123, "net_edge": 0.168},
+        {"probability_yes": 0.62, "confidence": "medium", "reason": "r", "used_sources": [1],
+         "estimates": {"spread": 0.0}, "adversary_verdict": "survived", "articles_read": 1},
+        [], 7.65, 0.62)
+    check("the message states the edge in points as well as probability",
+          "(+16.8 points)" in _edge_text, _edge_text)
+    check("the message states the resolution in whole days",
+          "in 36 days" in _edge_text, _edge_text)
 
     # The benchmark: the market's own price, scored on the same markets, so the
     # record can answer "did the model beat the price" without waiting months
