@@ -1,28 +1,28 @@
 # Polymarket suggestions
 
-Updated: 2026-12-25 15:58 UTC
+Updated: 2026-12-25 16:57 UTC
 
 Paper only. No order was placed.
 
 **Nothing worth taking this run.** That is the normal case, and the counts below say where everything stopped.
-- Arithmetic mispricings: none, after checking 5 two-sided books and 75 multi-outcome sets.
-- Markets: 2,093 open markets listed, 101 passed the hard filters, 5 reached the full analysis.
-- Companies: 10 watched, 13 stories, unchanged since the last check.
+- Arithmetic mispricings: none, after checking 5 two-sided books and 76 multi-outcome sets.
+- Markets: 2,086 open markets listed, 109 passed the hard filters, 5 reached the full analysis.
+- Companies: 10 watched, 17 stories, 14 new since the last check.
 - Closest call: Will the Fed increase interest rates by 25 bps after the January 2027 meeting? (stopped because the model had no usable view).
 
 ## Arithmetic mispricings
 
 These need no view about the future. If a set of outcomes that must pay exactly $1 can be bought for less than $1 after fees, the profit is arithmetic. It is still paper only: nothing is bought here.
 
-None found this run. Checked 5 two-sided books and 75 multi-outcome sets, and priced 0 of them at the real asks.
+None found this run. Checked 5 two-sided books and 76 multi-outcome sets, and priced 0 of them at the real asks.
 
 ## This run
-- Started: 2026-12-25 15:57 UTC
-- Previous completed run: 2026-12-25 14:57 UTC (59 minutes before this one)
-- Open markets listed: 2093
-- Markets passing the hard filters: 101
-- Market feed health: ok (2093 of 2093 markets well formed)
-- Duplicate markets of the same event: 61
+- Started: 2026-12-25 16:56 UTC
+- Previous completed run: 2026-12-25 15:57 UTC (59 minutes before this one)
+- Open markets listed: 2086
+- Markets passing the hard filters: 109
+- Market feed health: ok (2086 of 2086 markets well formed)
+- Duplicate markets of the same event: 65
 - Markets screened without a model call: 12
 - Markets that reached the full analysis: 5
 - Model calls spent: 3 (ceiling 8)
@@ -30,7 +30,7 @@ None found this run. Checked 5 two-sided books and 75 multi-outcome sets, and pr
 - Suggestions: 0
 - Model provider: primary (gpt-6.3-astra) refused every call
 
-Markets passing the filters, by category: Other 18, Geopolitics 9, Crypto 5, Economy & Fed 3, Politics & Elections 3, Companies & Earnings 1, Science & Weather 1
+Markets passing the filters, by category: Other 18, Geopolitics 10, Crypto 5, Politics & Elections 5, Economy & Fed 3, Companies & Earnings 1, Culture 1, Science & Weather 1
 
 Where the others went:
 - Rules could not settle the question: 1
@@ -61,52 +61,56 @@ Nothing worth taking today.
 
 ## Companies and sectors
 
-Checked 2026-12-25 13:11 UTC. New since the last check is marked NEW.
+Checked 2026-12-25 16:57 UTC. New since the last check is marked NEW.
 
 This is a news watcher. It reports what happened and what it means for the business. It does not predict share prices and it does not place any order.
 
 ### Autos and energy
 
 **TSLA** Tesla
-- **NEW** [Ending Soon: Longbridge December 2026 Promo Offers Free Tesla \+ Nvidia Shares and 8\.8% p\.a\. Interest Boost \- Sethisfy](https://news.google.com/rss/articles/CBMiYkFVX3lxTE9KQ29vakxXLUYzazlMcWJvdGFBaG9jVEd0QUM4OS1FclI4TzBsMFNHRjR2OHB1cFgyMjZxWU03TUZ4c3cwWUlESG1lZVlGaVpuZEFLZVZjX1VCRXJhLWE3Y2p3?oc=5) - Sethisfy (2026\-12\-25); headline only
+- **NEW** [GM Is About to Beat Tesla Stock Two Years in a Row for the First Time Since Its 2010 IPO \- Yahoo Finance](https://finance.yahoo.com/markets/stocks/articles/gm-beat-tesla-stock-two-164246793.html) - Yahoo Finance (2026\-12\-25); article read
+- **NEW** [Tesla Stock \(TSLA\) Down 12\.5% in 2026, 4 Trading Days Left \- FourWeekMBA](https://news.google.com/rss/articles/CBMilAFBVV95cUxQdHFzWGZKdmZMWlgwNi0zM1NodlRBaUd3dUVEV2RrM0dibWYwb0NEQ0ZyQnBjMEVNM0ZuRXNrREVQRF9ORGdDZmtIb3Y4blZHdVh5OU8zQ2YxYU9tZ3lvdzcza2lsM0wxX0VyY1JIaXV0U1NpTWE2aVFoNmQ0S3JvbHRfZ2E2d3E4YzV2RnZDNWt4eHlC?oc=5) - FourWeekMBA (2026\-12\-25); headline only
 
 ### Banks
 
 **JPM** JPMorgan Chase
-- **NEW** [ETFs Are Net Sellers of JPMorgan Chase \(JPM\) on Wednesday \- GuruFocus](https://news.google.com/rss/articles/CBMimgFBVV95cUxQanoxMFZidzgxZHhhamNOejJaeWVRZUQxWEo4YjNpcFFmc0d2MHhSVmN2QUZ1ajVxT0J6WkhxTDNqcUJZcVEtMEd6UUl3bW5xNU9aVTlJTmtBcVN1dFFsWEFXSlZicmhlV0h5UjZ3WDNnMG55Nk5INXpyUnEyb1d5MkhlTW10MG5HUVMwNVA4Q1VmRUE4dFVid1l3?oc=5) - GuruFocus (2026\-12\-25); headline only
-- **NEW** [JPMorgan Chase \(JPM\) Opens Kinexys Blockchain Payments To Banks In Japan \- Yahoo Finance](https://news.google.com/rss/articles/CBMingFBVV95cUxORjVWRl9oWndMRThMY0NmV09YZHNhZVN0N0dBbWdkNXZCaERlM2hFTXJLQXVsUGpXNHQ0Y3ZSN0tEUzgzdWdkZjNrbFlEdGJ0UE03N011WHZNZzZpU2Q1clpsUDdvblBabUVhMHNCSzJzTmhGM1ZkXzBRai0xZFIydFJUN2FDVW5mS0dTM3JVM2JIZTVxT1MzX2hNTUJfZw?oc=5) - Yahoo Finance (2026\-12\-25); headline only
+- [ETFs Are Net Sellers of JPMorgan Chase \(JPM\) on Wednesday \- GuruFocus](https://news.google.com/rss/articles/CBMimgFBVV95cUxQanoxMFZidzgxZHhhamNOejJaeWVRZUQxWEo4YjNpcFFmc0d2MHhSVmN2QUZ1ajVxT0J6WkhxTDNqcUJZcVEtMEd6UUl3bW5xNU9aVTlJTmtBcVN1dFFsWEFXSlZicmhlV0h5UjZ3WDNnMG55Nk5INXpyUnEyb1d5MkhlTW10MG5HUVMwNVA4Q1VmRUE4dFVid1l3?oc=5) - GuruFocus (2026\-12\-25); headline only
+- [JPMorgan Chase \(JPM\) Opens Kinexys Blockchain Payments To Banks In Japan \- Yahoo Finance](https://news.google.com/rss/articles/CBMingFBVV95cUxORjVWRl9oWndMRThMY0NmV09YZHNhZVN0N0dBbWdkNXZCaERlM2hFTXJLQXVsUGpXNHQ0Y3ZSN0tEUzgzdWdkZjNrbFlEdGJ0UE03N011WHZNZzZpU2Q1clpsUDdvblBabUVhMHNCSzJzTmhGM1ZkXzBRai0xZFIydFJUN2FDVW5mS0dTM3JVM2JIZTVxT1MzX2hNTUJfZw?oc=5) - Yahoo Finance (2026\-12\-25); headline only
 
 ### Consumer hardware
 
 **AAPL** Apple
-- **NEW** [Tech Tops 40% of the Market, Craig Johnson Says\. That’s “Only Happened One Other Time\.” Nvidia and Apple Should Worry \- Yahoo Finance](https://finance.yahoo.com/markets/stocks/articles/tech-tops-40-market-craig-120705214.html) - Yahoo Finance (2026\-12\-25); article read
+- **NEW** [Apple Stock \(AAPL\) Is Up 27\.2% in 2026, With 4 Days Left \- FourWeekMBA](https://fourweekmba.com/ai-apple-stock-aapl-2026-scorecard-up-27-percent-4-trading-days-left/) - FourWeekMBA (2026\-12\-25); headline only
+- **NEW** [Apple \(NASDAQ: AAPL\) Is Sitting On $75\-Per\-Share In Unrecognized AI Value, Yorkville Ives Argues \- Foreign Policy Journal](https://news.google.com/rss/articles/CBMi1wFBVV95cUxONTNoSU1FQTFCTnN4RHBDNnBvNkRPLVdHaTB1di13VjFhSEJrQkotbVQ2VEUxZm1Uai1odFpDVFBVTW56XzBkTDdVUjdlck1tS1gtc2lmX1BrUmtzRHZxNVhOVTZRQWFwWFVSb21Rekx5c2UzSVJtRHVEMmYzTW5fVk42bWtLOHRSQ09ENm00SzZDSC1TV00zUWZYUTlKWkMtV0QzdlhZWEJkTUt6NjZhVENaRE16LVVUUm9fMGdtaDJOOV9uLUlFX3lZZmFjY0RMekJQaXFZZw?oc=5) - Foreign Policy Journal (2026\-12\-25); headline only
 
 ### Healthcare
 
 **LLY** Eli Lilly
-- **NEW** [ETFs Bought $84\.3M of Eli Lilly \(LLY\) on Wednesday \- GuruFocus](https://news.google.com/rss/articles/CBMijgFBVV95cUxOanpoeXJmRUh1NjI3bGpLOEd6OHp0am1reWt5Vi0wUGRnbTU2a2RNeGtWSEVoTkFlbm9Bc0dhVk50MXpPR25MQWNNSWVkc1N0UW5IWXdpaGxzT3JabFFERzVRWkljdU9JTDhCVm9mbEFOQnBnQlEyaVQ2LWdQaHRRNmoxOUw2MTI3R3lrM0dR?oc=5) - GuruFocus (2026\-12\-25); headline only
-- [Key facts: Eli Lilly raises outlook; invests nearly $34B; Mounjaro, Zepbound top $16B Q3 \- TradingView](https://news.google.com/rss/articles/CBMi3AFBVV95cUxQdlIyQ0drdDhUcnROZjFHLUZCRWdRRFRqQ3A2VVNuMDdFZExHUTZmTTJES0xDV1pXdi1pTVYtMm5vNFF2V2NQQlptaTlST1pJZFpBdTRoZXpHWVFYX3dEUm4wSHlEUEZZdkd0NDZkTUdwWGZXVHRvNjUwUUlGVzBSemJBa1RQSkNJV3NPQmJNeXBLLTFXR3NubkxHOWdPZkRwQmpteTQ0dlViU3NlZnQ0b1VwR3k3b3BBRzNpY0hpYnRQbmFRV0FkYV9ObkhJWVJZeEtIdFNMT2UyTkNU?oc=5) - TradingView (2026\-12\-25); headline only
+- **NEW** [Eli Lilly Shares Close Higher as Healthcare Sector Maintains Momentum \- 재경일보](https://news.jkn.co.kr/editions/english/post/1196723) - 재경일보 (2026\-12\-25); article read
+- [ETFs Bought $84\.3M of Eli Lilly \(LLY\) on Wednesday \- GuruFocus](https://news.google.com/rss/articles/CBMijgFBVV95cUxOanpoeXJmRUh1NjI3bGpLOEd6OHp0am1reWt5Vi0wUGRnbTU2a2RNeGtWSEVoTkFlbm9Bc0dhVk50MXpPR25MQWNNSWVkc1N0UW5IWXdpaGxzT3JabFFERzVRWkljdU9JTDhCVm9mbEFOQnBnQlEyaVQ2LWdQaHRRNmoxOUw2MTI3R3lrM0dR?oc=5) - GuruFocus (2026\-12\-25); headline only
 
 ### Internet and advertising
 
 **GOOGL** Alphabet
-- **NEW** [Alphabet Stock Into 2027: Cloud Doubled, So Why Is GOOGL Down 6%? \- NewsBreak: Local News & Alerts](https://news.google.com/rss/articles/CBMivwFBVV95cUxNMTlVV1FaTXNDWGVTZ1BkVnUtSHNFMDl6N1k5alJ3cXQtSTRnX09kNXJDM0QtM04wWkZ5dmYxcmFxSzR4eG5CZ2psT1ZxZTdOTTUtYy1sVVVDdGhydVdRWTRqTG1neXcwdUJNaFYtbjNzRG93ejFQRU03dnRzSGNXR2dOUFMtN0U1VlAtOG52Z3FVOVFyMWZQZEVyT3V0MlFRZnViMDJELW9mcndudW8yZlFrTTRDRlI0cVpmUV9FUQ?oc=5) - NewsBreak: Local News & Alerts (2026\-12\-25); headline only
+- **NEW** [Buy Alphabet Stock and You Get $364 Billion of SpaceX and Anthropic Thrown In \- 24/7 Wall St\.](https://news.google.com/rss/articles/CBMivAFBVV95cUxPTnBrbWNGVlNfYlY2elg1T3dlNWhfOEE0OUJON1pvN1NXbkNSSzdVUXNZaTZNd0hyN1IxZllpZGRSak11R2Z1VERxRmtiZGRGZTV5ZFV0RjVZSVBUbWNQZ0NZVEZrOEZWTlU1aGZDaFVLWXY0SWlFWGxUTnYydGg2OUI0bVJsbnBfX1lseDA1cEozRWM4LVNYV203eGVjVnZhaUFmVjBwQXlzZXFSUnM0ay1vckhicTVfemhsdg?oc=5) - 24/7 Wall St\. (2026\-12\-25); headline only
 
 **META** Meta
-- **NEW** [Meta Smart Glasses Ban: Dutch Court, €100,000 a Day \- shattered\.io](https://shattered.io/dutch-court-halts-meta-ray-ban-glasses-sales-100000-euro-daily-fine-dec-25/) - shattered\.io (2026\-12\-25); article read
-- **NEW** [Meta Employees Also Say "Don't Film": Smart Glasses Banned in the Netherlands \- SBS 뉴스](https://news.sbs.co.kr/english/article.do?news_id) - SBS 뉴스 (2026\-12\-25); headline only
+- **NEW** [Meta Smart Glasses Banned From Sale in the Netherlands, but Pairs Already Sold Keep Their Cameras \- Hardware Busters](https://news.google.com/rss/articles/CBMiwgFBVV95cUxPdXMxWGlxTEZOTXZMdmd4SVpkcnZ4NkxneWZtaHkyQkxpb0VOd3NmQXMtMUthcEZ2b3BBelVYOTQ1OGFmLXZvTVBJbHV3WDUtQmNCV1JDTXZrcW1uVjVmdDJlRXpqU3RCdXlGMGU5SXJBUmFOVE1TN2hyX0NjRVNPSnJhbVJacnJXSU5BeU9YMTdDb1h1UHBiVHp5UGlmUHZiVnVQdVQ3cHRrWEJUdWwyUEhhS01QTzRfLWNycTJhSk0wdw?oc=5) - Hardware Busters (2026\-12\-25); headline only
+- **NEW** [Meta to appeal Dutch sales ban on smart glasses \- Taipei Times](https://news.google.com/rss/articles/CBMidkFVX3lxTE5hNjNFbXRjQjg2Q0x5OG9mWWZZRTJ0WDBOa2k1YUxCWFZEb2d0RWcxd2JOUFAyTW1ZMk5YbFU1RUsxTDk2XzFEb0NVVEZSOGdUWi1lcHNHTUdUMFpKVDBZeURiak1NLW94TDhQUzZVci1LcU40SFE?oc=5) - Taipei Times (2026\-12\-25); headline only
 
 ### Retail and cloud
 
 **AMZN** Amazon
-- **NEW** [Amazon \(AMZN\) Sees $200\.3M Net ETF Buying on Dec\. 23 \- GuruFocus](https://news.google.com/rss/articles/CBMijwFBVV95cUxNYWRlaGZ1THctdkppTTd3X1ROYUJ2U3J4dFYzY3V2VEs4WVdWajNXSk5wRWdTT3ExZ2Rsbk9mWUE2MlB4N2IxMXQ3Yl82QUJwT0pKZWVMOC03ZkNlOUpVMmN0dHRraEpQUXdHUVlsdllBVXJjeXJMNFdEd1lld3ZFV3V0Zlg4NUlMdzhyLW9rcw?oc=5) - GuruFocus (2026\-12\-25); headline only
+- **NEW** [Amazon Stock \(AMZN\) Is Up 18\.8% in 2026, 3\.5% Below Its High \- FourWeekMBA](https://fourweekmba.com/ai-amazon-stock-amzn-up-18-8-percent-in-2026/) - FourWeekMBA (2026\-12\-25); headline only
+- **NEW** [$Amazon \(AMZN\.US\)$ \- Moomoo](https://news.google.com/rss/articles/CBMid0FVX3lxTE5NMmNGSEdDMHBfTkJYUmRuSG42YXQwZ2pEN2pXQUtHeExFVGticFRiTTB1aXQyQkxKcDUta0pfckphZkxFZzd4SzZzZ0M1eGdSUC1WcEh1NVBqdGxBV3hNMVdnTEVBMF9iNkJzMWhaV1d4LTA0YXlJ?oc=5) - Moomoo (2026\-12\-25); headline only
 
-### Software
+### Semiconductors
 
-**MSFT** Microsoft
-- **NEW** [Microsoft Engineer Responds to C\# vs Rust Debate After Company's Own Chart Sparks Confusion \- WinCentral](https://thewincentral.com/microsoft-csharp-not-being-replaced-by-rust/) - WinCentral (2026\-12\-25); article read
+**NVDA** Nvidia
+- **NEW** [Nvidia Stock \(NVDA\) Is Down 24% in 2026, With 4 Days Left \- FourWeekMBA](https://news.google.com/rss/articles/CBMinAFBVV95cUxPRTJZTDlIeTl0SmJoY09JTjBuMVlIdXg2QTMyX0IyOGpoRVd5ZmdQVXlMTmNWdk8wQkFQOXRMWUY5SWFCYnFpZ2RqdnBBZ203eE9yd2RHSEdMWGNydFdmQVZqNElTUVZrVGI3azkxaDNSb1piVUFHb1ZDLXpCT1pHM3NUYTJJUlE0WVJNd0N6UFNJdUphUkJfaE1tQVQ?oc=5) - FourWeekMBA (2026\-12\-25); headline only
+- **NEW** [‘We’re Essentially Going to Be Renting the Product,’ Says Jensen Huang\. NVIDIA Is Up 15% in a Week\. Here’s What It Means for a 65\-Year\-Old With $150,000 in NVDA \- Yahoo Finance](https://news.google.com/rss/articles/CBMipgFBVV95cUxQbG1CQTlxTHJGc3FNcVVyclI4aVNxYkpmWWFBZjl2OVUzREhFc1ZPTzV3RGh6M1duR3RsX0k4VXRCMGxQemIxMy1NUVB6WTlmQVRtYkdJUU1UWTZya2dmQTcwbDduOFVMUm5mV2dMVFRkZ1NEUHBIejJvVVNPSElCMGljRllJTnItN2RXdDVMSG1kNW8tdGVwdUxHRzN0eWdyaFpCWE5B?oc=5) - Yahoo Finance (2026\-12\-25); headline only
 
-Company watch: 10 companies, 13 stories, cached from the last check, 0 model call(s).
+Company watch: 10 companies, 17 stories, 14 new since the last check, 0 model call(s).
 
 ## The ones that were dropped
 
@@ -114,13 +118,13 @@ Nothing has been dropped after a model probability yet, so there is nothing to j
 
 ## Which gates do the work
 
-Removals over the last 13 runs:
+Removals over the last 14 runs:
 
-- Duplicate market of an event already in the list: 818
-- News the market has already priced: 75
-- Question date contradicts the resolution date: 15
-- Model answer unusable: 14
-- The model provider was unavailable: 12
+- Duplicate market of an event already in the list: 883
+- News the market has already priced: 81
+- Question date contradicts the resolution date: 16
+- Model answer unusable: 15
+- The model provider was unavailable: 13
 
 Gates that have not fired yet: Order book could not be read; Adversary defeated the thesis; Edge too small after fees; Two estimates disagreed; Model confidence too low; No model key was configured; and 11 more.
 
@@ -129,7 +133,7 @@ A gate that never fires is not necessarily a dead gate. It may be the reason a b
 ## Calibration so far
 
 POLYMARKET SUGGESTION BOT -- RECORD
-Generated: 2026-12-25 15:58 UTC
+Generated: 2026-12-25 16:57 UTC
 
 Suggestions made: 0
 Resolved: 0
