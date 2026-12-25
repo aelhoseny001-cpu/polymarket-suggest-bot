@@ -294,6 +294,36 @@ nothing might be useless, or might be the reason nothing bad was ever sent.
 
 ---
 
+## Round 10 - A second crowd, when there is one
+
+**Problem.** One model's probability is one opinion, and nothing in the report
+let Ahmed see whether anyone else agreed.
+
+**What changed.**
+
+- Manifold publishes a free public API with no key, verified live before use
+  (`/v0/search-markets` returns binary markets with a crowd probability).
+- Where a near-identical question exists there, the report shows all three
+  numbers side by side: Manifold's crowd, the Polymarket price, and our
+  estimate, with the link and a line saying a similar question is not the same
+  question.
+- **It is information, never a gate.** A disagreement is a reason to look, not a
+  reason to act, and it never changes whether a suggestion is sent.
+- The matching bar is deliberately high (`MANIFOLD_MIN_SIMILARITY = 0.75`). The
+  first version matched on the full question text and found nothing; matching on
+  keywords with a low bar found plausible-looking but wrong pairs, including the
+  opposite of the question. On a real sample, "Will the U.S. invade Iran before
+  2027?" matches itself exactly, while "Will Trump be out as President before
+  2027?" matches "Will Trump be president next year?" - the complement - which
+  a naive comparison would have shown as a wild disagreement. At 0.75 only
+  near-identical questions pass, and most markets simply show nothing.
+- One request per suggestion, capped at `MANIFOLD_COMPARE_LIMIT` per run.
+- Tests: the closest open binary market wins, a resolved market is skipped, a
+  multi-choice market is skipped, an unrelated question is refused, and the
+  comparison line carries the warning.
+
+---
+
 ## Next
 
 - **Calibrate the model's own probabilities.** Once enough suggestions have

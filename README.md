@@ -388,6 +388,11 @@ that could ever say otherwise.
   days the honest answer is "nothing worth taking", and the bot says so.
 - **Arithmetic mispricings are rare and small.** The scan usually finds nothing,
   and the report says how many books and sets it checked.
+- **Another crowd is shown when there is one.** Where Manifold has a
+  near-identical question, the report shows its crowd probability beside ours.
+  It is information, never a gate: a similar question can have different rules,
+  a different deadline or a different subject, so the link is always shown and
+  most markets have no match at all.
 - **The model's probabilities are not yet recalibrated.** Once enough suggestions
   have resolved, the raw probability should be mapped through a fitted
   calibration curve and both numbers kept in the log. Until then, treat the

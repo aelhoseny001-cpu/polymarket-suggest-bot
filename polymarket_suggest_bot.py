@@ -188,6 +188,14 @@ EQUITY_ARTICLE_LIMIT = 4        # article bodies read across the whole digest
 EQUITY_MIN_INTERVAL_HOURS = 3.0 # refresh the digest a few times a day, not every run
 EQUITY_DIGEST_CALLS = 1         # one model call for the whole digest, hard cap
 
+# Another crowd to compare against. Manifold publishes a free public API with
+# no key; it is read-only and informational, never a gate. A similar question
+# is not the same question, so the report always shows the link and says so.
+MANIFOLD_API = "https://api.manifold.markets/v0"
+MANIFOLD_TIMEOUT = 20
+MANIFOLD_MIN_SIMILARITY = 0.75   # only a near-identical question is compared
+MANIFOLD_COMPARE_LIMIT = 3       # comparisons per run
+
 # Files and time.
 STATE_PATH = os.environ.get("STATE_PATH", os.path.join(os.path.dirname(os.path.abspath(__file__)), "state.json"))
 REPORT_PATH = os.environ.get("REPORT_PATH", os.path.join(os.path.dirname(os.path.abspath(__file__)), "reports", "latest.md"))
@@ -2157,6 +2165,12 @@ def format_suggestion_markdown(suggestion, heading="###"):
             lines.append(f"- [{title}]({link}) - {publisher} ({date}); {read_state}")
         else:
             lines.append(f"- {title} - {publisher} ({date}); {read_state}; link omitted")
+    manifold_text = manifold_line(suggestion.get("manifold"))
+    if manifold_text:
+        lines += ["", _markdown_escape(manifold_text)]
+        link = _safe_markdown_url((suggestion.get("manifold") or {}).get("url"))
+        if link:
+            lines.append(f"[The Manifold question]({link})")
     lines.append("")
     lines.extend(_gates_block(suggestion))
     slug = quote(str(suggestion.get("event_slug") or ""), safe="-._")
@@ -2762,6 +2776,16 @@ def cmd_scan():
         if not suggestion:
             log(f"  -> {reason}")
             continue
+        if len(report_suggestions) < MANIFOLD_COMPARE_LIMIT:
+            try:
+                suggestion["manifold"] = manifold_comparison(
+                    suggestion["question"], suggestion["market_price_yes"],
+                    suggestion["model_probability_yes"])
+                if suggestion["manifold"]:
+                    log(f"  manifold: {suggestion['manifold']['probability']:.2f} "
+                        f"vs ours {suggestion['model_probability_yes']:.2f}")
+            except Exception as exc:
+                log(f"  manifold comparison failed: {exc.__class__.__name__}")
         state["suggestions"].append(suggestion)
         report_suggestions.append(suggestion)
         sent += 1
@@ -2872,6 +2896,89 @@ def cmd_scan():
     log(f"run done: {counts['suggested']} suggestion(s), {budget.used} model call(s), "
         f"report saved to {REPORT_PATH}")
     return 0
+
+
+# ---------------------------------------------------------------------------
+# 6b. Another crowd, for comparison only
+# ---------------------------------------------------------------------------
+#
+# One model's number is one opinion. Manifold publishes a free, keyless public
+# API of crowd probabilities. Where a close question exists there, the report
+# shows all three numbers side by side: their crowd, the Polymarket price and
+# our estimate.
+#
+# It is information, not a gate. A similar question on another site can have
+# different resolution rules, a different deadline, or a different subject, so
+# a disagreement is a reason to look, never a reason to act.
+
+def manifold_search(term):
+    """Candidate markets from Manifold's public search. Free, no key."""
+    try:
+        resp = requests.get(
+            f"{MANIFOLD_API}/search-markets",
+            params={"term": (term or "")[:120], "limit": 10},
+            timeout=MANIFOLD_TIMEOUT,
+            headers={"User-Agent": USER_AGENT, "Accept": "application/json"},
+        )
+        resp.raise_for_status()
+        data = resp.json()
+    except Exception as exc:
+        log(f"  manifold search failed: {exc.__class__.__name__}")
+        return []
+    return data if isinstance(data, list) else []
+
+
+def manifold_best_match(question, search=None, min_similarity=MANIFOLD_MIN_SIMILARITY):
+    """The closest open binary Manifold market with a crowd probability."""
+    search = search or manifold_search
+    # Manifold's search needs keywords, not a full question.
+    term = build_query(question, max_terms=6) or question
+    best = None
+    for candidate in search(term):
+        if not isinstance(candidate, dict):
+            continue
+        if candidate.get("outcomeType") not in (None, "BINARY"):
+            continue
+        if candidate.get("isResolved"):
+            continue
+        probability = candidate.get("probability")
+        if not isinstance(probability, (int, float)):
+            continue
+        similarity = title_similarity(question, candidate.get("question") or "")
+        if similarity < min_similarity:
+            continue
+        if best is None or similarity > best["similarity"]:
+            best = {
+                "question": candidate.get("question") or "",
+                "url": candidate.get("url") or "",
+                "probability": round(float(probability), 4),
+                "similarity": round(similarity, 3),
+            }
+    return best
+
+
+def manifold_comparison(question, polymarket_price, model_probability, search=None):
+    """Three numbers for the report, or None when nothing close exists."""
+    match = manifold_best_match(question, search=search)
+    if not match:
+        return None
+    return {
+        **match,
+        "polymarket_price": round(float(polymarket_price), 4),
+        "model_probability": round(float(model_probability), 4),
+        "gap_vs_polymarket": round(match["probability"] - float(polymarket_price), 4),
+        "gap_vs_model": round(match["probability"] - float(model_probability), 4),
+    }
+
+
+def manifold_line(comparison):
+    """One line for the report, or an empty string when there is nothing to say."""
+    if not comparison:
+        return ""
+    return (f"Manifold's crowd has {comparison['probability']:.2f} on a similar question "
+            f"(Polymarket {comparison['polymarket_price']:.2f}, bot "
+            f"{comparison['model_probability']:.2f}). A similar question is not the same "
+            f"question: check the rules before reading anything into the gap.")
 
 
 # ---------------------------------------------------------------------------
@@ -3585,6 +3692,44 @@ def cmd_selftest():
           question_deadline("Will X happen by March 3rd?") == (3, 3))
     check("a month without a day is not a deadline",
           question_deadline("Will X happen in March?") is None)
+
+    # Another crowd, for comparison only.
+    def _fake_search(question):
+        return [
+            {"question": "Will the Fed raise interest rates in January 2027?",
+             "probability": 0.31, "outcomeType": "BINARY", "isResolved": False,
+             "url": "https://manifold.markets/x/fed"},
+            {"question": "Will the Fed raise interest rates in January 2027?",
+             "probability": 0.9, "outcomeType": "MULTIPLE_CHOICE", "isResolved": False,
+             "url": "https://manifold.markets/x/multi"},
+            {"question": "Will the Fed raise interest rates in January 2027?",
+             "probability": 0.8, "outcomeType": "BINARY", "isResolved": True,
+             "url": "https://manifold.markets/x/closed"},
+            {"question": "Completely unrelated question about football",
+             "probability": 0.5, "outcomeType": "BINARY", "isResolved": False,
+             "url": "https://manifold.markets/x/other"},
+        ]
+
+    match = manifold_best_match("Will the Fed raise interest rates in January 2027?",
+                                search=_fake_search)
+    check("the closest open binary market is chosen",
+          match and abs(match["probability"] - 0.31) < 1e-9, str(match))
+    check("a resolved market is not compared",
+          manifold_best_match("Will the Fed raise interest rates in January 2027?",
+                              search=lambda q: [_fake_search(q)[2]]) is None)
+    check("an unrelated question is not compared",
+          manifold_best_match("Will the Fed raise interest rates in January 2027?",
+                              search=lambda q: [_fake_search(q)[3]]) is None)
+
+    comparison = manifold_comparison("Will the Fed raise interest rates in January 2027?",
+                                     0.40, 0.55, search=_fake_search)
+    check("the comparison shows all three numbers",
+          abs(comparison["gap_vs_polymarket"] + 0.09) < 1e-9
+          and abs(comparison["gap_vs_model"] + 0.24) < 1e-9, str(comparison))
+    line = manifold_line(comparison)
+    check("the comparison line warns that the question may differ",
+          "similar question is not the same question" in line)
+    check("no comparison means no line", manifold_line(None) == "")
 
     # Gate history: which gates are doing the work.
     fake_state = {"runs": [
