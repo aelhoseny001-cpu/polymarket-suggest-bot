@@ -3365,10 +3365,10 @@ def calibration_report(state):
                       "curve now. That is the next piece of work, and until it is "
                       "done the model's number stays raw."]
     else:
-        lines += ["", f"The model's probabilities are raw. {readiness['resolved']} of "
-                      f"{CALIBRATION_MIN_RESOLVED} resolved suggestions needed before a "
-                      "calibration curve is fitted; fitting one to fewer results would "
-                      "make the numbers look better than they are."]
+        lines += ["", "The model's probabilities are raw. A calibration curve needs "
+                      f"{CALIBRATION_MIN_RESOLVED} resolved suggestions and there are "
+                      f"{readiness['resolved']} so far; fitting one to fewer results "
+                      "would make the numbers look better than they are."]
     if open_items:
         lines += ["", "Open paper suggestions:"]
         for s in open_items[:15]:

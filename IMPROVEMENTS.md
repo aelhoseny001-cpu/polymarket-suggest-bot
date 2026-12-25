@@ -448,6 +448,24 @@ README, because it is the first thing Ahmed will read.
 
 ---
 
+## Round 16 - Run every command the workflow runs
+
+**Problem.** The scheduled job runs four commands: selftest, resolve, report,
+scan. Only scan and selftest had been exercised against the current state shape.
+A crash in `resolve` would fail the whole job before a single suggestion was
+produced, and nothing had tested it.
+
+**What changed.**
+
+- All four commands were run against an empty state and against a state holding
+  an open suggestion. None crashed, and `resolve` correctly did nothing when the
+  market it was asked about does not exist.
+- One wording bug found and fixed: the record said "0 of 30 resolved suggestions
+  needed", which reads as though zero are needed. It now says a curve needs 30
+  and there are 0 so far.
+
+---
+
 ## Next
 
 - **Calibrate the model's own probabilities.** Once enough suggestions have
