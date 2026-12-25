@@ -476,6 +476,10 @@ that could ever say otherwise.
   than expected, prices that no longer add up to one, missing token ids, end
   dates that do not parse, questions that are blank. A failure is printed as a
   feed problem in the report, so a broken night cannot read as a quiet one.
+- **The company watch does not claim novelty it cannot support.** On the first
+  check nothing is marked NEW, because there is no earlier check to compare
+  against; the section says so instead of flagging every story. When the model
+  is not configured, it says that too, so the section is the reporting only.
 - **A market can rewrite its own rules.** The rules a forecast was made against
   are fingerprinted when the suggestion is written, and compared again at
   resolution. If the description or the resolution source changed, the entry is

@@ -715,6 +715,36 @@ and nothing in the record would show it.
 
 ---
 
+## Round 25 - Review the company watch, and fix what the review found
+
+**Problem.** The company and sector watch was built early and had not been
+re-read since. This round went through it end to end looking for claims it
+cannot support, and found three.
+
+**What changed.**
+
+- **The first check no longer flags everything NEW.** On a fresh record every
+  story is technically unseen, so every story was marked NEW, which is true and
+  useless: it claims novelty the record has nothing to compare against. The
+  first check now marks nothing and says so in the section.
+- **The call count the watch reports is its own.** The stats reported the whole
+  run's model-call total as the company watch's cost, because it read the shared
+  budget's running total. It now measures the difference across the call, so the
+  report line says what the watch actually spent.
+- **A missing model is stated, not implied.** With no API key the section carried
+  stories without any "what it means" line and said nothing about why. It now
+  says the model was not configured and that what follows is the reporting only.
+- Checked and left alone: the digest prompt already forbids price talk and says
+  so in plain words; the interval gate returns the cached section and the report
+  says it is cached; the digest is charged to a budget created with
+  `EQUITY_DIGEST_CALLS` as both its total and its per-candidate ceiling; stories
+  are deduped across companies and grouped by sector then company, newest first.
+- Tests: the first check marks nothing new and the section says so, a later check
+  marks a genuinely new story, the reported call count is only the watch's own,
+  and a skipped digest is stated.
+
+---
+
 ## Next
 
 - **Calibrate the model's own probabilities.** Once enough suggestions have

@@ -4195,7 +4195,8 @@ def build_digest_prompt(items, watchlist):
     return "\n".join(lines)
 
 
-def render_equity_section(items, notes, generated_at, cached=False):
+def render_equity_section(items, notes, generated_at, cached=False,
+                          first_check=False, digest_skipped=False):
     """The companies section of the report, grouped by sector then company."""
     if not items and not notes:
         return ("## Companies and sectors\n\n"
@@ -4206,12 +4207,21 @@ def render_equity_section(items, notes, generated_at, cached=False):
         lines.append(f"(unchanged since {generated_at}; the watch refreshes a few "
                      "times a day, not every run)")
         lines.append("")
+    elif first_check:
+        lines.append(f"Checked {generated_at}. This is the first check, so nothing is "
+                     "marked NEW: there is no earlier check to compare against, and "
+                     "calling all of it new would be a claim the record cannot support.")
+        lines.append("")
     else:
         lines.append(f"Checked {generated_at}. New since the last check is marked NEW.")
         lines.append("")
     lines.append("This is a news watcher. It reports what happened and what it means "
                  "for the business. It does not predict share prices and it does not "
                  "place any order.")
+    if digest_skipped:
+        lines.append("")
+        lines.append("No \"what it means\" line this run: the model was not configured, "
+                     "so what follows is the reporting only.")
     lines.append("")
     for sector in sorted(grouped):
         lines += [f"### {_markdown_escape(sector)}", ""]
@@ -4247,6 +4257,7 @@ def run_equities(state, budget, fetch_stories=None, ask=None):
     """
     fetch_stories = fetch_stories or fetch_stories_for
     ask = ask or ask_model
+    calls_before = budget.used if budget else 0
     equities = state.setdefault("equities", {})
     equities.setdefault("seen", [])
     equities.setdefault("last_run", None)
@@ -4279,7 +4290,13 @@ def run_equities(state, budget, fetch_stories=None, ask=None):
             items.append(story)
 
     items, _dropped = dedupe_news(items)
+    first_check = not (equities.get("seen") or [])
     items, hashes = mark_new_items(items, equities.get("seen"))
+    if first_check:
+        # On a fresh record every story is "unseen", which is true and useless:
+        # marking it NEW would claim novelty the record cannot support.
+        for story in items:
+            story["is_new"] = False
 
     # Read the body of the few most recent stories, so the digest has facts
     # rather than headlines.
@@ -4308,7 +4325,9 @@ def run_equities(state, budget, fetch_stories=None, ask=None):
             log(f"equity digest failed: {exc.__class__.__name__}")
 
     generated = now.strftime("%Y-%m-%d %H:%M UTC")
-    section = render_equity_section(items, notes, generated)
+    section = render_equity_section(items, notes, generated,
+                                    first_check=first_check,
+                                    digest_skipped=not API_KEY)
     if failures:
         section += "\nCompanies whose news could not be fetched: " + ", ".join(failures) + "\n"
 
@@ -4319,7 +4338,9 @@ def run_equities(state, budget, fetch_stories=None, ask=None):
     equities["seen"] = sorted(set(equities.get("seen") or []) | set(hashes))[-800:]
     return section, {"cached": False, "companies": len(EQUITY_WATCHLIST),
                      "stories": len(items), "new": sum(1 for i in items if i.get("is_new")),
-                     "model_calls": budget.used if budget else 0,
+                     "first_check": first_check,
+                     # Only the calls this watch spent, not the whole run's total.
+                     "model_calls": (budget.used - calls_before) if budget else 0,
                      "failures": failures}
 
 
@@ -4816,6 +4837,86 @@ def cmd_selftest():
     check("resolved drops are scored", "model Brier" in scored_shadow)
     check("the report names the gate and its record", "Edge too small after fees: 1 resolved" in scored_shadow)
     check("the report warns that the sample is small", "small sample until it is not" in scored_shadow)
+
+    # The company watch: claims it can support, and only its own call count.
+    def _equity_stories(query, lookback, limit):
+        return [{"title": "Acme wins a contract", "link": "https://e.com/a",
+                 "publisher": "Wire", "published_at": "2026-12-20T00:00:00Z",
+                 "published_ts": 1.0}]
+
+    fresh_state = {}
+    real_key = globals()["API_KEY"]
+    globals()["API_KEY"] = ""          # no model digest in this check
+    try:
+        section, stats = run_equities(fresh_state, None, fetch_stories=_equity_stories)
+    finally:
+        globals()["API_KEY"] = real_key
+    check("the first company check marks nothing new", stats["new"] == 0, str(stats))
+    check("the first company check says why nothing is new",
+          "first check" in section and "no earlier check to compare against" in section,
+          section[:200])
+    check("a skipped digest is stated", "the model was not configured" in section)
+    check("the company watch reports no model calls when it made none",
+          stats["model_calls"] == 0, str(stats))
+
+    # A later check with the same story and one new one: only the new one is NEW.
+    fresh_state["equities"]["seen"] = [_story_hash({"link": "https://e.com/a"})]
+
+    def _equity_stories_two(query, lookback, limit):
+        return [{"title": "Acme wins a contract", "link": "https://e.com/a",
+                 "publisher": "Wire", "published_at": "2026-12-20T00:00:00Z",
+                 "published_ts": 1.0},
+                {"title": "Acme raises guidance", "link": "https://e.com/b",
+                 "publisher": "Wire", "published_at": "2026-12-21T00:00:00Z",
+                 "published_ts": 2.0}]
+
+    fresh_state["equities"]["last_run"] = None
+    globals()["API_KEY"] = ""
+    try:
+        section2, stats2 = run_equities(fresh_state, None, fetch_stories=_equity_stories_two)
+    finally:
+        globals()["API_KEY"] = real_key
+    check("a later company check marks only the genuinely new story",
+          stats2["new"] == 1, str(stats2))
+    check("a later company check no longer claims to be the first",
+          "first check" not in section2)
+
+    # The watch's call count is its own, not the run's running total.
+    class _CountingBudget:
+        def __init__(self, used):
+            self.used = used
+            self.total = 99
+            self.candidate_calls = 0
+
+        def spend(self):
+            self.used += 1
+
+        def start_candidate(self):
+            self.candidate_calls = 0
+
+        def remaining(self):
+            return 0
+
+    busy_budget = _CountingBudget(5)
+    asked = []
+
+    def _fake_ask(prompt, system=None, budget=None):
+        asked.append(prompt)
+        if budget is not None:
+            budget.spend()
+        return '{"notes": {"AAPL": "nothing material"}}'
+
+    counting_state = {"equities": {"seen": [], "last_run": None}}
+    globals()["API_KEY"] = "test-key"
+    try:
+        _sec, counting_stats = run_equities(counting_state, busy_budget,
+                                            fetch_stories=_equity_stories,
+                                            ask=_fake_ask)
+    finally:
+        globals()["API_KEY"] = real_key
+    check("the company watch counts only the calls it made",
+          counting_stats["model_calls"] == len(asked) == 1, str(counting_stats))
+    check("the run budget still saw the call", busy_budget.used == 6)
 
     # The README's settings table must match the code, or it is a lie.
     readme_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "README.md")
