@@ -1112,6 +1112,36 @@ one failure mode the bot could not report on itself.
 
 ---
 
+## Round 45 - The week that settled nine things and reported none
+
+**Problem.** I rendered the weekly read and the calibration page with a real
+record for the first time - nine suggestions made nine days ago, all settled
+yesterday. The weekly read said:
+
+    - Suggestions made: 0
+    - Resolved in the period: 0
+
+Both counts were built from suggestions *created* in the period. A suggestion
+made last week and settled this week is a resolution that happened this week,
+and the page whose whole job is to say what happened said nothing happened. The
+calibration page, from the same record, printed "Paper P&L: $-55.00" - the sign
+on the wrong side of the dollar sign, which reads like a typo in the one line
+that is about money.
+
+**What changed.** The weekly read counts settlements by when they settled, says
+"made before this week" when that is the case, and reports still-open and
+unjudged as totals rather than as a slice of the week. Money is formatted by one
+helper now, so a loss reads "-$55.00" and a gain reads "+$4.00".
+
+**Why it matters.** These two pages are what Ahmed sees in the weeks where
+nothing is suggested, which is most weeks. They are also the pages that decide
+whether the whole thing looks like it is working. A weekly read that undercounts
+settlements is the same defect class as the "provider not used" line: the number
+is real, the sentence about it is wrong.
+
+**Cost.** Five new offline checks (398 total), including one that a loss is
+written as -$20.00 and never as $-20.00.
+
 ## Round 44 - The one section that talks about money never said how much
 
 **Problem.** The arithmetic section has never been printed with a real find - no

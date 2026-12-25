@@ -3087,6 +3087,19 @@ def market_url(market):
     return f"https://polymarket.com/event/{quote(str(market['event_slug']), safe='-._')}"
 
 
+def _money(value, signed=False):
+    """Money the way a person writes it: the sign goes before the dollar sign.
+
+    "$-55.00" is what f"${value:+.2f}" produces, and it reads like a typo.
+    """
+    try:
+        amount = float(value or 0.0)
+    except (TypeError, ValueError):
+        amount = 0.0
+    sign = "-" if amount < 0 else ("+" if signed and amount > 0 else "")
+    return f"{sign}${abs(amount):.2f}"
+
+
 def _count(n, singular, plural=None):
     """A count with the right word after it. "1 run(s)" is a program talking."""
     try:
@@ -4638,15 +4651,22 @@ def weekly_summary(state, now=None):
         return created is None or created >= start
 
     made = [item for item in items if in_period(item)]
-    resolved_period = [item for item in made if item.get("status") == "resolved"]
-    still_open = [item for item in made if item.get("status") == "open"]
+    # A resolution is a thing that happened this week, whenever the suggestion
+    # was made. Counting only suggestions created in the period said "0 resolved"
+    # in a week where nine settled, because they were made the week before.
+    resolved_period = [item for item in items
+                       if item.get("status") == "resolved"
+                       and (parse_iso(item.get("resolved_at")) or start) >= start]
+    still_open = [item for item in items if item.get("status") == "open"]
     unjudged = [item for item in items if item.get("status") == "unresolved"]
     all_resolved = [item for item in items if item.get("status") == "resolved"]
 
     lines = ["## The week in the record", "",
              f"Period: {start.strftime('%Y-%m-%d')} to {now.strftime('%Y-%m-%d')}",
-             f"- Suggestions made: {len(made)}",
-             f"- Resolved in the period: {len(resolved_period)}",
+             f"- Suggestions made this week: {len(made)}",
+             f"- Settled this week: {len(resolved_period)}"
+             + (" (made before this week)" if resolved_period
+                and not any(item in made for item in resolved_period) else ""),
              f"- Still open: {len(still_open)}",
              f"- Could not be judged: {len(unjudged)}"]
 
@@ -4767,7 +4787,7 @@ def calibration_report(state):
             "",
             f"Mean Brier score: {brier:.4f}   (lower is better; 0.25 = always saying 50%)",
             f"Hit rate: {wins}/{len(resolved)} = {100.0 * wins / len(resolved):.0f}%",
-            f"Paper P&L: ${pnl:+.2f} on ${staked:.2f} staked "
+            f"Paper P&L: {_money(pnl, signed=True)} on {_money(staked)} staked "
             f"({100.0 * pnl / staked if staked else 0:+.1f}%)",
             "",
         ]
@@ -5489,6 +5509,34 @@ def cmd_selftest():
           scored_week[:120])
     check("a scored week still calls a handful noise",
           "noise, not a verdict" in scored_week)
+
+    # A resolution is a thing that happened this week, whenever the suggestion
+    # was made. The old count only looked at suggestions created in the period
+    # and reported "0 resolved" in a week where nine settled.
+    _settled_state = {
+        "suggestions": [{"created_at": (now_utc() - timedelta(days=9)).isoformat(),
+                         "resolved_at": (now_utc() - timedelta(hours=3)).isoformat(),
+                         "status": "resolved", "brier": 0.2, "market_brier": 0.25,
+                         "won": True, "stake_usd": 20.0, "pnl_usd": 4.0,
+                         "model_probability_yes": 0.6, "confidence": "medium"}],
+        "runs": [], "shadow": [], "benchmark": []}
+    _settled_week = weekly_summary(_settled_state)
+    check("a suggestion made last week and settled this week counts as settled",
+          "Settled this week: 1" in _settled_week, _settled_week.splitlines()[:8])
+    check("the weekly read says the settled one was made earlier",
+          "made before this week" in _settled_week)
+    check("money puts the sign before the dollar sign", _money(-55.0, signed=True) == "-$55.00",
+          _money(-55.0, signed=True))
+    check("a plain amount has no plus", _money(180.0) == "$180.00", _money(180.0))
+    _loss_state = {"suggestions": [{"created_at": now_utc().isoformat(), "status": "resolved",
+                                    "brier": 0.3, "market_brier": 0.2, "won": False,
+                                    "stake_usd": 20.0, "pnl_usd": -20.0,
+                                    "model_probability_yes": 0.6, "confidence": "low"}],
+                   "runs": [], "shadow": [], "benchmark": []}
+    check("a losing record is written as -$20.00, not $-20.00",
+          "-$20.00" in calibration_report(_loss_state)
+          and "$-" not in calibration_report(_loss_state),
+          [ln for ln in calibration_report(_loss_state).splitlines() if "P&L" in ln])
     # A failed news search is not an empty day.
     real_requests = globals()["requests"]
     real_news_sleep = globals()["NEWS_SLEEP_SECONDS"]
