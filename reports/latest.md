@@ -1,28 +1,28 @@
 # Polymarket suggestions
 
-Updated: 2026-12-25 16:57 UTC
+Updated: 2026-12-25 17:52 UTC
 
 Paper only. No order was placed.
 
 **Nothing worth taking this run.** That is the normal case, and the counts below say where everything stopped.
-- Arithmetic mispricings: none, after checking 5 two-sided books and 76 multi-outcome sets.
-- Markets: 2,086 open markets listed, 109 passed the hard filters, 5 reached the full analysis.
-- Companies: 10 watched, 17 stories, 14 new since the last check.
+- Arithmetic mispricings: none, after checking 5 two-sided books and 79 multi-outcome sets.
+- Markets: 2,094 open markets listed, 102 passed the hard filters, 5 reached the full analysis.
+- Companies: 10 watched, 17 stories, unchanged since the last check.
 - Closest call: Will the Fed increase interest rates by 25 bps after the January 2027 meeting? (stopped because the model had no usable view).
 
 ## Arithmetic mispricings
 
 These need no view about the future. If a set of outcomes that must pay exactly $1 can be bought for less than $1 after fees, the profit is arithmetic. It is still paper only: nothing is bought here.
 
-None found this run. Checked 5 two-sided books and 76 multi-outcome sets, and priced 0 of them at the real asks.
+None found this run. Checked 5 two-sided books and 79 multi-outcome sets, and priced 0 of them at the real asks.
 
 ## This run
-- Started: 2026-12-25 16:56 UTC
-- Previous completed run: 2026-12-25 15:57 UTC (59 minutes before this one)
-- Open markets listed: 2086
-- Markets passing the hard filters: 109
-- Market feed health: ok (2086 of 2086 markets well formed)
-- Duplicate markets of the same event: 65
+- Started: 2026-12-25 17:51 UTC
+- Previous completed run: 2026-12-25 16:56 UTC (54 minutes before this one)
+- Open markets listed: 2094
+- Markets passing the hard filters: 102
+- Market feed health: ok (2094 of 2094 markets well formed)
+- Duplicate markets of the same event: 62
 - Markets screened without a model call: 12
 - Markets that reached the full analysis: 5
 - Model calls spent: 3 (ceiling 8)
@@ -30,7 +30,7 @@ None found this run. Checked 5 two-sided books and 76 multi-outcome sets, and pr
 - Suggestions: 0
 - Model provider: primary (gpt-6.3-astra) refused every call
 
-Markets passing the filters, by category: Other 18, Geopolitics 10, Crypto 5, Politics & Elections 5, Economy & Fed 3, Companies & Earnings 1, Culture 1, Science & Weather 1
+Markets passing the filters, by category: Other 17, Geopolitics 10, Crypto 5, Politics & Elections 4, Economy & Fed 2, Companies & Earnings 1, Science & Weather 1
 
 Where the others went:
 - Rules could not settle the question: 1
@@ -110,7 +110,7 @@ This is a news watcher. It reports what happened and what it means for the busin
 - **NEW** [Nvidia Stock \(NVDA\) Is Down 24% in 2026, With 4 Days Left \- FourWeekMBA](https://news.google.com/rss/articles/CBMinAFBVV95cUxPRTJZTDlIeTl0SmJoY09JTjBuMVlIdXg2QTMyX0IyOGpoRVd5ZmdQVXlMTmNWdk8wQkFQOXRMWUY5SWFCYnFpZ2RqdnBBZ203eE9yd2RHSEdMWGNydFdmQVZqNElTUVZrVGI3azkxaDNSb1piVUFHb1ZDLXpCT1pHM3NUYTJJUlE0WVJNd0N6UFNJdUphUkJfaE1tQVQ?oc=5) - FourWeekMBA (2026\-12\-25); headline only
 - **NEW** [‘We’re Essentially Going to Be Renting the Product,’ Says Jensen Huang\. NVIDIA Is Up 15% in a Week\. Here’s What It Means for a 65\-Year\-Old With $150,000 in NVDA \- Yahoo Finance](https://news.google.com/rss/articles/CBMipgFBVV95cUxQbG1CQTlxTHJGc3FNcVVyclI4aVNxYkpmWWFBZjl2OVUzREhFc1ZPTzV3RGh6M1duR3RsX0k4VXRCMGxQemIxMy1NUVB6WTlmQVRtYkdJUU1UWTZya2dmQTcwbDduOFVMUm5mV2dMVFRkZ1NEUHBIejJvVVNPSElCMGljRllJTnItN2RXdDVMSG1kNW8tdGVwdUxHRzN0eWdyaFpCWE5B?oc=5) - Yahoo Finance (2026\-12\-25); headline only
 
-Company watch: 10 companies, 17 stories, 14 new since the last check, 0 model call(s).
+Company watch: 10 companies, 17 stories, cached from the last check, 0 model calls.
 
 ## The ones that were dropped
 
@@ -118,13 +118,13 @@ Nothing has been dropped after a model probability yet, so there is nothing to j
 
 ## Which gates do the work
 
-Removals over the last 14 runs:
+Removals over the last 15 runs:
 
-- Duplicate market of an event already in the list: 883
-- News the market has already priced: 81
-- Question date contradicts the resolution date: 16
-- Model answer unusable: 15
-- The model provider was unavailable: 13
+- Duplicate market of an event already in the list: 945
+- News the market has already priced: 87
+- Question date contradicts the resolution date: 17
+- Model answer unusable: 16
+- The model provider was unavailable: 14
 
 Gates that have not fired yet: Order book could not be read; Adversary defeated the thesis; Edge too small after fees; Two estimates disagreed; Model confidence too low; No model key was configured; and 11 more.
 
@@ -133,7 +133,7 @@ A gate that never fires is not necessarily a dead gate. It may be the reason a b
 ## Calibration so far
 
 POLYMARKET SUGGESTION BOT -- RECORD
-Generated: 2026-12-25 16:57 UTC
+Generated: 2026-12-25 17:52 UTC
 
 Suggestions made: 0
 Resolved: 0
