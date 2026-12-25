@@ -230,6 +230,7 @@ this list cannot quietly go out of date.
 | `MAX_SUGGESTIONS_PER_RUN` | `3` | Never floods you. |
 | `MAX_FULL_ANALYSIS_PER_RUN` | `2` | Markets that may reach the model. |
 | `MAX_MODEL_CALLS_PER_CANDIDATE` | `4` | Hard ceiling per market; the pipeline uses three. |
+| `MODEL_CALLS_PER_RUN` | `8` | Hard ceiling on paid calls for one run; the run stops when it is reached. |
 | `ESTIMATE_TOLERANCE` | `0.1` | Wider disagreement between the two estimates means no suggestion. |
 | `PRICE_DISAGREEMENT_FLOOR` | `0.03` | Below this the model is agreeing with the market. |
 | `MIN_PRICE` | `0.05` | Below this the upside is a few cents. |
@@ -350,6 +351,13 @@ reach the expensive stage.
 Spending is capped in code, not by intention: at most two markets per run reach
 the full analysis, and no market may spend more than four model calls on itself.
 Everything else is filtered out before a model is called at all.
+
+Every run also writes a ledger entry: calls spent, calls split between the market
+scan and the company watch, how many markets reached the model, and whether the
+run stopped because it hit the ceiling. The weekly read totals those into calls
+per period and calls per run, and counts the runs that stopped early. Call counts
+are the number shown, not a dollar estimate: the provider does not return a price
+with each answer, so a cost figure here would be a guess dressed as accounting.
 
 A suggestion is still a suggestion. The gates remove the weak ones; they cannot
 make the survivors right. The calibration record in `reports/latest.md` is the

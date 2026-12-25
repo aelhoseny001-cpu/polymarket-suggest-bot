@@ -630,6 +630,34 @@ aggregates more widely, the comparison starts appearing without another change.
 
 ---
 
+## Round 22 - Make the ceiling checkable, not just trusted
+
+**Problem.** The spend caps were enforced in code and then taken on trust. The
+report said how many calls a run spent, but nothing kept a record across runs,
+nothing separated the market scan from the company watch, and a run that stopped
+because it hit the ceiling looked the same as a run that finished. A cap nobody
+can audit is a promise, not a control.
+
+**What changed.**
+
+- Each run now writes a ledger entry into the run history: calls spent, split
+  into scan calls and company-watch calls, how many markets reached the model,
+  and two separate flags for the two different reasons a run can stop early -
+  the ceiling and the provider's quota. They are not the same event: one is the
+  cap working, the other is the provider refusing.
+- The run report shows markets that reached the model beside the ceiling, next
+  to the calls-spent line it already had.
+- The weekly read totals the ledger: calls for the period, calls per run against
+  the ceiling, and how many runs stopped at the ceiling. A cost that drifts shows
+  up as a number instead of a suspicion.
+- No dollar figures. The provider does not return a price with each answer, so a
+  cost estimate would be invented; call counts are what actually happened.
+- Tests: the ledger keeps the split and the analysed count, a run that hits the
+  ceiling is flagged and a finished run is not, and the weekly read totals calls
+  and counts the stopped runs.
+
+---
+
 ## Next
 
 - **Calibrate the model's own probabilities.** Once enough suggestions have

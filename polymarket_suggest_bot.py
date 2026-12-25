@@ -2432,6 +2432,8 @@ def build_latest_report(run_started, counts, quota_hit, suggestions, state,
         f"- Markets that reached the full analysis: {counts.get('shortlisted', 0)}",
         f"- Model calls spent: {model_calls if model_calls is not None else 'not recorded'}"
         f" (ceiling {MODEL_CALLS_PER_RUN})",
+        f"- Markets that reached the model: {counts.get('markets_analysed', 0)}"
+        f" (ceiling {MAX_FULL_ANALYSIS_PER_RUN})",
         f"- Suggestions: {counts.get('suggested', 0)}",
         "",
         "Markets passing the filters, by category: "
@@ -3184,6 +3186,7 @@ def cmd_scan():
     # Stage two: the expensive path, on the few that earned it.
     sent = 0
     analysed = 0
+    budget_hit = False
     for context in shortlist:
         if analysed >= MAX_FULL_ANALYSIS_PER_RUN or sent >= MAX_SUGGESTIONS_PER_RUN or quota_hit:
             break
@@ -3192,6 +3195,7 @@ def cmd_scan():
         try:
             suggestion, reason = full_analysis(context, budget)
         except BudgetExhausted:
+            budget_hit = True
             log("model call budget reached; stopping this run's analysis")
             break
         except QuotaExhausted:
@@ -3259,6 +3263,7 @@ def cmd_scan():
 
     equity_section = ""
     equity_stats = {}
+    equity_calls = 0
     if EQUITIES_ENABLED:
         equity_budget = ModelBudget(total=EQUITY_DIGEST_CALLS,
                                     per_candidate=EQUITY_DIGEST_CALLS)
@@ -3270,6 +3275,7 @@ def cmd_scan():
             equity_section = ("## Companies and sectors\n\n"
                               "The company watch failed this run "
                               f"({exc.__class__.__name__}).\n")
+        equity_calls = equity_budget.used
         budget.used += equity_budget.used
 
     if arbitrage:
@@ -3321,13 +3327,21 @@ def cmd_scan():
         if send_telegram("\n".join(summary_lines)):
             state["last_summary_date"] = today
 
+    counts["markets_analysed"] = analysed
     state["runs"].append({
         "at": run_started.isoformat(),
         "finished_at": now_utc().isoformat(),
         "counts": counts,
         "coverage": coverage,
         "arbitrage": arb_stats,
+        # The ledger. Call counts are the honest number: the provider does not
+        # return a price with each answer, so a dollar figure here would be a
+        # guess dressed as an accounting entry.
         "model_calls": budget.used,
+        "scan_calls": budget.used - equity_calls,
+        "equity_calls": equity_calls,
+        "markets_analysed": analysed,
+        "budget_hit": budget_hit,
         "quota_hit": quota_hit,
     })
     state["runs"] = state["runs"][-200:]
@@ -3829,6 +3843,20 @@ def weekly_summary(state, now=None):
             lines.append(f"Against the price at the moment of each suggestion: "
                          f"{difference:+.4f} Brier points, {verdict}.")
         lines.append("A Brier score on a handful of results is noise, not a verdict.")
+
+    runs_in_period = [run for run in (state.get("runs") or [])
+                      if (parse_iso(run.get("at")) or start) >= start]
+    if runs_in_period:
+        calls = sum(int(run.get("model_calls") or 0) for run in runs_in_period)
+        stopped = sum(1 for run in runs_in_period if run.get("budget_hit"))
+        lines += ["",
+                  f"Model calls this period: {calls} over {len(runs_in_period)} run(s), "
+                  f"{calls / len(runs_in_period):.1f} per run against a ceiling of "
+                  f"{MODEL_CALLS_PER_RUN}."]
+        if stopped:
+            lines.append(f"Runs that hit the ceiling and stopped early: {stopped} of "
+                         f"{len(runs_in_period)}. Those runs left part of the shortlist "
+                         "unanalysed, which is the ceiling working, not an error.")
 
     totals, window = gate_totals(state)
     if window >= 2:
@@ -4510,6 +4538,41 @@ def cmd_selftest():
           "The week in the record" in build_latest_report(
               now_utc(), {"markets_listed": 300, "markets_found": 0}, False, [], {},
               weekly_section=weekly_summary({})))
+
+    # The spend ledger. The caps are enforced in code; these checks are about
+    # whether a run can be audited afterwards.
+    ledger_state = {
+        "suggestions": [], "shadow": [],
+        "runs": [
+            {"at": now_utc().isoformat(), "model_calls": 6, "scan_calls": 5,
+             "equity_calls": 1, "markets_analysed": 2, "budget_hit": False},
+            {"at": now_utc().isoformat(), "model_calls": 8, "scan_calls": 7,
+             "equity_calls": 1, "markets_analysed": 2, "budget_hit": True},
+        ],
+    }
+    ledger_week = weekly_summary(ledger_state)
+    check("the weekly read totals the calls", "Model calls this period: 14" in ledger_week,
+          ledger_week[-320:])
+    check("the weekly read averages per run", "7.0 per run" in ledger_week)
+    check("the weekly read counts the runs that hit the ceiling",
+          "hit the ceiling and stopped early: 1 of 2" in ledger_week)
+    check("a quiet week with no ceiling stops does not claim any",
+          "hit the ceiling" not in weekly_summary(
+              {"suggestions": [], "shadow": [], "runs": [
+                  {"at": now_utc().isoformat(), "model_calls": 3, "budget_hit": False}]}))
+    check("the run report shows markets that reached the model",
+          "Markets that reached the model: 2 (ceiling 2)" in build_latest_report(
+              now_utc(), {"markets_listed": 300, "markets_found": 0,
+                          "markets_analysed": 2}, False, [], {}))
+    ledger_budget = ModelBudget(total=2, per_candidate=1)
+    ledger_budget.start_candidate()
+    ledger_budget.spend()
+    try:
+        ledger_budget.spend()
+        stopped = False
+    except BudgetExhausted:
+        stopped = True
+    check("the budget refuses the call past its ceiling", stopped and ledger_budget.used == 1)
 
     def _dupes(offset, size):
         return [{"id": "same", "conditionId": "0xsame"}] * size if offset < 200 else []
