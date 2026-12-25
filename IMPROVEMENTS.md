@@ -1112,6 +1112,42 @@ one failure mode the bot could not report on itself.
 
 ---
 
+## Round 47 - Whale wallets: checked the API, then added the line
+
+Ahmed asked for whale-wallet tracking as a signal. The first job was to find out
+whether the data is actually public.
+
+**What I verified against the live API** (all of it, before writing any code):
+
+- `data-api.polymarket.com/v2/holders?condition=<conditionId>` returns, for each
+  outcome token, the holder list with wallet, amount and display name. No key.
+- `/v2/trades?condition=<id>` returns recent trades: wallet, side, size, price,
+  timestamp, outcome. No key.
+- `/v2/positions?condition=<id>` returns each wallet's position with entry
+  price and P&L. No key.
+- The un-versioned `data-api.polymarket.com/holders` and `/trades` are gone: they
+  answer 410 "Data API v1 has been retired". The bot's own price-history call
+  already uses `/v2/`, so nothing in it was broken by that retirement, but a
+  later change that "simplifies" a URL would be.
+
+**What I added.** One line per suggestion, only for markets that already passed
+every gate: the largest YES holder, the largest NO holder, and the largest trade
+in the last day, with the API's own numbers. It is labelled "Context only, not a
+signal" and it is deliberately not a gate: it does not change the stake, the
+edge, or whether anything is suggested. A large holder can be a market maker, a
+hedge, or someone who knows nothing, and treating positioning as evidence would
+make the bot sound more certain than it is.
+
+**Why it is not a signal yet.** Whether whale positioning predicts anything is a
+question for the record, not for me. Recording it alongside every suggestion
+means that in a few weeks the calibration page can answer it with numbers
+instead of an opinion - and if it turns out to be noise, the line is one line to
+delete.
+
+**Cost.** Two extra reads per suggestion, none on the markets that do not become
+suggestions. Six new offline checks (410 total), including one that a failing
+holder lookup does not break the analysis.
+
 ## Round 46 - A recap card at the top of the weekly read
 
 Ahmed sent a reel with a recap card and asked for one here. Everything it needs

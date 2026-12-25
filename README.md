@@ -136,6 +136,16 @@ record. The company part only tells you what happened.
   of the last check.
 - It costs one model call per refresh, capped at `EQUITY_DIGEST_CALLS`.
 
+## Who is on the other side
+
+A suggestion carries one line about positioning: the largest holder on each side
+and the largest trade in the last day, read from Polymarket's public data API
+with no key. It is context, not a signal - it never gates a suggestion and never
+changes the stake, because a large holder can be a market maker, a hedge, or
+someone who knows nothing. Recording it with every suggestion is what will let
+the calibration record answer, later and with numbers, whether it predicts
+anything.
+
 ## What it never does
 
 - No order placement, no signing, no wallet, no private key, no deposits.
@@ -370,6 +380,7 @@ this list cannot quietly go out of date.
 | `WEEKLY_INTERVAL_DAYS` | `7` | How often the report carries the weekly read of the record. |
 | `WEEKLY_MIN_RESOLVED` | `5` | Resolved suggestions before the weekly read attempts a score at all. |
 | `BENCHMARK_PER_RUN` | `2` | Market prices recorded per run as the baseline a forecast has to beat. |
+| `WHALES_ENABLED` | `True` | Show who holds the largest position on each side of a suggestion. Context only, never a gate. |
 | `CALIBRATION_MIN_RESOLVED` | `30` | Resolved suggestions needed before a calibration curve is fitted. |
 | `BASE_URL` | `https://jarvisai.to/v1` | OpenAI-compatible API base URL. |
 | `API_KEY` | unset | Provider key from the environment; never put it in a source file. |

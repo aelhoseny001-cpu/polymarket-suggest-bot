@@ -267,6 +267,17 @@ EQUITY_ARTICLE_LIMIT = 4        # article bodies read across the whole digest
 EQUITY_MIN_INTERVAL_HOURS = 3.0 # refresh the digest a few times a day, not every run
 EQUITY_DIGEST_CALLS = 1         # one model call for the whole digest, hard cap
 
+# Who is on the other side. Polymarket publishes holders and recent trades per
+# market on its public data API, with no key. This is context for a reader, never
+# a gate and never a reason to change the stake: a large holder can be a market
+# maker, a hedge, or someone who knows nothing. Two extra reads, only for markets
+# that have already passed every gate and become suggestions.
+WHALES_ENABLED = os.environ.get("WHALES_ENABLED", "true").strip().lower() not in ("0", "false", "no")
+WHALE_HOLDER_LIMIT = 20         # holders returned per outcome
+WHALE_TRADE_LIMIT = 200         # recent trades scanned for the largest one
+WHALE_TRADE_HOURS = 24.0        # "recent" means the last day
+WHALE_TIMEOUT = 20
+
 # Another crowd to compare against. Manifold publishes a free public API with
 # no key; it is read-only and informational, never a gate. A similar question
 # is not the same question, so the report always shows the link and says so.
@@ -2861,6 +2872,7 @@ def format_suggestion_markdown(suggestion, heading="###"):
         f"- **Resolves:** {_markdown_escape(str(suggestion['end_date'])[:10])}",
         f"- **Settles by:** {_markdown_escape(_resolution_line(suggestion))}",
         f"- **Why:** {_markdown_escape(suggestion.get('reason', 'no reason given'))}",
+        f"- **Positioning:** {_positioning_line(suggestion)}",
         "",
         "**Sources used:**",
     ]
@@ -3450,6 +3462,112 @@ def run_adversary(market, evidence, side, price, probability, market_price_yes,
     return {"verdict": "survived", "defeats": False, "reason": verdict["reason"]}
 
 
+def fetch_holders(condition_id):
+    """The largest holder on each outcome of one market, or {} if unavailable."""
+    payload = get_json(f"{DATA_API}/v2/holders",
+                       params={"condition": condition_id, "limit": WHALE_HOLDER_LIMIT},
+                       host="data-api.polymarket.com")
+    return payload if isinstance(payload, dict) else {}
+
+
+def fetch_recent_trades(condition_id, limit=WHALE_TRADE_LIMIT):
+    """Recent trades on one market, or {} if unavailable."""
+    payload = get_json(f"{DATA_API}/v2/trades",
+                       params={"condition": condition_id, "limit": limit},
+                       host="data-api.polymarket.com")
+    return payload if isinstance(payload, dict) else {}
+
+
+def whale_context(market, holders_fetch=None, trades_fetch=None, now_ts=None):
+    """Who holds the biggest position, and the biggest recent trade.
+
+    Context for the reader, nothing more. It never gates a suggestion and never
+    changes its size: a large holder can be a market maker, a hedge, or somebody
+    who knows nothing, and treating positioning as evidence would make the bot
+    sound more certain than it is. What it does is show who is on the other side
+    of the trade, and the numbers are the API's own.
+    """
+    if not WHALES_ENABLED:
+        return None
+    holders_fetch = holders_fetch or fetch_holders
+    trades_fetch = trades_fetch or fetch_recent_trades
+    now_ts = time.time() if now_ts is None else now_ts
+    out = {}
+    try:
+        payload = holders_fetch(market["condition_id"])
+    except Exception as exc:
+        log(f"  holder lookup failed: {exc.__class__.__name__}")
+        payload = {}
+    for group in (payload.get("data") or []) if isinstance(payload, dict) else []:
+        if not isinstance(group, dict):
+            continue
+        token = str(group.get("token_id") or "")
+        side = "yes" if token == str(market.get("yes_token")) else (
+            "no" if token == str(market.get("no_token")) else "")
+        if not side:
+            continue
+        best = None
+        for holder in (group.get("holders") or []):
+            if not isinstance(holder, dict):
+                continue
+            try:
+                amount = float(holder.get("amount") or 0.0)
+            except (TypeError, ValueError):
+                continue
+            if best is None or amount > best["amount"]:
+                best = {"amount": amount,
+                        "name": str(holder.get("name") or holder.get("pseudonym")
+                                    or "an unnamed holder")[:40]}
+        if best:
+            out[side] = best
+    try:
+        trades = trades_fetch(market["condition_id"])
+    except Exception as exc:
+        log(f"  trade lookup failed: {exc.__class__.__name__}")
+        trades = {}
+    cutoff = now_ts - WHALE_TRADE_HOURS * 3600
+    biggest = None
+    for trade in (trades.get("data") or []) if isinstance(trades, dict) else []:
+        if not isinstance(trade, dict):
+            continue
+        try:
+            when = float(trade.get("timestamp") or 0)
+            size = float(trade.get("size") or 0)
+            price = float(trade.get("price") or 0)
+        except (TypeError, ValueError):
+            continue
+        if when < cutoff or size <= 0:
+            continue
+        notional = size * price
+        if biggest is None or notional > biggest["notional_usd"]:
+            biggest = {"side": str(trade.get("side") or "").upper(),
+                       "outcome": str(trade.get("outcome") or "")[:30],
+                       "size": round(size, 2), "price": round(price, 4),
+                       "notional_usd": round(notional, 2)}
+    if biggest:
+        out["biggest_trade"] = biggest
+    return out or None
+
+
+def _positioning_line(suggestion):
+    """One neutral line about who is on the other side."""
+    whales = suggestion.get("positioning") or {}
+    parts = []
+    for side in ("yes", "no"):
+        holder = whales.get(side)
+        if holder:
+            parts.append(f"largest {side.upper()} holder {holder['amount']:,.0f} shares "
+                         f"({_markdown_escape(holder['name'])})")
+    trade = whales.get("biggest_trade")
+    if trade:
+        parts.append(f"largest trade in the last day: {trade['side']} {trade['outcome']} "
+                     f"{trade['size']:,.0f} shares at {trade['price']:.3f} "
+                     f"(${trade['notional_usd']:,.2f})")
+    if not parts:
+        return "not available for this market"
+    return "; ".join(parts) + ". Context only, not a signal."
+
+
 def full_analysis(context, budget):
     """The expensive stage: evidence, two estimates, adversary, economics.
 
@@ -3599,6 +3717,9 @@ def full_analysis(context, budget):
         "brier": None,
         "pnl_usd": None,
         "resolved_at": None,
+        # Only for markets that became suggestions: two extra reads on a market
+        # that passed every gate, and none on the ones that did not.
+        "positioning": whale_context(market),
     }
     return suggestion, "suggested"
 
@@ -6585,6 +6706,38 @@ def cmd_selftest():
           "(+16.8 points)" in _edge_text, _edge_text)
     check("the message states the resolution in whole days",
           "in 36 days" in _edge_text, _edge_text)
+
+    # Who is on the other side. Public data API, no key, context only.
+    _whale_market = {"condition_id": "0xabc", "yes_token": "111", "no_token": "222"}
+    _holder_payload = {"data": [
+        {"token_id": "111", "holders": [{"amount": 500.0, "name": "small"},
+                                        {"amount": 1266439.6, "pseudonym": "Whale"}]},
+        {"token_id": "222", "holders": [{"amount": 270631.5, "name": "Bear"}]}]}
+    _now_ts = 1_800_000_000.0
+    _trade_payload = {"data": [
+        {"side": "BUY", "outcome": "Yes", "size": 40.0, "price": 0.09, "timestamp": _now_ts - 600},
+        {"side": "SELL", "outcome": "No", "size": 10000.0, "price": 0.50,
+         "timestamp": _now_ts - 3 * 86400}]}
+    _whales = whale_context(_whale_market,
+                            holders_fetch=lambda cid: _holder_payload,
+                            trades_fetch=lambda cid: _trade_payload,
+                            now_ts=_now_ts)
+    check("the largest holder on each side is found",
+          _whales["yes"]["amount"] == 1266439.6 and _whales["yes"]["name"] == "Whale"
+          and _whales["no"]["amount"] == 270631.5, str(_whales))
+    check("a trade older than the window is not called recent",
+          _whales["biggest_trade"]["size"] == 40.0, str(_whales.get("biggest_trade")))
+    check("a holder lookup that fails does not break the analysis",
+          whale_context(_whale_market, holders_fetch=lambda cid: 1 / 0,
+                        trades_fetch=lambda cid: {}, now_ts=_now_ts) is None)
+    _pos_text = _positioning_line({"positioning": _whales})
+    check("the positioning line says it is context, not a signal",
+          "Context only, not a signal" in _pos_text, _pos_text)
+    check("the positioning line names both sides",
+          "largest YES holder 1,266,440 shares" in _pos_text
+          and "largest NO holder 270,632 shares" in _pos_text, _pos_text)
+    check("no positioning data says so instead of going blank",
+          "not available" in _positioning_line({"positioning": None}))
 
     # The benchmark: the market's own price, scored on the same markets, so the
     # record can answer "did the model beat the price" without waiting months
