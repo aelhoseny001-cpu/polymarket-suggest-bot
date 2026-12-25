@@ -35,6 +35,7 @@ import re
 import sys
 import time
 import xml.etree.ElementTree as ET
+from html.parser import HTMLParser
 from datetime import datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
 from urllib.parse import quote, quote_plus, urlparse
@@ -65,6 +66,18 @@ RESUGGEST_COOLDOWN_DAYS = 14    # don't re-send the same market for two weeks
 
 # Edge. Net edge = model probability - effective entry cost (price + fee).
 MIN_EDGE = 0.06                 # 6 points after fees, before we bother him
+
+# Model budget. The expensive path is capped in code, not by good intentions:
+# two markets per run get the full treatment, and no market may ever spend more
+# than four calls on itself.
+MAX_FULL_ANALYSIS_PER_RUN = 2
+MAX_MODEL_CALLS_PER_CANDIDATE = 4
+MODEL_CALLS_PER_RUN = MAX_FULL_ANALYSIS_PER_RUN * MAX_MODEL_CALLS_PER_CANDIDATE
+# Two independent estimates must agree to within this, or there is no suggestion.
+ESTIMATE_TOLERANCE = 0.10
+# Below this the model is simply agreeing with the market, so there is nothing
+# to explain and nothing to act on.
+PRICE_DISAGREEMENT_FLOOR = 0.03
 MIN_MODEL_CONFIDENCE = "low"    # low | medium | high  (lowest accepted)
 
 # Fees. Polymarket charges takers  fee = shares * rate * p * (1 - p).
@@ -79,8 +92,27 @@ KELLY_FRACTION = 0.25           # quarter Kelly, then capped above
 
 # News.
 NEWS_LOOKBACK = "14d"           # Google News "when:" operator
-MAX_NEWS_ITEMS = 6
+MAX_NEWS_ITEMS = 8
 NEWS_TIMEOUT = 25
+
+# Evidence. Reading the article costs a handful of HTTP GETs. Not reading it
+# costs the whole point of the run, so these limits are generous on purpose.
+ARTICLE_FETCH_LIMIT = 4         # how many stories per market get their body read
+ARTICLE_MIN_CHARS = 240         # below this, the page did not really parse
+ARTICLE_MAX_CHARS = 1400        # per article, handed to the model
+ARTICLE_TOTAL_CHARS = 3800      # all article text in one prompt
+ARTICLE_TIMEOUT = 20
+ARTICLE_MAX_BYTES = 900_000     # stop downloading a runaway page
+NEWS_DEDUPE_SIMILARITY = 0.55   # title word overlap that means "same story"
+REQUIRE_ARTICLE_TEXT = True     # no article actually read, no model call
+
+# Recency. A story the market has already traded on is not information: the
+# price already contains it, so a "misprising" found afterwards is imaginary.
+PRICE_HISTORY_INTERVAL = "1m"   # window for the price history read
+PRICE_HISTORY_BUCKET = 3600     # one point per hour: ticks, not noise
+SIGNIFICANT_MOVE = 0.04         # a 4-point step between hours is a re-pricing
+SINCE_NEWS_MOVE = 0.03          # the price moving this much since a story means it is priced
+RECENCY_SLACK_HOURS = 2.0       # a story this close behind a move is still priced in
 # Prediction-market SEO articles are not news. They crowd out real reporting.
 NEWS_DOMAIN_BLOCKLIST = (
     "cryptoslate.com", "quiverquant.com", "mlq.ai", "polymarket.com",
@@ -104,6 +136,7 @@ USER_AGENT = "polymarket-suggest-bot/1.0 (paper only; personal use)"
 
 GAMMA = "https://gamma-api.polymarket.com"
 CLOB = "https://clob.polymarket.com"
+DATA_API = "https://data-api.polymarket.com"
 GOOGLE_NEWS = "https://news.google.com/rss/search"
 TELEGRAM = "https://api.telegram.org"
 
@@ -144,7 +177,7 @@ def get_json(url, params=None, host=None):
     of talking to a trading endpoint even if someone edits a URL by mistake.
     """
     parsed = urlparse(url)
-    allowed = {urlparse(GAMMA).netloc, urlparse(CLOB).netloc}
+    allowed = {urlparse(GAMMA).netloc, urlparse(CLOB).netloc, urlparse(DATA_API).netloc}
     if parsed.scheme != "https" or parsed.netloc not in allowed:
         raise RuntimeError(f"refusing non-read-only URL: {url}")
     if host and parsed.netloc != host:
@@ -360,6 +393,133 @@ def kelly_stake(probability, effective_cost, fee_per_share):
 
 
 # ---------------------------------------------------------------------------
+# 2b. Price history -- has the market already moved?
+# ---------------------------------------------------------------------------
+#
+# A news story the market has already traded on is not an edge; it is a
+# history lesson. Two questions are asked of the market's own price series,
+# both of them cheap and both of them before any model call is paid for:
+#
+#   1. Is the newest story newer than the last time the price genuinely moved?
+#      If not, the story is old news to the market.
+#   2. Has the price moved since that story was published? If it has, someone
+#      already traded on it and the edge is gone.
+#
+# Hourly points are used on purpose. Fifteen-minute data on a busy market is
+# mostly noise, and noise would make almost every story look "already priced".
+
+def fetch_price_history(token_id, interval=PRICE_HISTORY_INTERVAL,
+                        bucket=PRICE_HISTORY_BUCKET):
+    """Public price history for one outcome token. Read-only GET."""
+    payload = get_json(
+        f"{DATA_API}/v2/prices-history",
+        params={"tokenId": token_id, "interval": interval, "bucketSeconds": bucket},
+        host="data-api.polymarket.com",
+    )
+    points = payload.get("data") if isinstance(payload, dict) else None
+    if not isinstance(points, list):
+        return None
+    history = []
+    for point in points:
+        try:
+            history.append({"ts": float(point["timestamp"]),
+                            "price": float(point["price"])})
+        except (KeyError, TypeError, ValueError):
+            continue
+    history.sort(key=lambda row: row["ts"])
+    return history
+
+
+def significant_moves(history, threshold=SIGNIFICANT_MOVE):
+    """Steps of at least `threshold` between consecutive hourly points."""
+    moves = []
+    previous = None
+    for point in history or []:
+        if previous is not None:
+            delta = point["price"] - previous["price"]
+            if abs(delta) >= threshold:
+                moves.append({
+                    "ts": point["ts"],
+                    "from": previous["price"],
+                    "to": point["price"],
+                    "delta": round(delta, 4),
+                })
+        previous = point
+    return moves
+
+
+def last_significant_move(history, threshold=SIGNIFICANT_MOVE):
+    moves = significant_moves(history, threshold)
+    return moves[-1] if moves else None
+
+
+def price_at(history, when_ts):
+    """The last price recorded at or before `when_ts`, or None."""
+    chosen = None
+    for point in history or []:
+        if point["ts"] <= when_ts:
+            chosen = point
+        else:
+            break
+    return chosen
+
+
+def move_state(market):
+    """The market's recent price series, or why we could not read it."""
+    try:
+        history = fetch_price_history(market["yes_token"])
+    except Exception as exc:
+        log(f"  price history unavailable: {exc.__class__.__name__}")
+        return {"status": "unavailable", "history": [], "last_move": None, "points": 0}
+    if not history:
+        return {"status": "unavailable", "history": [], "last_move": None, "points": 0}
+    return {"status": "ok", "history": history,
+            "last_move": last_significant_move(history), "points": len(history)}
+
+
+def evaluate_recency(state, newest_news_ts, slack_hours=RECENCY_SLACK_HOURS):
+    """Is the newest story newer than the market's own last move?
+
+    Fails open when the history cannot be read, and says so in the report: a
+    broken endpoint must not silently look like a quiet day.
+    """
+    if state.get("status") != "ok":
+        return {"passes": True, "gate": "unavailable",
+                "detail": "price history could not be read, so recency was not checked"}
+    history = state.get("history") or []
+    if not history:
+        return {"passes": True, "gate": "unavailable",
+                "detail": "no price points came back, so recency was not checked"}
+
+    move = state.get("last_move")
+    if move and newest_news_ts <= move["ts"] + slack_hours * 3600.0:
+        return {"passes": False, "gate": "older_than_last_move", "move": move,
+                "detail": "the market moved after this story broke"}
+
+    before = price_at(history, newest_news_ts)
+    now_price = history[-1]["price"]
+    if before is None:
+        return {"passes": True, "gate": "story_before_history",
+                "detail": "the story predates the price window, so nothing could be compared"}
+    drift = round(now_price - before["price"], 4)
+    if abs(drift) >= SINCE_NEWS_MOVE:
+        return {"passes": False, "gate": "moved_since_story", "move": move,
+                "drift": drift, "price_then": before["price"], "price_now": now_price,
+                "detail": f"the price has already moved {drift:+.3f} since this story"}
+    if move:
+        return {"passes": True, "gate": "news_after_move", "move": move, "drift": drift,
+                "price_then": before["price"], "price_now": now_price,
+                "detail": f"newest story is newer than the last move, and the price has "
+                          f"moved only {drift:+.3f} since"}
+    return {"passes": True, "gate": "no_move", "drift": drift,
+            "price_then": before["price"], "price_now": now_price,
+            "detail": f"no {SIGNIFICANT_MOVE:.2f} move in the window, and the price has "
+                      f"moved only {drift:+.3f} since the story"}
+
+
+# ---------------------------------------------------------------------------
+# 3. News
+# ---------------------------------------------------------------------------# ---------------------------------------------------------------------------
 # 3. News
 # ---------------------------------------------------------------------------
 
@@ -460,60 +620,476 @@ def fetch_news(question):
 
 
 # ---------------------------------------------------------------------------
+# 3b. Evidence -- read the article, not the headline
+# ---------------------------------------------------------------------------
+#
+# A headline is a claim. The article is the evidence. This section turns a
+# Google News redirect into the publisher's own URL, reads the page, and keeps
+# only paragraph-sized prose. When a page cannot be read the headline still
+# goes to the model, but it is labelled as unread so the model can weigh it as
+# the weaker evidence it is. Nothing here is trusted as fact: it is quoted
+# material for the model to reason over, and the log records exactly which
+# sources were actually read.
+
+ARTICLE_USER_AGENT = (
+    "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) "
+    "Chrome/120.0.0.0 Safari/537.36"
+)
+GOOGLE_NEWS_BATCHEXECUTE = "https://news.google.com/_/DotsSplashUi/data/batchexecute"
+
+# Tags whose contents are never article prose.
+_HTML_SKIP_TAGS = {
+    "script", "style", "noscript", "svg", "iframe", "form", "button", "select",
+    "nav", "header", "footer", "aside", "template", "figure", "figcaption",
+}
+# Containers that usually hold the article itself. Preferred over the whole page.
+_HTML_MAIN_TAGS = {"article", "main"}
+# Tags that end a paragraph-sized block.
+_HTML_BLOCK_TAGS = {"p", "h2", "h3", "h4", "li", "blockquote"}
+
+# Lines that are furniture, not reporting.
+_BOILERPLATE = (
+    "cookie", "subscribe", "sign up", "sign in", "newsletter", "advertisement",
+    "all rights reserved", "read more", "share this", "follow us",
+    "download the app", "enable javascript", "privacy policy",
+    "terms of service", "click here", "ad feedback", "story continues",
+    "skip to content", "accept all", "manage preferences", "you may also like",
+)
+
+
+class _ArticleTextParser(HTMLParser):
+    """Collect paragraph-sized blocks of prose, preferring <article>/<main>."""
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.skip_depth = 0
+        self.main_depth = 0
+        self.block_depth = 0
+        self.buffer = []
+        self.main_blocks = []
+        self.any_blocks = []
+        self.title = ""
+        self._in_title = False
+
+    def handle_starttag(self, tag, attrs):
+        tag = tag.lower()
+        if tag == "title":
+            self._in_title = True
+            return
+        if tag in _HTML_SKIP_TAGS:
+            self.skip_depth += 1
+            return
+        if self.skip_depth:
+            return
+        if tag in _HTML_MAIN_TAGS:
+            self.main_depth += 1
+        if tag in _HTML_BLOCK_TAGS:
+            self.block_depth += 1
+            self.buffer = []
+
+    def handle_startendtag(self, tag, attrs):
+        return
+
+    def handle_endtag(self, tag):
+        tag = tag.lower()
+        if tag == "title":
+            self._in_title = False
+            return
+        if tag in _HTML_SKIP_TAGS:
+            self.skip_depth = max(0, self.skip_depth - 1)
+            return
+        if self.skip_depth:
+            return
+        if tag in _HTML_BLOCK_TAGS and self.block_depth:
+            self.block_depth -= 1
+            self._flush()
+        if tag in _HTML_MAIN_TAGS:
+            self.main_depth = max(0, self.main_depth - 1)
+
+    def handle_data(self, data):
+        if self._in_title:
+            self.title += data
+            return
+        if self.skip_depth or not self.block_depth:
+            return
+        self.buffer.append(data)
+
+    def _flush(self):
+        text = re.sub(r"\s+", " ", "".join(self.buffer)).strip()
+        self.buffer = []
+        if len(text) < 40:
+            return
+        low = text.lower()
+        if any(marker in low for marker in _BOILERPLATE):
+            return
+        target = self.main_blocks if self.main_depth else self.any_blocks
+        if text in target:
+            return
+        target.append(text)
+
+
+def extract_article_text(html, min_chars=ARTICLE_MIN_CHARS):
+    """Return (text, blocks, page_title) from raw HTML. Never raises."""
+    parser = _ArticleTextParser()
+    try:
+        parser.feed(html or "")
+        parser.close()
+    except Exception:
+        return "", [], ""
+    blocks = parser.main_blocks
+    if sum(len(block) for block in blocks) < min_chars:
+        blocks = parser.any_blocks
+    text = "\n\n".join(blocks)
+    return text, blocks, re.sub(r"\s+", " ", parser.title).strip()
+
+
+def _google_news_article_id(link):
+    match = re.search(r"/articles/([^/?#]+)", urlparse(link).path)
+    return match.group(1) if match else None
+
+
+def resolve_publisher_url(link):
+    """Turn a news.google.com redirect into the publisher's own URL.
+
+    Google News wraps every result in its own redirect. The wrapper needs a
+    signature from the article page and a form POST back to Google before it
+    will reveal the target; this is the same handshake the web page performs.
+    """
+    parsed = urlparse(link)
+    if parsed.scheme not in ("http", "https"):
+        return None
+    if "news.google.com" not in parsed.netloc:
+        return link
+    article_id = _google_news_article_id(link)
+    if not article_id:
+        return None
+    try:
+        page = requests.get(link, timeout=ARTICLE_TIMEOUT,
+                            headers={"User-Agent": ARTICLE_USER_AGENT})
+        page.raise_for_status()
+    except requests.RequestException as exc:
+        log(f"  redirect page failed: {exc.__class__.__name__}")
+        return None
+    signature = re.search(r'data-n-a-sg="([^"]+)"', page.text)
+    stamp = re.search(r'data-n-a-ts="([^"]+)"', page.text)
+    if not (signature and stamp):
+        return None
+    inner = json.dumps([
+        "garturlreq",
+        [["X", "X", ["X", "X"], None, None, 1, 1, "US:en", None, 1,
+          None, None, None, None, None, 0, 1],
+         "X", "X", 1, [1, 1, 1], 1, 1, None, 0, 0, None, 0],
+        article_id, int(stamp.group(1)), signature.group(1),
+    ])
+    try:
+        resp = requests.post(
+            GOOGLE_NEWS_BATCHEXECUTE,
+            data={"f.req": json.dumps([[["Fbv4je", inner]]])},
+            timeout=ARTICLE_TIMEOUT,
+            headers={
+                "User-Agent": ARTICLE_USER_AGENT,
+                "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8",
+            },
+        )
+        resp.raise_for_status()
+    except requests.RequestException as exc:
+        log(f"  redirect lookup failed: {exc.__class__.__name__}")
+        return None
+    match = re.search(r'https?://(?!news\.google\.)[^\\"\s]+', resp.text)
+    if not match:
+        return None
+    url = match.group(0)
+    parsed = urlparse(url)
+    if parsed.scheme not in ("http", "https") or not parsed.netloc:
+        return None
+    if "google." in parsed.netloc or "gstatic." in parsed.netloc:
+        return None
+    return url
+
+
+def _display_domain(url):
+    if not url:
+        return ""
+    host = urlparse(url).netloc.lower()
+    return host[4:] if host.startswith("www.") else host
+
+
+def fetch_article(item):
+    """Publisher URL -> cleaned article text. Never raises, never blocks a run."""
+    result = {
+        "title": item.get("title", ""),
+        "publisher": item.get("publisher", ""),
+        "published_at": item.get("published_at"),
+        "published_ts": item.get("published_ts", 0.0),
+        "link": item.get("link", ""),
+        "url": None,
+        "domain": _display_domain(item.get("link")),
+        "text": "",
+        "chars": 0,
+        "parsed": False,
+        "reason": "unresolved",
+    }
+    url = resolve_publisher_url(item.get("link", ""))
+    if not url:
+        return result
+    result["url"] = url
+    result["domain"] = _display_domain(url) or result["domain"]
+    try:
+        resp = requests.get(
+            url, timeout=ARTICLE_TIMEOUT, stream=True,
+            headers={"User-Agent": ARTICLE_USER_AGENT,
+                     "Accept": "text/html,application/xhtml+xml"},
+        )
+        resp.raise_for_status()
+        content_type = (resp.headers.get("Content-Type") or "").lower()
+        if content_type and "html" not in content_type:
+            result["reason"] = "not_html"
+            return result
+        encoding = resp.encoding or "utf-8"
+        raw = b""
+        for chunk in resp.iter_content(65536):
+            raw += chunk
+            if len(raw) >= ARTICLE_MAX_BYTES:
+                break
+        resp.close()
+    except requests.RequestException as exc:
+        result["reason"] = exc.__class__.__name__
+        return result
+    text, _blocks, _title = extract_article_text(raw.decode(encoding, "replace"))
+    result["chars"] = len(text)
+    if len(text) < ARTICLE_MIN_CHARS:
+        result["reason"] = "thin_text"
+        return result
+    result["text"] = text[:ARTICLE_MAX_CHARS]
+    result["parsed"] = True
+    result["reason"] = "ok"
+    return result
+
+
+def _title_tokens(title):
+    cleaned = re.sub(r"[^a-z0-9\s]", " ", (title or "").lower())
+    return {word for word in cleaned.split() if len(word) > 3 and word not in STOPWORDS}
+
+
+def title_similarity(first, second):
+    """Jaccard overlap of the two titles' meaningful words."""
+    a, b = _title_tokens(first), _title_tokens(second)
+    if not a or not b:
+        return 0.0
+    return len(a & b) / float(len(a | b))
+
+
+def dedupe_news(items, threshold=NEWS_DEDUPE_SIMILARITY):
+    """Collapse one wire story reported by a dozen outlets into one story.
+
+    Twelve copies of the same paragraph look to a model like twelve
+    confirmations. They are one fact.
+    """
+    kept = []
+    dropped = []
+    for item in items:
+        twin = None
+        for existing in kept:
+            if title_similarity(item.get("title", ""), existing.get("title", "")) >= threshold:
+                twin = existing
+                break
+        if twin is not None:
+            dropped.append({
+                "title": item.get("title", ""),
+                "publisher": item.get("publisher", ""),
+                "duplicate_of": twin.get("title", ""),
+            })
+            continue
+        kept.append(item)
+    return kept, dropped
+
+
+def gather_evidence(news):
+    """Dedupe the stories, then read the body of the newest few.
+
+    Returns (evidence, stats). Stats is what the report and the log show, so
+    a silent failure to read the press is visible instead of looking like a
+    quiet news day.
+    """
+    unique, dropped = dedupe_news(news)
+    evidence = []
+    for index, item in enumerate(unique):
+        if index < ARTICLE_FETCH_LIMIT:
+            evidence.append(fetch_article(item))
+        else:
+            evidence.append({
+                "title": item.get("title", ""),
+                "publisher": item.get("publisher", ""),
+                "published_at": item.get("published_at"),
+                "published_ts": item.get("published_ts", 0.0),
+                "link": item.get("link", ""),
+                "url": None,
+                "domain": "",
+                "text": "",
+                "chars": 0,
+                "parsed": False,
+                "reason": "not_fetched",
+            })
+    parsed = [item for item in evidence if item["parsed"]]
+    stats = {
+        "stories_found": len(news),
+        "duplicates_dropped": len(dropped),
+        "duplicates": dropped[:10],
+        "articles_tried": min(len(unique), ARTICLE_FETCH_LIMIT),
+        "articles_parsed": len(parsed),
+        "sources_parsed": [item["domain"] for item in parsed],
+        "unparsed": [
+            {"source": item["domain"] or item["publisher"], "reason": item["reason"]}
+            for item in evidence if not item["parsed"]
+        ],
+    }
+    return evidence, stats
+
+
+def evidence_block(evidence):
+    """Render evidence for the prompt, respecting the total character budget."""
+    lines = []
+    used = 0
+    for index, item in enumerate(evidence, start=1):
+        stamp = str(item.get("published_at") or "")[:10] or "date unknown"
+        header = f"SOURCE {index} -- {item.get('publisher') or item['domain'] or 'unknown'}, {stamp}"
+        if item["parsed"]:
+            remaining = ARTICLE_TOTAL_CHARS - used
+            if remaining < 200:
+                break
+            body = item["text"][:remaining]
+            used += len(body)
+            lines.append(f"{header}\nTitle: {item['title']}\nText: {body}")
+        else:
+            lines.append(f"{header}\nTitle: {item['title']}\n"
+                         f"Text: (could not be read -- headline only)")
+    return "\n\n".join(lines) if lines else "(no usable reporting found)"
+
+
+# ---------------------------------------------------------------------------
 # 4. The model
 # ---------------------------------------------------------------------------
 
 SYSTEM_PROMPT = """You are a careful forecaster who is paid for accuracy, not for having an opinion.
 
 You get one prediction-market question, its resolution rules, its current price,
-and recent news headlines. You return a single JSON object.
+and recent reporting about it. Some sources are the article itself; others are a
+headline only, because the page could not be read. You return a single JSON object.
 
 Rules you must follow:
 1. The market price is context, not evidence. Do not copy it, do not nudge it,
-   and do not let it pull your number. Your number must come from the news and
-   from what you already know about how events like this usually go.
-2. If the headlines do not actually tell you anything that moves the probability
-   away from where a well-informed person would already be, answer
+   and do not let it pull your number. Your number must come from the reporting
+   and from what you already know about how events like this usually go.
+2. Prefer the body text over the headline. A headline can be read several ways;
+   the paragraph under it usually settles which way. Say which sources you used.
+3. If the reporting does not tell you anything that moves the probability away
+   from where a well-informed person would already be, answer
    "speaks_to_question": false and "probability_yes": null. This is a normal,
    expected answer and is better than an invented number. Most of the time it
    is the right answer.
-3. Headlines that are generic explainers, opinion pieces, unrelated stories that
-   merely share keywords, or older than the event window do not count as
-   information. Neither does an article about the prediction market itself.
-4. Never claim certainty. Probabilities must stay inside 0.03 to 0.97. A number
+4. Explainers, opinion pieces, unrelated stories that merely share keywords,
+   sources marked "headline only", and articles about the prediction market
+   itself do not count as information.
+5. Never claim certainty. Probabilities must stay inside 0.03 to 0.97. A number
    above 0.9 needs a concrete fact that decides the question, not a mood.
-5. One line of reasoning, 25 words or fewer. No hedging paragraphs.
+6. One line of reasoning, 25 words or fewer. No hedging paragraphs.
+
+7. Anchor before you move. Say what a well-informed person would think about
+   an event of this kind before reading today's reporting, then move from that
+   anchor only as far as the reporting justifies. A number that drifts because
+   the story feels dramatic is a bad number.
+8. If your number is more than three points away from the market's own price,
+   you must say in one line why the market is wrong: what it is missing, what
+   it is misreading, or what it cannot price yet. If you cannot say why the
+   market is wrong, set "why_price_is_wrong" to null. A different number with
+   no reason is not a finding.
 
 Return exactly this JSON, no markdown, no extra keys:
 {"speaks_to_question": true|false,
  "probability_yes": 0.00-1.00 or null,
  "confidence": "low"|"medium"|"high",
  "reason": "one short line",
- "used_headlines": [indices of the headlines you actually used]}"""
+ "base_rate": "one line: where a well-informed person starts on an event like this",
+ "why_price_is_wrong": "one line, or null",
+ "used_sources": [indices of the sources you actually used]}"""
 
 
-def build_prompt(market, news, yes_ask, no_ask):
+# The second estimate is the same question asked by a different reader. Two
+# framings that agree are worth more than one framing repeated, because the
+# mistakes a forecaster makes depend on how the question is put.
+SKEPTIC_PROMPT = """You are a price-setter, not a pundit. You are asked what a
+well-calibrated bookmaker would post for this question, knowing the reporting in
+front of you. You have no interest in the current market price; you are told it
+only so you know what you are disagreeing with.
+
+Work like this:
+1. Start from the base rate for events of this kind, and say what it is.
+2. Move only for facts in the reporting that genuinely shift it. A fact already
+   in the base rate is not a shift.
+3. If the reporting adds nothing that changes the base rate, say so and return
+   "speaks_to_question": false with a null probability. That is the common case
+   and it is not a failure.
+4. Never claim certainty. Probabilities stay inside 0.03 to 0.97.
+
+Return exactly this JSON, no markdown, no extra keys:
+{"speaks_to_question": true|false,
+ "probability_yes": 0.00-1.00 or null,
+ "confidence": "low"|"medium"|"high",
+ "reason": "one short line",
+ "base_rate": "one line: the starting point for this class of event",
+ "why_price_is_wrong": "one line, or null",
+ "used_sources": [indices of the sources you actually used]}"""
+
+
+# The adversarial pass. Its job is not to be balanced; it is to find the
+# concrete reason the thesis is wrong. A suggestion only reaches Ahmed if this
+# reader fails to find one.
+ADVERSARY_PROMPT = """You are the other side of this trade. Someone is about to
+act on the view below. Your job is to destroy it with the strongest concrete
+objection the evidence actually supports.
+
+You may only object for a real reason:
+- the reporting does not say what the thesis claims it says, or it is opinion,
+  a headline without a body, or a source that cannot be checked;
+- the market has very likely already priced the story in;
+- the resolution rules do not mean what the thesis assumes, so the market
+  resolves on something else entirely;
+- the timing is wrong: the event resolves before this can happen, or after it
+  stops mattering;
+- the base rate makes the thesis the unlikely reading of the evidence.
+
+Do not object because the view is uncertain; everything is uncertain. Do not
+object with "more research is needed". If the thesis survives your best
+concrete objection, say so plainly. Most theses should survive; a critic who
+rejects everything is as useless as one who rejects nothing.
+
+Return exactly this JSON, no markdown, no extra keys:
+{"defeats_thesis": true|false,
+ "reason": "one short line naming the concrete objection, or why there is none"}"""
+
+
+def build_prompt(market, evidence, yes_ask, no_ask, market_price_yes=None):
     rules = market["description"][:1200] if market["description"] else "(no resolution rules published)"
+    price_line = f"Current market prices: YES best ask {yes_ask}, NO best ask {no_ask}"
+    if market_price_yes is not None:
+        price_line += f" (the market's own YES price is {market_price_yes:.2f})"
     lines = [
         f"Market question: {market['question']}",
         f"Resolution rules: {rules}",
         f"Resolves: {market['end_date'][:10]} ({market['days_to_resolution']} days from now)",
-        f"Current market prices: YES best ask {yes_ask}, NO best ask {no_ask}",
+        price_line,
         "",
-        "Recent headlines (newest first):",
+        "Recent reporting, newest first:",
+        "",
+        evidence_block(evidence),
+        "",
+        "Give the probability that this market resolves YES.",
     ]
-    if not news:
-        lines.append("(none found)")
-    for idx, item in enumerate(news, start=1):
-        stamp = (item.get("published_at") or "")[:10]
-        lines.append(f"{idx}. {item['title']} -- {item['publisher']} ({stamp})")
-    lines.append("")
-    lines.append("Give the probability that this market resolves YES.")
     return "\n".join(lines)
 
 
-def parse_model_answer(text, headline_count):
-    """Validate the model's JSON. Anything malformed means 'no view'."""
+def _load_json_object(text):
+    """Pull one JSON object out of a model reply, or None. Never raises."""
     if not text:
         return None
     cleaned = text.strip()
@@ -530,7 +1106,13 @@ def parse_model_answer(text, headline_count):
             data = json.loads(match.group(0))
         except ValueError:
             return None
-    if not isinstance(data, dict):
+    return data if isinstance(data, dict) else None
+
+
+def parse_model_answer(text, source_count):
+    """Validate the model's JSON. Anything malformed means 'no view'."""
+    data = _load_json_object(text)
+    if data is None:
         return None
 
     speaks = data.get("speaks_to_question")
@@ -540,7 +1122,7 @@ def parse_model_answer(text, headline_count):
     if speaks is not True or prob is None:
         return {"speaks_to_question": False, "probability_yes": None,
                 "confidence": "low", "reason": (data.get("reason") or "no view").strip()[:300],
-                "used_headlines": []}
+                "base_rate": "", "why_price_is_wrong": "", "used_sources": []}
     try:
         prob = float(prob)
     except (TypeError, ValueError):
@@ -552,19 +1134,44 @@ def parse_model_answer(text, headline_count):
     if confidence not in ("low", "medium", "high"):
         confidence = "low"
     used = []
-    for idx in data.get("used_headlines") or []:
+    raw_used = data.get("used_sources")
+    if raw_used is None:
+        raw_used = data.get("used_headlines")  # older prompt shape
+    for idx in raw_used or []:
         try:
             idx = int(idx)
         except (TypeError, ValueError):
             continue
-        if 1 <= idx <= headline_count:
+        if 1 <= idx <= source_count and idx not in used:
             used.append(idx)
+    why_wrong = data.get("why_price_is_wrong")
+    why_wrong = str(why_wrong).strip()[:300] if isinstance(why_wrong, str) else ""
+    if why_wrong.lower() in ("null", "none", "n/a", ""):
+        why_wrong = ""
+    base_rate = data.get("base_rate")
+    base_rate = str(base_rate).strip()[:300] if isinstance(base_rate, str) else ""
     return {
         "speaks_to_question": True,
         "probability_yes": prob,
         "confidence": confidence,
         "reason": (data.get("reason") or "").strip()[:300],
-        "used_headlines": used,
+        "base_rate": base_rate,
+        "why_price_is_wrong": why_wrong,
+        "used_sources": used,
+    }
+
+
+def parse_adversary(text):
+    """Read the adversarial verdict. None means the call gave us nothing usable."""
+    data = _load_json_object(text)
+    if data is None or "defeats_thesis" not in data:
+        return None
+    defeats = data.get("defeats_thesis")
+    if isinstance(defeats, str):
+        defeats = defeats.strip().lower() in ("true", "yes", "1")
+    return {
+        "defeats": defeats is True,
+        "reason": str(data.get("reason") or "").strip()[:300],
     }
 
 
@@ -639,8 +1246,14 @@ def _responses_stream_text(resp):
     return final_text or ("".join(deltas) or None)
 
 
-def ask_model(prompt):
-    """Call the configured OpenAI-compatible provider and return model text."""
+def ask_model(prompt, system=SYSTEM_PROMPT, budget=None):
+    """Call the configured OpenAI-compatible provider and return model text.
+
+    Every call is charged to the run's budget before it is made, so the cap in
+    config is enforced even if the pipeline below changes shape.
+    """
+    if budget is not None:
+        budget.spend()
     if not API_KEY:
         log("API_KEY is not set -- cannot ask for a probability")
         return None
@@ -656,7 +1269,7 @@ def ask_model(prompt):
         url = f"{base}/responses"
         body = {
             "model": MODEL,
-            "instructions": SYSTEM_PROMPT,
+            "instructions": system,
             "input": prompt,
             "max_output_tokens": LLM_MAX_OUTPUT_TOKENS,
             "stream": True,
@@ -671,7 +1284,7 @@ def ask_model(prompt):
         body = {
             "model": MODEL,
             "messages": [
-                {"role": "system", "content": SYSTEM_PROMPT},
+                {"role": "system", "content": system},
                 {"role": "user", "content": prompt},
             ],
             "temperature": 0.2,
@@ -790,6 +1403,96 @@ def write_latest_report(content):
     os.replace(tmp, target)
 
 
+def _suggestion_sources(suggestion):
+    """Normalised source list; accepts older state files that stored headlines."""
+    items = suggestion.get("sources")
+    if items is None:
+        items = suggestion.get("headlines") or []
+    out = []
+    for item in items:
+        out.append({
+            "title": item.get("title", ""),
+            "publisher": item.get("publisher", ""),
+            "published_at": item.get("published_at"),
+            "link": item.get("url") or item.get("link") or "",
+            "domain": item.get("domain") or "",
+            "parsed": bool(item.get("parsed")),
+            "chars": item.get("chars") or 0,
+        })
+    return out
+
+
+def _selected_sources(suggestion, limit=3):
+    sources = _suggestion_sources(suggestion)
+    used = suggestion.get("used_sources")
+    if used is None:
+        used = suggestion.get("used_headlines") or []
+    chosen = [sources[i - 1] for i in used if 0 < i <= len(sources)]
+    return chosen or sources[:limit]
+
+
+def _gates_block(suggestion):
+    """What each suggestion had to survive, in plain words.
+
+    Written so a reader can see the reasoning behind a suggestion instead of
+    trusting it: which gates ran, what they found, and which one did not run.
+    """
+    estimates = suggestion.get("estimates") or {}
+    adversary = suggestion.get("adversary") or {}
+    stats = suggestion.get("evidence_stats") or {}
+    lines = ["**Gates it passed:**"]
+    if stats:
+        lines.append(f"- Articles: {stats.get('articles_parsed', 0)} of "
+                     f"{stats.get('articles_tried', 0)} read, "
+                     f"{stats.get('duplicates_dropped', 0)} duplicate stories dropped")
+    lines.append(f"- Recency: {_markdown_escape(_recency_line(suggestion))}")
+    if estimates:
+        lines.append(f"- Two independent estimates: {estimates.get('first', 0):.2f} and "
+                     f"{estimates.get('second', 0):.2f}, spread {estimates.get('spread', 0):.3f} "
+                     f"(limit {estimates.get('tolerance', 0):.2f})")
+    if suggestion.get("base_rate"):
+        lines.append(f"- Base rate: {_markdown_escape(suggestion['base_rate'])}")
+    if suggestion.get("why_price_is_wrong"):
+        lines.append(f"- Why the market is wrong: "
+                     f"{_markdown_escape(suggestion['why_price_is_wrong'])}")
+    verdict = adversary.get("verdict")
+    if verdict == "survived":
+        lines.append(f"- Adversarial pass: survived. "
+                     f"{_markdown_escape(adversary.get('reason', ''))}")
+    elif verdict == "not_run":
+        lines.append("- Adversarial pass: could not be run, so it did not clear anything")
+    elif verdict == "defeated":
+        lines.append("- Adversarial pass: defeated (this should never be published)")
+    return lines
+
+
+def _recency_line(suggestion):
+    """One plain sentence about whether the news is actually new."""
+    recency = suggestion.get("recency") or {}
+    gate = recency.get("gate")
+    drift = recency.get("drift_since_story")
+    drift_text = f"{drift:+.3f}" if isinstance(drift, (int, float)) else "unknown"
+    if gate == "news_after_move":
+        move = recency.get("last_move") or {}
+        return (f"newer than the market's last {SIGNIFICANT_MOVE:.2f} move "
+                f"({_short_utc(move.get('ts'))}), and the price has moved only "
+                f"{drift_text} since the story")
+    if gate == "no_move":
+        return (f"the price has not moved {SIGNIFICANT_MOVE:.2f} in the window, and has "
+                f"moved only {drift_text} since the story")
+    if gate == "story_before_history":
+        return "the story predates the price window, so recency could not be checked"
+    if gate == "unavailable":
+        return "price history could not be read; recency not checked"
+    return "not recorded for this suggestion"
+
+
+def _short_utc(ts):
+    if not ts:
+        return "time unknown"
+    return datetime.fromtimestamp(float(ts), timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+
+
 def format_suggestion_markdown(suggestion):
     lines = [
         f"### {_markdown_escape(suggestion.get('question', 'Untitled market'))}",
@@ -802,27 +1505,27 @@ def format_suggestion_markdown(suggestion):
         f"- **Resolves:** {_markdown_escape(str(suggestion['end_date'])[:10])}",
         f"- **Why:** {_markdown_escape(suggestion.get('reason', 'no reason given'))}",
         "",
-        "**News used:**",
+        "**Sources used:**",
     ]
-    headlines = suggestion.get("headlines") or []
-    used = suggestion.get("used_headlines") or []
-    selected = [headlines[i - 1] for i in used if 0 < i <= len(headlines)] or headlines[:3]
-    for item in selected:
-        title = _markdown_escape(item.get("title", "Untitled headline"))
-        publisher = _markdown_escape(item.get("publisher", ""))
-        date = _markdown_escape(str(item.get("published_at") or "")[:10])
-        link = _safe_markdown_url(item.get("link"))
+    for item in _selected_sources(suggestion):
+        title = _markdown_escape(item["title"] or "Untitled")
+        publisher = _markdown_escape(item["publisher"] or item["domain"] or "unknown")
+        date = _markdown_escape(str(item["published_at"] or "")[:10])
+        link = _safe_markdown_url(item["link"])
+        read_state = "article read" if item["parsed"] else "headline only"
         if link:
-            lines.append(f"- [{title}]({link}) — {publisher} ({date})")
+            lines.append(f"- [{title}]({link}) - {publisher} ({date}); {read_state}")
         else:
-            lines.append(f"- {title} — {publisher} ({date}); link omitted")
+            lines.append(f"- {title} - {publisher} ({date}); {read_state}; link omitted")
+    lines.append("")
+    lines.extend(_gates_block(suggestion))
     slug = quote(str(suggestion.get("event_slug") or ""), safe="-._")
     lines += ["", f"[Market page](https://polymarket.com/event/{slug})", ""]
     return "\n".join(lines)
 
 
 def build_latest_report(run_started, counts, quota_hit, suggestions, state,
-                        api_key_missing=False, run_notes=None):
+                        api_key_missing=False, run_notes=None, model_calls=None):
     finished = now_utc()
     lines = [
         "# Polymarket suggestions",
@@ -834,11 +1537,21 @@ def build_latest_report(run_started, counts, quota_hit, suggestions, state,
         "## This run",
         f"- Started: {run_started.strftime('%Y-%m-%d %H:%M UTC')}",
         f"- Markets passing filters: {counts.get('markets_found', 0)}",
-        f"- Candidates evaluated: {counts.get('candidates', 0)}",
+        f"- Markets screened without a model call: {counts.get('candidates', 0)}",
+        f"- Markets that reached the full analysis: {counts.get('shortlisted', 0)}",
+        f"- Model calls spent: {model_calls if model_calls is not None else 'not recorded'}"
+        f" (ceiling {MODEL_CALLS_PER_RUN})",
         f"- Suggestions: {counts.get('suggested', 0)}",
+        "",
+        "Where the others went:",
         f"- No usable news: {counts.get('no_news', 0)}",
-        f"- No model view: {counts.get('no_view', 0)}",
-        f"- Edge too small: {counts.get('edge_too_small', 0)}",
+        f"- News already priced in: {counts.get('already_priced', 0)}",
+        f"- No article could be read: {counts.get('no_article_text', 0)}",
+        f"- Model had no view: {counts.get('no_view', 0)}",
+        f"- Two estimates disagreed: {counts.get('estimates_disagree', 0)}",
+        f"- No reason the market was wrong: {counts.get('no_edge_reason', 0)}",
+        f"- Adversary defeated the thesis: {counts.get('defeated_by_adversary', 0)}",
+        f"- Edge too small after fees: {counts.get('edge_too_small', 0)}",
     ]
     if api_key_missing:
         lines += ["", "Model setup issue: `API_KEY` is not configured, so no model probabilities could be produced."]
@@ -863,11 +1576,25 @@ def market_url(market):
     return f"https://polymarket.com/event/{quote(str(market['event_slug']), safe='-._')}"
 
 
-def format_suggestion(market, side, evaluation, model, news, stake, side_probability=None):
-    used = model.get("used_headlines") or []
-    shown = [news[i - 1] for i in used if 0 < i <= len(news)] or news[:3]
+def _gates_line(model):
+    """The gates in one line, for the Telegram message."""
+    estimates = model.get("estimates") or {}
+    parts = []
+    if estimates:
+        parts.append(f"2 estimates spread {estimates.get('spread', 0):.2f}")
+    if model.get("adversary_verdict") == "survived":
+        parts.append("adversary found no objection")
+    elif model.get("adversary_verdict") == "not_run":
+        parts.append("adversary not run")
+    if model.get("articles_read"):
+        parts.append(f"{model['articles_read']} article(s) read")
+    return "Gates: " + (", ".join(parts) if parts else "not recorded")
+
+
+def format_suggestion(market, side, evaluation, model, sources, stake, side_probability=None):
+    shown = sources[:3]
     lines = [
-        "POLYMARKET -- PAPER SUGGESTION (no money, no order)",
+        "POLYMARKET - PAPER SUGGESTION (no money, no order)",
         "",
         f"Market: {market['question']}",
         f"Side: {side.upper()} at {evaluation['vwap']:.3f} "
@@ -880,11 +1607,14 @@ def format_suggestion(market, side, evaluation, model, news, stake, side_probabi
         "",
         f"Why: {model['reason'] or 'no reason given'}",
         "",
-        "News used:",
+        _gates_line(model),
+        "",
+        "Sources:",
     ]
     for idx, item in enumerate(shown, start=1):
-        stamp = (item.get("published_at") or "")[:10]
-        lines.append(f"{idx}. {item['title']} -- {item['publisher']}, {stamp}")
+        stamp = str(item.get("published_at") or "")[:10]
+        read_state = "read" if item.get("parsed") else "headline only"
+        lines.append(f"{idx}. {item['title']} - {item['publisher']}, {stamp} ({read_state})")
         lines.append(f"   {item['link']}")
     lines += [
         "",
@@ -901,6 +1631,39 @@ def format_suggestion(market, side, evaluation, model, news, stake, side_probabi
 CONFIDENCE_RANK = {"low": 0, "medium": 1, "high": 2}
 
 
+class BudgetExhausted(Exception):
+    """The per-run model call budget is used up."""
+
+
+class ModelBudget:
+    """Hard cap on paid model calls for one run.
+
+    Two ceilings, both enforced here: a total for the run and a ceiling per
+    market. The call is charged before it is made, so no later change to the
+    pipeline can quietly spend more than the config allows.
+    """
+
+    def __init__(self, total=MODEL_CALLS_PER_RUN,
+                 per_candidate=MAX_MODEL_CALLS_PER_CANDIDATE):
+        self.total = total
+        self.per_candidate = per_candidate
+        self.used = 0
+        self.candidate_calls = 0
+
+    def start_candidate(self):
+        self.candidate_calls = 0
+
+    def remaining(self):
+        return max(0, self.total - self.used)
+
+    def spend(self):
+        if self.used >= self.total or self.candidate_calls >= self.per_candidate:
+            raise BudgetExhausted()
+        self.used += 1
+        self.candidate_calls += 1
+        return self.used
+
+
 def _recently_suggested(state):
     cutoff = now_utc() - timedelta(days=RESUGGEST_COOLDOWN_DAYS)
     fresh = set()
@@ -911,16 +1674,42 @@ def _recently_suggested(state):
     return fresh
 
 
-def _score_market(market, state):
-    """One market: news -> model -> book -> decision. Returns a suggestion dict or None."""
+def cheap_score(market, recency, newest_news_ts):
+    """Ranking for the expensive stage, from free information only.
+
+    A busy book is a real market. News the price has not absorbed yet is the
+    only kind that can be an edge. Both push a market up the list; neither
+    decides anything on its own.
+    """
+    score = min(market["volume_24h_usd"], 50_000) / 50_000.0
+    score += min(market["liquidity_usd"], 200_000) / 200_000.0
+    if recency.get("gate") == "news_after_move":
+        move = recency.get("move") or {}
+        gap_hours = max(0.0, (newest_news_ts - float(move.get("ts") or 0.0)) / 3600.0)
+        score += min(gap_hours, 48.0) / 48.0
+    elif recency.get("gate") == "no_move":
+        score += 0.25
+    return round(score, 4)
+
+
+def cheap_screen(market):
+    """Everything that costs no model call: news, recency, book, spread.
+
+    Returns (context, reason). A context means the market earned a place in
+    the queue for the expensive stage; nothing here is a suggestion.
+    """
     query, news = fetch_news(market["question"])
     if not news:
         return None, "no_news"
+    newest_news_ts = max((item.get("published_ts") or 0.0) for item in news)
+    recency = evaluate_recency(move_state(market), newest_news_ts)
+    if not recency["passes"]:
+        return None, "already_priced"
     try:
         yes_book = fetch_book(market["yes_token"])
         no_book = fetch_book(market["no_token"])
     except Exception as exc:
-        log(f"book fetch failed: {exc.__class__.__name__}")
+        log(f"  book fetch failed: {exc.__class__.__name__}")
         return None, "book_error"
     yes_bid, yes_ask = best_prices(yes_book)
     no_bid, no_ask = best_prices(no_book)
@@ -928,24 +1717,143 @@ def _score_market(market, state):
         return None, "no_book"
     if yes_bid is not None and (yes_ask - yes_bid) > MAX_SPREAD:
         return None, "wide_spread"
+    return {
+        "market": market,
+        "query": query,
+        "news": news,
+        "newest_news_ts": newest_news_ts,
+        "recency": recency,
+        "yes_book": yes_book,
+        "no_book": no_book,
+        "yes_ask": yes_ask,
+        "no_ask": no_ask,
+        "score": cheap_score(market, recency, newest_news_ts),
+    }, "screened"
 
-    prompt = build_prompt(market, news, f"{yes_ask:.3f}", f"{no_ask:.3f}")
-    text = ask_model(prompt)
-    answer = parse_model_answer(text, len(news))
-    if text is not None:
-        time.sleep(LLM_SLEEP_SECONDS)
-    if not answer:
+
+def run_estimates(context, budget):
+    """Two independent estimates of the same question, under different framings.
+
+    One model answer is an opinion. Two answers reached from different angles,
+    which agree, are a weak but real signal. Two that disagree widely are the
+    model telling us it does not know, which is a reason to stay out.
+    """
+    market = context["market"]
+    evidence = context["evidence"]
+    prompt = build_prompt(market, evidence, f"{context['yes_ask']:.3f}",
+                          f"{context['no_ask']:.3f}", market["market_yes_price"])
+    first = parse_model_answer(ask_model(prompt, budget=budget), len(evidence))
+    second = parse_model_answer(
+        ask_model(prompt, system=SKEPTIC_PROMPT, budget=budget), len(evidence))
+
+    if not first or not second:
         return None, "bad_answer"
-    if not answer["speaks_to_question"] or answer["probability_yes"] is None:
+    if not first["speaks_to_question"] or not second["speaks_to_question"]:
+        reason = (first["reason"] if not first["speaks_to_question"] else second["reason"])
+        log(f"  no view: {reason[:100]}")
         return None, "no_view"
-    if CONFIDENCE_RANK.get(answer["confidence"], 0) < CONFIDENCE_RANK.get(MIN_MODEL_CONFIDENCE, 0):
-        return None, "low_confidence"
 
-    p_yes = answer["probability_yes"]
+    low, high = sorted((first["probability_yes"], second["probability_yes"]))
+    spread = round(high - low, 4)
+    combined = round((low + high) / 2.0, 4)
+    confidence = min((first["confidence"], second["confidence"]),
+                     key=lambda name: CONFIDENCE_RANK.get(name, 0))
+    estimates = {
+        "first": first["probability_yes"],
+        "second": second["probability_yes"],
+        "spread": spread,
+        "tolerance": ESTIMATE_TOLERANCE,
+        "combined": combined,
+        "confidence": confidence,
+        "base_rate": first.get("base_rate") or second.get("base_rate") or "",
+        "why_price_is_wrong": (first.get("why_price_is_wrong")
+                               or second.get("why_price_is_wrong") or ""),
+        "used_sources": sorted(set(first["used_sources"]) | set(second["used_sources"])),
+    }
+    log(f"  estimates: {estimates['first']:.3f} and {estimates['second']:.3f} "
+        f"(spread {spread:.3f}, tolerance {ESTIMATE_TOLERANCE:.2f})")
+    if spread > ESTIMATE_TOLERANCE:
+        return estimates, "estimates_disagree"
+    if CONFIDENCE_RANK.get(confidence, 0) < CONFIDENCE_RANK.get(MIN_MODEL_CONFIDENCE, 0):
+        return estimates, "low_confidence"
+    return estimates, "agreed"
+
+
+def build_adversary_prompt(market, evidence, side, price, probability,
+                           market_price_yes, why_wrong):
+    rules = market["description"][:1200] if market["description"] else "(no resolution rules published)"
+    return "\n".join([
+        f"Market question: {market['question']}",
+        f"Resolution rules: {rules}",
+        f"Resolves: {market['end_date'][:10]} ({market['days_to_resolution']} days from now)",
+        f"Market's own YES price: {market_price_yes:.2f}",
+        "",
+        f"The thesis under attack: buy {side.upper()} at {price:.3f}, "
+        f"because the probability of YES is {probability:.2f}.",
+        f"Why the market is claimed to be wrong: {why_wrong or '(no reason given)'}",
+        "",
+        "The same reporting the thesis rests on:",
+        "",
+        evidence_block(evidence),
+    ])
+
+
+def run_adversary(market, evidence, side, price, probability, market_price_yes,
+                  why_wrong, budget):
+    """One call whose only job is to break the thesis.
+
+    A verdict we could not read is recorded as not run, not as a pass. The
+    report says which one it was, so a broken call never looks like a cleared
+    objection.
+    """
+    prompt = build_adversary_prompt(market, evidence, side, price, probability,
+                                    market_price_yes, why_wrong)
+    verdict = parse_adversary(ask_model(prompt, system=ADVERSARY_PROMPT, budget=budget))
+    if verdict is None:
+        log("  adversary: no usable verdict, recorded as not run")
+        return {"verdict": "not_run", "defeats": False,
+                "reason": "the adversarial call returned nothing usable"}
+    if verdict["defeats"]:
+        log(f"  adversary defeats the thesis: {verdict['reason'][:120]}")
+        return {"verdict": "defeated", "defeats": True, "reason": verdict["reason"]}
+    log(f"  adversary: survived ({verdict['reason'][:100]})")
+    return {"verdict": "survived", "defeats": False, "reason": verdict["reason"]}
+
+
+def full_analysis(context, budget):
+    """The expensive stage: evidence, two estimates, adversary, economics.
+
+    Returns (suggestion, reason). Only "suggested" produces a message.
+    """
+    market = context["market"]
+    evidence, evidence_stats = gather_evidence(context["news"])
+    log(f"  evidence: {evidence_stats['stories_found']} stories, "
+        f"{evidence_stats['duplicates_dropped']} duplicates dropped, "
+        f"{evidence_stats['articles_parsed']}/{evidence_stats['articles_tried']} articles read"
+        + (f" ({', '.join(evidence_stats['sources_parsed'])})"
+           if evidence_stats["sources_parsed"] else ""))
+    if REQUIRE_ARTICLE_TEXT and evidence_stats["articles_parsed"] == 0:
+        return None, "no_article_text"
+    context["evidence"] = evidence
+
+    estimates, reason = run_estimates(context, budget)
+    if reason != "agreed":
+        return None, reason
+    p_yes = estimates["combined"]
+    market_price_yes = market["market_yes_price"]
+
+    # The price anchor. If our number is meaningfully away from the market and
+    # the model cannot say why the market is wrong, we have no thesis, only a
+    # different opinion.
+    if (abs(p_yes - market_price_yes) >= PRICE_DISAGREEMENT_FLOOR
+            and not estimates["why_price_is_wrong"]):
+        log("  no reason given for the market being wrong")
+        return None, "no_edge_reason"
+
     options = []
     for side, probability, book, asks in (
-        ("yes", p_yes, yes_book, book_levels(yes_book, "asks")),
-        ("no", 1.0 - p_yes, no_book, book_levels(no_book, "asks")),
+        ("yes", p_yes, context["yes_book"], book_levels(context["yes_book"], "asks")),
+        ("no", 1.0 - p_yes, context["no_book"], book_levels(context["no_book"], "asks")),
     ):
         first = evaluate_side(probability, asks, market["fee_rate"], PAPER_STAKE_USD)
         if not first:
@@ -958,14 +1866,22 @@ def _score_market(market, state):
         final = evaluate_side(probability, asks, market["fee_rate"], stake)
         if not final:
             continue
-        options.append({"side": side, "probability": probability, "evaluation": final, "stake": stake})
+        options.append({"side": side, "probability": probability,
+                        "evaluation": final, "stake": stake})
     if not options:
         return None, "no_fill"
-    best = max(options, key=lambda o: o["evaluation"]["net_edge"])
+    best = max(options, key=lambda option: option["evaluation"]["net_edge"])
     if best["evaluation"]["net_edge"] < MIN_EDGE:
+        log(f"  best edge {best['evaluation']['net_edge']:+.3f} is under {MIN_EDGE:.2f}")
         return None, "edge_too_small"
 
     evaluation = best["evaluation"]
+    adversary = run_adversary(
+        market, evidence, best["side"], evaluation["vwap"], p_yes,
+        market_price_yes, estimates["why_price_is_wrong"], budget)
+    if adversary["defeats"]:
+        return None, "defeated_by_adversary"
+
     suggestion = {
         "id": f"{market['condition_id'][:8]}-{best['side']}-{now_utc().strftime('%Y%m%d%H%M')}",
         "created_at": now_utc().isoformat(),
@@ -979,8 +1895,10 @@ def _score_market(market, state):
         "market_price_yes": market["market_yes_price"],
         "model_probability_yes": round(p_yes, 4),
         "side_probability": round(best["probability"], 4),
-        "confidence": answer["confidence"],
-        "reason": answer["reason"],
+        "confidence": estimates["confidence"],
+        "reason": estimates["why_price_is_wrong"] or estimates["base_rate"] or "no reason given",
+        "base_rate": estimates["base_rate"],
+        "why_price_is_wrong": estimates["why_price_is_wrong"],
         "best_ask": round(evaluation["best_ask"], 4),
         "vwap": round(evaluation["vwap"], 4),
         "fee_per_share": round(evaluation["fee_per_share"], 5),
@@ -989,13 +1907,38 @@ def _score_market(market, state):
         "stake_usd": evaluation["stake_usd"],
         "shares": round(evaluation["shares"], 3),
         "fee_usd": evaluation["fee_usd"],
-        "news_query": query,
-        "headlines": [
-            {"title": n["title"], "publisher": n["publisher"],
-             "published_at": n["published_at"], "link": n["link"]}
-            for n in news
+        "news_query": context["query"],
+        "sources": [
+            {"title": item["title"], "publisher": item["publisher"],
+             "published_at": item["published_at"], "link": item["link"],
+             "url": item["url"], "domain": item["domain"],
+             "parsed": item["parsed"], "chars": item["chars"]}
+            for item in evidence
         ],
-        "used_headlines": answer["used_headlines"],
+        "used_sources": estimates["used_sources"],
+        "evidence_stats": {
+            key: evidence_stats[key] for key in
+            ("stories_found", "duplicates_dropped", "articles_tried",
+             "articles_parsed", "sources_parsed")
+        },
+        "recency": {
+            "gate": context["recency"]["gate"],
+            "detail": context["recency"]["detail"],
+            "drift_since_story": context["recency"].get("drift"),
+            "last_move": context["recency"].get("move"),
+            "newest_news_at": (
+                datetime.fromtimestamp(context["newest_news_ts"], timezone.utc).isoformat()
+                if context["newest_news_ts"] else None
+            ),
+        },
+        "estimates": {
+            "first": estimates["first"],
+            "second": estimates["second"],
+            "spread": estimates["spread"],
+            "tolerance": estimates["tolerance"],
+            "combined": estimates["combined"],
+        },
+        "adversary": adversary,
         "status": "open",
         "outcome_yes": None,
         "brier": None,
@@ -1008,13 +1951,16 @@ def _score_market(market, state):
 def cmd_scan():
     state = load_state()
     run_started = now_utc()
-    counts = {"markets_found": 0, "candidates": 0, "no_news": 0, "no_view": 0,
-              "edge_too_small": 0, "wide_spread": 0, "no_book": 0, "no_fill": 0,
-              "bad_answer": 0, "low_confidence": 0, "book_error": 0,
-              "suggested": 0, "errors": 0}
+    counts = {"markets_found": 0, "candidates": 0, "screened": 0, "shortlisted": 0,
+              "no_news": 0, "already_priced": 0, "no_book": 0, "wide_spread": 0,
+              "book_error": 0, "no_article_text": 0, "no_view": 0,
+              "estimates_disagree": 0, "no_edge_reason": 0, "low_confidence": 0,
+              "bad_answer": 0, "no_fill": 0, "edge_too_small": 0,
+              "defeated_by_adversary": 0, "suggested": 0, "errors": 0}
     run_notes = []
     report_suggestions = []
     quota_hit = False
+    budget = ModelBudget()
 
     try:
         raw_markets = fetch_markets() or []
@@ -1036,26 +1982,54 @@ def cmd_scan():
     counts["markets_found"] = len(markets)
 
     skip = _recently_suggested(state)
-    candidates = [m for m in markets if m["condition_id"] not in skip][:MAX_MARKETS_PER_RUN]
-    counts["candidates"] = len(candidates)
-    log(f"{len(markets)} markets pass filters, evaluating {len(candidates)}")
+    pool = [m for m in markets if m["condition_id"] not in skip][:MAX_MARKETS_PER_RUN]
+    counts["candidates"] = len(pool)
+    log(f"{len(markets)} markets pass filters, screening {len(pool)} without spending a model call")
     if not telegram_configured():
         log("Telegram is not configured; reports/latest.md is the primary output")
 
+    # Stage one: free checks only. This is where most markets leave.
+    shortlist = []
+    for market in pool:
+        log(f"screening: {market['question'][:80]}")
+        try:
+            context, reason = cheap_screen(market)
+        except Exception as exc:
+            counts["errors"] += 1
+            log(f"  error: {exc.__class__.__name__}")
+            continue
+        if not context:
+            counts[reason] = counts.get(reason, 0) + 1
+            log(f"  -> {reason}")
+            continue
+        counts["screened"] += 1
+        shortlist.append(context)
+
+    shortlist.sort(key=lambda item: item["score"], reverse=True)
+    selected = shortlist[:MAX_FULL_ANALYSIS_PER_RUN]
+    counts["shortlisted"] = len(selected)
+    log(f"{len(shortlist)} markets reached the full stage; analysing {len(selected)} "
+        f"(budget {MODEL_CALLS_PER_RUN} calls)")
+
+    # Stage two: the expensive path, on the few that earned it.
     sent = 0
-    for market in candidates:
+    for context in selected:
         if sent >= MAX_SUGGESTIONS_PER_RUN or quota_hit:
             break
-        log(f"checking: {market['question'][:80]}")
+        budget.start_candidate()
+        log(f"analysing: {context['market']['question'][:80]}")
         try:
-            suggestion, reason = _score_market(market, state)
+            suggestion, reason = full_analysis(context, budget)
+        except BudgetExhausted:
+            log("model call budget reached; stopping this run's analysis")
+            break
         except QuotaExhausted:
             quota_hit = True
             log("stopping early: model provider quota reached")
             break
         except Exception as exc:
             counts["errors"] += 1
-            log(f"error on '{market['question'][:50]}': {exc.__class__.__name__}")
+            log(f"error on '{context['market']['question'][:50]}': {exc.__class__.__name__}")
             continue
         counts[reason] = counts.get(reason, 0) + 1
         if not suggestion:
@@ -1074,8 +2048,11 @@ def cmd_scan():
              "fee_per_share": suggestion["fee_per_share"], "net_edge": suggestion["net_edge"]},
             {"probability_yes": suggestion["model_probability_yes"],
              "confidence": suggestion["confidence"], "reason": suggestion["reason"],
-             "used_headlines": suggestion["used_headlines"]},
-            suggestion["headlines"],
+             "used_sources": suggestion["used_sources"],
+             "estimates": suggestion.get("estimates"),
+             "adversary_verdict": (suggestion.get("adversary") or {}).get("verdict"),
+             "articles_read": (suggestion.get("evidence_stats") or {}).get("articles_parsed")},
+            _selected_sources(suggestion, limit=3),
             suggestion["stake_usd"],
             suggestion["side_probability"],
         )
@@ -1088,13 +2065,17 @@ def cmd_scan():
         log("no markets came back from Gamma; latest report will record this run")
     elif sent == 0 and state.get("last_summary_date") != today and telegram_configured():
         summary_lines = [
-            "POLYMARKET -- nothing worth taking today",
+            "POLYMARKET - nothing worth taking today",
             "",
-            f"Markets checked: {counts['candidates']}",
+            f"Markets screened: {counts['candidates']}",
+            f"Reached the full analysis: {counts['shortlisted']}",
             f"No usable news: {counts['no_news']}",
+            f"News already priced in: {counts['already_priced']}",
+            f"No article could be read: {counts['no_article_text']}",
             f"Model had no view: {counts['no_view']}",
+            f"Estimates disagreed: {counts['estimates_disagree']}",
+            f"Adversary defeated the thesis: {counts['defeated_by_adversary']}",
             f"Edge too small after fees: {counts['edge_too_small']}",
-            f"Model gave no usable answer: {counts['bad_answer']}",
             "",
             "Quiet days are the normal case. The record is what matters.",
         ]
@@ -1107,16 +2088,19 @@ def cmd_scan():
         "at": run_started.isoformat(),
         "finished_at": now_utc().isoformat(),
         "counts": counts,
+        "model_calls": budget.used,
         "quota_hit": quota_hit,
     })
     state["runs"] = state["runs"][-200:]
     report = build_latest_report(
         run_started, counts, quota_hit, report_suggestions, state,
         api_key_missing=not API_KEY, run_notes=run_notes,
+        model_calls=budget.used,
     )
     write_latest_report(report)
     save_state(state)
-    log(f"run done: {counts['suggested']} suggestion(s), report saved to {REPORT_PATH}")
+    log(f"run done: {counts['suggested']} suggestion(s), {budget.used} model call(s), "
+        f"report saved to {REPORT_PATH}")
     return 0
 
 
@@ -1326,13 +2310,113 @@ def cmd_selftest():
     chat_payload = {"choices": [{"message": {"content": '{"ok":true}'}}]}
     check("Chat Completions text extracts", _chat_completion_text(chat_payload) == '{"ok":true}')
 
+    # Article text extraction: prose in, furniture out.
+    sample_html = """<html><head><title>Iran talks stall | Example</title>
+      <script>var tracking = "ignore me";</script></head>
+      <body><nav><p>Home World Politics Sport and more links here</p></nav>
+      <article><h2>Talks stall again</h2>
+      <p>Negotiators left Vienna without an agreement after two days of talks that
+      both sides described as difficult but not final.</p>
+      <p>Share this article with your friends and follow us for more updates today.</p>
+      <p>A second round is expected next month, an official said on Thursday, adding
+      that the format of those talks has not been settled yet.</p>
+      </article><footer><p>All rights reserved by Example Media Group 2026</p></footer>
+      </body></html>"""
+    text, blocks, page_title = extract_article_text(sample_html)
+    check("article paragraphs are extracted", "without an agreement" in text, text[:80])
+    check("navigation and scripts are dropped", "ignore me" not in text and "Home World" not in text)
+    check("boilerplate paragraphs are dropped", "Share this article" not in text)
+    check("page title is captured", page_title.startswith("Iran talks stall"))
+
+    # Duplicate stories from different outlets collapse into one.
+    dupes = [
+        {"title": "Iran says in no rush to resume talks with US", "publisher": "A"},
+        {"title": "Iran in no rush to resume talks with US, official says", "publisher": "B"},
+        {"title": "Oil prices fall as traders weigh supply", "publisher": "C"},
+    ]
+    kept, dropped = dedupe_news(dupes)
+    check("near-duplicate stories collapse", len(kept) == 2 and len(dropped) == 1,
+          f"kept {len(kept)} dropped {len(dropped)}")
+    check("unrelated story is kept", any("Oil prices" in item["title"] for item in kept))
+    check("title similarity is symmetric",
+          abs(title_similarity("iran talks resume vienna", "iran talks resume vienna") - 1.0) < 1e-9
+          and abs(title_similarity("iran talks resume vienna", "iran talks resume geneva")
+                  - title_similarity("iran talks resume geneva", "iran talks resume vienna")) < 1e-9)
+
+    # Publisher URL resolution: a Google link is unwrapped, a direct link passes through.
+    check("direct publisher link passes through",
+          resolve_publisher_url("https://www.example.com/story") == "https://www.example.com/story")
+    check("non-web scheme is refused", resolve_publisher_url("javascript:alert(1)") is None)
+    check("google article id is read",
+          _google_news_article_id("https://news.google.com/rss/articles/CBMiABC?oc=5") == "CBMiABC")
+
+    # Evidence block labels unread sources honestly.
+    block = evidence_block([
+        {"title": "Read me", "publisher": "P", "published_at": "2026-12-20T00:00:00Z",
+         "domain": "p.com", "parsed": True, "text": "Body text here."},
+        {"title": "Only a headline", "publisher": "Q", "published_at": "2026-12-19T00:00:00Z",
+         "domain": "q.com", "parsed": False, "text": ""},
+    ])
+    check("evidence block marks unread sources", "headline only" in block and "Body text here." in block)
+
+    # The prompt must carry the article text, not just titles.
+    prompt = build_prompt(
+        {"question": "Will X happen?", "description": "Rules.", "end_date": "2027-01-01T00:00:00Z",
+         "days_to_resolution": 10},
+        [{"title": "T", "publisher": "P", "published_at": "2026-12-20T00:00:00Z",
+          "domain": "p.com", "parsed": True, "text": "A very specific fact about the vote."}],
+        "0.40", "0.61")
+    check("prompt includes article body", "A very specific fact" in prompt)
+
+    # Price history: moves are found, noise is not.
+    series = [{"ts": 1000.0, "price": 0.40}, {"ts": 4600.0, "price": 0.41},
+              {"ts": 8200.0, "price": 0.47}, {"ts": 11800.0, "price": 0.46}]
+    moves = significant_moves(series, 0.04)
+    check("one significant move is found", len(moves) == 1 and abs(moves[0]["delta"] - 0.06) < 1e-9,
+          str(moves))
+    check("small steps are ignored", all(abs(m["delta"]) >= 0.04 for m in moves))
+    check("the latest move is the one reported", last_significant_move(series, 0.04)["ts"] == 8200.0)
+    check("a flat series has no move",
+          last_significant_move([{"ts": 1.0, "price": 0.5}, {"ts": 2.0, "price": 0.5}], 0.04) is None)
+    check("price_at returns the point before a time",
+          price_at(series, 5000.0)["ts"] == 4600.0)
+    check("price_at returns nothing before the window",
+          price_at(series, 10.0) is None)
+
+    # Recency gate, both questions.
+    quiet = {"status": "ok", "history": [{"ts": 0.0, "price": 0.50},
+                                         {"ts": 3600.0, "price": 0.505},
+                                         {"ts": 7200.0, "price": 0.51}],
+             "last_move": None}
+    check("quiet market passes the recency gate",
+          evaluate_recency(quiet, 3600.0)["passes"] is True)
+    check("a story that predates the window is not silently failed",
+          evaluate_recency(quiet, -100.0)["gate"] == "story_before_history")
+
+    drifted = {"status": "ok", "history": [{"ts": 0.0, "price": 0.50},
+                                           {"ts": 3600.0, "price": 0.56}],
+               "last_move": {"ts": 3600.0, "delta": 0.06}}
+    check("a market that moved after the story is already priced",
+          evaluate_recency(drifted, 100.0)["passes"] is False)
+
+    moved_before = {"status": "ok", "history": [{"ts": 0.0, "price": 0.44},
+                                                {"ts": 3600.0, "price": 0.50},
+                                                {"ts": 7200.0, "price": 0.50}],
+                    "last_move": {"ts": 3600.0, "delta": 0.06}}
+    check("a story newer than the last move passes",
+          evaluate_recency(moved_before, 3600.0 + 7200 + 60)["passes"] is True)
+    check("a story just behind the move still counts as priced",
+          evaluate_recency(moved_before, 3600.0 + 600)["passes"] is False)
+    check("unreadable history fails open and says so",
+          evaluate_recency({"status": "unavailable"}, 0.0)["gate"] == "unavailable")
+
     check("markdown escapes formatting characters", "\\*" in _markdown_escape("x*y"))
     check("markdown link rejects non-web schemes", _safe_markdown_url("javascript:alert(1)") is None)
 
     # Model answer parsing
-    ok = parse_model_answer('{"speaks_to_question": true, "probability_yes": 0.62, "confidence": "medium", "reason": "r", "used_headlines": [1, 9]}', 3)
+    ok = parse_model_answer('{"speaks_to_question": true, "probability_yes": 0.62, "confidence": "medium", "reason": "r", "used_sources": [1, 9]}', 3)
     check("valid answer parses", ok and abs(ok["probability_yes"] - 0.62) < 1e-9)
-    check("out-of-range headline index dropped", ok["used_headlines"] == [1])
+    check("out-of-range source index dropped", ok["used_sources"] == [1])
     check("no-view answer honoured", parse_model_answer('{"speaks_to_question": false, "probability_yes": null, "reason": "nothing"}', 3)["probability_yes"] is None)
     check("garbage means no view", parse_model_answer("I think it is about 60%", 3) is None)
     check("certainty is clamped", parse_model_answer('{"speaks_to_question": true, "probability_yes": 1.0, "confidence": "high", "reason": "r"}', 3)["probability_yes"] <= 0.97)
@@ -1340,6 +2424,131 @@ def cmd_selftest():
     # Resolution
     check("resolved yes", outcome_from_market({"closed": True, "outcomePrices": '["1", "0"]'}) == 1)
     check("unresolved stays open", outcome_from_market({"closed": False, "outcomePrices": '["1", "0"]'}) is None)
+
+    # --- the expensive pipeline, with the model stubbed out ---------------
+    # These prove the gates actually fire, not that they are described.
+    real_ask = globals()["ask_model"]
+    real_gather = globals()["gather_evidence"]
+
+    def _test_context(price_yes=0.55):
+        market = {
+            "condition_id": "0xfeed", "question": "Will X happen?",
+            "description": "Resolves yes if X.", "slug": "will-x",
+            "event_slug": "x-event",
+            "end_date": (now_utc() + timedelta(days=10)).isoformat(),
+            "days_to_resolution": 10.0, "liquidity_usd": 90000.0,
+            "volume_24h_usd": 12000.0, "yes_token": "111", "no_token": "222",
+            "market_yes_price": price_yes, "fee_rate": 0.05, "fees_enabled": True,
+        }
+        yes_book = {"asks": [{"price": "0.40", "size": "2000"}],
+                    "bids": [{"price": "0.39", "size": "2000"}]}
+        no_book = {"asks": [{"price": "0.60", "size": "2000"}],
+                   "bids": [{"price": "0.59", "size": "2000"}]}
+        return {
+            "market": market, "query": "x", "news": [{"title": "t", "publisher": "p",
+             "published_at": "2026-12-20T00:00:00Z", "published_ts": 1.0, "link": "https://e.com/a"}],
+            "newest_news_ts": 1.0,
+            "recency": {"gate": "news_after_move", "detail": "ok",
+                        "move": {"ts": 1.0, "delta": 0.05}, "drift": 0.004},
+            "yes_book": yes_book, "no_book": no_book, "yes_ask": 0.40, "no_ask": 0.60,
+            "score": 1.0,
+        }
+
+    def _stub(estimates, adversary, why="the market is asleep", calls_log=None):
+        state = {"n": 0}
+
+        def fake_ask(prompt, system=None, budget=None):
+            if budget is not None:
+                budget.spend()
+            state["n"] += 1
+            if calls_log is not None:
+                calls_log.append(state["n"])
+            if state["n"] <= len(estimates):
+                prob = estimates[state["n"] - 1]
+                if prob is None:
+                    return json.dumps({"speaks_to_question": False,
+                                       "probability_yes": None, "reason": "nothing"})
+                return json.dumps({"speaks_to_question": True, "probability_yes": prob,
+                                   "confidence": "medium", "reason": "r",
+                                   "base_rate": "b", "why_price_is_wrong": why,
+                                   "used_sources": [1]})
+            return json.dumps(adversary)
+        return fake_ask, state
+
+    def _stub_gather(news):
+        return ([{"title": "t", "publisher": "p", "published_at": "2026-12-20T00:00:00Z",
+                  "published_ts": 1.0, "link": "https://e.com/a", "url": "https://e.com/a",
+                  "domain": "e.com", "text": "A fact.", "chars": 7, "parsed": True,
+                  "reason": "ok"}],
+                {"stories_found": 1, "duplicates_dropped": 0, "duplicates": [],
+                 "articles_tried": 1, "articles_parsed": 1, "sources_parsed": ["e.com"],
+                 "unparsed": []})
+
+    def _run(estimates, adversary, why="the market is asleep", price_yes=0.55, budget=None):
+        fake_ask, state = _stub(estimates, adversary, why)
+        globals()["ask_model"] = fake_ask
+        globals()["gather_evidence"] = _stub_gather
+        try:
+            budget = budget or ModelBudget()
+            budget.start_candidate()
+            suggestion, reason = full_analysis(_test_context(price_yes), budget)
+            return suggestion, reason, state["n"], budget
+        finally:
+            globals()["ask_model"] = real_ask
+            globals()["gather_evidence"] = real_gather
+
+    suggestion, reason, calls, _b = _run([0.55, 0.53], {"defeats_thesis": False, "reason": "no objection"})
+    check("agreeing estimates produce a suggestion",
+          suggestion is not None and suggestion["side"] == "yes", str(suggestion)[:80])
+    check("the two estimates are recorded",
+          suggestion and abs(suggestion["estimates"]["spread"] - 0.02) < 1e-9)
+    check("the adversary verdict is recorded",
+          suggestion and suggestion["adversary"]["verdict"] == "survived")
+    check("three model calls per suggestion", calls == 3, str(calls))
+
+    suggestion, reason, calls, _b = _run([0.70, 0.45], {"defeats_thesis": False, "reason": "x"})
+    check("wide disagreement produces no suggestion",
+          suggestion is None and reason == "estimates_disagree", str(reason))
+    check("wide disagreement stops before the adversary", calls == 2, str(calls))
+
+    suggestion, reason, _c, _b = _run([0.55, 0.53], {"defeats_thesis": True, "reason": "rules say otherwise"})
+    check("a defeated thesis is dropped",
+          suggestion is None and reason == "defeated_by_adversary", str(reason))
+
+    suggestion, reason, _c, _b = _run([0.55, 0.53], {"defeats_thesis": False, "reason": "x"},
+                                      why="", price_yes=0.30)
+    check("a different number with no reason is dropped",
+          suggestion is None and reason == "no_edge_reason", str(reason))
+
+    suggestion, _r, _c, _b = _run([0.55, 0.53], {"nonsense": True})
+    check("an unreadable adversary is recorded as not run",
+          suggestion is not None and suggestion["adversary"]["verdict"] == "not_run")
+
+    suggestion, reason, _c, _b = _run([0.40, 0.41], {"defeats_thesis": False, "reason": "x"}, price_yes=0.40)
+    check("agreeing with the market produces no suggestion",
+          suggestion is None and reason in ("no_fill", "edge_too_small"), str(reason))
+
+    # Budget ceilings are enforced in code.
+    budget = ModelBudget(total=2, per_candidate=4)
+    budget.start_candidate()
+    budget.spend(); budget.spend()
+    raised = False
+    try:
+        budget.spend()
+    except BudgetExhausted:
+        raised = True
+    check("the run budget ceiling is enforced", raised)
+    budget = ModelBudget(total=99, per_candidate=2)
+    budget.start_candidate()
+    budget.spend(); budget.spend()
+    raised = False
+    try:
+        budget.spend()
+    except BudgetExhausted:
+        raised = True
+    check("the per-market ceiling is enforced", raised)
+    check("the configured ceiling is two markets times four calls",
+          MODEL_CALLS_PER_RUN == MAX_FULL_ANALYSIS_PER_RUN * MAX_MODEL_CALLS_PER_CANDIDATE)
 
     # The safety property this whole file is built around
     src = open(os.path.abspath(__file__), "r", encoding="utf-8").read()

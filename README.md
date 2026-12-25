@@ -22,13 +22,16 @@ opinion, not a signal.
    $1,000 traded in 24 hours, and resolving between 1 and 45 days from now.
    Too far out and the news says nothing; too close and there is no time to be
    right.
-2. **Reads news.** Builds a keyword search from the market question and pulls
-   recent headlines from Google News RSS (free, no key). It keeps the headline,
-   publisher, date and link for each one.
-3. **Asks the model.** Sends the model the question, the resolution rules, the
-   current price and the headlines, and asks for a probability plus one line of
-   reasoning. The model is told to answer "no view" when the headlines do not
-   actually settle anything, and that answer is honoured: nothing is sent.
+2. **Reads the reporting.** Builds a keyword search from the market question and
+   pulls recent stories from Google News RSS (free, no key). It drops duplicate
+   stories, unwraps each Google link to the publisher's own page, and reads the
+   article text. Sources it could not read are passed on labelled "headline
+   only", and the log and the report say which ones were actually read.
+3. **Asks the model twice.** Two independent estimates under different framings:
+   one as a forecaster, one as a price-setter. If the two disagree by more than
+   `ESTIMATE_TOLERANCE`, nothing is sent. The model is told to answer "no view"
+   when the reporting does not actually settle anything, and that answer is
+   honoured: nothing is sent.
 4. **Prices the entry.** The real cost of buying is not the headline price. It
    walks the live order book for the stake, adds the market's own taker fee, and
    compares that effective cost to the model's probability. Below a 6-point gap
@@ -202,6 +205,55 @@ All at the top of `polymarket_suggest_bot.py`.
 | `TELEGRAM_BOT_TOKEN` / `TELEGRAM_CHAT_ID` | unset | Optional. Telegram sends only if both are set. |
 | `RESUGGEST_COOLDOWN_DAYS` | `14` | Don't re-send the same market for two weeks. |
 
+## How a suggestion is produced
+
+Most runs produce nothing, and that is the design. A suggestion has to survive
+every gate below. The report shows, for each suggestion, which gates it passed
+and what they found, so you can check the reasoning instead of trusting the
+number.
+
+1. **The market has to be real.** At least $20,000 of liquidity, at least $1,000
+   traded in 24 hours, a spread under 4 points, and a resolution date between 1
+   and 45 days away. These checks cost nothing and most markets fail them.
+2. **The news has to be new.** The bot reads the market's own hourly price
+   history and asks two questions. Is the newest story newer than the last time
+   the price genuinely moved (4 points or more)? And has the price already moved
+   3 points or more since that story was published? If the market has already
+   traded on the story, the edge is gone and the market is dropped. This is the
+   gate that rejects the most markets, and it is meant to.
+3. **The article has to be readable.** Each Google News result is unwrapped to
+   the publisher's page and the prose is extracted. Duplicate wire stories are
+   collapsed first, because twelve copies of one paragraph look to a model like
+   twelve confirmations. If no article can be read at all, no model call is
+   spent on that market.
+4. **Two independent estimates have to agree.** The same question is asked twice
+   with different instructions: once as a careful forecaster, once as a
+   price-setter starting from the base rate. A spread wider than
+   `ESTIMATE_TOLERANCE` (10 points) means the model does not know, and a model
+   that does not know is not a signal. The spread is recorded either way.
+5. **The model has to say why the market is wrong.** If its number is more than
+   three points from the market's own price, it must name what the market is
+   missing, misreading, or unable to price yet. "I think it is higher" with no
+   reason is dropped.
+6. **The price has to be worth it.** The real entry cost is the order book walked
+   with the stake, plus the market's taker fee. Under a 6-point gap after fees,
+   nothing is sent.
+7. **It has to survive an argument.** A final call is asked to destroy the
+   thesis with the strongest concrete objection the same evidence supports:
+   the reporting does not say that, the rules do not mean that, the timing is
+   wrong, the base rate disagrees. If it finds a real objection, the suggestion
+   is dropped and the objection is logged. If that call fails, the report says
+   the adversarial pass did not run, so a broken call never looks like a cleared
+   objection.
+
+Spending is capped in code, not by intention: at most two markets per run reach
+the full analysis, and no market may spend more than four model calls on itself.
+Everything else is filtered out before a model is called at all.
+
+A suggestion is still a suggestion. The gates remove the weak ones; they cannot
+make the survivors right. The calibration record in `reports/latest.md` is the
+only thing that says whether any of this works.
+
 ## How it decides
 
 Two numbers decide everything.
@@ -241,10 +293,14 @@ turned off or reworked.
 
 ## Limits you should know about
 
-- **Headlines only.** The model sees titles and publishers, not article bodies.
-  A misleading headline produces a misleading probability.
+- **Some pages cannot be read.** Paywalls, bot checks and JavaScript-only pages
+  fail extraction. Those sources reach the model as a headline labelled
+  "headline only", and the report says how many of each were used.
 - **Google News is not everything.** It misses paywalled, regional and non-English
-  reporting, and its links are Google redirects, not the publisher's URL.
+  reporting.
+- **The gates are filters, not proof.** Two estimates agreeing can both be wrong
+  in the same direction, and an adversarial pass that finds nothing is not
+  evidence that there is nothing to find.
 - **The model can be confidently wrong**, and it has no live data beyond what is
   in the headlines you gave it.
 - **Prices move.** A suggestion is a snapshot; the price it quotes may be gone by
