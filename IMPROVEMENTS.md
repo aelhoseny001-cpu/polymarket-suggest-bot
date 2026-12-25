@@ -374,6 +374,33 @@ the bot was broken. The two look the same from a row of zeros.
 
 ---
 
+## Round 13 - Five lines for the ten seconds he actually has
+
+**Problem.** The report had grown into something worth reading carefully, which
+is not the same as something worth reading first thing in the morning. The
+answer to "is there anything here" was on line 40 of a document with six
+sections.
+
+**What changed.**
+
+- A five-line summary now sits directly under the header: whether there is a
+  suggestion, what the arithmetic check found, how much of the market was
+  covered, what the company watch saw, and the closest call when there is
+  nothing to act on.
+- The first line is the answer and it never softens: "Nothing worth taking this
+  run" leads when there is nothing, rather than being buried after the counts.
+- The summary never overstates. It says "none, after checking N books and M
+  sets", not "none". It says the market list could not be read rather than
+  showing a zero. It distinguishes a fresh company check from a cached one.
+- Tests cover the quiet run, the busy run, a found arbitrage, a cached company
+  watch, the absence of a closest call when there is a suggestion, an
+  unreadable market list, and the length of the block.
+- Also checked by eye: a full report rendered with a synthetic suggestion, an
+  arbitrage finding and a company section all present, to confirm the heading
+  hierarchy (title, section, category, suggestion) and the table do not break.
+
+---
+
 ## Next
 
 - **Calibrate the model's own probabilities.** Once enough suggestions have

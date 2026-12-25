@@ -1007,6 +1007,60 @@ def scan_arbitrage(raw_markets, screened_contexts):
     return found, stats
 
 
+def render_morning_summary(stats):
+    """Five lines at the top, for someone who has ten seconds.
+
+    The first line is the answer. Everything after it is the supporting count,
+    and nothing here is allowed to sound more confident than the run was: a run
+    with no suggestions says so first, not last.
+    """
+    suggestions = int(stats.get("suggestions") or 0)
+    lines = []
+    if suggestions:
+        lines.append(f"**{suggestions} suggestion(s) below.** Each one lists the gates "
+                     "it had to pass and the reporting it rests on.")
+    else:
+        lines.append("**Nothing worth taking this run.** That is the normal case, "
+                     "and the counts below say where everything stopped.")
+
+    arb_found = int(stats.get("arbitrage_found") or 0)
+    checked = int(stats.get("arbitrage_checked") or 0)
+    sets = int(stats.get("arbitrage_sets") or 0)
+    if arb_found:
+        lines.append(f"- Arithmetic mispricings: {arb_found} found. These are the only "
+                     "items here that need no forecast.")
+    else:
+        lines.append(f"- Arithmetic mispricings: none, after checking {checked} "
+                     f"two-sided books and {sets} multi-outcome sets.")
+
+    listed = int(stats.get("markets_listed") or 0)
+    passed = int(stats.get("markets_found") or 0)
+    analysed = int(stats.get("shortlisted") or 0)
+    if listed:
+        lines.append(f"- Markets: {listed:,} open markets listed, {passed:,} passed the "
+                     f"hard filters, {analysed} reached the full analysis.")
+    else:
+        lines.append("- Markets: the market list could not be read this run.")
+
+    companies = int(stats.get("equity_companies") or 0)
+    if companies:
+        stories = int(stats.get("equity_stories") or 0)
+        new = int(stats.get("equity_new") or 0)
+        if stats.get("equity_cached"):
+            lines.append(f"- Companies: {companies} watched, {stories} stories, "
+                         "unchanged since the last check.")
+        else:
+            lines.append(f"- Companies: {companies} watched, {stories} stories, "
+                         f"{new} new since the last check.")
+
+    closest = stats.get("closest") or {}
+    if closest.get("question") and not suggestions:
+        label = STAGE_LABELS.get(closest.get("stage"), "the start")
+        lines.append(f"- Closest call: {_markdown_escape(closest['question'])} "
+                     f"stopped at {_markdown_escape(label)}.")
+    return "\n".join(lines)
+
+
 def render_arbitrage(found, stats):
     """The top-of-report section. Arithmetic first, opinion second."""
     lines = ["## Arithmetic mispricings", ""]
@@ -2183,7 +2237,7 @@ def format_suggestion_markdown(suggestion, heading="###"):
 def build_latest_report(run_started, counts, quota_hit, suggestions, state,
                         api_key_missing=False, run_notes=None, model_calls=None,
                         coverage=None, equity_section="", equity_stats=None,
-                        arbitrage_section="", closest=None):
+                        arbitrage_section="", closest=None, morning=""):
     finished = now_utc()
     lines = [
         "# Polymarket suggestions",
@@ -2193,6 +2247,8 @@ def build_latest_report(run_started, counts, quota_hit, suggestions, state,
         "Paper only. No order was placed.",
         "",
     ]
+    if morning:
+        lines += [morning.rstrip(), ""]
     if arbitrage_section:
         lines += [arbitrage_section.rstrip(), ""]
     lines += [
@@ -2941,6 +2997,20 @@ def cmd_scan():
         run_started, counts, quota_hit, report_suggestions, state,
         api_key_missing=not API_KEY, run_notes=run_notes,
         model_calls=budget.used, coverage=coverage, closest=closest,
+        morning=render_morning_summary({
+            "suggestions": counts.get("suggested", 0),
+            "arbitrage_found": counts.get("arbitrage_found", 0),
+            "arbitrage_checked": counts.get("arbitrage_checked", 0),
+            "arbitrage_sets": (arb_stats or {}).get("set_candidates", 0),
+            "markets_listed": counts.get("markets_listed", 0),
+            "markets_found": counts.get("markets_found", 0),
+            "shortlisted": counts.get("shortlisted", 0),
+            "equity_companies": (equity_stats or {}).get("companies", 0),
+            "equity_stories": (equity_stats or {}).get("stories", 0),
+            "equity_new": (equity_stats or {}).get("new", 0),
+            "equity_cached": (equity_stats or {}).get("cached", False),
+            "closest": closest,
+        }),
         equity_section=equity_section, equity_stats=equity_stats,
         arbitrage_section=render_arbitrage(arbitrage, arb_stats),
     )
@@ -3802,6 +3872,38 @@ def cmd_selftest():
           question_deadline("Will X happen by March 3rd?") == (3, 3))
     check("a month without a day is not a deadline",
           question_deadline("Will X happen in March?") is None)
+
+    # The five-line summary at the top.
+    quiet = render_morning_summary({
+        "suggestions": 0, "arbitrage_found": 0, "arbitrage_checked": 3, "arbitrage_sets": 80,
+        "markets_listed": 2094, "markets_found": 122, "shortlisted": 3,
+        "equity_companies": 10, "equity_stories": 24, "equity_new": 6,
+        "closest": {"question": "Will X happen?", "stage": 5},
+    })
+    check("an empty run says so in the first line",
+          quiet.splitlines()[0].startswith("**Nothing worth taking this run.**"))
+    check("the summary counts what was checked",
+          "3 two-sided books and 80 multi-outcome sets" in quiet)
+    check("the summary shows market coverage", "2,094 open markets listed" in quiet)
+    check("the summary shows the company watch", "6 new since the last check" in quiet)
+    check("the summary names the closest call", "stopped at no article could be read" in quiet)
+    check("the summary is short", len(quiet.splitlines()) <= 6, str(len(quiet.splitlines())))
+
+    busy = render_morning_summary({
+        "suggestions": 2, "arbitrage_found": 1, "arbitrage_checked": 3, "arbitrage_sets": 80,
+        "markets_listed": 2094, "markets_found": 122, "shortlisted": 5,
+        "equity_companies": 10, "equity_stories": 24, "equity_new": 0, "equity_cached": True,
+        "closest": {"question": "Will X happen?", "stage": 11},
+    })
+    check("a busy run leads with the suggestions",
+          busy.splitlines()[0].startswith("**2 suggestion(s) below.**"))
+    check("a found arbitrage is called out", "1 found" in busy)
+    check("a cached company watch says so", "unchanged since the last check" in busy)
+    check("no closest call when there are suggestions", "Closest call" not in busy)
+
+    broken = render_morning_summary({"markets_listed": 0})
+    check("an unreadable market list is reported, not hidden",
+          "could not be read" in broken)
 
     # The closest call of a run.
     check("a later stage outranks an earlier one",

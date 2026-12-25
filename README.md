@@ -38,7 +38,10 @@ opinion, not a signal.
    walks the live order book for the stake, adds the market's own taker fee, and
    compares that effective cost to the model's probability. Below a 6-point gap
    after fees, nothing is sent.
-5. **Writes the report.** The main output is `reports/latest.md`, with the market,
+5. **Writes the report.** The main output is `reports/latest.md`, which opens with five lines: whether
+there is a suggestion, what the arithmetic check found, how much of the market
+was covered, what the company watch saw, and the closest call when there is
+nothing. Under that comes the detail, with the market,
    model probability, edge after fees, reason, headlines and links, resolution date,
    run summary, and calibration record. If both Telegram secrets are configured, it
    also sends suggestions there. Quiet runs still write a report.
