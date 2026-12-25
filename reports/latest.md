@@ -1,12 +1,12 @@
 # Polymarket suggestions
 
-Updated: 2026-12-25 07:53 UTC
+Updated: 2026-12-25 08:05 UTC
 
 Paper only. No order was placed.
 
 **Nothing worth taking this run.** That is the normal case, and the counts below say where everything stopped.
-- Arithmetic mispricings: none, after checking 5 two-sided books and 91 multi-outcome sets.
-- Markets: 2,097 open markets listed, 114 passed the hard filters, 5 reached the full analysis.
+- Arithmetic mispricings: none, after checking 6 two-sided books and 91 multi-outcome sets.
+- Markets: 2,097 open markets listed, 103 passed the hard filters, 6 reached the full analysis.
 - Companies: 10 watched, 25 stories, unchanged since the last check.
 - Closest call: Will the Fed increase interest rates by 25 bps after the January 2027 meeting? stopped at the model had no usable view.
 
@@ -14,27 +14,28 @@ Paper only. No order was placed.
 
 These need no view about the future. If a set of outcomes that must pay exactly $1 can be bought for less than $1 after fees, the profit is arithmetic. It is still paper only: nothing is bought here.
 
-None found this run. Checked 5 two-sided books and 91 multi-outcome sets, and priced 0 of them at the real asks.
+None found this run. Checked 6 two-sided books and 91 multi-outcome sets, and priced 0 of them at the real asks.
 
 ## This run
-- Started: 2026-12-25 07:53 UTC
+- Started: 2026-12-25 08:04 UTC
 - Open markets listed: 2097
-- Markets passing the hard filters: 114
+- Markets passing the hard filters: 103
 - Market feed health: ok (2097 of 2097 markets well formed)
-- Duplicate markets of the same event: 64
+- Duplicate markets of the same event: 52
 - Markets screened without a model call: 12
-- Markets that reached the full analysis: 5
+- Markets that reached the full analysis: 6
 - Model calls spent: 3 (ceiling 8)
 - Markets that reached the model: 2 (ceiling 2)
 - Suggestions: 0
+- Model provider: not used this run
 
-Markets passing the filters, by category: Other 25, Geopolitics 8, Crypto 6, Politics & Elections 4, Economy & Fed 2, Companies & Earnings 2, Culture 1, Science & Weather 1
+Markets passing the filters, by category: Other 26, Geopolitics 8, Crypto 6, Politics & Elections 4, Economy & Fed 3, Companies & Earnings 2, Science & Weather 1, Sports 1
 
 Where the others went:
 - Rules could not settle the question: 1
 - No usable news: 0
 - News search failed: 0
-- News already priced in: 6
+- News already priced in: 5
 - No article could be read: 0
 - Model had no view: 0
 - Model answer unusable: 1
@@ -47,9 +48,6 @@ Where the others went:
 - Edge too small after fees: 0
 
 The model provider refused every call this run (HTTP 5xx: 贾维斯维护中，下个月初重新上线，余额和进度全部保留。通知见 t.me/jarvisai_do_group). No forecast could be made, so a run with no suggestions is a broken provider, not a quiet day.
-
-Run notes:
-- The model provider refused every call this run \(HTTP 5xx: 贾维斯维护中，下个月初重新上线，余额和进度全部保留。通知见 t\.me/jarvisai\_do\_group\)\. No forecast could be made, so a run with no suggestions is a broken provider, not a quiet day\.
 
 ## Closest call this run
 
@@ -130,13 +128,13 @@ Nothing has been dropped after a model probability yet, so there is nothing to j
 
 ## Which gates do the work
 
-Removals over the last 3 runs:
+Removals over the last 4 runs:
 
-- Duplicate market of an event already in the list: 196
-- News the market has already priced: 19
-- Model answer unusable: 4
-- Question date contradicts the resolution date: 3
-- The model provider was unavailable: 2
+- Duplicate market of an event already in the list: 248
+- News the market has already priced: 24
+- Model answer unusable: 5
+- Question date contradicts the resolution date: 4
+- The model provider was unavailable: 3
 
 Gates that have not fired yet: Order book could not be read; Adversary defeated the thesis; Edge too small after fees; Two estimates disagreed; Model confidence too low; The news search failed (rate limit or network); and 10 more.
 
@@ -145,7 +143,7 @@ A gate that never fires is not necessarily a dead gate. It may be the reason a b
 ## Calibration so far
 
 POLYMARKET SUGGESTION BOT -- RECORD
-Generated: 2026-12-25 07:53 UTC
+Generated: 2026-12-25 08:05 UTC
 
 Suggestions made: 0
 Resolved: 0
