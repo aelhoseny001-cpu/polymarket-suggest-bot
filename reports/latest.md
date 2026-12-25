@@ -1,28 +1,28 @@
 # Polymarket suggestions
 
-Updated: 2026-12-25 08:59 UTC
+Updated: 2026-12-25 09:02 UTC
 
 Paper only. No order was placed.
 
 **Nothing worth taking this run.** That is the normal case, and the counts below say where everything stopped.
-- Arithmetic mispricings: none, after checking 5 two-sided books and 97 multi-outcome sets.
-- Markets: 2,087 open markets listed, 118 passed the hard filters, 5 reached the full analysis.
-- Companies: 10 watched, 23 stories, 17 new since the last check.
+- Arithmetic mispricings: none, after checking 5 two-sided books and 95 multi-outcome sets.
+- Markets: 2,091 open markets listed, 117 passed the hard filters, 5 reached the full analysis.
+- Companies: 10 watched, 23 stories, unchanged since the last check.
 - Closest call: Will the Fed increase interest rates by 25 bps after the January 2027 meeting? stopped at the model had no usable view.
 
 ## Arithmetic mispricings
 
 These need no view about the future. If a set of outcomes that must pay exactly $1 can be bought for less than $1 after fees, the profit is arithmetic. It is still paper only: nothing is bought here.
 
-None found this run. Checked 5 two-sided books and 97 multi-outcome sets, and priced 0 of them at the real asks.
+None found this run. Checked 5 two-sided books and 95 multi-outcome sets, and priced 0 of them at the real asks.
 
 ## This run
-- Started: 2026-12-25 08:58 UTC
-- Previous completed run: 2026-12-25 08:04 UTC (53 minutes before this one)
-- Open markets listed: 2087
-- Markets passing the hard filters: 118
-- Market feed health: ok (2087 of 2087 markets well formed)
-- Duplicate markets of the same event: 66
+- Started: 2026-12-25 09:01 UTC
+- Previous completed run: 2026-12-25 08:58 UTC (3 minutes before this one)
+- Open markets listed: 2091
+- Markets passing the hard filters: 117
+- Market feed health: ok (2091 of 2091 markets well formed)
+- Duplicate markets of the same event: 64
 - Markets screened without a model call: 12
 - Markets that reached the full analysis: 5
 - Model calls spent: 3 (ceiling 8)
@@ -30,7 +30,7 @@ None found this run. Checked 5 two-sided books and 97 multi-outcome sets, and pr
 - Suggestions: 0
 - Model provider: primary (gpt-6.3-astra) refused every call
 
-Markets passing the filters, by category: Other 26, Geopolitics 8, Crypto 5, Politics & Elections 5, Economy & Fed 3, Companies & Earnings 2, Culture 1, Science & Weather 1
+Markets passing the filters, by category: Other 27, Geopolitics 8, Crypto 5, Politics & Elections 5, Economy & Fed 3, Companies & Earnings 2, Culture 1, Science & Weather 1
 
 Where the others went:
 - Rules could not settle the question: 2
@@ -121,7 +121,7 @@ This is a news watcher. It reports what happened and what it means for the busin
 - **NEW** [Laid Off Twice in Three Months: Ex\-Microsoft And Amazon Employee Shares His Struggle \- Mashable India](https://news.google.com/rss/articles/CBMiuwFBVV95cUxNVC1UT0dBNzhSbUNtUXk3U2U3a0JCSWdtVHRmMks1WHoxZnQ0czN0SGhmSUZLU19WWC1CSm9iNXNLZG5sbldQNHhfOVRrbkpUNFhzSlZlVkRCc1RZbFZ3NFBOeWlGbFJSa3h2ODFmNnNFN0xiRzRUZTZCQXNjQ1VsM1hmd0NhMVh2ZkxzRTl6dGczOVdRU0xjcTBEa1NZZXZNYlhVSlllN0pQMFdWVGxHdERlbHdEVXRQdUxN?oc=5) - Mashable India (2026\-12\-25); headline only
 - [Baird Names Alphabet a ‘Best Idea’ for 2027, Says Microsoft Concerns Are ‘Overdone’ \- TipRanks](https://news.google.com/rss/articles/CBMirAFBVV95cUxOSHlTVWxGZDRXRGkyVVQtRTI2Z1h0bEVIZE5acmpCOVpvOFptcmswRkVXU3ZTRWJ2NFQ5OXdGYUFZZW05UUM5c1A1VE9paVIyNE1uNUZwV0xmN2JpWmN0WVk1OWdId2taSnZlQlpiZURFNk9DQlF0TGxRTkNTR3FmZEJoa3NCT0ZKeGt6d2tKWWpWaVMyVmt6SF9VVjg4SF9yYnphR2JuVnJQZzkt?oc=5) - TipRanks (2026\-12\-25); headline only
 
-Company watch: 10 companies, 23 stories, 17 new since the last check, 0 model call(s).
+Company watch: 10 companies, 23 stories, cached from the last check, 0 model call(s).
 
 ## The ones that were dropped
 
@@ -129,13 +129,13 @@ Nothing has been dropped after a model probability yet, so there is nothing to j
 
 ## Which gates do the work
 
-Removals over the last 5 runs:
+Removals over the last 6 runs:
 
-- Duplicate market of an event already in the list: 314
-- News the market has already priced: 29
-- Question date contradicts the resolution date: 6
-- Model answer unusable: 6
-- The model provider was unavailable: 4
+- Duplicate market of an event already in the list: 378
+- News the market has already priced: 34
+- Question date contradicts the resolution date: 8
+- Model answer unusable: 7
+- The model provider was unavailable: 5
 
 Gates that have not fired yet: Order book could not be read; Adversary defeated the thesis; Edge too small after fees; Two estimates disagreed; Model confidence too low; The news search failed (rate limit or network); and 10 more.
 
@@ -144,7 +144,7 @@ A gate that never fires is not necessarily a dead gate. It may be the reason a b
 ## Calibration so far
 
 POLYMARKET SUGGESTION BOT -- RECORD
-Generated: 2026-12-25 08:59 UTC
+Generated: 2026-12-25 09:02 UTC
 
 Suggestions made: 0
 Resolved: 0
