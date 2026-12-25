@@ -939,6 +939,40 @@ carries the provider line and the three previously hidden counts.
 
 ---
 
+## Round 32 - A second provider, so one outage is not a dead month
+
+**Problem.** JarvisAI is offline until early next month, and the bot has one
+provider. For a month every run would produce nothing, and the honest report
+would say so every time. A single point of failure is a design fault, not bad
+luck.
+
+**What changed.**
+
+- A second provider can be configured: its own base URL, key, model and
+  protocol. It is used only when the primary answers with a server error or
+  cannot be reached, and never otherwise. With no fallback key set, nothing
+  changes.
+- Both providers speak the same two protocols, so the fallback can be an
+  OpenAI-compatible endpoint (Google AI Studio's is the documented default)
+  without touching the prompts.
+- Every report now names which provider answered: primary, or fallback with the
+  reason, or "not used this run". When the fallback answered, the report says
+  plainly that it is a different model from the one the prompts were written
+  for, because that is a fact the reader should have.
+- The model-call budget is charged once per logical answer, not once per HTTP
+  attempt: a fallback call is the same question asked again because the first
+  provider could not serve it, and counting it twice would make the cap lie.
+- The workflow passes the fallback secrets through to both commands.
+- Tests: a refusing primary falls through to the fallback and the answer is
+  returned, the report names the fallback and says why, both providers refusing
+  produces the both-refused note, a fallback with no key is never called, and
+  the budget is charged once.
+
+**Not done, deliberately:** no key is configured anywhere, and the README says
+so. Setting a fallback key is his decision, and it costs him nothing to make.
+
+---
+
 ## Next
 
 - **Calibrate the model's own probabilities.** Once enough suggestions have
