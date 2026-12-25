@@ -365,6 +365,16 @@ and the exact stage it stopped at. That is the difference between "the market
 was efficient today" and "something is broken", which otherwise look identical
 in a report full of zeros.
 
+## The ones that were dropped
+
+Every candidate that reaches a model probability and is then dropped is kept in
+a shadow record: never sent, never counted as a suggestion, only scored later.
+Once some of them resolve, the record says whether the model was closer than the
+market price on the candidates the gates threw away. If it was, that is a reason
+to look at which gate is too strict, not a reason to remove a gate on its own.
+A gate that removes winners is a gate to loosen; a gate that removes losers is
+doing its job.
+
 ## How you will know whether it works
 
 `resolve` checks every open suggestion against the market's real resolution and

@@ -71,6 +71,14 @@ MAX_SLIPPAGE = 0.02             # vwap - best ask for the paper stake
 RESUGGEST_COOLDOWN_DAYS = 14    # don't re-send the same market for two weeks
 GATE_HISTORY_RUNS = 48          # runs the gate table looks back over
 CALIBRATION_MIN_RESOLVED = 30   # resolved suggestions before a curve is fitted
+
+# Shadow record. A candidate that got a model probability and was then dropped
+# is still evidence: if the dropped ones would have been right, the gate that
+# dropped them is too strict. These are never sent and never count as
+# suggestions; they are only scored later.
+SHADOW_MAX = 120
+SHADOW_REASONS = ("estimates_disagree", "no_edge_reason", "edge_too_small",
+                  "no_fill", "defeated_by_adversary")
 RELIABILITY_MIN_RESOLVED = 10   # resolved suggestions before the table is shown
 
 # Edge. Net edge = model probability - effective entry cost (price + fee).
@@ -2318,6 +2326,9 @@ def build_latest_report(run_started, counts, quota_hit, suggestions, state,
                           + (f", {stats.get('new', 0)} new since the last check"
                              if not stats.get("cached") else ", cached from the last check")
                           + f", {stats.get('model_calls', 0)} model call(s)."]
+    shadow_section = shadow_report(state)
+    if shadow_section:
+        lines += ["", shadow_section.rstrip()]
     gate_section = render_gate_history(state)
     if gate_section:
         lines += ["", gate_section.rstrip()]
@@ -2637,6 +2648,7 @@ def full_analysis(context, budget):
     context["evidence"] = evidence
 
     estimates, reason = run_estimates(context, budget)
+    context["estimates"] = estimates
     if reason != "agreed":
         return None, reason
     p_yes = estimates["combined"]
@@ -2747,6 +2759,121 @@ def full_analysis(context, budget):
         "resolved_at": None,
     }
     return suggestion, "suggested"
+
+
+def record_shadow(state, context, reason):
+    """Keep a dropped candidate that had a real probability, for scoring later.
+
+    Nothing here is sent, reported as a suggestion, or counted as one. It exists
+    so that in a few weeks the record can say whether the gates dropped
+    candidates that would have been right.
+    """
+    if reason not in SHADOW_REASONS:
+        return
+    estimates = context.get("estimates") or {}
+    probability = estimates.get("combined")
+    if not isinstance(probability, (int, float)):
+        return
+    market = context["market"]
+    shadow = state.setdefault("shadow", [])
+    shadow.append({
+        "condition_id": market["condition_id"],
+        "question": market["question"],
+        "category": market.get("category", "Other"),
+        "created_at": now_utc().isoformat(),
+        "model_probability_yes": round(float(probability), 4),
+        "market_price_yes": market.get("market_price_yes"),
+        "estimate_spread": estimates.get("spread"),
+        "dropped_by": reason,
+        "status": "open",
+        "outcome_yes": None,
+        "brier": None,
+        "market_brier": None,
+        "resolved_at": None,
+    })
+    del shadow[:-SHADOW_MAX]
+
+
+def resolve_shadow(state):
+    """Score the dropped candidates whose markets have closed."""
+    shadow = state.get("shadow") or []
+    open_items = [s for s in shadow if s.get("status") == "open"]
+    if not open_items:
+        return 0
+    by_condition = {}
+    for item in open_items:
+        by_condition.setdefault(item["condition_id"], []).append(item)
+    resolved = 0
+    for condition_id, items in by_condition.items():
+        raw = fetch_market_by_condition(condition_id)
+        outcome_yes = outcome_from_market(raw)
+        if outcome_yes is None:
+            continue
+        for item in items:
+            item["status"] = "resolved"
+            item["outcome_yes"] = outcome_yes
+            item["brier"] = round((item["model_probability_yes"] - outcome_yes) ** 2, 5)
+            price = item.get("market_price_yes")
+            if isinstance(price, (int, float)):
+                item["market_brier"] = round((float(price) - outcome_yes) ** 2, 5)
+            item["resolved_at"] = now_utc().isoformat()
+            prune_resolved(item)
+            resolved += 1
+        time.sleep(0.3)
+    return resolved
+
+
+def shadow_report(state):
+    """What the dropped candidates did, once any of them have resolved."""
+    shadow = state.get("shadow") or []
+    resolved = [s for s in shadow if s.get("status") == "resolved"]
+    lines = ["## The ones that were dropped", ""]
+    if not shadow:
+        lines.append("Nothing has been dropped after a model probability yet, so "
+                     "there is nothing to judge the gates on.")
+        lines.append("")
+        return "\n".join(lines)
+    lines.append(f"Dropped after a model probability: {len(shadow)}. "
+                 f"Resolved since: {len(resolved)}.")
+    if not resolved:
+        lines.append("")
+        lines.append("None of them have resolved yet. Until some do, there is no "
+                     "evidence either way about whether the gates were right to "
+                     "drop them.")
+        lines.append("")
+        return "\n".join(lines)
+    scored = [s for s in resolved if isinstance(s.get("market_brier"), (int, float))]
+    lines.append("")
+    if scored:
+        model_brier = sum(s["brier"] for s in scored) / len(scored)
+        market_brier = sum(s["market_brier"] for s in scored) / len(scored)
+        better = sum(1 for s in scored if s["brier"] < s["market_brier"])
+        lines.append(f"Over {len(scored)} resolved drops: model Brier {model_brier:.4f}, "
+                     f"market Brier {market_brier:.4f}. The model was closer than the "
+                     f"price in {better} of them.")
+        lines.append("")
+        if model_brier < market_brier - 0.005:
+            lines.append("The dropped candidates were, on average, better forecast than "
+                         "the market price. That is a reason to look at which gate is "
+                         "being too strict, not a reason to remove a gate on its own.")
+        else:
+            lines.append("The dropped candidates were not better than the market price, "
+                         "so on this evidence the gates were not throwing away an edge.")
+    by_reason = {}
+    for item in resolved:
+        by_reason.setdefault(item.get("dropped_by") or "unknown", []).append(item)
+    lines.append("")
+    for reason in sorted(by_reason, key=lambda key: -len(by_reason[key])):
+        group = by_reason[reason]
+        wins = sum(1 for item in group if item.get("brier") is not None
+                   and item["brier"] < (item.get("market_brier") if isinstance(item.get("market_brier"), (int, float)) else 1.0))
+        lines.append(f"- {GATE_LABELS.get(reason, reason)}: {len(group)} resolved, "
+                     f"model closer than the price in {wins}.")
+    lines.append("")
+    lines.append("This is a small sample until it is not. It is here so the gates can "
+                 "be judged on outcomes instead of on how tidy they look.")
+    lines.append("")
+    return "\n".join(lines)
 
 
 def cmd_scan():
@@ -2884,6 +3011,7 @@ def cmd_scan():
             analysed += 1
         if not suggestion:
             log(f"  -> {reason}")
+            record_shadow(state, context, reason)
             continue
         if len(report_suggestions) < MANIFOLD_COMPARE_LIMIT:
             try:
@@ -3139,6 +3267,27 @@ def outcome_from_market(raw):
     return None
 
 
+RESOLVED_KEEP_FIELDS = (
+    "id", "created_at", "condition_id", "question", "category", "side", "event_slug",
+    "end_date", "market_price_yes", "model_probability_yes", "side_probability",
+    "confidence", "net_edge", "stake_usd", "fee_usd", "status", "outcome_yes",
+    "brier", "market_brier", "pnl_usd", "won", "resolved_at", "dropped_by",
+)
+
+
+def prune_resolved(item):
+    """Keep the numbers a resolved entry is scored on, drop the bulk.
+
+    state.json is committed on every run, so a suggestion that has already been
+    scored does not need to carry its sources, its evidence counts or its
+    adversarial argument for years. The record keeps what the record is for.
+    """
+    for key in list(item.keys()):
+        if key not in RESOLVED_KEEP_FIELDS:
+            del item[key]
+    return item
+
+
 def cmd_resolve():
     state = load_state()
     open_items = [s for s in state["suggestions"] if s.get("status") == "open"]
@@ -3170,10 +3319,12 @@ def cmd_resolve():
             item["pnl_usd"] = round(payout - item["stake_usd"] - item.get("fee_usd", 0.0), 3)
             item["won"] = bool(won)
             item["resolved_at"] = now_utc().isoformat()
+            prune_resolved(item)
             resolved += 1
         time.sleep(0.3)
+    shadow_resolved = resolve_shadow(state)
     save_state(state)
-    log(f"resolved {resolved} suggestion(s)")
+    log(f"resolved {resolved} suggestion(s) and {shadow_resolved} dropped candidate(s)")
     return 0
 
 
@@ -3916,6 +4067,49 @@ def cmd_selftest():
     check("the record says who is ahead", "ahead of the price" in record)
     check("the record explains why the comparison matters",
           "adding noise, not information" in record)
+
+    # A resolved entry keeps its numbers and loses its bulk.
+    fat = {"id": "x", "question": "q", "model_probability_yes": 0.6, "brier": 0.16,
+           "market_brier": 0.25, "outcome_yes": 0, "status": "resolved",
+           "sources": [{"title": "long"}], "evidence_stats": {"a": 1},
+           "adversary": {"reason": "long argument"}, "estimates": {"first": 0.6}}
+    prune_resolved(fat)
+    check("a resolved entry keeps its scores",
+          fat["brier"] == 0.16 and fat["market_brier"] == 0.25 and fat["model_probability_yes"] == 0.6)
+    check("a resolved entry loses its bulk",
+          "sources" not in fat and "evidence_stats" not in fat and "adversary" not in fat)
+
+    # Shadow record: what the dropped candidates did.
+    shadow_state = {}
+    ctx = {"market": {"condition_id": "0xabc", "question": "Will X?", "category": "Other",
+                      "market_price_yes": 0.40},
+           "estimates": {"combined": 0.55, "spread": 0.03}}
+    record_shadow(shadow_state, ctx, "edge_too_small")
+    check("a dropped candidate with a probability is kept",
+          len(shadow_state.get("shadow", [])) == 1)
+    check("the shadow entry records the drop reason",
+          shadow_state["shadow"][0]["dropped_by"] == "edge_too_small")
+    check("the shadow entry is not a suggestion", "suggestions" not in shadow_state)
+    record_shadow(shadow_state, {"market": ctx["market"], "estimates": None}, "edge_too_small")
+    check("a drop without a probability is not kept", len(shadow_state["shadow"]) == 1)
+    record_shadow(shadow_state, ctx, "already_priced")
+    check("a drop before the model is not kept", len(shadow_state["shadow"]) == 1)
+
+    empty_shadow = shadow_report({})
+    check("an empty shadow record says so", "nothing to judge the gates on" in empty_shadow)
+    pending = shadow_report({"shadow": [{"status": "open", "dropped_by": "edge_too_small"}]})
+    check("unresolved drops are not judged",
+          "no evidence either way" in pending and "Resolved since: 0" in pending)
+
+    scored_shadow = shadow_report({"shadow": [
+        {"status": "resolved", "dropped_by": "edge_too_small", "brier": 0.04,
+         "market_brier": 0.16, "outcome_yes": 1, "model_probability_yes": 0.8},
+        {"status": "resolved", "dropped_by": "estimates_disagree", "brier": 0.20,
+         "market_brier": 0.04, "outcome_yes": 0, "model_probability_yes": 0.55},
+    ]})
+    check("resolved drops are scored", "model Brier" in scored_shadow)
+    check("the report names the gate and its record", "Edge too small after fees: 1 resolved" in scored_shadow)
+    check("the report warns that the sample is small", "small sample until it is not" in scored_shadow)
 
     # The README's settings table must match the code, or it is a lie.
     readme_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "README.md")

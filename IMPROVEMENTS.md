@@ -466,6 +466,39 @@ produced, and nothing had tested it.
 
 ---
 
+## Round 17 - Judge the gates on outcomes, and keep the record small
+
+**Problem.** The gates were judged by how tidy they looked. A gate that drops a
+candidate that would have won is doing harm, and nothing recorded the dropped
+candidates, so there was no way to find out.
+
+**What changed.**
+
+- When a candidate reaches a real model probability and is then dropped
+  (estimates disagreed, no reason given, edge too small, book could not fill,
+  adversary defeated it), it is now kept in a shadow record: the question, the
+  model probability, the market price, the estimate spread and which gate
+  dropped it.
+- Shadow entries are never sent, never reported as suggestions and never counted
+  as one. `resolve` scores them the same way as suggestions, and the report adds
+  a section saying, for the ones that have resolved, whether the model was
+  closer than the market price and how each gate did on its own drops. If the
+  dropped candidates were better forecast than the price, the report says that
+  is a reason to look at which gate is too strict, not a reason to remove a gate
+  on its own.
+- The shadow list is capped at 120 entries, newest kept.
+- A resolved suggestion is now pruned to the fields it is scored on. `state.json`
+  is committed on every run, and an entry that has already been scored does not
+  need to carry its sources, evidence counts and adversarial argument forever.
+  On a thirty-minute schedule the unpruned file would have grown by hundreds of
+  kilobytes a day.
+- Tests: a drop with a probability is kept, a drop without one is not, a drop
+  before the model is not, an empty and a pending shadow record say so, resolved
+  drops are scored and attributed per gate, the sample-size warning is present,
+  and pruning keeps the scores while dropping the bulk.
+
+---
+
 ## Next
 
 - **Calibrate the model's own probabilities.** Once enough suggestions have
