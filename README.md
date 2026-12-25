@@ -514,6 +514,11 @@ that could ever say otherwise.
 - **No real-money path.** Real-money use raises separate platform, legal, payment, and wallet issues; this kit deliberately has no way to trade.
 - **A quiet day is normal.** Prediction markets are usually priced correctly. Most
   days the honest answer is "nothing worth taking", and the bot says so.
+- **An arithmetic gap has to survive a second read.** Every leg is priced by
+  walking the book for a real stake, not by taking the best ask for one share: a
+  book that cannot fill that stake is not evidence of anything. Every candidate
+  is then priced again from a fresh book immediately before the report is
+  written, and a gap that does not survive is dropped and counted.
 - **Arithmetic mispricings are rare and small.** The scan usually finds nothing,
   and the report says how many books and sets it checked.
 - **Another crowd is shown when there is one.** Where Manifold or Metaculus has

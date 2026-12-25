@@ -944,6 +944,11 @@ ARB_MIN_GAP = 0.02          # guaranteed profit in dollars per $1 set, after fee
 ARB_MIN_SET_SUM = 0.50      # below this the outcome list is incomplete, not cheap
 ARB_MAX_CANDIDATES = 3      # events confirmed with real books per run
 ARB_MAX_SET_MARKETS = 12    # outcomes per event we are willing to price
+# A gap that exists for one share does not exist for a stake. Every leg is
+# priced by walking the book for this much money, and a book that cannot fill
+# it is not evidence of anything.
+ARB_REFERENCE_STAKE_USD = 100.0
+ARB_MIN_FILL_SHARE = 0.995
 
 
 def yes_price(raw):
@@ -955,20 +960,45 @@ def yes_price(raw):
         return None
 
 
-def binary_complement_gap(yes_book, no_book, fee_rate):
-    """What buying one share of each side costs, against the $1 it must pay."""
-    yes_ask = best_prices(yes_book)[1]
-    no_ask = best_prices(no_book)[1]
-    if yes_ask is None or no_ask is None:
+def leg_price(book, stake_usd=ARB_REFERENCE_STAKE_USD):
+    """(vwap, shares) for buying this leg at a real size, or None.
+
+    The best ask is a price for one share, which is not a price for a stake. A
+    book that cannot fill the reference stake is treated as no price at all,
+    because a gap that only exists for a single share is not a gap.
+    """
+    asks = book_levels(book, "asks")
+    if not asks:
         return None
-    fee = taker_fee_per_share(yes_ask, fee_rate) + taker_fee_per_share(no_ask, fee_rate)
-    cost = yes_ask + no_ask + fee
+    fill = simulate_buy(asks, stake_usd)
+    if not fill:
+        return None
+    if fill["spent"] < stake_usd * ARB_MIN_FILL_SHARE:
+        return None
+    return fill["vwap"], fill["shares"]
+
+
+def binary_complement_gap(yes_book, no_book, fee_rate,
+                          stake_usd=ARB_REFERENCE_STAKE_USD):
+    """What buying both sides costs at a real size, against the $1 it must pay."""
+    yes = leg_price(yes_book, stake_usd)
+    no = leg_price(no_book, stake_usd)
+    if not yes or not no:
+        return None
+    yes_vwap, yes_shares = yes
+    no_vwap, no_shares = no
+    fee = taker_fee_per_share(yes_vwap, fee_rate) + taker_fee_per_share(no_vwap, fee_rate)
+    cost = yes_vwap + no_vwap + fee
     return {
-        "yes_ask": round(yes_ask, 4),
-        "no_ask": round(no_ask, 4),
+        "yes_ask": round(best_prices(yes_book)[1], 4),
+        "no_ask": round(best_prices(no_book)[1], 4),
+        "yes_vwap": round(yes_vwap, 4),
+        "no_vwap": round(no_vwap, 4),
         "fee": round(fee, 5),
         "cost": round(cost, 5),
         "gap": round(1.0 - cost, 5),
+        "shares": round(min(yes_shares, no_shares), 2),
+        "stake_usd": stake_usd,
         "is_arbitrage": cost <= 1.0 - ARB_MIN_GAP,
     }
 
@@ -1030,6 +1060,9 @@ def confirm_event_set(candidate):
 
     legs = []
     total_cost = 0.0
+    leg_shares_all = []
+    fee_rates = []
+    token_ids = []
     for market in markets:
         try:
             tokens = json.loads(market.get("clobTokenIds") or "[]")
@@ -1042,19 +1075,26 @@ def confirm_event_set(candidate):
         except Exception as exc:
             log(f"  book fetch failed for one outcome: {exc.__class__.__name__}")
             return None
-        ask = best_prices(book)[1]
-        if ask is None:
+        priced = leg_price(book)
+        if not priced:
+            log(f"  {candidate['event_slug']}: a leg cannot fill "
+                f"${ARB_REFERENCE_STAKE_USD:.0f}, so the gap is not real")
             return None
+        vwap, leg_shares = priced
         schedule = market.get("feeSchedule") or {}
         try:
             fee_rate = float(schedule.get("rate", DEFAULT_FEE_RATE))
         except (TypeError, ValueError):
             fee_rate = DEFAULT_FEE_RATE
-        fee = taker_fee_per_share(ask, fee_rate)
-        total_cost += ask + fee
+        fee = taker_fee_per_share(vwap, fee_rate)
+        total_cost += vwap + fee
+        leg_shares_all.append(leg_shares)
+        fee_rates.append(fee_rate)
+        token_ids.append(tokens[0])
         legs.append({
             "question": (market.get("question") or "").strip(),
-            "ask": round(ask, 4),
+            "ask": round(best_prices(book)[1], 4),
+            "vwap": round(vwap, 4),
             "fee_per_share": round(fee, 5),
         })
 
@@ -1068,7 +1108,42 @@ def confirm_event_set(candidate):
         "gap": round(1.0 - total_cost, 4),
         "outcomes": len(legs),
         "legs": legs,
+        "shares": round(min(leg_shares_all), 2) if leg_shares_all else 0.0,
+        "stake_usd": ARB_REFERENCE_STAKE_USD,
+        "token_ids": token_ids,
+        "fee_rates": fee_rates,
     }
+
+
+def recheck_arbitrage(item):
+    """Price the same legs again from fresh books, right before reporting.
+
+    The books behind a candidate can be minutes old by the time the report is
+    written, and this is the one claim in the report about money. A gap that
+    does not survive a second read is not reported at all.
+    """
+    token_ids = item.get("token_ids") or []
+    fee_rates = item.get("fee_rates") or []
+    if not token_ids or len(fee_rates) != len(token_ids):
+        return None
+    total = 0.0
+    shares = None
+    for token, fee_rate in zip(token_ids, fee_rates):
+        try:
+            book = fetch_book(token)
+        except Exception as exc:
+            log(f"  re-check failed: {exc.__class__.__name__}")
+            return None
+        priced = leg_price(book)
+        if not priced:
+            return None
+        vwap, leg_shares = priced
+        total += vwap + taker_fee_per_share(vwap, fee_rate)
+        shares = leg_shares if shares is None else min(shares, leg_shares)
+    if total > 1.0 - ARB_MIN_GAP:
+        return None
+    return {"cost": round(total, 4), "gap": round(1.0 - total, 4),
+            "shares": round(shares or 0.0, 2)}
 
 
 def scan_arbitrage(raw_markets, screened_contexts):
@@ -1093,10 +1168,16 @@ def scan_arbitrage(raw_markets, screened_contexts):
                 "event_slug": market["event_slug"],
                 "cost": result["cost"],
                 "gap": result["gap"],
+                "shares": result.get("shares", 0.0),
+                "stake_usd": result.get("stake_usd"),
+                "token_ids": [market["yes_token"], market["no_token"]],
+                "fee_rates": [market["fee_rate"], market["fee_rate"]],
                 "legs": [
                     {"question": f"{market['question']} -- YES", "ask": result["yes_ask"],
+                     "vwap": result.get("yes_vwap", result["yes_ask"]),
                      "fee_per_share": round(result["fee"] / 2.0, 5)},
                     {"question": f"{market['question']} -- NO", "ask": result["no_ask"],
+                     "vwap": result.get("no_vwap", result["no_ask"]),
                      "fee_per_share": round(result["fee"] / 2.0, 5)},
                 ],
             })
@@ -1110,14 +1191,31 @@ def scan_arbitrage(raw_markets, screened_contexts):
         confirmed_sets += 1
         found.append({"kind": "whole-set", **confirmed})
 
-    found.sort(key=lambda row: -row["gap"])
+    # Nothing is reported on one read. Every candidate is priced again from a
+    # fresh book; a gap that does not survive is dropped and counted.
+    survivors = []
+    dropped = 0
+    for item in found:
+        fresh = recheck_arbitrage(item)
+        if not fresh:
+            log(f"  re-check dropped {item.get('event_slug')}: the gap was not there "
+                "on a second read")
+            dropped += 1
+            continue
+        item.update({"cost": fresh["cost"], "gap": fresh["gap"],
+                     "shares": fresh["shares"], "rechecked": True})
+        survivors.append(item)
+
+    survivors.sort(key=lambda row: -row["gap"])
     stats = {
         "complements_checked": checked_complements,
         "set_candidates": len(candidates),
         "sets_confirmed": confirmed_sets,
-        "found": len(found),
+        "rechecked": len(found),
+        "recheck_dropped": dropped,
+        "found": len(survivors),
     }
-    return found, stats
+    return survivors, stats
 
 
 def render_morning_summary(stats):
@@ -1193,9 +1291,13 @@ def render_arbitrage(found, stats):
         title = item.get("question") or item.get("event_slug", "untitled set")
         lines.append(f"### {_markdown_escape(title)}")
         lines.append("")
-        lines.append(f"- **Cost to buy every outcome:** ${item['cost']:.4f}")
-        lines.append(f"- **Guaranteed payout:** $1.0000")
+        lines.append(f"- **Cost to buy every outcome:** ${item['cost']:.4f} per $1 set")
+        lines.append("- **Payout if every outcome is held:** $1.0000")
         lines.append(f"- **Gap after fees:** {item['gap']:+.4f} per $1 set")
+        if item.get("shares"):
+            lines.append(f"- **Size priced:** {item['shares']:.2f} shares per leg, "
+                         f"about ${item.get('stake_usd') or ARB_REFERENCE_STAKE_USD:.0f} "
+                         "on each leg")
         lines.append(f"- **Outcomes:** {len(item.get('legs') or [])}")
         slug = quote(str(item.get("event_slug") or ""), safe="-._")
         lines.append(f"- **Market page:** https://polymarket.com/event/{slug}")
@@ -1204,6 +1306,14 @@ def render_arbitrage(found, stats):
         for leg in (item.get("legs") or [])[:ARB_MAX_SET_MARKETS]:
             lines.append(f"- {_markdown_escape(leg['question'])} at ask {leg['ask']:.3f} "
                          f"(fee {leg['fee_per_share']:.4f}/share)")
+        lines.append("")
+    if any(item.get("rechecked") for item in found):
+        lines.append("Every set above was priced again from a fresh book immediately "
+                     "before this report was written, and the numbers shown are from "
+                     "that second read.")
+        if stats.get("recheck_dropped"):
+            lines.append(f"{stats['recheck_dropped']} other candidate(s) did not "
+                         "survive the second read and are not shown.")
         lines.append("")
     lines.append("A gap this size is small and can disappear before anyone acts on it. "
                  "Check the prices on the market page before believing it.")
@@ -5342,6 +5452,50 @@ def cmd_selftest():
                                 {})
     check("a found arbitrage shows the exact prices",
           "0.500" in arb_text and "0.440" in arb_text and "+0.0600" in arb_text)
+
+    # A gap for one share is not a gap for a stake.
+    check("a book that cannot fill the reference stake is not a price",
+          leg_price({"asks": [{"price": "0.40", "size": "1"}]}) is None)
+    deep = leg_price({"asks": [{"price": "0.40", "size": "1000"}]})
+    check("a deep book is priced", deep and abs(deep[0] - 0.40) < 1e-9, str(deep))
+    check("a thin leg kills a two-sided gap",
+          binary_complement_gap({"asks": [{"price": "0.40", "size": "1"}]},
+                                {"asks": [{"price": "0.55", "size": "1000"}]}, 0.0) is None)
+    priced_pair = binary_complement_gap(
+        {"asks": [{"price": "0.40", "size": "1000"}]},
+        {"asks": [{"price": "0.55", "size": "1000"}]}, 0.0)
+    check("the priced gap reports the size it was priced at",
+          priced_pair["shares"] >= 180 and priced_pair["stake_usd"] == ARB_REFERENCE_STAKE_USD,
+          str(priced_pair))
+
+    real_book = globals()["fetch_book"]
+    globals()["fetch_book"] = lambda token: {"asks": [{"price": "0.52", "size": "1000"}]}
+    try:
+        stale = {"event_slug": "x", "cost": 0.90, "gap": 0.10,
+                 "token_ids": ["a", "b"], "fee_rates": [0.0, 0.0]}
+        check("a re-check that no longer clears the gap drops the candidate",
+              recheck_arbitrage(stale) is None)
+        globals()["fetch_book"] = lambda token: {"asks": [{"price": "0.44", "size": "1000"}]}
+        fresh = recheck_arbitrage(stale)
+        check("a re-check that still clears the gap keeps it",
+              fresh and fresh["gap"] > ARB_MIN_GAP, str(fresh))
+        globals()["fetch_book"] = lambda token: {"asks": [{"price": "0.44", "size": "1"}]}
+        check("a re-check on a book that cannot fill the stake drops the candidate",
+              recheck_arbitrage(stale) is None)
+    finally:
+        globals()["fetch_book"] = real_book
+
+    claim_text = render_arbitrage(
+        [{"kind": "whole-set", "event_slug": "x", "cost": 0.94, "gap": 0.06,
+          "outcomes": 2, "shares": 210.0, "stake_usd": 100.0, "rechecked": True,
+          "legs": [{"question": "A", "ask": 0.5, "vwap": 0.5, "fee_per_share": 0.0},
+                   {"question": "B", "ask": 0.44, "vwap": 0.44, "fee_per_share": 0.0}]}],
+        {"rechecked": 1, "recheck_dropped": 1})
+    check("the money claim is not called guaranteed", "Guaranteed" not in claim_text,
+          claim_text[:200])
+    check("the claim states the size it was priced at", "Size priced:" in claim_text)
+    check("the claim says the second read happened",
+          "second read" in claim_text and "did not survive" in claim_text)
 
     # --- the company watch ------------------------------------------------
     check("price chatter is filtered out",

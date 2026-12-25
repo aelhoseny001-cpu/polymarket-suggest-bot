@@ -801,6 +801,37 @@ other says the bot could not see - and the report could not tell them apart.
 
 ---
 
+## Round 28 - Make the money claim the most conservative thing in the report
+
+**Problem.** The arbitrage section is the only part of the report that states a
+fact about money: that a set of outcomes paying $1 can be bought for less. It
+was priced from the best ask, which is the price of one share. A gap that exists
+for a single share does not exist for a stake, and the section also reported a
+number read some time earlier in the run, with no second look before it was
+printed.
+
+**What changed.**
+
+- Every leg is now priced by walking the ask ladder for a reference stake
+  ($100 per leg). A book that cannot fill that stake is treated as having no
+  price at all, because a gap that only exists for one share is not a gap. The
+  reference size and the fill requirement are documented constants.
+- Every candidate is priced a second time from a fresh book immediately before
+  it is reported. A gap that does not survive the second read is dropped, and
+  the count of dropped candidates is printed: the second read is shown to have
+  happened, not assumed.
+- The rendered claim is the conservative one. "Guaranteed payout" is gone, since
+  nothing here is guaranteed by this bot; it now reads as the payout if every
+  outcome is held, with the size actually priced stated next to it.
+- Fees were already applied before the gap was computed and the completeness
+  checks were already in place - a set that is partly resolved, too large, or
+  below half of $1 is refused - so those were left as they were.
+- Tests: a one-share book is not a price, a deep book is, a thin leg kills a
+  two-sided gap, a re-check that no longer clears the minimum drops the
+  candidate, and the report no longer says "Guaranteed".
+
+---
+
 ## Next
 
 - **Calibrate the model's own probabilities.** Once enough suggestions have
