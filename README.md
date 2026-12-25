@@ -1,0 +1,278 @@
+# Polymarket suggestion bot (paper only)
+
+A small Python program that finds political prediction markets on Polymarket,
+reads recent news about them, and writes suggestions to `reports/latest.md`. Telegram
+delivery is optional.
+
+It never trades. No wallet, no private key, no orders, no money moves. It sends
+suggestions; you decide what to do with them.
+
+**Said once, plainly:** this produces suggestions with real uncertainty. The
+model's probability is often wrong, and sometimes confidently wrong. The only
+way to know whether it beats the market is the calibration record after a few
+weeks of suggestions. Until that record exists, treat every message as an
+opinion, not a signal.
+
+---
+
+## What it does each run
+
+1. **Finds markets.** Pulls open markets from Polymarket's public Gamma API,
+   filtered to Politics and Elections tags, at least $20,000 liquidity, at least
+   $1,000 traded in 24 hours, and resolving between 1 and 45 days from now.
+   Too far out and the news says nothing; too close and there is no time to be
+   right.
+2. **Reads news.** Builds a keyword search from the market question and pulls
+   recent headlines from Google News RSS (free, no key). It keeps the headline,
+   publisher, date and link for each one.
+3. **Asks the model.** Sends the model the question, the resolution rules, the
+   current price and the headlines, and asks for a probability plus one line of
+   reasoning. The model is told to answer "no view" when the headlines do not
+   actually settle anything, and that answer is honoured: nothing is sent.
+4. **Prices the entry.** The real cost of buying is not the headline price. It
+   walks the live order book for the stake, adds the market's own taker fee, and
+   compares that effective cost to the model's probability. Below a 6-point gap
+   after fees, nothing is sent.
+5. **Writes the report.** The main output is `reports/latest.md`, with the market,
+   model probability, edge after fees, reason, headlines and links, resolution date,
+   run summary, and calibration record. If both Telegram secrets are configured, it
+   also sends suggestions there. Quiet runs still write a report.
+
+It also logs every suggestion in `state.json` so it can be scored later.
+
+## What it never does
+
+- No order placement, no signing, no wallet, no private key, no deposits.
+- Every Polymarket call is an HTTP GET on a public endpoint. There is no POST to
+  any trading endpoint anywhere in the code, and the self test checks for that.
+- It does not ask you for estimates. It forms its own view, badly or well.
+
+
+## Location and order restrictions
+
+This project is paper-only and does not submit orders. Egypt is not listed in Polymarket’s current geographic-restrictions list; that is separate from Egyptian law and payment rules. The Central Bank of Egypt has published a warning about crypto activity under its banking law. This bot does not trade or move money, and this note is not a legal determination.
+
+Any future feature that submits an order must call `GET https://polymarket.com/api/geoblock` immediately before submission and stop if the response says `blocked: true`. The endpoint checks the requesting IP. On GitHub Actions, that is the runner’s egress location, not Ahmed’s. A passing paper run proves nothing about whether a live order would be accepted.
+
+Do not use a VPN, Tor, or similar tool to bypass geographic restrictions. Polymarket’s terms prohibit VPNs and similar anonymization tools for that purpose.
+
+Sources: <https://help.polymarket.com/en/articles/13364163-geographic-restrictions>, <https://docs.polymarket.com/api-reference/geoblock>, <https://polymarket.com/tos>, <https://www.cbe.org.eg/en/news-publications/news/2022/09/12/warning-statement>.
+
+---
+
+## What you need
+
+### Optional: Telegram delivery
+
+The bot does not need Telegram to run. If you want Telegram messages as an extra, create a bot with **@BotFather**, start a chat with it, then add both `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` as repository secrets. If either is missing, the workflow still writes `reports/latest.md` and does not try to send Telegram messages.
+
+### Required: JarvisAI API key
+
+Ahmed chose JarvisAI’s `gpt-6.3-astra` model. Its guide lists `https://jarvisai.to/v1` as the base URL and requires the Responses API with streaming. The project defaults to those settings; `API_KEY` is read from the environment.
+
+At most 8 markets are evaluated per run. With the 30-minute schedule, that is up to 384 model calls per day. JarvisAI’s Astra allowance and rate limits are account-controlled and can change; check its dashboard. The bot stops early when the provider returns a rate or usage-limit error.
+
+Scope note: JarvisAI describes keys as for personal coding, while this bot sends market questions and headlines through the service, so the key could be restricted.
+Data note: JarvisAI says requests may be routed upstream and authorized inputs may be used for model training or data products. This bot sends public market/news text, not private information.
+
+`MODEL` is an environment variable; for another provider, set its model ID and update `BASE_URL` and `PROTOCOL` to match. You can choose Opus only through a provider that offers it. JarvisAI’s published guide lists `gpt-6.3-astra`, not Opus.
+
+Provider guide: <https://jarvisai.to/guide/>. Scope rules: <https://jarvisai.to/legal/rules>. Data policy: <https://jarvisai.to/legal/data>.
+
+---
+
+## Option A: run it on GitHub, unattended
+
+This is the version that actually fits what you asked for: it runs on its own,
+you do not keep anything open.
+
+1. Create a public GitHub repository named `polymarket-suggest-bot`.
+2. Upload everything in this folder. Keep the path
+   `.github/workflows/scan.yml` intact. Browser uploads often skip dot-folders:
+   if `.github` does not appear, use **Add file > Create new file**, type
+   `.github/workflows/scan.yml` as the name, and paste that file's contents.
+3. Add the required repository secret `API_KEY`. If you also want Telegram, add
+   both `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID`; leave both out to use only
+   the report file.
+4. **Settings > Actions > General > Workflow permissions**: choose **Read and
+   write permissions** and save. The job commits `state.json` and
+   `reports/latest.md` back to the repo.
+5. **Actions** tab, enable workflows, open **polymarket-suggest**, press **Run
+   workflow** once. After it finishes, open `reports/latest.md` in the Code tab
+   to read the latest output on your phone.
+6. After that it runs every 30 minutes, at minutes 17 and 47 UTC
+   (`cron: "17,47 * * * *"`). GitHub can delay or drop scheduled runs under
+   high load, so the times are approximate. A concurrency lock prevents overlap;
+   GitHub may keep one pending run if a scan outlasts the next schedule.
+   In a public repo, GitHub may disable scheduled workflows after 60 days without
+   repository activity. To re-enable one, open **Actions**, select `polymarket-suggest`,
+   then click **Enable workflow**.
+
+Cost: GitHub currently documents standard GitHub-hosted runners as free for public
+repositories. JarvisAI access depends on the balance and limits in its dashboard.
+See <https://docs.github.com/en/actions/reference/runners/github-hosted-runners>,
+<https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows>,
+and <https://jarvisai.to/guide/>.
+
+## Option B: run it on your Windows PC
+
+1. Install Python 3.11 or newer from <https://www.python.org/downloads/> and tick
+   **Add python.exe to PATH** during setup.
+2. Open PowerShell in this folder and install the one dependency:
+
+   ```powershell
+   py -m pip install -r requirements.txt
+   ```
+
+3. Check it works without sending anything (this needs no keys at all):
+
+   ```powershell
+   py polymarket_suggest_bot.py selftest
+   ```
+
+4. A real scan in dry run. This prints the messages it would send instead of
+   sending them, so you can see what it does before it talks to you:
+
+   ```powershell
+   py polymarket_suggest_bot.py scan
+   ```
+
+5. To run the model, set `API_KEY` and keep `DRY_RUN` false. The report is written
+   locally as `reports/latest.md`. Telegram variables are optional and must be set together:
+
+   ```powershell
+   $env:API_KEY="your JarvisAI API key"
+   $env:BASE_URL="https://jarvisai.to/v1"
+   $env:MODEL="gpt-6.3-astra"
+   $env:PROTOCOL="responses"
+   # Optional Telegram delivery, only set both if you want it
+   # $env:TELEGRAM_BOT_TOKEN="your token"
+   # $env:TELEGRAM_CHAT_ID="your chat id"
+   $env:DRY_RUN="false"
+   py polymarket_suggest_bot.py scan
+   ```
+
+   Those variables last only while that window is open. The run report is written
+   to `reports/latest.md`; no token or key is written to the source code.
+
+6. Optional: Windows Task Scheduler can run the same command every few hours.
+   The PC has to be on for it to run, which is the reason Option A is better.
+
+---
+
+## Commands
+
+```
+python polymarket_suggest_bot.py scan       the job: find, read, ask, message
+python polymarket_suggest_bot.py resolve    score suggestions whose market closed
+python polymarket_suggest_bot.py report     print the calibration record
+python polymarket_suggest_bot.py selftest   offline checks; no network, no keys
+```
+
+The GitHub workflow runs `selftest`, `resolve`, `report` and `scan` in that order
+every time.
+
+## Settings
+
+All at the top of `polymarket_suggest_bot.py`.
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `DRY_RUN` | `true` (env `DRY_RUN`) | Suppress optional Telegram sends; report still writes. Workflow sets it to `false`. |
+| `TAG_IDS` | `[2, 144]` | Politics and Elections tags on Polymarket. |
+| `MIN_LIQUIDITY_USD` | `20000` | Skip thin books. |
+| `MIN_VOLUME_24H_USD` | `1000` | Something has to be trading. |
+| `MIN/MAX_DAYS_TO_RESOLUTION` | `1` / `45` | The window where news can still matter. |
+| `MAX_MARKETS_PER_RUN` | `8` | Also the model-call budget per run. |
+| `MAX_SUGGESTIONS_PER_RUN` | `3` | Never floods you. |
+| `MIN_PRICE` / `MAX_PRICE` | `0.05` / `0.95` | Below or above this the upside is a few cents. |
+| `MAX_SPREAD` | `0.04` | Best ask minus best bid, in probability points. |
+| `MAX_SLIPPAGE` | `0.02` | How far the fill can move against the stake. |
+| `MIN_EDGE` | `0.06` | Gap after fees before anything is sent. |
+| `MIN_MODEL_CONFIDENCE` | `low` | Raise to `medium` to hear less. |
+| `DEFAULT_FEE_RATE` | `0.05` | Fallback taker rate when a market publishes none. |
+| `PAPER_STAKE_USD` | `20` | Hard cap per suggestion (paper only). |
+| `KELLY_FRACTION` | `0.25` | Quarter Kelly, then capped. |
+| `NEWS_LOOKBACK` | `14d` | Google News window. |
+| `BASE_URL` | `https://jarvisai.to/v1` | OpenAI-compatible API base URL. |
+| `API_KEY` | unset | Provider key from the environment; never put it in source files. |
+| `MODEL` | `gpt-6.3-astra` | Model ID published by JarvisAI; override for another provider. |
+| `PROTOCOL` | `responses` | `responses` (streaming) or `chat_completions`; JarvisAI documents Responses only. |
+| `REPORT_PATH` | `reports/latest.md` | Latest run report; replaced on each scan. |
+| `TELEGRAM_BOT_TOKEN` / `TELEGRAM_CHAT_ID` | unset | Optional. Telegram sends only if both are set. |
+| `RESUGGEST_COOLDOWN_DAYS` | `14` | Don't re-send the same market for two weeks. |
+
+## How it decides
+
+Two numbers decide everything.
+
+**What it costs to buy.** The best ask is only the first cent. The bot walks the
+ask ladder with the stake, gets a volume-weighted price, then adds the taker fee.
+Polymarket's published formula is `fee = shares × rate × p × (1 − p)`, with the
+rate read from each market's own fee schedule (0.05 for elections, 0.01 for most
+other politics, 0 for geopolitics). So the effective cost is
+`vwap + fee per share`, and it is always worse than the price on the screen.
+
+**What the model thinks it is worth.** A probability for YES. If the model says
+"no view", the market is dropped. If the model's probability minus the effective
+cost is under `MIN_EDGE`, the market is dropped. If it clears, the paper stake is
+a quarter Kelly on the gap, capped at $20, and it buys the side with the bigger
+gap (YES or NO, whichever the model disagrees with more).
+
+Everything it rejected is counted in the run log, so you can see whether it is
+finding nothing because the market is efficient or because the filters are too
+tight.
+
+## How you will know whether it works
+
+`resolve` checks every open suggestion against the market's real resolution and
+records whether it won, the Brier score of its probability, and the paper profit
+or loss. `report` prints:
+
+- mean Brier score (0.25 means "always says 50%"; lower is better),
+- hit rate,
+- paper P&L,
+- the same numbers split by the model's own confidence label.
+
+Read it after a few dozen resolved suggestions, not after five. If the hit rate
+sits where the market price was, the model is echoing the market and there is no
+edge. If Brier is worse than 0.25, it is worse than saying "50/50" and should be
+turned off or reworked.
+
+## Limits you should know about
+
+- **Headlines only.** The model sees titles and publishers, not article bodies.
+  A misleading headline produces a misleading probability.
+- **Google News is not everything.** It misses paywalled, regional and non-English
+  reporting, and its links are Google redirects, not the publisher's URL.
+- **The model can be confidently wrong**, and it has no live data beyond what is
+  in the headlines you gave it.
+- **Prices move.** A suggestion is a snapshot; the price it quotes may be gone by
+  the time you look.
+- **Fees are computed from the published formula.** The real fill can differ by a
+  cent or two, especially on thin books.
+- **No real-money path.** Real-money use raises separate platform, legal, payment, and wallet issues; this kit deliberately has no way to trade.
+- **A quiet day is normal.** Political markets are usually priced correctly. Most
+  days the honest answer is "nothing worth taking", and the bot says so.
+
+## Files in this folder
+
+```
+polymarket_suggest_bot.py      the bot (standard library + requests)
+README.md                      this file
+requirements.txt               requests
+state.json                     calibration history, committed after runs
+reports/latest.md              main output, replaced after each run
+.github/workflows/scan.yml     the 30-minute scheduled run
+```
+
+## Troubleshooting
+
+| Symptom | Cause and fix |
+| --- | --- |
+| `telegram returned HTTP 401` | Wrong token. Copy it again from BotFather, no spaces. |
+| `telegram returned HTTP 400: chat not found` | You never sent your bot a message, or the chat id is wrong. Message the bot, re-check `getUpdates`. |
+| `model quota hit (429)` | Provider rate or usage limit reached. Check its account dashboard and reduce `MAX_MARKETS_PER_RUN`. |
+| `no markets came back from Gamma` | Filters too tight, or Polymarket changed a parameter. Lower `MIN_LIQUIDITY_USD` and try again. |
+| No Telegram message | Normal if the optional Telegram secrets are not set. Open `reports/latest.md` in the repository for the run output. |
+| `state.json` or `reports/latest.md` missing in the repo | The workflow could not commit outputs. Check **Settings > Actions > General > Workflow permissions**. |

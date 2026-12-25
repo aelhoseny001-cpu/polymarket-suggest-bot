@@ -1,0 +1,7 @@
+__pycache__/
+*.pyc
+state.json.tmp
+.env
+.env.*
+*.env
+reports/latest.md.tmp
