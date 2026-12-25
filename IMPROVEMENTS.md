@@ -973,6 +973,24 @@ so. Setting a fallback key is his decision, and it costs him nothing to make.
 
 ---
 
+## Round 33 - One line the live run got wrong
+
+**Problem.** The first production run with the new provider code printed
+"Model provider: not used this run" in a run where the provider had been called
+and refused every time. The bot knew it had asked; the report said it had not.
+Small, but it is exactly the kind of quiet lie this whole project is built to
+avoid, and only a real run could show it.
+
+**What changed.**
+
+- The provider line now distinguishes three states: answered by the primary,
+  answered by the fallback, and refused. A refused run says so, naming the
+  provider, instead of claiming the provider was never used.
+- Tests: an untouched run says "not used this run", a refused run says it was
+  refused, and a refused run with a fallback configured says both refused.
+
+---
+
 ## Next
 
 - **Calibrate the model's own probabilities.** Once enough suggestions have

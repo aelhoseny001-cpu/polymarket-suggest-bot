@@ -2264,6 +2264,11 @@ def model_provider_line():
         return f"primary ({MODEL})"
     if answered == "fallback":
         return f"fallback ({FALLBACK_MODEL}), because the primary refused"
+    if _MODEL_ATTEMPTS[0]:
+        # The provider was called and refused. Saying "not used" here would be
+        # a quiet lie in a line the reader trusts.
+        return ("refused by both providers" if FALLBACK_API_KEY
+                else f"primary ({MODEL}) refused every call")
     return "not used this run"
 
 
@@ -5117,6 +5122,7 @@ def cmd_selftest():
         check("the fallback is asked in Chat Completions form",
               both.urls[-1].endswith("/chat/completions"), both.urls[-1])
         check("the answer is attributed to the fallback", _ANSWERED_BY[0] == "fallback")
+        _ANSWERED_BY[0] = "fallback"
         check("the report names the fallback and says why",
               "fallback" in model_provider_line() and "primary refused" in model_provider_line(),
               model_provider_line())
@@ -5175,6 +5181,18 @@ def cmd_selftest():
         _MODEL_5XX_STREAK[0] = 0
         _MODEL_LAST_REFUSAL[0] = ""
         _ANSWERED_BY[0] = ""
+        _MODEL_ATTEMPTS[0] = 0
+
+    # The provider line must not claim the provider was never asked.
+    _ANSWERED_BY[0] = ""
+    _MODEL_ATTEMPTS[0] = 0
+    check("a run that never asked says the provider was not used",
+          model_provider_line() == "not used this run", model_provider_line())
+    _MODEL_ATTEMPTS[0] = 2
+    check("a run whose calls were refused says so rather than claiming it never asked",
+          "refused" in model_provider_line() and "not used" not in model_provider_line(),
+          model_provider_line())
+    _MODEL_ATTEMPTS[0] = 0
 
     # The provider being down is not the model having nothing to say.
     real_requests_model = globals()["requests"]
