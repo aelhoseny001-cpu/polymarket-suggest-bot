@@ -2420,6 +2420,43 @@ def format_suggestion_markdown(suggestion, heading="###"):
     return "\n".join(lines)
 
 
+# What a report promises, by the marker that proves it is there. A section can
+# go missing from the one artefact anybody reads without anything failing, so
+# the run checks its own output instead of assuming it rendered.
+REPORT_SECTION_MARKERS = {
+    "header": "# Polymarket suggestions",
+    "this_run": "## This run",
+    "feed_health": "Market feed health:",
+    "gates": "Where the others went:",
+    "calibration": "## Calibration so far",
+    "suggestions": "## Suggestions",
+    "weekly": "## The week in the record",
+    "equity": "## Companies and sectors",
+    "arbitrage": "## Arithmetic mispricings",
+}
+ALWAYS_IN_REPORT = ("header", "this_run", "feed_health", "gates", "calibration")
+
+
+def report_gaps(report, suggestions=None, weekly=False, equity=False, arbitrage=False):
+    """Sections this run promised and the report does not contain.
+
+    Only sections the run's own inputs call for are demanded: a quiet run has no
+    suggestions section to lose, and asking for one would be padding.
+    """
+    expected = list(ALWAYS_IN_REPORT)
+    if suggestions:
+        expected.append("suggestions")
+    if weekly:
+        expected.append("weekly")
+    if equity:
+        expected.append("equity")
+    if arbitrage:
+        expected.append("arbitrage")
+    text = report or ""
+    return [name for name in expected
+            if REPORT_SECTION_MARKERS[name] not in text]
+
+
 def build_latest_report(run_started, counts, quota_hit, suggestions, state,
                         api_key_missing=False, run_notes=None, model_calls=None,
                         coverage=None, feed_health=None, weekly_section="",
@@ -3399,6 +3436,17 @@ def cmd_scan():
         equity_section=equity_section, equity_stats=equity_stats,
         arbitrage_section=render_arbitrage(arbitrage, arb_stats),
     )
+    gaps = report_gaps(report, suggestions=report_suggestions,
+                       weekly=bool(weekly_section), equity=bool(equity_section),
+                       arbitrage=bool(arbitrage_section))
+    if gaps:
+        # Say it in the artefact itself, not only in a log nobody reads.
+        warning = ("This report is missing a section it should have: "
+                   + ", ".join(gaps) + ". Treat what follows as incomplete.")
+        report = report.replace("Paper only. No order was placed.\n",
+                                "Paper only. No order was placed.\n\n" + warning + "\n", 1)
+        run_notes.append(f"Report check: missing section(s) {', '.join(gaps)}.")
+        log(f"report check: missing section(s) {', '.join(gaps)}")
     write_latest_report(report)
     save_state(state)
     log(f"run done: {counts['suggested']} suggestion(s), {budget.used} model call(s), "
@@ -4637,6 +4685,35 @@ def cmd_selftest():
           scored_week[:120])
     check("a scored week still calls a handful noise",
           "noise, not a verdict" in scored_week)
+    # The report checks itself: a missing section must be named, not assumed.
+    full_report = build_latest_report(
+        now_utc(), {"markets_listed": 300, "markets_found": 5, "suggested": 1},
+        False, [{"question": "Will X happen?", "side": "yes", "vwap": 0.4,
+                 "model_probability_yes": 0.6, "net_edge": 0.1, "confidence": "medium",
+                 "stake_usd": 20.0, "end_date": "2027-01-01T00:00:00Z",
+                 "reason": "r", "sources": [], "category": "Politics",
+                 "event_slug": "x", "gates": {}}],
+        {"suggestions": [], "runs": [], "shadow": []},
+        weekly_section=weekly_summary({}),
+        equity_section="## Companies and sectors\n\nNothing.\n",
+        arbitrage_section="## Arithmetic mispricings\n\nNone.\n",
+        feed_health={"listed": 300, "well_formed": 300, "problems": []})
+    check("a full report has no gaps", report_gaps(
+        full_report, suggestions=[1], weekly=True, equity=True, arbitrage=True) == [],
+        str(report_gaps(full_report, suggestions=[1], weekly=True, equity=True,
+                        arbitrage=True)))
+    cut = full_report.replace("Where the others went:", "Where they went:")
+    check("a report missing a section is caught and named",
+          report_gaps(cut, suggestions=[1]) == ["gates"],
+          str(report_gaps(cut, suggestions=[1])))
+    quiet_report = build_latest_report(
+        now_utc(), {"markets_listed": 300, "markets_found": 5}, False, [],
+        {"suggestions": [], "runs": [], "shadow": []},
+        feed_health={"listed": 300, "well_formed": 300, "problems": []})
+    check("a quiet run does not demand a suggestions section",
+          report_gaps(quiet_report) == [], str(report_gaps(quiet_report)))
+    check("a quiet run that was promised suggestions does flag the gap",
+          report_gaps(quiet_report, suggestions=[1]) == ["suggestions"])
     check("the report carries the weekly section",
           "The week in the record" in build_latest_report(
               now_utc(), {"markets_listed": 300, "markets_found": 0}, False, [], {},

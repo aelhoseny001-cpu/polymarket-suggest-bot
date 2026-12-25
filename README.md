@@ -476,6 +476,12 @@ that could ever say otherwise.
   than expected, prices that no longer add up to one, missing token ids, end
   dates that do not parse, questions that are blank. A failure is printed as a
   feed problem in the report, so a broken night cannot read as a quiet one.
+- **The report checks itself.** After it is written, the run confirms the
+  sections it promised are actually in the file - the run header, feed health,
+  the gate breakdown, the calibration record, plus suggestions, the weekly read,
+  the company watch or the arbitrage scan when those ran. A missing section is
+  named at the top of the report itself, so a rendering fault cannot pass as a
+  quiet day.
 - **The company watch does not claim novelty it cannot support.** On the first
   check nothing is marked NEW, because there is no earlier check to compare
   against; the section says so instead of flagging every story. When the model

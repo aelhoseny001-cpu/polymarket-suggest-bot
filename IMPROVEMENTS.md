@@ -745,6 +745,32 @@ cannot support, and found three.
 
 ---
 
+## Round 26 - Make the report prove it is complete
+
+**Problem.** The report is the only thing that actually gets read, and a section
+can vanish from it without anything failing: a rendering branch that stops
+matching, an exception swallowed upstream, a section built but never appended.
+The run would exit clean and the reader would simply see less, with no way to
+tell a missing section from a quiet one.
+
+**What changed.**
+
+- Each report section now has a marker, and after the report is written the run
+  checks that every section it promised is actually in the file. What it
+  promises comes from the run's own inputs: the run header, feed health, the gate
+  breakdown and the calibration record always, plus suggestions when there were
+  some, the weekly read when it was due, the company watch when it ran, and the
+  arbitrage scan when it found something.
+- A gap is named in the report itself, at the top, and in the run notes, so a
+  rendering fault cannot pass as a quiet day.
+- Nothing is demanded that the run never promised: a quiet run has no suggestions
+  section to lose, and asking for one would be padding the report to satisfy a
+  check.
+- Tests: a full report has no gaps, a report with a section cut out is caught and
+  named, and a quiet run does not demand a suggestions section.
+
+---
+
 ## Next
 
 - **Calibrate the model's own probabilities.** Once enough suggestions have
