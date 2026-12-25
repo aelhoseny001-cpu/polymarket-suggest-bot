@@ -1,12 +1,12 @@
 # Polymarket suggestions
 
-Updated: 2026-12-25 10:59 UTC
+Updated: 2026-12-25 11:54 UTC
 
 Paper only. No order was placed.
 
 **Nothing worth taking this run.** That is the normal case, and the counts below say where everything stopped.
-- Arithmetic mispricings: none, after checking 5 two-sided books and 88 multi-outcome sets.
-- Markets: 2,092 open markets listed, 113 passed the hard filters, 5 reached the full analysis.
+- Arithmetic mispricings: none, after checking 4 two-sided books and 87 multi-outcome sets.
+- Markets: 2,094 open markets listed, 114 passed the hard filters, 4 reached the full analysis.
 - Companies: 10 watched, 23 stories, unchanged since the last check.
 - Closest call: Will the Fed increase interest rates by 25 bps after the January 2027 meeting? (stopped because the model had no usable view).
 
@@ -14,29 +14,29 @@ Paper only. No order was placed.
 
 These need no view about the future. If a set of outcomes that must pay exactly $1 can be bought for less than $1 after fees, the profit is arithmetic. It is still paper only: nothing is bought here.
 
-None found this run. Checked 5 two-sided books and 88 multi-outcome sets, and priced 0 of them at the real asks.
+None found this run. Checked 4 two-sided books and 87 multi-outcome sets, and priced 0 of them at the real asks.
 
 ## This run
-- Started: 2026-12-25 10:58 UTC
-- Previous completed run: 2026-12-25 10:00 UTC (58 minutes before this one)
-- Open markets listed: 2092
-- Markets passing the hard filters: 113
-- Market feed health: ok (2092 of 2092 markets well formed)
-- Duplicate markets of the same event: 64
+- Started: 2026-12-25 11:53 UTC
+- Previous completed run: 2026-12-25 10:58 UTC (55 minutes before this one)
+- Open markets listed: 2094
+- Markets passing the hard filters: 114
+- Market feed health: ok (2094 of 2094 markets well formed)
+- Duplicate markets of the same event: 65
 - Markets screened without a model call: 12
-- Markets that reached the full analysis: 5
+- Markets that reached the full analysis: 4
 - Model calls spent: 3 (ceiling 8)
 - Markets that reached the model: 2 (ceiling 2)
 - Suggestions: 0
 - Model provider: primary (gpt-6.3-astra) refused every call
 
-Markets passing the filters, by category: Other 25, Geopolitics 8, Crypto 5, Politics & Elections 4, Economy & Fed 3, Companies & Earnings 1, Culture 1, Science & Weather 1
+Markets passing the filters, by category: Other 26, Geopolitics 8, Crypto 6, Economy & Fed 3, Politics & Elections 3, Companies & Earnings 1, Science & Weather 1, Sports 1
 
 Where the others went:
 - Rules could not settle the question: 1
 - No usable news: 0
 - News search failed: 0
-- News already priced in: 6
+- News already priced in: 7
 - No article could be read: 0
 - Model had no view: 0
 - Model answer unusable: 1
@@ -130,13 +130,13 @@ Nothing has been dropped after a model probability yet, so there is nothing to j
 
 ## Which gates do the work
 
-Removals over the last 8 runs:
+Removals over the last 9 runs:
 
-- Duplicate market of an event already in the list: 506
-- News the market has already priced: 45
-- Question date contradicts the resolution date: 11
-- Model answer unusable: 9
-- The model provider was unavailable: 7
+- Duplicate market of an event already in the list: 571
+- News the market has already priced: 52
+- Question date contradicts the resolution date: 12
+- Model answer unusable: 10
+- The model provider was unavailable: 8
 
 Gates that have not fired yet: Order book could not be read; Adversary defeated the thesis; Edge too small after fees; Two estimates disagreed; Model confidence too low; No model key was configured; and 11 more.
 
@@ -145,7 +145,7 @@ A gate that never fires is not necessarily a dead gate. It may be the reason a b
 ## Calibration so far
 
 POLYMARKET SUGGESTION BOT -- RECORD
-Generated: 2026-12-25 10:59 UTC
+Generated: 2026-12-25 11:54 UTC
 
 Suggestions made: 0
 Resolved: 0
