@@ -1,39 +1,39 @@
 # Polymarket suggestions
 
-Updated: 2026-12-26 14:51 UTC
+Updated: 2026-12-26 15:49 UTC
 
 Paper only. No order was placed.
 
 **Nothing worth taking this run.** That is the normal case, and the counts below say where everything stopped.
-- Arithmetic mispricings: none, after checking 7 two-sided books and 73 multi-outcome sets.
-- Markets: 2,073 open markets listed, 116 passed the hard filters, 7 reached the full analysis.
-- Companies: 10 watched, 17 stories, 16 new since the last check.
+- Arithmetic mispricings: none, after checking 8 two-sided books and 75 multi-outcome sets.
+- Markets: 2,075 open markets listed, 111 passed the hard filters, 8 reached the full analysis.
+- Companies: 10 watched, 17 stories, unchanged since the last check.
 - Closest call: Will the Fed increase interest rates by 25 bps after the January 2027 meeting? (stopped because the model provider could not answer).
 
 ## Arithmetic mispricings
 
 These need no view about the future. If a set of outcomes that must pay exactly $1 can be bought for less than $1 after fees, the profit is arithmetic. It is still paper only: nothing is bought here.
 
-None found this run. Checked 7 two-sided books and 73 multi-outcome sets, and priced 0 of them at the real asks.
+None found this run. Checked 8 two-sided books and 75 multi-outcome sets, and priced 0 of them at the real asks.
 
 ## This run
-- Started: 2026-12-26 14:50 UTC
-- Previous completed run: 2026-12-26 13:55 UTC (55 minutes before this one)
-- Open markets listed: 2073
-- Markets passing the hard filters: 116
-- Market feed health: ok (2073 of 2073 markets well formed)
-- Duplicate markets of the same event: 66
+- Started: 2026-12-26 15:49 UTC
+- Previous completed run: 2026-12-26 14:50 UTC (58 minutes before this one)
+- Open markets listed: 2075
+- Markets passing the hard filters: 111
+- Market feed health: ok (2075 of 2075 markets well formed)
+- Duplicate markets of the same event: 62
 - Markets screened without a model call: 12
-- Markets that reached the full analysis: 7
+- Markets that reached the full analysis: 8
 - Model calls spent: 3 (ceiling 8)
 - Markets that reached the model: 2 (ceiling 2)
 - Suggestions: 0
 - Model provider: primary (gpt-6.3-astra) was unavailable (HTTP 503)
 
-Markets passing the filters, by category: Other 25, Geopolitics 12, Crypto 5, Politics & Elections 4, Economy & Fed 2, Culture 1, Sports 1
+Markets passing the filters, by category: Other 24, Geopolitics 11, Crypto 6, Politics & Elections 5, Economy & Fed 2, Sports 1
 
 Where the others went:
-- Rules could not settle the question: 1
+- Rules could not settle the question: 0
 - No usable news: 0
 - News search failed: 0
 - News already priced in: 4
@@ -115,7 +115,7 @@ This is a news watcher. It reports what happened and what it means for the busin
 **MSFT** Microsoft
 - [Microsoft stock: Italy opens probe over Xbox Game Pass changes \- AD HOC NEWS](https://news.google.com/rss/articles/CBMiwgFBVV95cUxNb1lZbFZyVHd6ajJlNUVvT0xkWmNyOUtDT3pOalpnX3BvQkx4RWJUUDBJcDBBdS1NYks1LVZfalA5MDc0S0czODB6ZjFyQnBCdWF0WnZ6TXVpc2wtSEc2V2pySFQ0U0h5VDNUd29pNmhFR3hDN3F2WkdoLVdPVzFjRWZOWURCbzByZUlLVzdZc3Y5WHFTMldiWE5JS3g2c3FKVFpyb0J6STZoSXlKdUFiekVJaGUzT2diSElucWFTMXRQdw?oc=5) - AD HOC NEWS (2026\-12\-26); headline only
 
-Company watch: 10 companies, 17 stories, 16 new since the last check, 0 model calls.
+Company watch: 10 companies, 17 stories, cached from the last check, 0 model calls.
 
 ## The ones that were dropped
 
@@ -123,10 +123,10 @@ Nothing has been dropped after a model probability yet, so there is nothing to j
 
 ## Which gates do the work
 
-Removals over the last 36 runs:
+Removals over the last 37 runs:
 
-- News the market has already priced: 216
-- The model provider could not answer: 42
+- News the market has already priced: 220
+- The model provider could not answer: 44
 - Question date contradicts the resolution date: 36
 - Model answer unusable: 30
 - No article could be read: 2
@@ -138,7 +138,7 @@ A gate that never fires is not necessarily a dead gate. It may be the reason a b
 ## Calibration so far
 
 POLYMARKET SUGGESTION BOT -- RECORD
-Generated: 2026-12-26 14:51 UTC
+Generated: 2026-12-26 15:49 UTC
 
 Suggestions made: 0
 Resolved: 0
