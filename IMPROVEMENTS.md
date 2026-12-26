@@ -1112,6 +1112,31 @@ one failure mode the bot could not report on itself.
 
 ---
 
+## Round 60 - Ten company searches stayed ten, and a skipped run stopped claiming work
+
+Two things this round: an efficiency idea measured and dropped, and a defect my own
+last change introduced.
+
+**The idea, measured and dropped.** The company watch is the other repeated cost:
+ten Google searches every three hours. I tested whether one batched query could
+replace them. Ran both against live data this evening: the ten dedicated searches
+kept between 1 and 11 relevant stories per company; the single batched query lost
+5 to 9 of those same stories for every company, while handing others a flood of
+mere mentions (40 items for NVDA, most of them stories that named the company in
+passing). Batching would have been faster and worse: it trades the reporting a
+company actually got for whatever happened to mention its name. Not done, and the
+ten searches stay.
+
+**The defect.** Round 59's skipped run reported "Markets screened without a model
+call: 12" while screening none of them: the count it printed was the number of
+markets it had queued, not the number it screened. Those are the same number on a
+normal run and they stopped being the same number the moment a stage could be
+skipped. Fixed: a skipped run reports 0 screened, and the count of markets it did
+not screen lives in the sentence that explains why.
+
+**Cost.** One new offline check (481 total): a skipped run does not claim it
+screened markets.
+
 ## Round 59 - A run no longer pays the news stage to learn the provider is still down
 
 Ahmed asked what actually got faster. So I profiled a full run instead of guessing:

@@ -4358,7 +4358,7 @@ def cmd_scan():
     skip = _recently_suggested(state)
     eligible = [m for m in markets if m["condition_id"] not in skip]
     pool = pick_screening_slots(eligible)
-    counts["candidates"] = len(pool)
+    counts["candidates"] = 0 if skip_model_stage else len(pool)
     by_category = {}
     for market in markets:
         by_category[market["category"]] = by_category.get(market["category"], 0) + 1
@@ -4373,6 +4373,8 @@ def cmd_scan():
     shortlist = []
     closest = {}
     if skip_model_stage:
+        # Kept separate from "candidates": that number is the report's "markets
+        # screened without a model call", and nothing was screened on this run.
         counts["screening_skipped"] = len(pool)
         log(f"the provider was unavailable at the last check (HTTP "
             f"{provider_last.get('status') or '?'}), so this run skips the news "
@@ -6737,7 +6739,7 @@ def cmd_selftest():
     _MODEL_FAIL_STREAK[0] = 0
     _MODEL_LAST_STATUS[0] = 0
     _skipped_report = build_latest_report(
-        now_utc(), {"markets_listed": 2092, "markets_found": 114, "candidates": 8,
+        now_utc(), {"markets_listed": 2092, "markets_found": 114, "candidates": 0,
                     "screening_skipped": 8}, False, [], {},
         feed_health={"listed": 2092, "well_formed": 2092, "problems": []})
     check("the report says the news stage was skipped and why",
@@ -6746,6 +6748,9 @@ def cmd_selftest():
           _skipped_report[:500])
     check("the report promises the next run asks again",
           "The next run asks the provider again" in _skipped_report)
+    check("a skipped run does not claim it screened markets",
+          "Markets screened without a model call: 0" in _skipped_report,
+          _skipped_report[:900])
 
     # The record sizes the paper stake, and can stop the run. A system that
     # publishes its record and never acts on it is not evaluating itself.
