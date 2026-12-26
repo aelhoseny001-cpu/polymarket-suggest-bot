@@ -1112,6 +1112,51 @@ one failure mode the bot could not report on itself.
 
 ---
 
+## Round 58 - The bot now acts on its own record
+
+Ahmed pasted an architecture spec for a trading engine: market making, arbitrage,
+an AI alpha engine, a risk layer with kill switch and circuit breakers, per-engine
+accounting, treasury, and a self-evaluation loop that shrinks or stops an engine
+whose record is bad. Most of it is already here or cannot apply to a paper bot;
+the piece that was genuinely missing is the last one.
+
+The bot published its record every run and never acted on it. A system that
+reports its record and keeps suggesting at the same size is not evaluating
+itself, it is keeping a diary.
+
+**What changed.** The resolved record now sets the paper stake before any model
+call is spent:
+
+- Fewer than eight resolved suggestions: base size, and the record section says
+  the record is too small to size on.
+- Money lost *or* a Brier score worse than the price: half size, with both
+  numbers printed, because either sign alone can be noise.
+- Money lost *and* a worse Brier: stopped. The run spends no model calls and
+  reads no articles; the report says "No model call was spent this run" and why,
+  the gate table counts the markets the record stopped, and the record section
+  reads "Paper stake: stopped".
+
+The factor only ever shrinks the stake. Raising it on a small sample would be the
+one change that makes a bad record look better.
+
+**Why it matters.** This is the only mechanism in the bot that changes what it
+does based on whether it has been right. Everything else reports.
+
+**Cost.** Eleven new offline checks (473 total): the factor for a small record, a
+losing one, a winning one, one sign alone, both signs, and the stake a real
+suggestion carries at half size. No added calls.
+
+**Rejected from the spec, with reasons.** Market making (needs live quoting and
+inventory; there are no orders here). Treasury: redeem, merge, withdraw, bridge
+to an external wallet (real money movement, and the standing rule is paper only,
+no wallet, no key). Live execution and the official SDK (same rule). A kill-switch
+file (the workflow's own off switch already does this). Equity snapshots every
+minute (there are no fills to snapshot; the record already carries stake and P&L
+per suggestion). Already present and not re-added: the Gamma universe filter, CLOB
+order books with depth-aware fill pricing, the binary and neg-risk arbitrage
+engines, the full-event check before pricing a set, and the AI-validates-then-code-
+decides split.
+
 ## Round 57 - A broken news fetch would have read as a quiet day, for hours
 
 The company watch refreshes at most every three hours and reuses the last

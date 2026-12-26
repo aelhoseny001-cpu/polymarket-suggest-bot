@@ -141,6 +141,13 @@ DEFAULT_FEE_RATE = 0.05
 PAPER_BANKROLL_USD = 100.0
 PAPER_STAKE_USD = 20.0          # hard cap per suggestion
 KELLY_FRACTION = 0.25           # quarter Kelly, then capped above
+# The bot publishes its record every run. A system that reports its record and
+# never acts on it is not evaluating itself, so the resolved record scales the
+# paper stake down and, when the evidence is clear, stops the run. It never
+# scales the stake up: the cap above is already the ceiling, and raising it on a
+# small sample would be the one change that makes a bad record look better.
+RECORD_STAKE_MIN_RESOLVED = 8   # below this the record is noise, not evidence
+_RECORD_STAKE_FACTOR = [1.0]
 
 # News.
 NEWS_LOOKBACK = "14d"           # Google News "when:" operator
@@ -3299,6 +3306,7 @@ def build_latest_report(run_started, counts, quota_hit, suggestions, state,
         f"- Model confidence too low: {counts.get('low_confidence', 0)}",
         f"- Model provider could not answer: {counts.get('model_unavailable', 0)}",
         f"- No model key configured: {counts.get('model_not_configured', 0)}",
+        f"- Stopped by the bot's own record: {counts.get('record_stopped', 0)}",
         f"- Two estimates disagreed: {counts.get('estimates_disagree', 0)}",
         f"- Rules could not be read with confidence: {counts.get('rules_unclear', 0)}",
         f"- No reason the market was wrong: {counts.get('no_edge_reason', 0)}",
@@ -3309,6 +3317,10 @@ def build_latest_report(run_started, counts, quota_hit, suggestions, state,
         lines += ["", f"Google News refused searches this run, so "
                       f"{_GDELT_ANSWERED[0]} search(es) were answered by the fallback "
                       "source (GDELT) instead. The headlines below come from it."]
+    if counts.get("record_stopped"):
+        # The reason a run made no suggestion belongs next to the run, not only
+        # in the record section at the bottom.
+        lines += ["", "No model call was spent this run: " + record_stake_factor(state)[2]]
     provider_note = model_provider_note()
     if provider_note:
         lines += ["", provider_note]
@@ -3509,6 +3521,7 @@ REASON_STAGE_LABELS = {
     # not answer" covers an outage, a rejected request and a missing route, which
     # are all this one reason and none of them the model's opinion.
     "model_unavailable": "the model provider could not answer",
+    "record_stopped": "the bot's own record stopped it",
 }
 
 
@@ -3907,6 +3920,8 @@ def full_analysis(context, budget):
         if first["slippage"] is not None and first["slippage"] > MAX_SLIPPAGE:
             continue
         stake = kelly_stake(probability, first["vwap"], first["fee_per_share"])
+        if _RECORD_STAKE_FACTOR[0] < 1.0:
+            stake = round(stake * _RECORD_STAKE_FACTOR[0], 2)
         if stake < 1.0:
             continue
         final = evaluate_side(probability, asks, market["fee_rate"], stake)
@@ -4235,6 +4250,9 @@ def cmd_scan():
     recovered = state.pop("recovered_from", None)
     run_started = now_utc()
     _REDIRECT_FAILURES[0] = 0
+    # A stake factor left over from an earlier run in the same process would
+    # size this run's suggestions on a record it never read.
+    _RECORD_STAKE_FACTOR[0] = 1.0
     for key in _OTHER_CROWD_FAILURES:
         _OTHER_CROWD_FAILURES[key] = 0
     _MODEL_FAIL_STREAK[0] = 0
@@ -4367,6 +4385,16 @@ def cmd_scan():
     log(f"{len(shortlist)} markets reached the full stage "
         f"(budget {MODEL_CALLS_PER_RUN} calls, at most "
         f"{MAX_FULL_ANALYSIS_PER_RUN} markets reach the model)")
+
+    # The record decides the stake before any model call is paid for. A run that
+    # the bot's own results have stopped must not spend the ceiling finding out
+    # the same thing again.
+    stake_factor, stake_code, stake_note = record_stake_factor(state)
+    _RECORD_STAKE_FACTOR[0] = stake_factor
+    log(f"record stake: x{stake_factor:g} ({stake_code}) - {stake_note}")
+    if stake_factor <= 0:
+        counts["record_stopped"] = counts.get("record_stopped", 0) + len(shortlist)
+        shortlist = []
 
     # Stage two: the expensive path, on the few that earned it.
     sent = 0
@@ -4968,6 +4996,7 @@ GATE_LABELS = {
     "bad_answer": "Model answer unusable",
     "model_unavailable": "The model provider could not answer",
     "model_not_configured": "No model key was configured",
+    "record_stopped": "The bot's own record stopped it",
     "no_fill": "Book could not fill the stake",
     "edge_too_small": "Edge too small after fees",
     "defeated_by_adversary": "Adversary defeated the thesis",
@@ -5240,6 +5269,51 @@ def calibration_readiness(state):
     }
 
 
+def record_stake_factor(state):
+    """What the bot's own resolved record says the paper stake should be.
+
+    Returns (factor, code, sentence). Only resolved suggestions count, and only
+    once there are enough of them for a number to mean anything. Two separate
+    signs of a losing bot are needed to stop it outright: paper money lost and a
+    Brier score worse than the market's own. One of them alone only halves the
+    stake, because either can be noise.
+    """
+    resolved = [s for s in (state.get("suggestions") or [])
+                if s.get("status") == "resolved"]
+    n = len(resolved)
+    if n < RECORD_STAKE_MIN_RESOLVED:
+        return (1.0, "record_small",
+                f"{_count(n, 'resolved suggestion')} so far, which is too few to size "
+                f"the paper stake on. It stays at the base until "
+                f"{RECORD_STAKE_MIN_RESOLVED} have resolved.")
+    staked = sum(s.get("stake_usd") or 0.0 for s in resolved)
+    pnl = sum(s.get("pnl_usd") or 0.0 for s in resolved)
+    scored = [s for s in resolved
+              if isinstance(s.get("brier"), (int, float))
+              and isinstance(s.get("market_brier"), (int, float))]
+    behind = None
+    if scored:
+        model_brier = sum(s["brier"] for s in scored) / len(scored)
+        market_brier = sum(s["market_brier"] for s in scored) / len(scored)
+        behind = model_brier - market_brier
+    losing = pnl < 0
+    worse = behind is not None and behind > 0.005
+    record = (f"{_count(n, 'resolved suggestion')}: {_money(pnl, signed=True)} on "
+              f"{_money(staked)} staked")
+    if behind is not None:
+        record += (f", {abs(behind):.4f} Brier points "
+                   + ("worse than" if behind > 0 else "better than") + " the price")
+    if losing and worse:
+        return (0.0, "record_stopped",
+                f"The bot's own record stopped this run. {record}. Both signs are "
+                "against it, so no suggestion is made until the record improves.")
+    if losing or worse:
+        return (0.5, "record_cautious",
+                f"Paper stake halved: {record}. One of the two signs is against the "
+                "bot, which may be noise, so it keeps working at half size.")
+    return (1.0, "record_ok", f"Paper stake at the base size. {record}.")
+
+
 def calibration_report(state):
     items = state.get("suggestions", [])
     resolved = [s for s in items if s.get("status") == "resolved"]
@@ -5310,6 +5384,9 @@ def calibration_report(state):
         lines += ["", "Nothing has resolved yet, so there is no score. That is not"]
         lines.append("evidence either way. Come back after a few weeks.")
 
+    _factor, _code, _note = record_stake_factor(state)
+    _stake_word = {0.0: "stopped", 0.5: "half size"}.get(_factor, "base size")
+    lines += ["", f"### Paper stake: {_stake_word}", "", _note]
     readiness = calibration_readiness(state)
     if readiness["table_ready"]:
         lines += ["", "### Predicted versus observed", ""]
@@ -6598,6 +6675,39 @@ def cmd_selftest():
         globals()["API_KEY"] = real_key
         _MODEL_FAIL_STREAK[0] = 0
         _MODEL_LAST_REFUSAL[0] = ""
+
+    # The record sizes the paper stake, and can stop the run. A system that
+    # publishes its record and never acts on it is not evaluating itself.
+    def _record(n, pnl_each, brier, market_brier):
+        return {"suggestions": [
+            {"status": "resolved", "stake_usd": 20.0, "pnl_usd": pnl_each,
+             "brier": brier, "market_brier": market_brier, "won": pnl_each > 0}
+            for _ in range(n)]}
+
+    _f, _c, _why = record_stake_factor({"suggestions": []})
+    check("a record with nothing resolved keeps the stake at the base",
+          _f == 1.0 and _c == "record_small", f"{_f} {_c}")
+    check("the stake note says how many are needed",
+          str(RECORD_STAKE_MIN_RESOLVED) in _why, _why)
+    _f, _c, _why = record_stake_factor(_record(RECORD_STAKE_MIN_RESOLVED - 1, -2.0, 0.30, 0.20))
+    check("a losing record too small to mean anything does not halve the stake",
+          _f == 1.0, f"{_f} {_c}")
+    _f, _c, _why = record_stake_factor(_record(RECORD_STAKE_MIN_RESOLVED, 1.0, 0.15, 0.20))
+    check("a winning record leaves the stake alone", _f == 1.0 and _c == "record_ok",
+          f"{_f} {_c} {_why}")
+    _f, _c, _why = record_stake_factor(_record(RECORD_STAKE_MIN_RESOLVED, -1.0, 0.15, 0.20))
+    check("losing money with a better Brier only halves the stake",
+          _f == 0.5 and _c == "record_cautious", f"{_f} {_c}")
+    _f, _c, _why = record_stake_factor(_record(RECORD_STAKE_MIN_RESOLVED, 1.0, 0.30, 0.20))
+    check("a worse Brier with money made only halves the stake",
+          _f == 0.5 and _c == "record_cautious", f"{_f} {_c}")
+    _f, _c, _why = record_stake_factor(_record(RECORD_STAKE_MIN_RESOLVED, -1.0, 0.30, 0.20))
+    check("losing money and scoring worse than the price stops the run",
+          _f == 0.0 and _c == "record_stopped", f"{_f} {_c}")
+    check("the stop explains itself with both numbers",
+          "Brier points worse than the price" in _why and "staked" in _why, _why)
+    check("a stopped record is named as a gate",
+          GATE_LABELS.get("record_stopped") == "The bot's own record stopped it")
 
     # A wrong key is rejected the same way for every market, so the run must stop
     # asking instead of spending its call ceiling and evidence fetches on it.
@@ -8000,6 +8110,24 @@ def cmd_selftest():
     check("a suggestion carries the fingerprint of the rules it was made against",
           len(suggestion.get("rules_fingerprint") or "") == 16,
           str(suggestion.get("rules_fingerprint")))
+
+    # The record's factor reaches the stake the suggestion actually carries,
+    # and it can only ever make it smaller.
+    _base_suggestion, _base_reason, _c, _b = _run(
+        [0.55, 0.53], {"defeats_thesis": False, "reason": "no objection"})
+    try:
+        _RECORD_STAKE_FACTOR[0] = 0.5
+        _half_suggestion, _half_reason, _c, _b = _run(
+            [0.55, 0.53], {"defeats_thesis": False, "reason": "no objection"})
+    finally:
+        _RECORD_STAKE_FACTOR[0] = 1.0
+    check("a halved record halves the stake a suggestion carries",
+          _base_suggestion and _half_suggestion
+          and abs(_half_suggestion["stake_usd"] - _base_suggestion["stake_usd"] / 2) < 0.02,
+          f"{(_base_suggestion or {}).get('stake_usd')} vs "
+          f"{(_half_suggestion or {}).get('stake_usd')}")
+    check("the record never raises the stake above the base",
+          _half_suggestion and _half_suggestion["stake_usd"] <= PAPER_STAKE_USD)
 
     suggestion, reason, calls, _b = _run([0.70, 0.45], {"defeats_thesis": False, "reason": "x"})
     check("wide disagreement produces no suggestion",
