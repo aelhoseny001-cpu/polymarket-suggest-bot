@@ -1112,6 +1112,35 @@ one failure mode the bot could not report on itself.
 
 ---
 
+## Round 54 - The gate table, read with a day of real data in it
+
+The bottom of the report has a table of which gates remove candidates. It has
+never been read with a real history behind it. With 29 runs in the record it
+said:
+
+    - Duplicate market of an event already in the list: 1799
+    - News the market has already priced: 181
+    - Model answer unusable: 30
+    - The model provider was unavailable: 28
+
+**One.** The first line is not a gate. Collapsing the raw market list is a feed
+operation that happens before any candidate exists, and at sixty-odd a run it
+buried every real gate under it - a reader would conclude that deduplication is
+what this bot does. It is now out of the gate table and still in the run block,
+where the count belongs.
+
+**Two.** "Model answer unusable: 30" was, all night, the provider refusing. The
+run only switches to "provider unavailable" after three refusals in a row, so the
+first market of every run recorded a refusal as a bad answer - the same
+misattribution rounds 39, 42 and 53 fixed elsewhere, still alive in the counting.
+A refusal is now counted as a refusal from the first one. The 30 in the table
+stay there: they are what the record says, and rewriting history to look better
+is worse than a week of a slightly wrong label.
+
+**Cost.** Three new offline checks (446 total): the first refusal reported as a
+refusal, the dedupe out of the gate table, and the table rendered from a state
+with the old counts still in it.
+
 ## Round 53 - Two things the live report said that were not true
 
 I read the committed report from the 06:21 run rather than the code, and two

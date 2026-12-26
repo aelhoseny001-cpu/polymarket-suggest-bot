@@ -2601,6 +2601,10 @@ _MODEL_LAST_REFUSAL = [""]
 # which is a setup problem on this side; 5xx means the provider answered and
 # refused. They read very differently in the report and must not be merged.
 _MODEL_LAST_STATUS = [0]
+# Every refusal this run, counted even before the run gives up asking. A refused
+# call and a malformed answer both come back as None, and the report must not
+# blame the model's answer for the provider being down.
+_MODEL_REFUSALS = [0]
 _ANSWERED_BY = [""]
 _MODEL_ATTEMPTS = [0]
 _NO_PROVIDER_LOGGED = [False]
@@ -2786,6 +2790,7 @@ def ask_model(prompt, system=SYSTEM_PROMPT, budget=None):
             if provider["name"] == "primary":
                 _MODEL_5XX_STREAK[0] += 1
                 _MODEL_LAST_STATUS[0] = status
+                _MODEL_REFUSALS[0] += 1
                 if detail:
                     _MODEL_LAST_REFUSAL[0] = detail
                 log(f"primary model provider refused (HTTP {status}"
@@ -2795,6 +2800,7 @@ def ask_model(prompt, system=SYSTEM_PROMPT, budget=None):
                         "refusals; the fallback is used from here")
             else:
                 _MODEL_LAST_STATUS[0] = status
+                _MODEL_REFUSALS[0] += 1
                 if detail:
                     _MODEL_LAST_REFUSAL[0] = detail
                 log(f"fallback model provider refused (HTTP {status}"
@@ -3807,11 +3813,15 @@ def full_analysis(context, budget):
         return None, "no_article_text"
     context["evidence"] = evidence
 
+    refusals_before = _MODEL_REFUSALS[0]
     estimates, reason = run_estimates(context, budget)
     context["estimates"] = estimates
     if reason != "agreed":
-        if reason == "bad_answer" and model_unavailable():
-            # The model never answered, which is not the same as answering badly.
+        if reason == "bad_answer" and (_MODEL_REFUSALS[0] > refusals_before
+                                       or model_unavailable()):
+            # The provider refused the call. That is not the model answering
+            # badly, and the report must not say it was - even on the first
+            # refusal, before the run has given up asking.
             return None, "model_unavailable"
         return None, reason
     if estimates.get("resolution_risk") == "unclear":
@@ -4157,6 +4167,7 @@ def cmd_scan():
     _MODEL_LAST_STATUS[0] = 0
     _ANSWERED_BY[0] = ""
     _MODEL_ATTEMPTS[0] = 0
+    _MODEL_REFUSALS[0] = 0
     _NO_PROVIDER_LOGGED[0] = False
     _GDELT_CALLS[0] = 0
     _GDELT_ANSWERED[0] = 0
@@ -4864,7 +4875,9 @@ GATE_LABELS = {
     "rules_vague": "Rules too vague to settle the question",
     "rules_unclear": "The model could not read the rules with confidence",
     "deadline_mismatch": "Question date contradicts the resolution date",
-    "duplicate_markets_dropped": "Duplicate market of an event already in the list",
+    # "duplicate_markets_dropped" is deliberately absent: it collapses the raw
+    # market list before any candidate exists, and at 60-odd a run it drowned
+    # every real gate in the table. It still appears in the run block.
     "no_news": "No news found",
     "news_fetch_failed": "The news search failed (rate limit or network)",
     "already_priced": "News the market has already priced",
@@ -7672,6 +7685,53 @@ def cmd_selftest():
           stage_label({"reason": "model_unavailable", "stage": 6}))
     check("a genuine no-view still reads as one",
           stage_label({"reason": "no_view", "stage": 6}) == "the model had no usable view")
+
+    # A refused call is not an unusable answer, even on the first refusal of a
+    # run, before the run has given up asking.
+    _refusal_evidence = [{"title": "t", "publisher": "p", "published_at": "2026-12-20T00:00:00Z",
+                          "published_ts": 1.0, "link": "https://e.com/a", "url": "https://e.com/a",
+                          "domain": "e.com", "text": "A fact.", "chars": 7, "parsed": True,
+                          "reason": "ok"}]
+    _refusal_stats = {"stories_found": 1, "duplicates_dropped": 0, "duplicates": [],
+                      "articles_tried": 1, "articles_parsed": 1, "sources_parsed": ["e.com"],
+                      "unparsed": []}
+    _real_ask_ref = globals()["ask_model"]
+    _real_gather_ref = globals()["gather_evidence"]
+    _real_key_ref = globals()["API_KEY"]
+    _real_streak_ref = _MODEL_5XX_STREAK[0]
+    _real_refusals_ref = _MODEL_REFUSALS[0]
+
+    def _refusing_ask(prompt, system=None, budget=None):
+        if budget is not None:
+            budget.spend()
+        _MODEL_5XX_STREAK[0] += 1
+        _MODEL_REFUSALS[0] += 1
+        _MODEL_LAST_STATUS[0] = 503
+        return None
+
+    globals()["ask_model"] = _refusing_ask
+    globals()["gather_evidence"] = lambda news: (_refusal_evidence, _refusal_stats)
+    globals()["API_KEY"] = "test-key"
+    _MODEL_5XX_STREAK[0] = 0
+    _MODEL_REFUSALS[0] = 0
+    try:
+        _ref_budget = ModelBudget()
+        _ref_budget.start_candidate()
+        _ref_suggestion, _ref_reason = full_analysis(_test_context(0.55), _ref_budget)
+    finally:
+        globals()["ask_model"] = _real_ask_ref
+        globals()["gather_evidence"] = _real_gather_ref
+        globals()["API_KEY"] = _real_key_ref
+        _MODEL_5XX_STREAK[0] = _real_streak_ref
+        _MODEL_REFUSALS[0] = _real_refusals_ref
+    check("the first refused call is reported as a refusal, not a bad answer",
+          _ref_reason == "model_unavailable", str(_ref_reason))
+    check("a dedupe of the market list is not counted as a gate",
+          "duplicate_markets_dropped" not in GATE_LABELS)
+    _gate_rows = render_gate_history({"runs": [{"counts": {"duplicate_markets_dropped": 61,
+                                                           "already_priced": 6}}]})
+    check("the gate table leaves the duplicate count out",
+          "Duplicate market" not in _gate_rows, _gate_rows[:200])
     check("every drop reason has a label in the gate table",
           "model_not_configured" in GATE_LABELS)
 
