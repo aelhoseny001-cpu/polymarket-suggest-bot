@@ -1971,6 +1971,78 @@
       "markets_analysed": 2,
       "budget_hit": false,
       "quota_hit": false
+    },
+    {
+      "at": "2026-12-26T08:27:46.625793+00:00",
+      "finished_at": "2026-12-26T08:28:11.450584+00:00",
+      "counts": {
+        "markets_found": 111,
+        "candidates": 12,
+        "screened": 7,
+        "shortlisted": 7,
+        "no_news": 0,
+        "news_fetch_failed": 0,
+        "already_priced": 4,
+        "no_book": 0,
+        "wide_spread": 0,
+        "duplicate_markets_dropped": 61,
+        "rules_too_short": 0,
+        "rules_vague": 0,
+        "deadline_mismatch": 1,
+        "rules_unclear": 0,
+        "book_error": 0,
+        "no_article_text": 0,
+        "no_view": 0,
+        "bad_answer": 1,
+        "low_confidence": 0,
+        "model_unavailable": 1,
+        "estimates_disagree": 0,
+        "no_edge_reason": 0,
+        "no_fill": 0,
+        "edge_too_small": 0,
+        "defeated_by_adversary": 0,
+        "suggested": 0,
+        "errors": 0,
+        "feed_problems": 0,
+        "markets_listed": 2093,
+        "by_category": {
+          "Other": 20,
+          "Geopolitics": 12,
+          "Crypto": 5,
+          "Politics & Elections": 5,
+          "Companies & Earnings": 2,
+          "Economy & Fed": 2,
+          "Sports": 2,
+          "Culture": 1,
+          "Science & Weather": 1
+        },
+        "arbitrage_found": 0,
+        "arbitrage_checked": 7,
+        "benchmark_added": 1,
+        "markets_analysed": 2
+      },
+      "coverage": {
+        "pages": 21,
+        "markets_listed": 2093,
+        "truncated": false,
+        "page_size": 100,
+        "max_pages": 40,
+        "tags": []
+      },
+      "arbitrage": {
+        "complements_checked": 7,
+        "set_candidates": 87,
+        "sets_confirmed": 0,
+        "rechecked": 0,
+        "recheck_dropped": 0,
+        "found": 0
+      },
+      "model_calls": 3,
+      "scan_calls": 3,
+      "equity_calls": 0,
+      "markets_analysed": 2,
+      "budget_hit": false,
+      "quota_hit": false
     }
   ],
   "last_summary_date": "2026-12-26",
@@ -2132,6 +2204,14 @@
       "end_date": "2027-01-01T05:00:00+00:00",
       "market_yes_price": 0.0545,
       "at": "2026-12-26T04:29:05.882375+00:00",
+      "status": "open"
+    },
+    {
+      "condition_id": "0xf6e7c89ec4b5d3c887ed9b70dfbcac9392e287367783ce475d32e8c16ed9f61c",
+      "question": "Will there be no change in Fed interest rates after the January 2027 meeting?",
+      "end_date": "2027-01-28T04:59:00+00:00",
+      "market_yes_price": 0.105,
+      "at": "2026-12-26T08:28:00.287151+00:00",
       "status": "open"
     }
   ]

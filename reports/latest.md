@@ -1,42 +1,42 @@
 # Polymarket suggestions
 
-Updated: 2026-12-26 07:40 UTC
+Updated: 2026-12-26 08:28 UTC
 
 Paper only. No order was placed.
 
 **Nothing worth taking this run.** That is the normal case, and the counts below say where everything stopped.
-- Arithmetic mispricings: none, after checking 4 two-sided books and 91 multi-outcome sets.
-- Markets: 2,084 open markets listed, 113 passed the hard filters, 4 reached the full analysis.
-- Companies: 10 watched, 12 stories, 10 new since the last check.
-- Closest call: Will the Fed increase interest rates by 25 bps after the January 2027 meeting? (stopped because the model had no usable view).
+- Arithmetic mispricings: none, after checking 7 two-sided books and 87 multi-outcome sets.
+- Markets: 2,093 open markets listed, 111 passed the hard filters, 7 reached the full analysis.
+- Companies: 10 watched, 12 stories, unchanged since the last check.
+- Closest call: Will there be no change in Fed interest rates after the January 2027 meeting? (stopped because the model had no usable view).
 
 ## Arithmetic mispricings
 
 These need no view about the future. If a set of outcomes that must pay exactly $1 can be bought for less than $1 after fees, the profit is arithmetic. It is still paper only: nothing is bought here.
 
-None found this run. Checked 4 two-sided books and 91 multi-outcome sets, and priced 0 of them at the real asks.
+None found this run. Checked 7 two-sided books and 87 multi-outcome sets, and priced 0 of them at the real asks.
 
 ## This run
-- Started: 2026-12-26 07:39 UTC
-- Previous completed run: 2026-12-26 06:21 UTC (77 minutes before this one)
-- Open markets listed: 2084
-- Markets passing the hard filters: 113
-- Market feed health: ok (2084 of 2084 markets well formed)
-- Duplicate markets of the same event: 63
+- Started: 2026-12-26 08:27 UTC
+- Previous completed run: 2026-12-26 07:39 UTC (47 minutes before this one)
+- Open markets listed: 2093
+- Markets passing the hard filters: 111
+- Market feed health: ok (2093 of 2093 markets well formed)
+- Duplicate markets of the same event: 61
 - Markets screened without a model call: 12
-- Markets that reached the full analysis: 4
+- Markets that reached the full analysis: 7
 - Model calls spent: 3 (ceiling 8)
 - Markets that reached the model: 2 (ceiling 2)
 - Suggestions: 0
 - Model provider: primary (gpt-6.3-astra) refused every call
 
-Markets passing the filters, by category: Other 20, Geopolitics 13, Crypto 5, Politics & Elections 5, Economy & Fed 2, Companies & Earnings 2, Sports 1, Culture 1
+Markets passing the filters, by category: Other 20, Geopolitics 12, Crypto 5, Politics & Elections 5, Companies & Earnings 2, Economy & Fed 2, Sports 2, Culture 1
 
 Where the others went:
-- Rules could not settle the question: 0
+- Rules could not settle the question: 1
 - No usable news: 0
 - News search failed: 0
-- News already priced in: 8
+- News already priced in: 4
 - No article could be read: 0
 - Model had no view: 0
 - Model answer unusable: 1
@@ -53,7 +53,7 @@ The model provider refused every call this run (HTTP 503: 贾维斯维护中，�
 
 ## Closest call this run
 
-Will the Fed increase interest rates by 25 bps after the January 2027 meeting? (Economy & Fed) stopped here: model answer unusable. That is the furthest any market got this run.
+Will there be no change in Fed interest rates after the January 2027 meeting? (Economy & Fed) stopped here: model answer unusable. That is the furthest any market got this run.
 
 ## Result
 
@@ -102,7 +102,7 @@ This is a news watcher. It reports what happened and what it means for the busin
 - **NEW** [Reid Hoffman Says Microsoft and OpenAI Rivalry Helps Innovation \- JournalArta](https://news.google.com/rss/articles/CBMikAFBVV95cUxNaEZtNENRX3ZpcF9ROW4zQ195ZWhPM1R6dXVPcUVLX3Q3NWVJZzRuSU9UdHk4TnZqdkdVRDVIemhBN2VqOGNKa3JyZzUyWVRIS1kxTGpna3o2WnAwNmktdmZsOWdaa3BnZ1dIZGFLWHRrVzgyNVIwMUJxVWotd1N2c1FsSWMzUTlDVXRIOVB6MHE?oc=5) - JournalArta (2026\-12\-26); headline only
 - **NEW** [Microsoft Teams Faces Virtual Classroom Patent Lawsuit from Interum Group \- Windows Forum](https://news.google.com/rss/articles/CBMisAFBVV95cUxOT2RFd2d6aUpUWE1FbWtLM09TN3dXSWg1WXRmRW1HeXBabkJSMldsZUVEZXRXWHFtR1lKVnN2MkV5LW1oWHNEd1lVRXlFeWdQSDF4TThValFMY0s2S1pvQnkzUXJTZjJuVjdaUDk5anVyY2tHVHdBRTd2QkN5aTRVZEQ0SUxaZjdLSkNGUEZsbXlieFVfakw3MkU0MnRTc0ZHYUxKQjZIdWpqb3ZTTDJObw?oc=5) - Windows Forum (2026\-12\-26); headline only
 
-Company watch: 10 companies, 12 stories, 10 new since the last check, 0 model calls.
+Company watch: 10 companies, 12 stories, cached from the last check, 0 model calls.
 
 ## The ones that were dropped
 
@@ -110,13 +110,13 @@ Nothing has been dropped after a model probability yet, so there is nothing to j
 
 ## Which gates do the work
 
-Removals over the last 28 runs:
+Removals over the last 29 runs:
 
-- Duplicate market of an event already in the list: 1738
-- News the market has already priced: 177
-- Question date contradicts the resolution date: 29
-- Model answer unusable: 29
-- The model provider was unavailable: 27
+- Duplicate market of an event already in the list: 1799
+- News the market has already priced: 181
+- Question date contradicts the resolution date: 30
+- Model answer unusable: 30
+- The model provider was unavailable: 28
 - No article could be read: 2
 
 Gates that have not fired yet: Order book could not be read; Adversary defeated the thesis; Edge too small after fees; Two estimates disagreed; Model confidence too low; No model key was configured; and 10 more.
@@ -126,7 +126,7 @@ A gate that never fires is not necessarily a dead gate. It may be the reason a b
 ## Calibration so far
 
 POLYMARKET SUGGESTION BOT -- RECORD
-Generated: 2026-12-26 07:40 UTC
+Generated: 2026-12-26 08:28 UTC
 
 Suggestions made: 0
 Resolved: 0
