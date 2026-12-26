@@ -1112,6 +1112,37 @@ one failure mode the bot could not report on itself.
 
 ---
 
+## Round 62 - "Nothing worth taking" was being said about a run that could not look
+
+The first line of the report is the one a reader skimming will believe. On a run
+where the provider never answered it said:
+
+    **Nothing worth taking this run.** That is the normal case, and the counts
+    below say where everything stopped.
+
+That is a claim about the markets. Nothing was evaluated: the model refused every
+call, or the stage was skipped because it was known to be down, or no key is set.
+The provider note forty lines below says so, which is exactly the wrong place for
+the correction to the top line.
+
+**What changed.** The first line now follows what actually happened. If no model
+answered - down, skipped, or never configured - it reads "**Nothing to take this
+run, and the model was never asked.** Nothing was evaluated with a model, so this
+is a broken run, not a quiet market". A genuine quiet day keeps the old line,
+because on a quiet day the markets really were looked at.
+
+**Also checked, and not a defect.** I chased the "Previous completed run: 19:06
+UTC (42 minutes before this one)" on a thirty-minute schedule. Over the last eight
+runs the gaps were 63, 54, 30, 49, 42, 62 and 58 minutes: GitHub is delivering
+roughly one run an hour, not two, and the report only explains gaps of 45 minutes
+or more. The number was right and the explanation threshold was the reason it went
+unexplained. Nothing to change, and the ~hourly delivery is the thing worth
+knowing about the schedule.
+
+**Cost.** Five new offline checks (491 total): a down run, a skipped run and a
+run with no key each say the model was never asked, a quiet day still reads as the
+normal case, and the broken line says "broken run, not a quiet market".
+
 ## Round 61 - The company section looked like this run's work while the footer said otherwise
 
 Reading tonight's live report as a reader: the companies section said "Checked

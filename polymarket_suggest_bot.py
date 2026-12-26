@@ -1363,6 +1363,15 @@ def render_morning_summary(stats):
         lines.append(f"**{suggestions} suggestion{'s' if suggestions != 1 else ''} below.** "
                      "Each one lists the gates it had to pass and the reporting it "
                      "rests on.")
+    elif (stats.get("model_unavailable") or stats.get("model_skipped")
+          or stats.get("model_not_configured")):
+        # "Nothing worth taking" is a claim about the markets. When no model
+        # answered - down, skipped, or never configured - the run did not find
+        # out, and the top line is the one a reader skimming will believe.
+        lines.append("**Nothing to take this run, and the model was never asked.** "
+                     "Nothing was evaluated with a model, so this is a broken run, "
+                     "not a quiet market: the counts below say where everything "
+                     "stopped.")
     else:
         lines.append("**Nothing worth taking this run.** That is the normal case, "
                      "and the counts below say where everything stopped.")
@@ -4629,6 +4638,10 @@ def cmd_scan():
             "equity_new": (equity_stats or {}).get("new", 0),
             "equity_cached": (equity_stats or {}).get("cached", False),
             "equity_failed": (equity_stats or {}).get("failed", False),
+            "model_unavailable": bool(_MODEL_ATTEMPTS[0] and not _ANSWERED_BY[0]
+                                      and model_unavailable()),
+            "model_skipped": bool(skip_model_stage),
+            "model_not_configured": not configured_providers(),
             "closest": closest,
         }),
         equity_section=equity_section, equity_stats=equity_stats,
@@ -7465,6 +7478,31 @@ def cmd_selftest():
           _days(None) == "an unknown number of days", _days(None))
     check("one article is singular", "1 article read" in _gates_line({"articles_read": 1}))
     check("two articles are plural", "2 articles read" in _gates_line({"articles_read": 2}))
+    # The top line is the one a reader skimming will believe, so it must not
+    # call a provider outage a quiet market.
+    _broken_top = render_morning_summary({
+        "suggestions": 0, "markets_listed": 2092, "markets_found": 114,
+        "shortlisted": 6, "model_unavailable": True})
+    check("a run whose provider never answered does not call itself a quiet market",
+          "model was never asked" in _broken_top
+          and "That is the normal case" not in _broken_top, _broken_top[:220])
+    check("the broken run says it is a broken run, not a quiet market",
+          "broken run, not a quiet market" in _broken_top)
+    _skipped_top = render_morning_summary({
+        "suggestions": 0, "markets_listed": 2092, "markets_found": 114,
+        "shortlisted": 0, "model_skipped": True})
+    check("a run that skipped the model stage says so at the top too",
+          "model was never asked" in _skipped_top, _skipped_top[:220])
+    _nokey_top = render_morning_summary({
+        "suggestions": 0, "markets_listed": 2092, "markets_found": 114,
+        "shortlisted": 6, "model_not_configured": True})
+    check("a run with no model configured does not call itself a quiet market",
+          "model was never asked" in _nokey_top, _nokey_top[:220])
+    _quiet_top = render_morning_summary({
+        "suggestions": 0, "markets_listed": 2092, "markets_found": 114, "shortlisted": 6})
+    check("a genuine quiet day still reads as the normal case",
+          "That is the normal case" in _quiet_top, _quiet_top[:220])
+
     _one_sug = render_morning_summary({"suggestions": 1})
     check("one suggestion is singular at the top of the report",
           "1 suggestion below" in _one_sug and "(s)" not in _one_sug, _one_sug[:60])
