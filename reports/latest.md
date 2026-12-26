@@ -1,47 +1,47 @@
 # Polymarket suggestions
 
-Updated: 2026-12-26 13:06 UTC
+Updated: 2026-12-26 13:55 UTC
 
 Paper only. No order was placed.
 
 **Nothing worth taking this run.** That is the normal case, and the counts below say where everything stopped.
-- Arithmetic mispricings: none, after checking 6 two-sided books and 80 multi-outcome sets.
-- Markets: 2,092 open markets listed, 114 passed the hard filters, 6 reached the full analysis.
+- Arithmetic mispricings: none, after checking 8 two-sided books and 80 multi-outcome sets.
+- Markets: 2,095 open markets listed, 122 passed the hard filters, 8 reached the full analysis.
 - Companies: 10 watched, 14 stories, unchanged since the last check.
-- Closest call: Will the Fed increase interest rates by 25 bps after the January 2027 meeting? (stopped because the model provider was unavailable).
+- Closest call: Will the Fed increase interest rates by 25 bps after the January 2027 meeting? (stopped because the model provider could not answer).
 
 ## Arithmetic mispricings
 
 These need no view about the future. If a set of outcomes that must pay exactly $1 can be bought for less than $1 after fees, the profit is arithmetic. It is still paper only: nothing is bought here.
 
-None found this run. Checked 6 two-sided books and 80 multi-outcome sets, and priced 0 of them at the real asks.
+None found this run. Checked 8 two-sided books and 80 multi-outcome sets, and priced 0 of them at the real asks.
 
 ## This run
-- Started: 2026-12-26 13:05 UTC
-- Previous completed run: 2026-12-26 11:51 UTC (74 minutes before this one)
-- Open markets listed: 2092
-- Markets passing the hard filters: 114
-- Market feed health: ok (2092 of 2092 markets well formed)
-- Duplicate markets of the same event: 61
+- Started: 2026-12-26 13:55 UTC
+- Previous completed run: 2026-12-26 13:05 UTC (49 minutes before this one)
+- Open markets listed: 2095
+- Markets passing the hard filters: 122
+- Market feed health: ok (2095 of 2095 markets well formed)
+- Duplicate markets of the same event: 70
 - Markets screened without a model call: 12
-- Markets that reached the full analysis: 6
+- Markets that reached the full analysis: 8
 - Model calls spent: 3 (ceiling 8)
 - Markets that reached the model: 2 (ceiling 2)
 - Suggestions: 0
-- Model provider: primary (gpt-6.3-astra) refused every call
+- Model provider: primary (gpt-6.3-astra) was unavailable (HTTP 503)
 
-Markets passing the filters, by category: Other 25, Geopolitics 13, Crypto 5, Politics & Elections 5, Economy & Fed 2, Sports 1, Culture 1, Science & Weather 1
+Markets passing the filters, by category: Other 25, Geopolitics 14, Crypto 5, Politics & Elections 4, Economy & Fed 2, Sports 1, Science & Weather 1
 
 Where the others went:
 - Rules could not settle the question: 1
 - No usable news: 0
 - News search failed: 0
-- News already priced in: 5
+- News already priced in: 3
 - No article could be read: 0
 - Model had no view: 0
 - Model answer unusable: 0
 - Model confidence too low: 0
-- Model provider unavailable: 2
+- Model provider could not answer: 2
 - No model key configured: 0
 - Two estimates disagreed: 0
 - Rules could not be read with confidence: 0
@@ -49,11 +49,11 @@ Where the others went:
 - Adversary defeated the thesis: 0
 - Edge too small after fees: 0
 
-The model provider refused every call this run (HTTP 503: 贾维斯维护中，下个月初重新上线，余额和进度全部保留。通知见 t.me/jarvisai_do_group). No forecast could be made, so a run with no suggestions is a broken provider, not a quiet day.
+The model provider was unavailable every time it was asked this run (HTTP 503: 贾维斯维护中，下个月初重新上线，余额和进度全部保留。通知见 t.me/jarvisai_do_group). A 5xx answer means the provider is down or in maintenance and never saw the question, so a run with no suggestions is a broken provider, not a quiet day.
 
 ## Closest call this run
 
-Will the Fed increase interest rates by 25 bps after the January 2027 meeting? (Economy & Fed) stopped here: the model provider was unavailable. That is the furthest any market got this run.
+Will the Fed increase interest rates by 25 bps after the January 2027 meeting? (Economy & Fed) stopped here: the model provider could not answer. That is the furthest any market got this run.
 
 ## Result
 
@@ -115,11 +115,11 @@ Nothing has been dropped after a model probability yet, so there is nothing to j
 
 ## Which gates do the work
 
-Removals over the last 34 runs:
+Removals over the last 35 runs:
 
-- News the market has already priced: 209
-- The model provider was unavailable: 38
-- Question date contradicts the resolution date: 34
+- News the market has already priced: 212
+- The model provider could not answer: 40
+- Question date contradicts the resolution date: 35
 - Model answer unusable: 30
 - No article could be read: 2
 
@@ -130,7 +130,7 @@ A gate that never fires is not necessarily a dead gate. It may be the reason a b
 ## Calibration so far
 
 POLYMARKET SUGGESTION BOT -- RECORD
-Generated: 2026-12-26 13:06 UTC
+Generated: 2026-12-26 13:55 UTC
 
 Suggestions made: 0
 Resolved: 0
