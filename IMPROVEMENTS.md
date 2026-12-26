@@ -1112,6 +1112,36 @@ one failure mode the bot could not report on itself.
 
 ---
 
+## Round 59 - A run no longer pays the news stage to learn the provider is still down
+
+Ahmed asked what actually got faster. So I profiled a full run instead of guessing:
+87 HTTP calls and 13.9 seconds, of which the news stage is 12 Google searches, 12
+price-history calls and 16 order-book fetches, spent to build a shortlist that
+only a model can act on. With the provider out until early January, every run was
+paying that and then failing at the first model call anyway.
+
+**What changed.** The run now remembers what the last one learned. If the provider
+was down, the next run skips the news screening and the model stage, and does the
+work that needs no model: the market list, the arithmetic scan, the company watch.
+The run after that asks again, so a dead provider is still retried every second
+run rather than every run. The report says which run this was and why, and the
+skipped count is in the run block.
+
+**Measured, same machine, same minute, same market list:** normal run 13.9 s and
+87 calls; provider-down run 5.2 s and 47 calls. The 40 calls that disappear are
+the news searches, the price-history checks and the per-market book fetches. The
+arbitrage scan still runs, because it needs no model - which is why its book calls
+are still there.
+
+**What it does not do.** It does not skip a run that might have produced a
+suggestion: a down run can only produce arbitrage findings, and those still run.
+It does not hide the skip: the report says the news gates were not produced this
+run, and the next run asks again.
+
+**Cost.** Seven new offline checks (480 total): the flag is set only by a run that
+asked, cleared by a run that skipped, never set by a run that got an answer, and
+the report says both what was skipped and that the next run asks again.
+
 ## Round 58 - The bot now acts on its own record
 
 Ahmed pasted an architecture spec for a trading engine: market making, arbitrage,

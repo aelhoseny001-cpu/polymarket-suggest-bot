@@ -2637,6 +2637,22 @@ def _failure_phrase(status, plural=False):
     return "refused every call"
 
 
+def provider_state_after_run(skipped):
+    """What to remember about the provider for the next run.
+
+    Only a run that actually asked can say the provider is down. A run that
+    skipped the stage learned nothing, so it clears the flag and the next run
+    asks again: that is what keeps a dead provider retried every second run
+    instead of every run paying the whole news stage to learn the same thing.
+    """
+    return {
+        "down": bool(not skipped and _MODEL_ATTEMPTS[0] and not _ANSWERED_BY[0]
+                     and model_unavailable()),
+        "status": _MODEL_LAST_STATUS[0],
+        "checked_at": now_utc().isoformat(),
+    }
+
+
 def model_provider_line():
     """Which provider answered this run, in one short line for the report."""
     answered = _ANSWERED_BY[0]
@@ -3317,6 +3333,12 @@ def build_latest_report(run_started, counts, quota_hit, suggestions, state,
         lines += ["", f"Google News refused searches this run, so "
                       f"{_GDELT_ANSWERED[0]} search(es) were answered by the fallback "
                       "source (GDELT) instead. The headlines below come from it."]
+    if counts.get("screening_skipped"):
+        lines += ["", "The model provider was unavailable at the last check, so this run "
+                      "did not search for market news or ask it again: only the "
+                      "arithmetic scan and the company watch ran, and "
+                      f"{_count(counts['screening_skipped'], 'market')} were not "
+                      "screened. The next run asks the provider again."]
     if counts.get("record_stopped"):
         # The reason a run made no suggestion belongs next to the run, not only
         # in the record section at the bottom.
@@ -4326,6 +4348,13 @@ def cmd_scan():
     log(f"coverage: {counts['markets_listed']} open markets listed, "
         f"{counts['markets_found']} pass the hard filters")
 
+    # What the last run learned about the provider. A run that ended with the
+    # provider down does not spend the whole news stage to find that out again:
+    # the next run does the work that needs no model and asks again, so the
+    # provider is still retried every second run while it is out.
+    provider_last = state.get("provider") or {}
+    skip_model_stage = bool(provider_last.get("down"))
+
     skip = _recently_suggested(state)
     eligible = [m for m in markets if m["condition_id"] not in skip]
     pool = pick_screening_slots(eligible)
@@ -4343,7 +4372,12 @@ def cmd_scan():
     # Stage one: free checks only. This is where most markets leave.
     shortlist = []
     closest = {}
-    for market in pool:
+    if skip_model_stage:
+        counts["screening_skipped"] = len(pool)
+        log(f"the provider was unavailable at the last check (HTTP "
+            f"{provider_last.get('status') or '?'}), so this run skips the news "
+            f"screening for {len(pool)} markets and the model stage; the next run asks")
+    for market in ([] if skip_model_stage else pool):
         log(f"screening: {market['question'][:80]}")
         try:
             context, reason = cheap_screen(market)
@@ -4609,6 +4643,7 @@ def cmd_scan():
                                 "Paper only. No order was placed.\n\n" + warning + "\n", 1)
         run_notes.append(f"Report check: missing section(s) {', '.join(gaps)}.")
         log(f"report check: missing section(s) {', '.join(gaps)}")
+    state["provider"] = provider_state_after_run(skip_model_stage)
     write_latest_report(report)
     save_state(state)
     log(f"run done: {counts['suggested']} suggestion(s), {budget.used} model call(s), "
@@ -6675,6 +6710,42 @@ def cmd_selftest():
         globals()["API_KEY"] = real_key
         _MODEL_FAIL_STREAK[0] = 0
         _MODEL_LAST_REFUSAL[0] = ""
+
+    # A provider known to be down is not asked again on the very next run: that
+    # run does the work that needs no model and the one after it asks. The whole
+    # news stage is what this saves, and it is the largest cost in a run.
+    _ANSWERED_BY[0] = ""
+    _MODEL_ATTEMPTS[0] = 0
+    _MODEL_FAIL_STREAK[0] = 0
+    check("a run that never asked cannot call the provider down",
+          provider_state_after_run(False)["down"] is False)
+    _MODEL_ATTEMPTS[0] = 3
+    _MODEL_FAIL_STREAK[0] = MODEL_BLOCK_AFTER
+    _MODEL_LAST_STATUS[0] = 503
+    check("a run the provider refused is remembered as down",
+          provider_state_after_run(False)["down"] is True,
+          str(provider_state_after_run(False)))
+    check("the remembered status is the one the provider gave",
+          provider_state_after_run(False)["status"] == 503)
+    check("a run that skipped the model stage clears the flag so the next asks",
+          provider_state_after_run(True)["down"] is False)
+    _ANSWERED_BY[0] = "primary"
+    check("a run the provider answered is never marked down",
+          provider_state_after_run(False)["down"] is False)
+    _ANSWERED_BY[0] = ""
+    _MODEL_ATTEMPTS[0] = 0
+    _MODEL_FAIL_STREAK[0] = 0
+    _MODEL_LAST_STATUS[0] = 0
+    _skipped_report = build_latest_report(
+        now_utc(), {"markets_listed": 2092, "markets_found": 114, "candidates": 8,
+                    "screening_skipped": 8}, False, [], {},
+        feed_health={"listed": 2092, "well_formed": 2092, "problems": []})
+    check("the report says the news stage was skipped and why",
+          "did not search for market news" in _skipped_report
+          and "8 markets were not screened" in _skipped_report,
+          _skipped_report[:500])
+    check("the report promises the next run asks again",
+          "The next run asks the provider again" in _skipped_report)
 
     # The record sizes the paper stake, and can stop the run. A system that
     # publishes its record and never acts on it is not evaluating itself.
