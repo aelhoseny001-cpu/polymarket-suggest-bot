@@ -1112,6 +1112,33 @@ one failure mode the bot could not report on itself.
 
 ---
 
+## Round 57 - A broken news fetch would have read as a quiet day, for hours
+
+The company watch refreshes at most every three hours and reuses the last
+rendered section in between. When every fetch in a refresh fails, the code took
+the same path as a refresh that found nothing: the section became "No reporting
+was found about the watched companies this run", and that text was stored as the
+last good section and served for the next three hours. So one broken network
+would have told Ahmed his ten companies had no news today, three times, and the
+next attempt would have waited out the interval before trying again.
+
+**What changed.** A refresh where every company failed now returns its own
+section: what failed and why ("all 10 companies failed with ConnectionError"),
+when the last check that worked was, and that the next run will try again. It is
+not cached and it does not advance the refresh clock, so the next run retries.
+The footer under the section and the top summary say the news could not be
+fetched, instead of "0 stories" or "0 new since the last check".
+
+**Why it matters.** Silence about a broken feed is the failure that looks most
+like calm. Nothing in the old report was wrong in a way a reader could see: zero
+stories about ten companies on a quiet Saturday is plausible, and he would have
+had no reason to look.
+
+**Cost.** Five new offline checks (462 total): the failure does not read as no
+news, it is marked as a failure, it is not stored as the last good section, the
+footer says so, and the top summary says so. A partial failure still renders the
+companies that did fetch, with the failures named underneath as before.
+
 ## Round 56 - The report called a maintenance page a refusal
 
 The provider is down for maintenance and answers every call with HTTP 503. The

@@ -1383,7 +1383,10 @@ def render_morning_summary(stats):
     if companies:
         stories = int(stats.get("equity_stories") or 0)
         new = int(stats.get("equity_new") or 0)
-        if stats.get("equity_cached"):
+        if stats.get("equity_failed"):
+            lines.append(f"- Companies: the news could not be fetched for any of the "
+                         f"{companies} watched companies this run.")
+        elif stats.get("equity_cached"):
             lines.append(f"- Companies: {companies} watched, {stories} stories, "
                          "unchanged since the last check.")
         else:
@@ -3342,7 +3345,11 @@ def build_latest_report(run_started, counts, quota_hit, suggestions, state,
     if equity_section:
         stats = equity_stats or {}
         lines += ["", equity_section.rstrip()]
-        if stats:
+        if stats.get("failed"):
+            lines += ["", "Company watch: the news could not be fetched for any of the "
+                          f"{_count(stats.get('companies', 0), 'watched company', 'watched companies')} "
+                          "this run."]
+        elif stats:
             lines += ["", f"Company watch: {stats.get('companies', 0)} companies, "
                           f"{stats.get('stories', 0)} stories"
                           + (f", {stats.get('new', 0)} new since the last check"
@@ -4557,6 +4564,7 @@ def cmd_scan():
             "equity_stories": (equity_stats or {}).get("stories", 0),
             "equity_new": (equity_stats or {}).get("new", 0),
             "equity_cached": (equity_stats or {}).get("cached", False),
+            "equity_failed": (equity_stats or {}).get("failed", False),
             "closest": closest,
         }),
         equity_section=equity_section, equity_stats=equity_stats,
@@ -5648,6 +5656,7 @@ def run_equities(state, budget, fetch_stories=None, ask=None):
 
     items = []
     failures = []
+    fetched = 0
     for ticker, company, sector in EQUITY_WATCHLIST:
         try:
             stories = fetch_stories(equity_query(ticker, company),
@@ -5656,6 +5665,7 @@ def run_equities(state, budget, fetch_stories=None, ask=None):
         except Exception as exc:
             failures.append(f"{ticker}: {exc.__class__.__name__}")
             continue
+        fetched += 1
         stories, noise = filter_equity_stories(stories)
         if noise:
             log(f"  {ticker}: {len(noise)} price-commentary story/stories dropped")
@@ -5667,6 +5677,37 @@ def run_equities(state, budget, fetch_stories=None, ask=None):
             story = dict(story)
             story.update({"ticker": ticker, "company": company, "sector": sector})
             items.append(story)
+
+    if failures and not fetched:
+        # Every company failed. Rendering the empty section here would read as
+        # "no news about your companies today", and it would then be cached for
+        # the next few hours, so one broken fetch would hide the watch until the
+        # interval ran out. Say what happened and leave the cache untouched.
+        last_good = equities.get("last_run")
+        last_good_text = ""
+        if last_good:
+            try:
+                last_good_text = (" The last check that worked was "
+                                  f"{parse_iso(last_good).strftime('%Y-%m-%d %H:%M UTC')}.")
+            except (TypeError, ValueError, AttributeError):
+                last_good_text = ""
+        log(f"company watch failed for all {len(EQUITY_WATCHLIST)} companies; "
+            "nothing is cached and the next run tries again")
+        kinds = sorted({item.split(": ", 1)[1] for item in failures if ": " in item})
+        if len(kinds) == 1:
+            detail = (f"all {_count(len(EQUITY_WATCHLIST), 'company', 'companies')} "
+                      f"failed with {kinds[0]}")
+        else:
+            detail = ("all " + _count(len(EQUITY_WATCHLIST), "company", "companies")
+                      + " failed (" + ", ".join(failures[:4])
+                      + ("..." if len(failures) > 4 else "") + ")")
+        section = ("## Companies and sectors\n\n"
+                   "The news for the watched companies could not be fetched this run, "
+                   "so this is a broken fetch, not a quiet day for them: " + detail + "."
+                   + last_good_text + " The next run will try again.\n")
+        return section, {"cached": False, "failed": True,
+                         "companies": len(EQUITY_WATCHLIST), "stories": 0, "new": 0,
+                         "model_calls": 0, "failures": failures}
 
     items, _dropped = dedupe_news(items)
     first_check = not (equities.get("seen") or [])
@@ -6938,6 +6979,37 @@ def cmd_selftest():
     check("the company watch counts only the calls it made",
           counting_stats["model_calls"] == len(asked) == 1, str(counting_stats))
     check("the run budget still saw the call", busy_budget.used == 6)
+
+    # Every company fetch failing is not a quiet day for the companies, and it
+    # must not be cached: a cached empty section would hide the watch until the
+    # refresh interval ran out.
+    def _dead_fetch(*args, **kwargs):
+        raise ConnectionError("boom")
+
+    failed_state = {"equities": {"seen": ["old"], "last_run": None, "last_section": None}}
+    failed_section, failed_stats = run_equities(failed_state, None,
+                                                fetch_stories=_dead_fetch, ask=None)
+    check("a total news-fetch failure does not read as no news",
+          "could not be fetched" in failed_section
+          and "No reporting was found" not in failed_section, failed_section[:300])
+    check("a total failure is marked as one, so the report can say so",
+          failed_stats.get("failed") is True, str(failed_stats))
+    check("a failed check is not stored as the last good one",
+          failed_state["equities"].get("last_section") is None
+          and failed_state["equities"].get("last_run") is None,
+          str(failed_state["equities"].get("last_run")))
+    failed_report = build_latest_report(
+        now_utc(), {"markets_listed": 300, "markets_found": 5}, False, [], {},
+        feed_health={"listed": 300, "well_formed": 300, "problems": []},
+        equity_section=failed_section, equity_stats=failed_stats)
+    check("the report footer does not count a broken fetch as zero stories",
+          "could not be fetched for any of the 10 watched companies" in failed_report,
+          failed_report[-600:])
+    failed_morning = render_morning_summary({
+        "equity_companies": 10, "equity_stories": 0, "equity_new": 0,
+        "equity_cached": False, "equity_failed": True, "markets_listed": 0})
+    check("the top summary says the company news could not be fetched",
+          "could not be fetched" in failed_morning, failed_morning)
 
     # The README's settings table must match the code, or it is a lie.
     readme_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "README.md")
