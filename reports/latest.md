@@ -1,47 +1,47 @@
 # Polymarket suggestions
 
-Updated: 2026-12-26 08:28 UTC
+Updated: 2026-12-26 09:20 UTC
 
 Paper only. No order was placed.
 
 **Nothing worth taking this run.** That is the normal case, and the counts below say where everything stopped.
-- Arithmetic mispricings: none, after checking 7 two-sided books and 87 multi-outcome sets.
-- Markets: 2,093 open markets listed, 111 passed the hard filters, 7 reached the full analysis.
+- Arithmetic mispricings: none, after checking 5 two-sided books and 84 multi-outcome sets.
+- Markets: 2,092 open markets listed, 105 passed the hard filters, 5 reached the full analysis.
 - Companies: 10 watched, 12 stories, unchanged since the last check.
-- Closest call: Will there be no change in Fed interest rates after the January 2027 meeting? (stopped because the model had no usable view).
+- Closest call: Will the Fed increase interest rates by 25 bps after the January 2027 meeting? (stopped because the model provider was unavailable).
 
 ## Arithmetic mispricings
 
 These need no view about the future. If a set of outcomes that must pay exactly $1 can be bought for less than $1 after fees, the profit is arithmetic. It is still paper only: nothing is bought here.
 
-None found this run. Checked 7 two-sided books and 87 multi-outcome sets, and priced 0 of them at the real asks.
+None found this run. Checked 5 two-sided books and 84 multi-outcome sets, and priced 0 of them at the real asks.
 
 ## This run
-- Started: 2026-12-26 08:27 UTC
-- Previous completed run: 2026-12-26 07:39 UTC (47 minutes before this one)
-- Open markets listed: 2093
-- Markets passing the hard filters: 111
-- Market feed health: ok (2093 of 2093 markets well formed)
-- Duplicate markets of the same event: 61
+- Started: 2026-12-26 09:20 UTC
+- Previous completed run: 2026-12-26 08:27 UTC (52 minutes before this one)
+- Open markets listed: 2092
+- Markets passing the hard filters: 105
+- Market feed health: ok (2092 of 2092 markets well formed)
+- Duplicate markets of the same event: 59
 - Markets screened without a model call: 12
-- Markets that reached the full analysis: 7
+- Markets that reached the full analysis: 5
 - Model calls spent: 3 (ceiling 8)
 - Markets that reached the model: 2 (ceiling 2)
 - Suggestions: 0
 - Model provider: primary (gpt-6.3-astra) refused every call
 
-Markets passing the filters, by category: Other 20, Geopolitics 12, Crypto 5, Politics & Elections 5, Companies & Earnings 2, Economy & Fed 2, Sports 2, Culture 1
+Markets passing the filters, by category: Other 17, Geopolitics 12, Crypto 5, Politics & Elections 5, Economy & Fed 2, Companies & Earnings 2, Sports 1, Culture 1
 
 Where the others went:
 - Rules could not settle the question: 1
 - No usable news: 0
 - News search failed: 0
-- News already priced in: 4
+- News already priced in: 6
 - No article could be read: 0
 - Model had no view: 0
-- Model answer unusable: 1
+- Model answer unusable: 0
 - Model confidence too low: 0
-- Model provider unavailable: 1
+- Model provider unavailable: 2
 - No model key configured: 0
 - Two estimates disagreed: 0
 - Rules could not be read with confidence: 0
@@ -53,7 +53,7 @@ The model provider refused every call this run (HTTP 503: 贾维斯维护中，�
 
 ## Closest call this run
 
-Will there be no change in Fed interest rates after the January 2027 meeting? (Economy & Fed) stopped here: model answer unusable. That is the furthest any market got this run.
+Will the Fed increase interest rates by 25 bps after the January 2027 meeting? (Economy & Fed) stopped here: the model provider was unavailable. That is the furthest any market got this run.
 
 ## Result
 
@@ -110,13 +110,12 @@ Nothing has been dropped after a model probability yet, so there is nothing to j
 
 ## Which gates do the work
 
-Removals over the last 29 runs:
+Removals over the last 30 runs:
 
-- Duplicate market of an event already in the list: 1799
-- News the market has already priced: 181
-- Question date contradicts the resolution date: 30
+- News the market has already priced: 187
+- Question date contradicts the resolution date: 31
 - Model answer unusable: 30
-- The model provider was unavailable: 28
+- The model provider was unavailable: 30
 - No article could be read: 2
 
 Gates that have not fired yet: Order book could not be read; Adversary defeated the thesis; Edge too small after fees; Two estimates disagreed; Model confidence too low; No model key was configured; and 10 more.
@@ -126,7 +125,7 @@ A gate that never fires is not necessarily a dead gate. It may be the reason a b
 ## Calibration so far
 
 POLYMARKET SUGGESTION BOT -- RECORD
-Generated: 2026-12-26 08:28 UTC
+Generated: 2026-12-26 09:20 UTC
 
 Suggestions made: 0
 Resolved: 0
