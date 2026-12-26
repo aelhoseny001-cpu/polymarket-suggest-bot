@@ -1,12 +1,12 @@
 # Polymarket suggestions
 
-Updated: 2026-12-26 15:49 UTC
+Updated: 2026-12-26 16:52 UTC
 
 Paper only. No order was placed.
 
 **Nothing worth taking this run.** That is the normal case, and the counts below say where everything stopped.
-- Arithmetic mispricings: none, after checking 8 two-sided books and 75 multi-outcome sets.
-- Markets: 2,075 open markets listed, 111 passed the hard filters, 8 reached the full analysis.
+- Arithmetic mispricings: none, after checking 8 two-sided books and 58 multi-outcome sets.
+- Markets: 2,074 open markets listed, 106 passed the hard filters, 8 reached the full analysis.
 - Companies: 10 watched, 17 stories, unchanged since the last check.
 - Closest call: Will the Fed increase interest rates by 25 bps after the January 2027 meeting? (stopped because the model provider could not answer).
 
@@ -14,14 +14,14 @@ Paper only. No order was placed.
 
 These need no view about the future. If a set of outcomes that must pay exactly $1 can be bought for less than $1 after fees, the profit is arithmetic. It is still paper only: nothing is bought here.
 
-None found this run. Checked 8 two-sided books and 75 multi-outcome sets, and priced 0 of them at the real asks.
+None found this run. Checked 8 two-sided books and 58 multi-outcome sets, and priced 0 of them at the real asks.
 
 ## This run
-- Started: 2026-12-26 15:49 UTC
-- Previous completed run: 2026-12-26 14:50 UTC (58 minutes before this one)
-- Open markets listed: 2075
-- Markets passing the hard filters: 111
-- Market feed health: ok (2075 of 2075 markets well formed)
+- Started: 2026-12-26 16:52 UTC
+- Previous completed run: 2026-12-26 15:49 UTC (63 minutes before this one)
+- Open markets listed: 2074
+- Markets passing the hard filters: 106
+- Market feed health: ok (2074 of 2074 markets well formed)
 - Duplicate markets of the same event: 62
 - Markets screened without a model call: 12
 - Markets that reached the full analysis: 8
@@ -30,7 +30,7 @@ None found this run. Checked 8 two-sided books and 75 multi-outcome sets, and pr
 - Suggestions: 0
 - Model provider: primary (gpt-6.3-astra) was unavailable (HTTP 503)
 
-Markets passing the filters, by category: Other 24, Geopolitics 11, Crypto 6, Politics & Elections 5, Economy & Fed 2, Sports 1
+Markets passing the filters, by category: Other 21, Geopolitics 10, Crypto 6, Politics & Elections 4, Economy & Fed 2, Sports 1
 
 Where the others went:
 - Rules could not settle the question: 0
@@ -43,6 +43,7 @@ Where the others went:
 - Model confidence too low: 0
 - Model provider could not answer: 2
 - No model key configured: 0
+- Stopped by the bot's own record: 0
 - Two estimates disagreed: 0
 - Rules could not be read with confidence: 0
 - No reason the market was wrong: 0
@@ -123,22 +124,22 @@ Nothing has been dropped after a model probability yet, so there is nothing to j
 
 ## Which gates do the work
 
-Removals over the last 37 runs:
+Removals over the last 38 runs:
 
-- News the market has already priced: 220
-- The model provider could not answer: 44
+- News the market has already priced: 224
+- The model provider could not answer: 46
 - Question date contradicts the resolution date: 36
 - Model answer unusable: 30
 - No article could be read: 2
 
-Gates that have not fired yet: Order book could not be read; Adversary defeated the thesis; Edge too small after fees; Two estimates disagreed; Model confidence too low; No model key was configured; and 10 more.
+Gates that have not fired yet: Order book could not be read; Adversary defeated the thesis; Edge too small after fees; Two estimates disagreed; Model confidence too low; No model key was configured; and 11 more.
 
 A gate that never fires is not necessarily a dead gate. It may be the reason a bad suggestion was never sent, and a gate that stays quiet costs nothing. The number worth watching is not how often a gate fires but whether the suggestions that survive it are right.
 
 ## Calibration so far
 
 POLYMARKET SUGGESTION BOT -- RECORD
-Generated: 2026-12-26 15:49 UTC
+Generated: 2026-12-26 16:52 UTC
 
 Suggestions made: 0
 Resolved: 0
@@ -147,5 +148,9 @@ Could not be judged: 0 (no outcome was published within 14 days of the resolutio
 
 Nothing has resolved yet, so there is no score. That is not
 evidence either way. Come back after a few weeks.
+
+### Paper stake: base size
+
+0 resolved suggestions so far, which is too few to size the paper stake on. It stays at the base until 8 have resolved.
 
 The model's probabilities are raw. A calibration curve needs 30 resolved suggestions and there are 0 so far; fitting one to fewer results would make the numbers look better than they are.

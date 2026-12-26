@@ -2611,6 +2611,75 @@
       "markets_analysed": 2,
       "budget_hit": false,
       "quota_hit": false
+    },
+    {
+      "at": "2026-12-26T16:52:29.259474+00:00",
+      "finished_at": "2026-12-26T16:52:51.021542+00:00",
+      "counts": {
+        "markets_found": 106,
+        "candidates": 12,
+        "screened": 8,
+        "shortlisted": 8,
+        "no_news": 0,
+        "news_fetch_failed": 0,
+        "already_priced": 4,
+        "no_book": 0,
+        "wide_spread": 0,
+        "duplicate_markets_dropped": 62,
+        "rules_too_short": 0,
+        "rules_vague": 0,
+        "deadline_mismatch": 0,
+        "rules_unclear": 0,
+        "book_error": 0,
+        "no_article_text": 0,
+        "no_view": 0,
+        "bad_answer": 0,
+        "low_confidence": 0,
+        "model_unavailable": 2,
+        "estimates_disagree": 0,
+        "no_edge_reason": 0,
+        "no_fill": 0,
+        "edge_too_small": 0,
+        "defeated_by_adversary": 0,
+        "suggested": 0,
+        "errors": 0,
+        "feed_problems": 0,
+        "markets_listed": 2074,
+        "by_category": {
+          "Other": 21,
+          "Geopolitics": 10,
+          "Crypto": 6,
+          "Politics & Elections": 4,
+          "Economy & Fed": 2,
+          "Sports": 1
+        },
+        "arbitrage_found": 0,
+        "arbitrage_checked": 8,
+        "benchmark_added": 0,
+        "markets_analysed": 2
+      },
+      "coverage": {
+        "pages": 21,
+        "markets_listed": 2074,
+        "truncated": false,
+        "page_size": 100,
+        "max_pages": 40,
+        "tags": []
+      },
+      "arbitrage": {
+        "complements_checked": 8,
+        "set_candidates": 58,
+        "sets_confirmed": 0,
+        "rechecked": 0,
+        "recheck_dropped": 0,
+        "found": 0
+      },
+      "model_calls": 3,
+      "scan_calls": 3,
+      "equity_calls": 0,
+      "markets_analysed": 2,
+      "budget_hit": false,
+      "quota_hit": false
     }
   ],
   "last_summary_date": "2026-12-26",
@@ -2823,5 +2892,10 @@
       "at": "2026-12-26T13:06:19.621623+00:00",
       "status": "open"
     }
-  ]
+  ],
+  "provider": {
+    "down": true,
+    "status": 503,
+    "checked_at": "2026-12-26T16:52:51.021936+00:00"
+  }
 }
