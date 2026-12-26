@@ -2595,11 +2595,13 @@ def _responses_stream_text(resp):
     return final_text or ("".join(deltas) or None)
 
 
-_MODEL_5XX_STREAK = [0]
+_MODEL_FAIL_STREAK = [0]
 _MODEL_LAST_REFUSAL = [""]
 # 0 means the call never reached the provider (bad URL, plain HTTP, no route),
-# which is a setup problem on this side; 5xx means the provider answered and
-# refused. They read very differently in the report and must not be merged.
+# which is a setup problem on this side. 5xx means the provider answered but
+# could not serve the request - down, in maintenance - and 4xx means it turned
+# the request itself down. Those three read very differently in the report and
+# must not be merged into one word.
 _MODEL_LAST_STATUS = [0]
 # Every refusal this run, counted even before the run gives up asking. A refused
 # call and a malformed answer both come back as None, and the report must not
@@ -2610,6 +2612,21 @@ _MODEL_ATTEMPTS = [0]
 _NO_PROVIDER_LOGGED = [False]
 
 
+def _failure_phrase(status, plural=False):
+    """What happened to a call, in the words the report uses.
+
+    A 5xx is the provider being down or in maintenance: it never judged the
+    question. A 4xx is the request being turned down: a wrong key, model name or
+    protocol. Calling both "refused" sent the reader to look at the model when
+    the model had not been asked anything.
+    """
+    if status == 0:
+        return "could not be reached"
+    if status >= 500:
+        return "were unavailable" if plural else "was unavailable"
+    return "refused every call"
+
+
 def model_provider_line():
     """Which provider answered this run, in one short line for the report."""
     answered = _ANSWERED_BY[0]
@@ -2618,12 +2635,15 @@ def model_provider_line():
     if answered == "fallback":
         return f"fallback ({FALLBACK_MODEL}), because the primary refused"
     if _MODEL_ATTEMPTS[0]:
-        # The provider was called and refused. Saying "not used" here would be
-        # a quiet lie in a line the reader trusts.
-        if _MODEL_LAST_STATUS[0] == 0:
+        # The provider was called and did not answer. Saying "not used" here
+        # would be a quiet lie in a line the reader trusts.
+        status = _MODEL_LAST_STATUS[0]
+        if status == 0:
             return f"primary ({MODEL}) could not be reached (setup problem)"
-        return ("refused by both providers" if FALLBACK_API_KEY
-                else f"primary ({MODEL}) refused every call")
+        if FALLBACK_API_KEY:
+            return (f"both providers {_failure_phrase(status, plural=True)} "
+                    f"(HTTP {status})")
+        return f"primary ({MODEL}) {_failure_phrase(status)} (HTTP {status})"
     if not configured_providers():
         # No key is set, so nothing was asked. "Not used this run" leaves the
         # reader to guess why, and the guess is usually the wrong one.
@@ -2636,15 +2656,20 @@ def model_provider_note():
     answered = _ANSWERED_BY[0]
     if answered == "fallback":
         return (f"Model answers this run came from the fallback provider "
-                f"({FALLBACK_MODEL}). The primary refused, so this is a different "
+                f"({FALLBACK_MODEL}). The primary "
+                f"{_failure_phrase(_MODEL_LAST_STATUS[0])}, so this is a different "
                 "model from the one the prompts were written for.")
     if answered == "primary":
         return ""
     if not _MODEL_ATTEMPTS[0]:
         return ""
-    if model_unavailable():
+    # The note is owed as soon as a call failed with nothing answering, not only
+    # once the run has given up asking: a two-market run may never reach the
+    # block threshold, and a failure with no explanation is the silence this
+    # note exists to end.
+    if _MODEL_REFUSALS[0] or model_unavailable():
         if FALLBACK_API_KEY:
-            return ("Both model providers refused this run. The primary said: "
+            return ("Neither model provider could answer this run. The primary said: "
                     f"{_MODEL_LAST_REFUSAL[0] or 'no detail given'}. No forecast "
                     "could be made, so this is a broken provider, not a quiet day.")
         return model_refusal_note()
@@ -2652,8 +2677,8 @@ def model_provider_note():
 
 
 def model_unavailable():
-    """True once the provider has refused this run enough times to stop asking."""
-    return _MODEL_5XX_STREAK[0] >= MODEL_BLOCK_AFTER
+    """True once the provider has failed this run in a way that will not fix itself."""
+    return _MODEL_FAIL_STREAK[0] >= MODEL_BLOCK_AFTER
 
 
 def model_refusal_note():
@@ -2664,16 +2689,23 @@ def model_refusal_note():
     protocol mismatch, no route to the host - and saying "the provider refused"
     sends the reader to look in the wrong place.
     """
-    if not model_unavailable():
+    if not (_MODEL_REFUSALS[0] or model_unavailable()):
         return ""
     detail = _MODEL_LAST_REFUSAL[0] or "no detail given"
     if _MODEL_LAST_STATUS[0] == 0:
         return (f"The model provider could not be reached this run ({detail}). That is a "
                 "setup problem on this side, not the provider refusing: check BASE_URL, "
                 "PROTOCOL and that the host answers. No forecast could be made.")
+    if _MODEL_LAST_STATUS[0] >= 500:
+        return (f"The model provider was unavailable every time it was asked this run "
+                f"(HTTP {_MODEL_LAST_STATUS[0]}: {detail}). A 5xx answer means the "
+                "provider is down or in maintenance and never saw the question, so a "
+                "run with no suggestions is a broken provider, not a quiet day.")
     return (f"The model provider refused every call this run "
-            f"(HTTP {_MODEL_LAST_STATUS[0]}: {detail}). No forecast could be made, so a "
-            "run with no suggestions is a broken provider, not a quiet day.")
+            f"(HTTP {_MODEL_LAST_STATUS[0]}: {detail}). A 4xx answer means the request "
+            "itself was turned down - usually a wrong key, model name or protocol - so "
+            "this is a setup problem on this side, not the model having nothing to say. "
+            "No forecast could be made.")
 
 
 def _provider(name, base_url, api_key, model, protocol):
@@ -2782,13 +2814,13 @@ def ask_model(prompt, system=SYSTEM_PROMPT, budget=None):
         if text:
             _ANSWERED_BY[0] = provider["name"]
             if provider["name"] == "primary":
-                _MODEL_5XX_STREAK[0] = 0
+                _MODEL_FAIL_STREAK[0] = 0
             else:
                 log(f"answered by the fallback provider ({provider['model']})")
             return text
         if status >= 500 or status == 0:
             if provider["name"] == "primary":
-                _MODEL_5XX_STREAK[0] += 1
+                _MODEL_FAIL_STREAK[0] += 1
                 _MODEL_LAST_STATUS[0] = status
                 _MODEL_REFUSALS[0] += 1
                 if detail:
@@ -2806,8 +2838,24 @@ def ask_model(prompt, system=SYSTEM_PROMPT, budget=None):
                 log(f"fallback model provider refused (HTTP {status}"
                     + (f": {detail}" if detail else "") + ")")
             continue
-        log(f"{provider['name']} model call returned HTTP {status}"
-            + (f": {detail}" if detail else ""))
+        # A 4xx is the request itself being turned down: nothing about the market
+        # was asked and declined. It used to be counted nowhere, so a wrong key
+        # produced a run that looked like a quiet day behind a bare line.
+        _MODEL_REFUSALS[0] += 1
+        _MODEL_LAST_STATUS[0] = status
+        if detail:
+            _MODEL_LAST_REFUSAL[0] = detail
+        # A rejected key, model name or route is rejected the same way on the
+        # next market, so the run stops asking instead of spending its call
+        # ceiling and its evidence fetches on the same error. A 400 is left
+        # alone: that can be one prompt the provider will not take.
+        if status in (401, 403, 404) and provider["name"] == "primary":
+            _MODEL_FAIL_STREAK[0] += 1
+            if model_unavailable():
+                log(f"primary provider rejected the request (HTTP {status}); "
+                    "that will not change this run, so the bot stops asking")
+        log(f"{provider['name']} model call rejected (HTTP {status}"
+            + (f": {detail}" if detail else "") + ")")
     return None
 
 
@@ -3246,7 +3294,7 @@ def build_latest_report(run_started, counts, quota_hit, suggestions, state,
         f"- Model had no view: {counts.get('no_view', 0)}",
         f"- Model answer unusable: {counts.get('bad_answer', 0)}",
         f"- Model confidence too low: {counts.get('low_confidence', 0)}",
-        f"- Model provider unavailable: {counts.get('model_unavailable', 0)}",
+        f"- Model provider could not answer: {counts.get('model_unavailable', 0)}",
         f"- No model key configured: {counts.get('model_not_configured', 0)}",
         f"- Two estimates disagreed: {counts.get('estimates_disagree', 0)}",
         f"- Rules could not be read with confidence: {counts.get('rules_unclear', 0)}",
@@ -3449,9 +3497,11 @@ STAGE_LABELS = {
 # reported as "the model had no usable view", which is a claim about an answer.
 REASON_STAGE_LABELS = {
     "model_not_configured": "no model key is configured",
-    # A refused provider is not a model with nothing to say, and the top line of
-    # the report is where that distinction matters most.
-    "model_unavailable": "the model provider was unavailable",
+    # A provider that could not answer is not a model with nothing to say, and
+    # the top line of the report is where that distinction matters most. "Could
+    # not answer" covers an outage, a rejected request and a missing route, which
+    # are all this one reason and none of them the model's opinion.
+    "model_unavailable": "the model provider could not answer",
 }
 
 
@@ -4180,7 +4230,7 @@ def cmd_scan():
     _REDIRECT_FAILURES[0] = 0
     for key in _OTHER_CROWD_FAILURES:
         _OTHER_CROWD_FAILURES[key] = 0
-    _MODEL_5XX_STREAK[0] = 0
+    _MODEL_FAIL_STREAK[0] = 0
     _MODEL_LAST_REFUSAL[0] = ""
     _MODEL_LAST_STATUS[0] = 0
     _ANSWERED_BY[0] = ""
@@ -4908,7 +4958,7 @@ GATE_LABELS = {
     "no_edge_reason": "No reason given for the market being wrong",
     "low_confidence": "Model confidence too low",
     "bad_answer": "Model answer unusable",
-    "model_unavailable": "The model provider was unavailable",
+    "model_unavailable": "The model provider could not answer",
     "model_not_configured": "No model key was configured",
     "no_fill": "Book could not fill the stake",
     "edge_too_small": "Edge too small after fees",
@@ -6305,7 +6355,7 @@ def cmd_selftest():
         globals()["FALLBACK_API_KEY"] = "fallback-key"
         globals()["FALLBACK_MODEL"] = "test-fallback-model"
         globals()["FALLBACK_BASE_URL"] = "https://generativelanguage.googleapis.com/v1beta/openai"
-        _MODEL_5XX_STREAK[0] = 0
+        _MODEL_FAIL_STREAK[0] = 0
         _MODEL_LAST_REFUSAL[0] = ""
         _ANSWERED_BY[0] = ""
         both = _TwoProviders(503)
@@ -6323,15 +6373,15 @@ def cmd_selftest():
         check("the fallback note says it is a different model",
               "different model" in model_provider_note(), model_provider_note())
 
-        _MODEL_5XX_STREAK[0] = 0
+        _MODEL_FAIL_STREAK[0] = 0
         _ANSWERED_BY[0] = ""
         neither = _TwoProviders(503, fallback_ok=False)
         globals()["requests"] = neither
         for _ in range(MODEL_BLOCK_AFTER):
             check_answer = ask_model("hi")
         check("both providers refusing returns nothing", check_answer is None)
-        check("the report says both refused",
-              "Both model providers refused" in model_provider_note(),
+        check("the report says neither provider could answer",
+              "Neither model provider could answer" in model_provider_note(),
               model_provider_note())
 
         # No fallback key: the fallback is never called.
@@ -6347,7 +6397,7 @@ def cmd_selftest():
                 return _Resp(200, {"choices": [{"message": {"content": "primary answer"}}]})
 
         globals()["FALLBACK_API_KEY"] = ""
-        _MODEL_5XX_STREAK[0] = 0
+        _MODEL_FAIL_STREAK[0] = 0
         _ANSWERED_BY[0] = ""
         primary_only = _PrimaryOnly()
         globals()["requests"] = primary_only
@@ -6358,7 +6408,7 @@ def cmd_selftest():
 
         # The budget is charged once per answer, not once per HTTP attempt.
         globals()["FALLBACK_API_KEY"] = "fallback-key"
-        _MODEL_5XX_STREAK[0] = 0
+        _MODEL_FAIL_STREAK[0] = 0
         globals()["requests"] = _TwoProviders(503)
         fb_budget = ModelBudget()
         fb_budget.start_candidate()
@@ -6372,7 +6422,7 @@ def cmd_selftest():
         globals()["FALLBACK_MODEL"] = real_fb_model
         globals()["FALLBACK_BASE_URL"] = real_fb_url
         globals()["PROTOCOL"] = real_protocol
-        _MODEL_5XX_STREAK[0] = 0
+        _MODEL_FAIL_STREAK[0] = 0
         _MODEL_LAST_REFUSAL[0] = ""
         _ANSWERED_BY[0] = ""
         _MODEL_ATTEMPTS[0] = 0
@@ -6392,7 +6442,7 @@ def cmd_selftest():
     # A provider that never answered is not a provider that refused: a wrong
     # base URL or a plain-HTTP address is a setup problem on this side.
     _MODEL_ATTEMPTS[0] = MODEL_BLOCK_AFTER
-    _MODEL_5XX_STREAK[0] = MODEL_BLOCK_AFTER
+    _MODEL_FAIL_STREAK[0] = MODEL_BLOCK_AFTER
     _MODEL_LAST_STATUS[0] = 0
     _MODEL_LAST_REFUSAL[0] = "base URL must use HTTPS"
     check("a provider that could not be reached is not called a refusal",
@@ -6403,16 +6453,42 @@ def cmd_selftest():
           "setup problem" in model_provider_line(), model_provider_line())
     _MODEL_LAST_STATUS[0] = 503
     _MODEL_LAST_REFUSAL[0] = "service_paused: maintenance until early next month"
-    check("a provider that answered 503 is called a refusal",
-          "refused every call" in model_refusal_note()
-          and "HTTP 503" in model_refusal_note(), model_refusal_note())
+    check("a provider that answered 503 is called unavailable, not a refusal",
+          "was unavailable" in model_refusal_note()
+          and "HTTP 503" in model_refusal_note()
+          and "refused" not in model_refusal_note(), model_refusal_note())
     check("a 503 is not reported as a setup problem",
           "setup problem" not in model_refusal_note())
-    _MODEL_5XX_STREAK[0] = 0
+    _MODEL_FAIL_STREAK[0] = 0
     _MODEL_ATTEMPTS[0] = 2
-    check("a run whose calls were refused says so rather than claiming it never asked",
-          "refused" in model_provider_line() and "not used" not in model_provider_line(),
+    check("a run whose calls failed says so rather than claiming it never asked",
+          "unavailable" in model_provider_line()
+          and "not used" not in model_provider_line(), model_provider_line())
+    _MODEL_ATTEMPTS[0] = 0
+
+    # A rejected request: the provider answered, said no to the request itself
+    # and never looked at the question. It used to be counted nowhere, so the
+    # run showed a bare "refused every call" with no note and the market was
+    # gated as an unusable answer.
+    _MODEL_LAST_STATUS[0] = 401
+    _MODEL_LAST_REFUSAL[0] = "invalid api key"
+    _MODEL_ATTEMPTS[0] = 1
+    _MODEL_REFUSALS[0] = 1
+    _MODEL_FAIL_STREAK[0] = 1
+    check("a rejected key reads as a setup problem, not an outage",
+          "HTTP 401" in model_refusal_note()
+          and "wrong key" in model_refusal_note()
+          and "was unavailable" not in model_refusal_note(), model_refusal_note())
+    check("the provider line names the rejection and its code",
+          "refused" in model_provider_line() and "401" in model_provider_line(),
           model_provider_line())
+    _MODEL_LAST_STATUS[0] = 503
+    check("an outage is not described as a setup problem",
+          "setup problem" not in model_refusal_note(), model_refusal_note())
+    check("one failed call with nothing answering already earns a note",
+          model_provider_note() != "", model_provider_note())
+    _MODEL_REFUSALS[0] = 0
+    _MODEL_FAIL_STREAK[0] = 0
     _MODEL_ATTEMPTS[0] = 0
 
     # The provider being down is not the model having nothing to say.
@@ -6444,11 +6520,11 @@ def cmd_selftest():
         globals()["API_KEY"] = "test-key"
         paused = _PausedRequests()
         globals()["requests"] = paused
-        _MODEL_5XX_STREAK[0] = 0
+        _MODEL_FAIL_STREAK[0] = 0
         _MODEL_LAST_REFUSAL[0] = ""
         check("a healthy provider is not called unavailable", model_unavailable() is False)
         check("a refusal is not an answer", ask_model("hi") is None)
-        check("the refusal is counted", _MODEL_5XX_STREAK[0] == 1, str(_MODEL_5XX_STREAK))
+        check("the refusal is counted", _MODEL_FAIL_STREAK[0] == 1, str(_MODEL_FAIL_STREAK))
         check("the provider's own words are kept",
               "service paused" in _MODEL_LAST_REFUSAL[0], _MODEL_LAST_REFUSAL[0])
         check("one refusal is not enough to give up", model_unavailable() is False)
@@ -6470,16 +6546,79 @@ def cmd_selftest():
             now_utc(), {"markets_listed": 300, "markets_found": 5, "bad_answer": 0,
                         "model_unavailable": 2}, False, [], {},
             feed_health={"listed": 300, "well_formed": 300, "problems": []})
-        check("the report says the provider refused",
-              "model provider refused every call" in provider_report,
+        check("the report says the provider was unavailable",
+              "model provider was unavailable" in provider_report,
               provider_report[:400])
         check("the report counts the failures it used to hide",
               "Model answer unusable: 0" in provider_report
-              and "Model provider unavailable: 2" in provider_report)
+              and "Model provider could not answer: 2" in provider_report)
     finally:
         globals()["requests"] = real_requests_model
         globals()["API_KEY"] = real_key
-        _MODEL_5XX_STREAK[0] = 0
+        _MODEL_FAIL_STREAK[0] = 0
+        _MODEL_LAST_REFUSAL[0] = ""
+
+    # A wrong key is rejected the same way for every market, so the run must stop
+    # asking instead of spending its call ceiling and evidence fetches on it.
+    class _RejectedResp:
+        def __init__(self, code):
+            self.status_code = code
+
+        def close(self):
+            return None
+
+        def json(self):
+            return {"error": {"message": "invalid api key", "code": "bad_key"}}
+
+    class _RejectedRequests:
+        RequestException = real_requests_model.RequestException
+        HTTPError = real_requests_model.HTTPError
+
+        def __init__(self, code):
+            self.code = code
+            self.calls = 0
+
+        def post(self, *args, **kwargs):
+            self.calls += 1
+            return _RejectedResp(self.code)
+
+    _real_fallback_key = globals()["FALLBACK_API_KEY"]
+    try:
+        globals()["API_KEY"] = "bad-key"
+        globals()["FALLBACK_API_KEY"] = ""
+        rejected = _RejectedRequests(401)
+        globals()["requests"] = rejected
+        _MODEL_FAIL_STREAK[0] = 0
+        _MODEL_REFUSALS[0] = 0
+        _MODEL_ATTEMPTS[0] = 0
+        for _ in range(6):
+            ask_model("hi")
+        check("a rejected key stops the bot asking after three tries",
+              rejected.calls == MODEL_BLOCK_AFTER, str(rejected.calls))
+        check("every rejected call is counted, so the report has a note to give",
+              _MODEL_REFUSALS[0] == MODEL_BLOCK_AFTER, str(_MODEL_REFUSALS[0]))
+        check("the note for a rejected key is not empty",
+              "HTTP 401" in model_refusal_note(), model_refusal_note())
+        # A 400 can be one prompt the provider will not take, so the next market
+        # still gets its chance.
+        _MODEL_FAIL_STREAK[0] = 0
+        _MODEL_REFUSALS[0] = 0
+        _MODEL_ATTEMPTS[0] = 0
+        bad_prompt = _RejectedRequests(400)
+        globals()["requests"] = bad_prompt
+        for _ in range(6):
+            ask_model("hi")
+        check("a 400 does not shut the provider down for the rest of the run",
+              bad_prompt.calls == 6 and model_unavailable() is False,
+              f"{bad_prompt.calls} calls, blocked={model_unavailable()}")
+    finally:
+        globals()["requests"] = real_requests_model
+        globals()["API_KEY"] = real_key
+        globals()["FALLBACK_API_KEY"] = _real_fallback_key
+        _MODEL_FAIL_STREAK[0] = 0
+        _MODEL_REFUSALS[0] = 0
+        _MODEL_ATTEMPTS[0] = 0
+        _MODEL_LAST_STATUS[0] = 0
         _MODEL_LAST_REFUSAL[0] = ""
 
     # The report checks itself: a missing section must be named, not assumed.
@@ -7699,7 +7838,7 @@ def cmd_selftest():
           stage_label({"reason": "model_not_configured", "stage": 6}) == "no model key is configured")
     check("the closest-call line says the provider was down, not that the model had no view",
           stage_label({"reason": "model_unavailable", "stage": 6})
-          == "the model provider was unavailable",
+          == "the model provider could not answer",
           stage_label({"reason": "model_unavailable", "stage": 6}))
     check("a genuine no-view still reads as one",
           stage_label({"reason": "no_view", "stage": 6}) == "the model had no usable view")
@@ -7716,13 +7855,13 @@ def cmd_selftest():
     _real_ask_ref = globals()["ask_model"]
     _real_gather_ref = globals()["gather_evidence"]
     _real_key_ref = globals()["API_KEY"]
-    _real_streak_ref = _MODEL_5XX_STREAK[0]
+    _real_streak_ref = _MODEL_FAIL_STREAK[0]
     _real_refusals_ref = _MODEL_REFUSALS[0]
 
     def _refusing_ask(prompt, system=None, budget=None):
         if budget is not None:
             budget.spend()
-        _MODEL_5XX_STREAK[0] += 1
+        _MODEL_FAIL_STREAK[0] += 1
         _MODEL_REFUSALS[0] += 1
         _MODEL_LAST_STATUS[0] = 503
         return None
@@ -7730,7 +7869,7 @@ def cmd_selftest():
     globals()["ask_model"] = _refusing_ask
     globals()["gather_evidence"] = lambda news: (_refusal_evidence, _refusal_stats)
     globals()["API_KEY"] = "test-key"
-    _MODEL_5XX_STREAK[0] = 0
+    _MODEL_FAIL_STREAK[0] = 0
     _MODEL_REFUSALS[0] = 0
     try:
         _ref_budget = ModelBudget()
@@ -7740,7 +7879,7 @@ def cmd_selftest():
         globals()["ask_model"] = _real_ask_ref
         globals()["gather_evidence"] = _real_gather_ref
         globals()["API_KEY"] = _real_key_ref
-        _MODEL_5XX_STREAK[0] = _real_streak_ref
+        _MODEL_FAIL_STREAK[0] = _real_streak_ref
         _MODEL_REFUSALS[0] = _real_refusals_ref
     check("the first refused call is reported as a refusal, not a bad answer",
           _ref_reason == "model_unavailable", str(_ref_reason))

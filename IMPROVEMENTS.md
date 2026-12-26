@@ -1112,6 +1112,50 @@ one failure mode the bot could not report on itself.
 
 ---
 
+## Round 56 - The report called a maintenance page a refusal
+
+The provider is down for maintenance and answers every call with HTTP 503. The
+report said, in the line the reader trusts most:
+
+    Model provider: primary (gpt-6.3-astra) refused every call
+
+A 503 is not a refusal. Nothing about the question was judged; the service is not
+there. "Refused" points the reader at his key or his model when the thing to wait
+for is the provider coming back, and the note underneath ended "this is a broken
+provider" as if the bot had found a fault in it.
+
+Reading the code behind that line found the larger defect. Only a 5xx or a
+connection failure was counted at all. A 401, 403 or 404 - a wrong key, a model
+the account cannot use, a bad route - was logged and then dropped: no count, no
+note, and the market was gated as "Model answer unusable", which blames the
+model's answer for a request that never reached a model. A wrong key would have
+produced a run that looked like a quiet day.
+
+**What changed.**
+- The verb now follows the status: 5xx "was unavailable", 4xx "refused every
+  call", no answer at all "could not be reached (setup problem)". Each note says
+  what that class of answer means and where to look.
+- A 4xx is counted as a refusal, so it reaches the report instead of vanishing.
+- A rejected key, model name or route (401/403/404) stops the run asking after
+  three calls rather than spending the rest of the ceiling, and the evidence
+  fetches that go with it, on the same error. A 400 does not stop it: that can be
+  one prompt the provider will not take.
+- The note is owed as soon as a call fails with nothing answering, not only after
+  the run has given up asking. A two-market run never reached that threshold, so
+  a failing run could carry a bare line and no explanation.
+- The gate and stage labels read "The model provider could not answer", which is
+  true of an outage, a rejected request and a missing route alike.
+
+**Why it matters.** Every one of these is the same failure: the report telling
+Ahmed a cause that is not the cause. The provider being down for a fortnight
+makes this the single most-read line in the report right now.
+
+**Cost.** Eight new offline checks (457 total): 503 reads as unavailable and not
+as a refusal, a 401 reads as a setup problem, an outage is not called a setup
+problem, one failed call already earns a note, a rejected key stops after three
+tries and is counted, and a 400 does not shut the provider down. The run block,
+the gate table, the weekly line and the closest-call line all use the one phrase.
+
 ## Round 55 - The shadow record counted comparisons that never happened
 
 The last section of the report I had not read with data in it. Rendering it with a
