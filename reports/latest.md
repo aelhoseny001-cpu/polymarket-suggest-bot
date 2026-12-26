@@ -1,42 +1,42 @@
 # Polymarket suggestions
 
-Updated: 2026-12-26 01:22 UTC
+Updated: 2026-12-26 02:29 UTC
 
 Paper only. No order was placed.
 
 **Nothing worth taking this run.** That is the normal case, and the counts below say where everything stopped.
-- Arithmetic mispricings: none, after checking 5 two-sided books and 101 multi-outcome sets.
-- Markets: 2,096 open markets listed, 101 passed the hard filters, 5 reached the full analysis.
-- Companies: 10 watched, 17 stories, 13 new since the last check.
+- Arithmetic mispricings: none, after checking 3 two-sided books and 100 multi-outcome sets.
+- Markets: 2,095 open markets listed, 109 passed the hard filters, 3 reached the full analysis.
+- Companies: 10 watched, 17 stories, unchanged since the last check.
 - Closest call: Will the Fed increase interest rates by 25 bps after the January 2027 meeting? (stopped because the model had no usable view).
 
 ## Arithmetic mispricings
 
 These need no view about the future. If a set of outcomes that must pay exactly $1 can be bought for less than $1 after fees, the profit is arithmetic. It is still paper only: nothing is bought here.
 
-None found this run. Checked 5 two-sided books and 101 multi-outcome sets, and priced 0 of them at the real asks.
+None found this run. Checked 3 two-sided books and 100 multi-outcome sets, and priced 0 of them at the real asks.
 
 ## This run
-- Started: 2026-12-26 01:21 UTC
-- Previous completed run: 2026-12-25 23:47 UTC (94 minutes before this one). The workflow asks for a run every 30 minutes, so GitHub dropped about 2 scheduled runs in between. A missing report is the schedule, not a quiet market.
-- Open markets listed: 2096
-- Markets passing the hard filters: 101
-- Market feed health: ok (2096 of 2096 markets well formed)
-- Duplicate markets of the same event: 57
+- Started: 2026-12-26 02:28 UTC
+- Previous completed run: 2026-12-26 01:21 UTC (67 minutes before this one)
+- Open markets listed: 2095
+- Markets passing the hard filters: 109
+- Market feed health: ok (2095 of 2095 markets well formed)
+- Duplicate markets of the same event: 63
 - Markets screened without a model call: 12
-- Markets that reached the full analysis: 5
+- Markets that reached the full analysis: 3
 - Model calls spent: 3 (ceiling 8)
 - Markets that reached the model: 2 (ceiling 2)
 - Suggestions: 0
 - Model provider: primary (gpt-6.3-astra) refused every call
 
-Markets passing the filters, by category: Other 18, Geopolitics 13, Crypto 5, Politics & Elections 3, Economy & Fed 2, Companies & Earnings 2, Culture 1
+Markets passing the filters, by category: Other 20, Geopolitics 11, Crypto 5, Politics & Elections 4, Economy & Fed 2, Companies & Earnings 2, Culture 1, Science & Weather 1
 
 Where the others went:
 - Rules could not settle the question: 1
 - No usable news: 0
 - News search failed: 0
-- News already priced in: 6
+- News already priced in: 8
 - No article could be read: 0
 - Model had no view: 0
 - Model answer unusable: 1
@@ -109,7 +109,7 @@ This is a news watcher. It reports what happened and what it means for the busin
 - **NEW** [US markets today: Anthropic vs Nvidia vs Broadcom vs AMD: Which AI chip stock to buy amid Santa rally? Experts' views \- Livemint](https://www.livemint.com/market/stock-market-news/us-markets-today-anthropic-vs-nvidia-vs-broadcom-vs-amd-which-ai-chip-stock-to-buy-amid-santa-rally-experts-views-11798184828695.html) - Livemint (2026\-12\-26); article read
 - **NEW** [Nvidia’s $950 mn D&O insurance protects executives but not the company \- Beinsure](https://news.google.com/rss/articles/CBMimAFBVV95cUxOQWxaTEhvWmxjdVUxX0VFYlkza3JMR0RTU29xWF83MjJROU5QQUI4VXVtd2ltVjFtQ3VQV2tOd1phemZFRmZ2RXNMVHgzODk3Wi1ZYXNSSmRXTTBEa1VvVFRsZFpCVFEtSmFBTzdBaUtnUnZfZEhodm1MMEExcW9YeV96X0xpWmJtTGlHbWJyNGZ4dEU3X01MUg?oc=5) - Beinsure (2026\-12\-25); headline only
 
-Company watch: 10 companies, 17 stories, 13 new since the last check, 0 model calls.
+Company watch: 10 companies, 17 stories, cached from the last check, 0 model calls.
 
 ## The ones that were dropped
 
@@ -117,13 +117,13 @@ Nothing has been dropped after a model probability yet, so there is nothing to j
 
 ## Which gates do the work
 
-Removals over the last 22 runs:
+Removals over the last 23 runs:
 
-- Duplicate market of an event already in the list: 1359
-- News the market has already priced: 135
-- Question date contradicts the resolution date: 25
-- Model answer unusable: 23
-- The model provider was unavailable: 21
+- Duplicate market of an event already in the list: 1422
+- News the market has already priced: 143
+- Question date contradicts the resolution date: 26
+- Model answer unusable: 24
+- The model provider was unavailable: 22
 
 Gates that have not fired yet: Order book could not be read; Adversary defeated the thesis; Edge too small after fees; Two estimates disagreed; Model confidence too low; No model key was configured; and 11 more.
 
@@ -132,7 +132,7 @@ A gate that never fires is not necessarily a dead gate. It may be the reason a b
 ## Calibration so far
 
 POLYMARKET SUGGESTION BOT -- RECORD
-Generated: 2026-12-26 01:22 UTC
+Generated: 2026-12-26 02:29 UTC
 
 Suggestions made: 0
 Resolved: 0
