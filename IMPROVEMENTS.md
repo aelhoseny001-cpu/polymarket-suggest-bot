@@ -1112,6 +1112,34 @@ one failure mode the bot could not report on itself.
 
 ---
 
+## Round 53 - Two things the live report said that were not true
+
+I read the committed report from the 06:21 run rather than the code, and two
+sentences in it were wrong.
+
+**One.** The five-line summary said the closest call "stopped because the model
+had no usable view", in a run whose own provider line said the provider refused
+every call. Round 39 gave a missing key its own wording and round 42 separated a
+provider that could not be reached from one that refused, but the *closest-call*
+sentence still fell back to the label for stage six, which was written for a
+model that answered and had nothing to say. It now says "the model provider was
+unavailable", and a genuine no-view still reads as one.
+
+**Two.** The company watch printed "Alphabet Inc. (GOOG) stock price, news, quote
+and history" - a quote page, filed as company news - and "Not Eli Lilly. Not Novo
+Nordisk. This Could Be the Biggest Winner", which names two companies in order to
+sell a third. Both classes are now dropped by the same list that already drops
+"sets $400 price target". On the live feed the teaser is gone from both of the
+places it was syndicated.
+
+**Why this keeps happening.** The report is written by several small formatters,
+each with its own vocabulary, and a label written for one reason gets reused for
+another. The fix each time is small; the habit worth keeping is reading the
+committed report as a reader, not as its author.
+
+**Cost.** Four new offline checks (443 total): the provider-down label, a
+genuine no-view still reading as one, the quote page, and the teaser.
+
 ## Round 52 - The run that never reached the record
 
 **Problem.** The workflow committed the run's state and report with a bare

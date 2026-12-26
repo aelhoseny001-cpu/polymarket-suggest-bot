@@ -269,6 +269,10 @@ EQUITY_NOISE_PHRASES = (
     "better buy", "best idea", "stock picks", "picks for", "to buy ahead",
     "buy or sell", "buy, sell or hold", "shares bought by", "shares sold by",
     "stake sale", "how much would", "can cut the risk",
+    # Seen in the 26 December report: a quote page filed as company news, and a
+    # teaser that names two companies in order to talk about a third.
+    "stock price", "quote and history", "price history", "could be the biggest",
+    "biggest winner", "this could be",
 )
 EQUITY_DOMAIN_BLOCKLIST = (
     "kalkine.ca", "simplywall.st", "tikr.com", "stocktwits.com", "nai500.com",
@@ -3439,6 +3443,9 @@ STAGE_LABELS = {
 # reported as "the model had no usable view", which is a claim about an answer.
 REASON_STAGE_LABELS = {
     "model_not_configured": "no model key is configured",
+    # A refused provider is not a model with nothing to say, and the top line of
+    # the report is where that distinction matters most.
+    "model_unavailable": "the model provider was unavailable",
 }
 
 
@@ -7388,6 +7395,10 @@ def cmd_selftest():
           equity_story_is_noise({"title": "Tesla Wins German Approval to Buy EMAG Assets"}) is False)
     check("a real corporate move survives the new phrases",
           equity_story_is_noise({"title": "Exxon Looks to Ditch New Jersey Incorporation for Texas"}) is False)
+    check("a quote page is not company news",
+          equity_story_is_noise({"title": "Alphabet Inc. (GOOG) stock price, news, quote and history"}) is True)
+    check("a teaser that names two companies to talk about a third is dropped",
+          equity_story_is_noise({"title": "Not Eli Lilly. Not Novo Nordisk. This Could Be the Biggest Winner"}) is True)
     check("a hyphenated compound is not the company",
           equity_story_names_company(
               {"title": "Pulmonary Diseases: An Overview of Published Meta-Analyses"},
@@ -7655,6 +7666,12 @@ def cmd_selftest():
     check("that reason spends no model call", _nk_budget.used == 0, str(_nk_budget.used))
     check("the closest-call line does not blame the model for a missing key",
           stage_label({"reason": "model_not_configured", "stage": 6}) == "no model key is configured")
+    check("the closest-call line says the provider was down, not that the model had no view",
+          stage_label({"reason": "model_unavailable", "stage": 6})
+          == "the model provider was unavailable",
+          stage_label({"reason": "model_unavailable", "stage": 6}))
+    check("a genuine no-view still reads as one",
+          stage_label({"reason": "no_view", "stage": 6}) == "the model had no usable view")
     check("every drop reason has a label in the gate table",
           "model_not_configured" in GATE_LABELS)
 
