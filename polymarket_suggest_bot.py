@@ -31,6 +31,7 @@ Persistent outputs are state.json and reports/latest.md; secrets are never writt
 
 import hashlib
 import json
+import shutil
 import os
 import re
 import sys
@@ -372,11 +373,61 @@ def get_json(url, params=None, host=None):
     return resp.json()
 
 
+def _empty_state():
+    return {"version": 1, "created_at": now_utc().isoformat(), "suggestions": [],
+            "runs": [], "last_summary_date": None}
+
+
+def recovery_note(recovered):
+    """What to tell the reader when the saved record could not be read."""
+    if not recovered:
+        return ""
+    where = (f" It was kept as {recovered['backup']}."
+             if recovered.get("backup") else "")
+    return (f"The saved record could not be read ({recovered.get('error', 'unknown error')}), "
+            "so this run started from an empty record." + where
+            + " Nothing below continues the earlier record.")
+
+
+def _recover_state(exc):
+    """A record that cannot be read must not wedge the bot for ever.
+
+    Starting empty silently would look like a bot that had never suggested
+    anything; crashing would stop every future run on a file a person could fix
+    in a minute, and a crashed run would keep crashing. So the unreadable file
+    is set aside, the run continues from an empty record, and the report says
+    what happened and where the old file went.
+    """
+    backup = STATE_PATH + ".corrupt"
+    size = 0
+    try:
+        size = os.path.getsize(STATE_PATH)
+        shutil.copyfile(STATE_PATH, backup)
+    except OSError:
+        backup = ""
+    log(f"the saved record could not be read ({exc.__class__.__name__}); "
+        + (f"kept as {os.path.basename(backup)}; " if backup else "")
+        + "this run starts from an empty record")
+    state = _empty_state()
+    state["recovered_from"] = {
+        "at": now_utc().isoformat(),
+        "error": f"{exc.__class__.__name__}: {str(exc)[:160]}",
+        "bytes": size,
+        "backup": os.path.basename(backup) if backup else "",
+    }
+    return state
+
+
 def load_state():
     if not os.path.exists(STATE_PATH):
-        return {"version": 1, "created_at": now_utc().isoformat(), "suggestions": [], "runs": [], "last_summary_date": None}
-    with open(STATE_PATH, "r", encoding="utf-8") as fh:
-        state = json.load(fh)
+        return _empty_state()
+    try:
+        with open(STATE_PATH, "r", encoding="utf-8") as fh:
+            state = json.load(fh)
+        if not isinstance(state, dict):
+            raise ValueError("the saved record is not a JSON object")
+    except (ValueError, OSError) as exc:
+        return _recover_state(exc)
     state.setdefault("suggestions", [])
     state.setdefault("runs", [])
     state.setdefault("last_summary_date", None)
@@ -3131,7 +3182,8 @@ def build_latest_report(run_started, counts, quota_hit, suggestions, state,
                         api_key_missing=False, run_notes=None, model_calls=None,
                         coverage=None, feed_health=None, weekly_section="",
                         equity_section="", equity_stats=None,
-                        arbitrage_section="", closest=None, morning=""):
+                        arbitrage_section="", closest=None, morning="",
+                        recovered=None):
     finished = now_utc()
     lines = [
         "# Polymarket suggestions",
@@ -3141,6 +3193,10 @@ def build_latest_report(run_started, counts, quota_hit, suggestions, state,
         "Paper only. No order was placed.",
         "",
     ]
+    if recovered:
+        # A record-level fact belongs at the top, not at the bottom of the run
+        # block: everything below it is not a continuation of the earlier record.
+        lines += [f"**{recovery_note(recovered)}**", ""]
     if morning:
         lines += [morning.rstrip(), ""]
     if arbitrage_section:
@@ -4082,6 +4138,7 @@ def benchmark_summary(state):
 
 def cmd_scan():
     state = load_state()
+    recovered = state.pop("recovered_from", None)
     run_started = now_utc()
     _REDIRECT_FAILURES[0] = 0
     for key in _OTHER_CROWD_FAILURES:
@@ -4097,6 +4154,10 @@ def cmd_scan():
     _NEWS_FAILURES[0] = 0
     _NEWS_429_STREAK[0] = 0
     _NEWS_CLEAN_STREAK[0] = 0
+    if recovered:
+        # The report carries this at the top, and the state does not keep it: a
+        # banner that never goes away stops being a warning.
+        log(recovery_note(recovered))
     counts = {"markets_found": 0, "candidates": 0, "screened": 0, "shortlisted": 0,
               "no_news": 0, "news_fetch_failed": 0,
               "already_priced": 0, "no_book": 0, "wide_spread": 0,
@@ -4393,7 +4454,7 @@ def cmd_scan():
 
     report = build_latest_report(
         run_started, counts, quota_hit, report_suggestions, state,
-        api_key_missing=not API_KEY, run_notes=run_notes,
+        api_key_missing=not API_KEY, run_notes=run_notes, recovered=recovered,
         model_calls=budget.used, coverage=coverage, closest=closest,
         feed_health=health, weekly_section=weekly_section,
         morning=render_morning_summary({
@@ -5918,6 +5979,47 @@ def cmd_selftest():
     globals()["NEWS_SLEEP_SECONDS"] = _real_sleep_value
     globals()["NEWS_SLEEP_FLOOR_SECONDS"] = _real_floor
     _NEWS_CLEAN_STREAK[0] = _real_clean
+    # A record that cannot be read must not wedge every future run.
+    import tempfile as _tempfile
+    _real_state_path = STATE_PATH
+    try:
+        _dir = _tempfile.mkdtemp()
+        globals()["STATE_PATH"] = os.path.join(_dir, "state.json")
+        with open(STATE_PATH, "w", encoding="utf-8") as fh:
+            fh.write('{"suggestions": [ {"broken": ')
+        _recovered_state = load_state()
+        check("an unreadable record does not raise",
+              isinstance(_recovered_state, dict), str(type(_recovered_state)))
+        check("the run continues from an empty record",
+              _recovered_state.get("suggestions") == [] and _recovered_state.get("runs") == [])
+        check("the unreadable file is kept, not deleted",
+              os.path.exists(STATE_PATH + ".corrupt"))
+        check("the record says what went wrong",
+              "JSONDecodeError" in _recovered_state["recovered_from"]["error"],
+              _recovered_state["recovered_from"]["error"])
+        check("the note says the earlier record is not being continued",
+              "Nothing below continues the earlier record"
+              in recovery_note(_recovered_state["recovered_from"]))
+        check("a readable record still loads",
+              isinstance(load_state(), dict))
+        with open(STATE_PATH, "w", encoding="utf-8") as fh:
+            fh.write('{"suggestions": [], "runs": []}')
+        check("a valid record has no recovery note",
+              "recovered_from" not in load_state())
+        with open(STATE_PATH, "w", encoding="utf-8") as fh:
+            fh.write('[1, 2, 3]')
+        check("a record that is not an object is recovered too",
+              "recovered_from" in load_state())
+    finally:
+        globals()["STATE_PATH"] = _real_state_path
+    _recovered_report = build_latest_report(
+        now_utc(), {"markets_listed": 300, "markets_found": 5}, False, [], {},
+        api_key_missing=False,
+        recovered={"at": now_utc().isoformat(), "error": "JSONDecodeError: bad",
+                   "bytes": 12, "backup": "state.json.corrupt"})
+    _rec_head = "\n".join(_recovered_report.splitlines()[:10])
+    check("a recovered record says so at the top of the report",
+          "could not be read" in _rec_head and "state.json.corrupt" in _rec_head, _rec_head)
     check("money puts the sign before the dollar sign", _money(-55.0, signed=True) == "-$55.00",
           _money(-55.0, signed=True))
     check("a plain amount has no plus", _money(180.0) == "$180.00", _money(180.0))

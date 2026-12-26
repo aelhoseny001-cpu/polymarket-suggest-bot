@@ -1112,6 +1112,37 @@ one failure mode the bot could not report on itself.
 
 ---
 
+## Round 51 - One bad byte in the record stopped the bot for ever
+
+**Problem.** `load_state()` read `state.json` and handed it straight to the JSON
+parser. A file that would not parse - a bad merge, a half-edited commit, a
+truncated push - raised, and every later run raised too. Round 34 made that
+visible (a crashed run now leaves a banner), but visible is not fixed: the bot
+would keep announcing its own crash, run after run, until a person went into the
+repository and repaired a file by hand. That is the worst shape a failure can
+take for something meant to run unattended for a month.
+
+**What changed.** An unreadable record no longer stops anything. The file is kept
+as `state.json.corrupt` (git-ignored, so it never lands in the repository), the
+run continues from an empty record, and the report opens with the reason: the
+parser's own error, where the old file went, and the sentence "Nothing below
+continues the earlier record". That last sentence is the important one - an empty
+record that says nothing looks exactly like a bot that has never suggested
+anything.
+
+**Verified end to end**, not just in a test: a deliberately corrupted
+`state.json` produced a normal 24-second run, the banner at the top of the
+report, and the unreadable file kept beside it.
+
+**What I did not do.** I did not try to salvage the broken file. Guessing which
+half of a corrupt record is real is how a bot ends up scoring suggestions that
+never existed. It says it could not read it, and it moves on.
+
+**Cost.** Nine new offline checks (437 total): an unreadable file, a record that
+is valid JSON but not an object, the file being kept, the note naming the error,
+and the banner appearing at the top of the report rather than buried in the run
+block.
+
 ## Round 50 - Most of a run was spent waiting
 
 **Measured first.** A full run against the live APIs, with the news fallback and

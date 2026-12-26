@@ -1,6 +1,7 @@
 __pycache__/
 *.pyc
 state.json.tmp
+state.json.corrupt
 .env
 .env.*
 *.env
