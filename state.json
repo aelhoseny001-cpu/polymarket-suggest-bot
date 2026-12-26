@@ -2331,6 +2331,77 @@
       "markets_analysed": 2,
       "budget_hit": false,
       "quota_hit": false
+    },
+    {
+      "at": "2026-12-26T13:05:48.979833+00:00",
+      "finished_at": "2026-12-26T13:06:30.590347+00:00",
+      "counts": {
+        "markets_found": 114,
+        "candidates": 12,
+        "screened": 6,
+        "shortlisted": 6,
+        "no_news": 0,
+        "news_fetch_failed": 0,
+        "already_priced": 5,
+        "no_book": 0,
+        "wide_spread": 0,
+        "duplicate_markets_dropped": 61,
+        "rules_too_short": 0,
+        "rules_vague": 0,
+        "deadline_mismatch": 1,
+        "rules_unclear": 0,
+        "book_error": 0,
+        "no_article_text": 0,
+        "no_view": 0,
+        "bad_answer": 0,
+        "low_confidence": 0,
+        "model_unavailable": 2,
+        "estimates_disagree": 0,
+        "no_edge_reason": 0,
+        "no_fill": 0,
+        "edge_too_small": 0,
+        "defeated_by_adversary": 0,
+        "suggested": 0,
+        "errors": 0,
+        "feed_problems": 0,
+        "markets_listed": 2092,
+        "by_category": {
+          "Other": 25,
+          "Geopolitics": 13,
+          "Crypto": 5,
+          "Politics & Elections": 5,
+          "Economy & Fed": 2,
+          "Sports": 1,
+          "Culture": 1,
+          "Science & Weather": 1
+        },
+        "arbitrage_found": 0,
+        "arbitrage_checked": 6,
+        "benchmark_added": 1,
+        "markets_analysed": 2
+      },
+      "coverage": {
+        "pages": 21,
+        "markets_listed": 2092,
+        "truncated": false,
+        "page_size": 100,
+        "max_pages": 40,
+        "tags": []
+      },
+      "arbitrage": {
+        "complements_checked": 6,
+        "set_candidates": 80,
+        "sets_confirmed": 0,
+        "rechecked": 0,
+        "recheck_dropped": 0,
+        "found": 0
+      },
+      "model_calls": 3,
+      "scan_calls": 3,
+      "equity_calls": 0,
+      "markets_analysed": 2,
+      "budget_hit": false,
+      "quota_hit": false
     }
   ],
   "last_summary_date": "2026-12-26",
@@ -2517,6 +2588,14 @@
       "end_date": "2027-01-01T04:59:00+00:00",
       "market_yes_price": 0.9375,
       "at": "2026-12-26T09:20:33.952231+00:00",
+      "status": "open"
+    },
+    {
+      "condition_id": "0x94f240d042917cabd55f0bcbcac7d4d2accd4436773bf91596f76572cac643cb",
+      "question": "Will Google have the best AI model at the end of December 2026?",
+      "end_date": "2027-01-01T04:59:00+00:00",
+      "market_yes_price": 0.056,
+      "at": "2026-12-26T13:06:19.621623+00:00",
       "status": "open"
     }
   ]
