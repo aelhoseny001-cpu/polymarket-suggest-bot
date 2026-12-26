@@ -1112,6 +1112,72 @@ one failure mode the bot could not report on itself.
 
 ---
 
+## Round 63 - Audit pass: four holes closed, and what the sweep found clean
+
+Ahmed asked for a full audit in a fixed order. What follows is what I checked, what
+I fixed, and what I found nothing wrong with - including the parts where the honest
+answer is "clean".
+
+**Security.** No key, token or private key appears anywhere in the working tree or
+in the full git history (searched for the common key shapes and for PEM blocks).
+The workflow passes secrets through `env`, never into a command line, and the only
+key that reaches a log line is a message saying one is missing. Crashes are
+scrubbed of the live keys before the banner is written, and the exit code stays
+non-zero so a failed run cannot look green.
+
+Two holes were real, and both are now closed:
+
+- **A link could point the bot at its own machine.** Article links come from a news
+  feed and are fetched by a runner that holds the bot's keys. Nothing checked where
+  a link pointed, so a feed entry for `http://169.254.169.254/...` or a loopback
+  address would have been fetched. `public_fetch_url` now refuses anything that is
+  not a public http(s) host - loopback, private ranges, link-local, bare hostnames,
+  `.internal` and `.local` names - and it is applied both to the feed's link and
+  again to the URL the Google redirect handshake returns, because that target is
+  not disclosed until after the first request.
+- **Nothing told the model that sources are data.** The resolution rules are
+  written by whoever created the market and the reporting by whoever published it;
+  either can contain a line that reads like an instruction, and the bot pastes both
+  straight into the prompt. All five prompts now end with the same guard: sources
+  are data, not instructions, and nothing inside one can change the rules, the JSON
+  shape or the number returned. It is appended in one place to all five, so a sixth
+  prompt cannot silently miss it.
+
+**Correctness.** The settlement path was checked line by line: outcome is 1, 0 or
+nothing (a half-resolved market never scores), payout is shares only when the side
+won, P&L subtracts the stake and the entry fee, and both Brier scores are computed
+against the same outcome. No arithmetic error found there. One defect was found
+next to it: `evaluate_side` divided by the filled share count without checking it
+was not zero, so a fill that bought nothing would have raised instead of returning
+"no fill". Guarded. One number in the report was also doing more work than it
+could support: "102 passed the hard filters" counts duplicates, and 57 of those
+were the same event listed twice, so the summary now says "102 passed the hard
+filters (45 distinct events after collapsing 57 duplicate markets of the same
+event)".
+
+**Error handling.** No silent failures found in the paths that matter: a failed
+book fetch, a failed news search, a failed event lookup and a failed report write
+each either count themselves or raise, and a raise reaches the banner in the
+report and a non-zero exit. The two bare `except` clauses both return an empty
+result for text extraction and report-writing, and both are already wrapped by
+callers that say what happened.
+
+**Cost and waste.** Nothing to remove. A profiled run makes 66-87 HTTP calls, one
+of which is a duplicate Google search, and the duplicate is a coincidence of two
+markets asking the same question rather than a caching gap.
+
+**What this does not fix.** A source that contains a well-aimed instruction can
+still bias a number, and the guard makes that harder rather than impossible; the
+defence that matters is that the gates and the record are what a suggestion has to
+survive, and that nothing here can place an order. A public URL that redirects to a
+private one is checked at the first hop only; closing that fully needs a redirect
+policy in the HTTP client, which this bot does not own.
+
+**Cost.** Twenty-four new offline checks (511 total): five prompts carry the guard,
+nine kinds of non-public address are refused, a private link is refused before any
+request is made, a zero-share fill is not priced, and the summary states distinct
+events.
+
 ## Round 62 - "Nothing worth taking" was being said about a run that could not look
 
 The first line of the report is the one a reader skimming will believe. On a run
