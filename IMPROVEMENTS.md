@@ -1112,6 +1112,32 @@ one failure mode the bot could not report on itself.
 
 ---
 
+## Round 61 - The company section looked like this run's work while the footer said otherwise
+
+Reading tonight's live report as a reader: the companies section said "Checked
+2026-12-26 18:17 UTC. New since the last check is marked NEW", every story under it
+carried a NEW mark, and the footer one screen below said "cached from the last
+check". Three claims, and the reader has to work out that the section is a repeat
+of the 18:17 check, that the NEW marks belong to that check, and that nothing has
+been looked at since. The line written for exactly this case - "(unchanged since
+...; the watch refreshes a few times a day, not every run)" - was never printed: it
+lived in a branch of the renderer that the cache path never reached, because the
+cache serves the stored text instead of re-rendering it.
+
+**What changed.** A cached section now opens with "(unchanged since 2026-12-26
+18:17 UTC, 1 hour ago; the watch refreshes a few times a day, not every run. The
+NEW marks below are from that check.)" The age is in minutes under ninety and in
+hours above it, and a section seconds old says "under a minute" rather than "0
+minutes". The stored text stays clean, so the note cannot stack run after run.
+
+**Why it matters.** This is the section where the bot most often shows old work,
+because the watch runs every three hours and the report runs every thirty minutes.
+Five runs out of six were presenting a two-hour-old check as though it were now.
+
+**Cost.** Five new offline checks (486 total): the cached section is the same check
+with one note added, the note carries the age in the right unit, a seconds-old
+section is not "0 minutes", and the stored text is left clean.
+
 ## Round 60 - Ten company searches stayed ten, and a skipped run stopped claiming work
 
 Two things this round: an efficiency idea measured and dropped, and a defect my own

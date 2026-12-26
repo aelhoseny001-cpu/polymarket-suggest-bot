@@ -5746,6 +5746,33 @@ def render_equity_section(items, notes, generated_at, cached=False,
     return "\n".join(lines).rstrip() + "\n"
 
 
+def cached_equity_section(section, checked_at, now):
+    """A stored company section, marked as the same check rather than a new one.
+
+    The stored text says when it was checked, but a reader opening the report two
+    hours later needs to know it is the same check and not a fresh one, and that
+    the NEW marks belong to that check. Without this the section reads like this
+    run's work while the footer says it was cached.
+    """
+    marker = "(unchanged since "
+    if marker in section:
+        return section
+    minutes = int(max(0, (now - checked_at).total_seconds()) // 60)
+    if minutes < 1:
+        age = "under a minute"
+    elif minutes < 90:
+        age = _count(minutes, "minute")
+    else:
+        age = _count(round(minutes / 60.0), "hour")
+    note = (f"{marker}{checked_at.strftime('%Y-%m-%d %H:%M UTC')}, {age} ago; the watch "
+            "refreshes a few times a day, not every run. The NEW marks below are from "
+            "that check.)")
+    heading = "## Companies and sectors\n\n"
+    if heading in section:
+        return section.replace(heading, heading + note + "\n\n", 1)
+    return note + "\n\n" + section
+
+
 def run_equities(state, budget, fetch_stories=None, ask=None):
     """Refresh the company watch, at most every EQUITY_MIN_INTERVAL_HOURS.
 
@@ -5763,7 +5790,7 @@ def run_equities(state, budget, fetch_stories=None, ask=None):
     last_run = parse_iso(equities.get("last_run"))
     if (last_run and equities.get("last_section")
             and (now - last_run).total_seconds() < EQUITY_MIN_INTERVAL_HOURS * 3600):
-        return (equities["last_section"],
+        return (cached_equity_section(equities["last_section"], last_run, now),
                 {"cached": True, "companies": len(EQUITY_WATCHLIST),
                  "stories": equities.get("last_story_count", 0),
                  "model_calls": 0})
@@ -7931,7 +7958,28 @@ def cmd_selftest():
                                           fetch_stories=fake_fetch, ask=fake_ask)
     check("the second run reuses the cached section",
           stats_two.get("cached") is True and calls["fetch"] == fetches_after_first)
-    check("the cached section is the same text", section_one == section_two)
+    _parts = section_two.split("\n\n", 2)
+    check("the cached section is the same check, marked as one",
+          "unchanged since" in section_two
+          and _parts[0] + "\n\n" + _parts[2] == section_one,
+          section_two[:300])
+    check("the cached note says how old the check is",
+          "ago; the watch" in section_two, section_two[:300])
+    check("the stored section is left clean so the note cannot stack",
+          "unchanged since" not in watch_state["equities"]["last_section"])
+    _fresh = datetime(2026, 12, 26, 12, 0, tzinfo=timezone.utc)
+    _mins = cached_equity_section("## Companies and sectors\n\nbody\n",
+                                  _fresh, _fresh + timedelta(minutes=32))
+    check("an age under ninety minutes is given in minutes",
+          "32 minutes ago" in _mins, _mins[:160])
+    _hours = cached_equity_section("## Companies and sectors\n\nbody\n",
+                                   _fresh, _fresh + timedelta(hours=4))
+    check("an age of hours is given in hours",
+          "4 hours ago" in _hours, _hours[:160])
+    _now = cached_equity_section("## Companies and sectors\n\nbody\n",
+                                 _fresh, _fresh + timedelta(seconds=20))
+    check("a section seconds old is not called zero minutes old",
+          "under a minute ago" in _now, _now[:160])
     globals()["API_KEY"] = real_key
     check("the digest uses exactly one model call", stats_one.get("model_calls") == 1,
           str(stats_one.get("model_calls")))
