@@ -3173,8 +3173,10 @@ def schedule_lines(state, run_started):
     if gap >= SCHEDULE_GAP_WARN_MINUTES:
         missed = max(1, gap // SCHEDULE_INTERVAL_MINUTES - 1)
         line += (f". The workflow asks for a run every {SCHEDULE_INTERVAL_MINUTES} minutes, "
-                 f"so GitHub dropped about {missed} scheduled runs in between. "
-                 "A missing report is the schedule, not a quiet market.")
+                 f"so about {missed} scheduled runs did not reach this record in between. "
+                 "GitHub drops scheduled runs under load, and a run whose commit failed "
+                 "leaves no trace here either. A missing report is the schedule or a "
+                 "failed commit, not a quiet market.")
     return [line]
 
 
@@ -6859,6 +6861,11 @@ def cmd_selftest():
         check("the workflow caps a hung run at twenty minutes",
               bool(_timeout) and int(_timeout.group(1)) == 20,
               _job_head[-200:])
+        # A push that fails because the repo moved between checkout and commit
+        # loses the run's state entirely: no report, no record, no trace.
+        check("the workflow retries a push that lost a race",
+              "pull --rebase" in _commit_block and "for attempt" in _commit_block,
+              _commit_block[-300:])
 
     # A dropped scheduled run leaves no trace of its own: the report simply
     # stops updating, which reads exactly like a quiet market. The report has to
@@ -6868,18 +6875,21 @@ def cmd_selftest():
     check("a run says when the previous run was",
           len(_fresh) == 1 and "13 minutes before this one" in _fresh[0], str(_fresh))
     check("a normal gap says nothing about the schedule",
-          "dropped" not in _fresh[0], str(_fresh))
+          "did not reach this record" not in _fresh[0], str(_fresh))
     _late = schedule_lines({"runs": [{"at": "2026-12-25T06:40:00+00:00"}]}, _run_at)
-    check("a long gap names the dropped scheduled runs",
-          "dropped about" in _late[0] and "every 30 minutes" in _late[0], str(_late))
+    check("a long gap names the missed scheduled runs",
+          "did not reach this record" in _late[0] and "every 30 minutes" in _late[0],
+          str(_late))
+    check("a long gap does not blame GitHub alone",
+          "a run whose commit failed" in _late[0], str(_late))
     check("the gap count is the slots that never ran",
-          "dropped about 3 scheduled runs" in _late[0], str(_late))
+          "about 3 scheduled runs" in _late[0], str(_late))
     _edge = schedule_lines({"runs": [{"at": "2026-12-25T07:30:00+00:00"}]}, _run_at)
     check("the warning starts at the threshold",
-          "dropped" in _edge[0] and "90 minutes" in _edge[0], str(_edge))
+          "did not reach this record" in _edge[0] and "90 minutes" in _edge[0], str(_edge))
     _just_under = schedule_lines({"runs": [{"at": "2026-12-25T07:31:00+00:00"}]}, _run_at)
     check("a gap under the threshold stays quiet",
-          "dropped" not in _just_under[0], str(_just_under))
+          "did not reach this record" not in _just_under[0], str(_just_under))
     _first = schedule_lines({"runs": []}, _run_at)
     check("a first run says there is no earlier run",
           "none in the record yet" in _first[0], str(_first))

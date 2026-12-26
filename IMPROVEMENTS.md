@@ -1112,6 +1112,35 @@ one failure mode the bot could not report on itself.
 
 ---
 
+## Round 52 - The run that never reached the record
+
+**Problem.** The workflow committed the run's state and report with a bare
+`git push`. If the repository had moved between checkout and push - a person
+commits, or another job pushes - the push failed, and the run's state and its
+report were lost: no suggestions recorded, no report, nothing. The next run would
+then see a long gap and report it as "GitHub dropped about N scheduled runs",
+which is a confident wrong answer to the exact question the gap line exists to
+answer.
+
+**What changed.**
+
+- **The push is retried on top of whatever landed.** Up to three attempts, each
+  rebasing on `origin/main` first; if all three fail the step fails loudly with
+  its own error line instead of losing the work quietly. The job was already red
+  on a failed push, but nothing said the run's state had been discarded.
+- **The gap line stopped blaming GitHub alone.** It now says the runs "did not
+  reach this record", names both causes - GitHub dropping scheduled runs under
+  load, and a run whose commit failed - and keeps the one thing that matters: a
+  missing report is the schedule or a failed commit, not a quiet market.
+
+**Why both.** The retry removes most of the cause; the wording covers the rest,
+because a retry cannot promise a push will land and the report must not pretend
+to know which happened.
+
+**Cost.** Two new offline checks (439 total): the workflow contains the retry
+loop, and the gap line names a failed commit as a possible cause. The workflow
+file still parses as YAML.
+
 ## Round 51 - One bad byte in the record stopped the bot for ever
 
 **Problem.** `load_state()` read `state.json` and handed it straight to the JSON

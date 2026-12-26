@@ -1,0 +1,96 @@
+name: polymarket-suggest
+
+# Public-runner schedule: every thirty minutes; times are approximate under GitHub load.
+on:
+  schedule:
+    - cron: "17,47 * * * *" # UTC; staggered away from the top of the hour.
+  workflow_dispatch:          # lets you run it by hand from the Actions tab
+
+permissions:
+  contents: write             # needed to commit state.json back to the repo
+
+concurrency:
+  group: polymarket-suggest
+  cancel-in-progress: false
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    # A hung run would sit in the concurrency group and hold off every later
+    # scheduled run. A normal run takes a few minutes; twenty is generous.
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        run: python -m pip install --quiet -r requirements.txt
+
+      - name: Self test (offline, no keys)
+        run: python polymarket_suggest_bot.py selftest
+
+      - name: Resolve markets that closed
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          API_KEY: ${{ secrets.API_KEY }}
+          BASE_URL: https://jarvisai.to/v1
+          MODEL: gpt-6.3-astra
+          PROTOCOL: responses
+          FALLBACK_API_KEY: ${{ secrets.FALLBACK_API_KEY }}
+          FALLBACK_BASE_URL: https://generativelanguage.googleapis.com/v1beta/openai
+          FALLBACK_MODEL: gemini-2.5-flash
+          FALLBACK_PROTOCOL: chat_completions
+          DRY_RUN: "false"
+        run: python polymarket_suggest_bot.py resolve
+
+      - name: Print the record into the run log
+        run: python polymarket_suggest_bot.py report
+
+      - name: Scan and write report
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          API_KEY: ${{ secrets.API_KEY }}
+          BASE_URL: https://jarvisai.to/v1
+          MODEL: gpt-6.3-astra
+          PROTOCOL: responses
+          FALLBACK_API_KEY: ${{ secrets.FALLBACK_API_KEY }}
+          FALLBACK_BASE_URL: https://generativelanguage.googleapis.com/v1beta/openai
+          FALLBACK_MODEL: gemini-2.5-flash
+          FALLBACK_PROTOCOL: chat_completions
+          DRY_RUN: "false"
+        run: python polymarket_suggest_bot.py scan
+
+      - name: Commit state and latest report
+        # Runs even when an earlier step failed, so a crash still commits the
+        # note the bot writes at the top of reports/latest.md.
+        if: always()
+        run: |
+          if [ -s state.json ] || [ -s reports/latest.md ]; then
+            git config user.name "suggestion-bot"
+            git config user.email "actions@users.noreply.github.com"
+            if [ -s state.json ]; then git add state.json; fi
+            if [ -s reports/latest.md ]; then git add reports/latest.md; fi
+            if ! git diff --cached --quiet; then
+              git commit -m "update: paper suggestions and report"
+              # The repo can move between checkout and push (a person commits,
+              # another job pushes). A failed push here loses the run's state and
+              # its report entirely, and the next run would report the gap as a
+              # dropped schedule. Retry on top of whatever landed.
+              pushed=0
+              for attempt in 1 2 3; do
+                if git push; then pushed=1; break; fi
+                echo "push failed (attempt $attempt); rebasing on origin/main"
+                git pull --rebase --no-edit origin main || break
+                sleep 3
+              done
+              if [ "$pushed" -ne 1 ]; then
+                echo "::error::could not push the run's state and report after 3 attempts"
+                exit 1
+              fi
+            fi
+          fi
