@@ -77,6 +77,20 @@ jobs:
             if [ -s reports/latest.md ]; then git add reports/latest.md; fi
             if ! git diff --cached --quiet; then
               git commit -m "update: paper suggestions and report"
-              git push
+              # The repo can move between checkout and push (a person commits,
+              # another job pushes). A failed push here loses the run's state and
+              # its report entirely, and the next run would report the gap as a
+              # dropped schedule. Retry on top of whatever landed.
+              pushed=0
+              for attempt in 1 2 3; do
+                if git push; then pushed=1; break; fi
+                echo "push failed (attempt $attempt); rebasing on origin/main"
+                git pull --rebase --no-edit origin main || break
+                sleep 3
+              done
+              if [ "$pushed" -ne 1 ]; then
+                echo "::error::could not push the run's state and report after 3 attempts"
+                exit 1
+              fi
             fi
           fi
