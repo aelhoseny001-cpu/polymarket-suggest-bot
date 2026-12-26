@@ -1112,6 +1112,34 @@ one failure mode the bot could not report on itself.
 
 ---
 
+## Round 55 - The shadow record counted comparisons that never happened
+
+The last section of the report I had not read with data in it. Rendering it with a
+realistic record - six dropped candidates, four settled, one of them with no
+market price stored - showed this line:
+
+    - No reason given for the market being wrong: 1 resolved, model closer
+      than the price in 1.
+
+There was no market price for that entry. The comparison fell back to 1.0, which
+every Brier score beats, so a drop with nothing to compare against was recorded
+as a win for the model. The headline had the same problem in a quieter form: it
+said "over 3 resolved drops" when four had settled, without saying why the fourth
+was not counted.
+
+**What changed.** A comparison now needs both scores. The section says how many
+resolved drops had a market price to compare against, how many did not, and each
+gate's line reads "model closer than the price in 1 of 2" rather than "in 1" -
+the denominator was missing, and without it a single lucky entry looked like a
+perfect record.
+
+**Why it matters.** This is the section that is supposed to tell Ahmed whether a
+gate is too strict. A false win in it argues for loosening a gate that may be
+doing its job, which is the one direction this bot must not drift.
+
+**Cost.** Three new offline checks (449 total): the comparison needs a price, the
+section says how many had none, and the denominator appears in the count.
+
 ## Round 54 - The gate table, read with a day of real data in it
 
 The bottom of the report has a table of which gates remove candidates. It has

@@ -4035,15 +4035,24 @@ def shadow_report(state):
                      "drop them.")
         lines.append("")
         return "\n".join(lines)
-    scored = [s for s in resolved if isinstance(s.get("market_brier"), (int, float))]
+    scored = [s for s in resolved if isinstance(s.get("market_brier"), (int, float))
+              and isinstance(s.get("brier"), (int, float))]
+    no_price = len(resolved) - len(scored)
     lines.append("")
     if scored:
         model_brier = sum(s["brier"] for s in scored) / len(scored)
         market_brier = sum(s["market_brier"] for s in scored) / len(scored)
         better = sum(1 for s in scored if s["brier"] < s["market_brier"])
-        lines.append(f"Over {len(scored)} resolved drops: model Brier {model_brier:.4f}, "
-                     f"market Brier {market_brier:.4f}. The model was closer than the "
-                     f"price in {better} of them.")
+        lines.append(f"Over {_count(len(scored), 'resolved drop')} that had a market "
+                     f"price to compare against: model Brier {model_brier:.4f}, market "
+                     f"Brier {market_brier:.4f}. The model was closer than the price in "
+                     f"{better} of them.")
+        if no_price:
+            lines.append("")
+            lines.append(f"{_count(no_price, 'other resolved drop')} had no market price "
+                         "recorded, so "
+                         + ("it is" if no_price == 1 else "they are")
+                         + " counted as a drop but not as a comparison.")
         lines.append("")
         if model_brier < market_brier - 0.005:
             lines.append("The dropped candidates were, on average, better forecast than "
@@ -4058,10 +4067,19 @@ def shadow_report(state):
     lines.append("")
     for reason in sorted(by_reason, key=lambda key: -len(by_reason[key])):
         group = by_reason[reason]
-        wins = sum(1 for item in group if item.get("brier") is not None
-                   and item["brier"] < (item.get("market_brier") if isinstance(item.get("market_brier"), (int, float)) else 1.0))
-        lines.append(f"- {GATE_LABELS.get(reason, reason)}: {len(group)} resolved, "
-                     f"model closer than the price in {wins}.")
+        # Only a pair of scores is a comparison. Counting a drop with no market
+        # price as "the model was closer" claimed a comparison that never
+        # happened, and every such entry scored as a win.
+        comparable = [item for item in group
+                      if isinstance(item.get("brier"), (int, float))
+                      and isinstance(item.get("market_brier"), (int, float))]
+        wins = sum(1 for item in comparable if item["brier"] < item["market_brier"])
+        if comparable:
+            detail = f"model closer than the price in {wins} of {len(comparable)}"
+        else:
+            detail = "no market price recorded, so no comparison"
+        lines.append(f"- {GATE_LABELS.get(reason, reason)}: "
+                     f"{_count(len(group), 'resolved drop')}, {detail}.")
     lines.append("")
     lines.append("This is a small sample until it is not. It is here so the gates can "
                  "be judged on outcomes instead of on how tidy they look.")
@@ -7732,6 +7750,31 @@ def cmd_selftest():
                                                            "already_priced": 6}}]})
     check("the gate table leaves the duplicate count out",
           "Duplicate market" not in _gate_rows, _gate_rows[:200])
+
+    # A drop with no market price is not a comparison, and must not be counted
+    # as one the model won.
+    def _shadow_entry(i, reason, brier=None, market_brier=None, status="resolved"):
+        item = {"id": f"s{i}", "condition_id": f"0x{i}", "question": f"Q{i}?",
+                "dropped_by": reason, "status": status, "model_probability_yes": 0.6,
+                "market_price_yes": 0.5}
+        if brier is not None:
+            item["brier"] = brier
+        if market_brier is not None:
+            item["market_brier"] = market_brier
+        return item
+
+    _shadow_text = shadow_report({"shadow": [
+        _shadow_entry(1, "edge_too_small", 0.09, 0.25),
+        _shadow_entry(2, "edge_too_small", 0.36, 0.25),
+        _shadow_entry(3, "no_edge_reason", 0.25, None),
+    ]})
+    check("a drop with no market price is not counted as a comparison",
+          "model closer than the price in 1 of 2" in _shadow_text, _shadow_text[:600])
+    check("the section says how many had no price to compare",
+          "no market price recorded" in _shadow_text, _shadow_text[:600])
+    check("the count of compared drops is stated precisely",
+          "Over 2 resolved drops that had a market price" in _shadow_text,
+          _shadow_text[:300])
     check("every drop reason has a label in the gate table",
           "model_not_configured" in GATE_LABELS)
 
