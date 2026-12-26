@@ -1,47 +1,46 @@
 # Polymarket suggestions
 
-Updated: 2026-12-26 18:17 UTC
+Updated: 2026-12-26 19:06 UTC
 
 Paper only. No order was placed.
 
 **Nothing worth taking this run.** That is the normal case, and the counts below say where everything stopped.
-- Arithmetic mispricings: none, after checking 9 two-sided books and 78 multi-outcome sets.
-- Markets: 2,084 open markets listed, 104 passed the hard filters, 9 reached the full analysis.
-- Companies: 10 watched, 14 stories, 12 new since the last check.
-- Closest call: Will the Fed increase interest rates by 25 bps after the January 2027 meeting? (stopped because the model provider could not answer).
+- Arithmetic mispricings: none, after checking 0 two-sided books and 74 multi-outcome sets.
+- Markets: 2,082 open markets listed, 105 passed the hard filters, 0 reached the full analysis.
+- Companies: 10 watched, 14 stories, unchanged since the last check.
 
 ## Arithmetic mispricings
 
 These need no view about the future. If a set of outcomes that must pay exactly $1 can be bought for less than $1 after fees, the profit is arithmetic. It is still paper only: nothing is bought here.
 
-None found this run. Checked 9 two-sided books and 78 multi-outcome sets, and priced 0 of them at the real asks.
+None found this run. Checked 0 two-sided books and 74 multi-outcome sets, and priced 0 of them at the real asks.
 
 ## This run
-- Started: 2026-12-26 18:16 UTC
-- Previous completed run: 2026-12-26 17:46 UTC (30 minutes before this one)
-- Open markets listed: 2084
-- Markets passing the hard filters: 104
-- Market feed health: ok (2084 of 2084 markets well formed)
-- Duplicate markets of the same event: 59
-- Markets screened without a model call: 12
-- Markets that reached the full analysis: 9
-- Model calls spent: 3 (ceiling 8)
-- Markets that reached the model: 2 (ceiling 2)
+- Started: 2026-12-26 19:06 UTC
+- Previous completed run: 2026-12-26 18:16 UTC (49 minutes before this one)
+- Open markets listed: 2082
+- Markets passing the hard filters: 105
+- Market feed health: ok (2082 of 2082 markets well formed)
+- Duplicate markets of the same event: 58
+- Markets screened without a model call: 0
+- Markets that reached the full analysis: 0
+- Model calls spent: 0 (ceiling 8)
+- Markets that reached the model: 0 (ceiling 2)
 - Suggestions: 0
-- Model provider: primary (gpt-6.3-astra) was unavailable (HTTP 503)
+- Model provider: not used this run
 
-Markets passing the filters, by category: Other 21, Geopolitics 12, Crypto 5, Politics & Elections 4, Economy & Fed 2, Sports 1
+Markets passing the filters, by category: Other 23, Geopolitics 12, Crypto 5, Politics & Elections 4, Economy & Fed 2, Sports 1
 
 Where the others went:
-- Rules could not settle the question: 1
+- Rules could not settle the question: 0
 - No usable news: 0
 - News search failed: 0
-- News already priced in: 2
+- News already priced in: 0
 - No article could be read: 0
 - Model had no view: 0
 - Model answer unusable: 0
 - Model confidence too low: 0
-- Model provider could not answer: 2
+- Model provider could not answer: 0
 - No model key configured: 0
 - Stopped by the bot's own record: 0
 - Two estimates disagreed: 0
@@ -50,11 +49,7 @@ Where the others went:
 - Adversary defeated the thesis: 0
 - Edge too small after fees: 0
 
-The model provider was unavailable every time it was asked this run (HTTP 503: 贾维斯维护中，下个月初重新上线，余额和进度全部保留。通知见 t.me/jarvisai_do_group). A 5xx answer means the provider is down or in maintenance and never saw the question, so a run with no suggestions is a broken provider, not a quiet day.
-
-## Closest call this run
-
-Will the Fed increase interest rates by 25 bps after the January 2027 meeting? (Economy & Fed) stopped here: the model provider could not answer. That is the furthest any market got this run.
+The model provider was unavailable at the last check, so this run did not search for market news or ask it again: only the arithmetic scan and the company watch ran, and 12 markets were not screened. The next run asks the provider again.
 
 ## Result
 
@@ -107,7 +102,7 @@ This is a news watcher. It reports what happened and what it means for the busin
 - **NEW** [Google vs\. Microsoft vs\. Amazon: Which Stock Could Benefit Most From AI in 2027? \- Coinpaper](https://news.google.com/rss/articles/CBMipwFBVV95cUxNYUNrdTlnbG90cFFjY1R1bExPRUdxYUlEQ1pTNWRtWmM1TGVnSVJwMGYxTWNDNXRuaUlEbk13YnZoeUtIQXkxdTVlVDlMUHpmV21FWTRjQndiSXhEaW5NbWxaQW9VdUlDSE1aZk9LZGF6TUpMdWF6UlNQQjh2SDVjamJ2STZQQm9hNlVDXzFkbzZfTm0taEpHcFhsdkl0S1pBRkVsSDMxbw?oc=5) - Coinpaper (2026\-12\-26); headline only
 - **NEW** [Apple Made Twice as Much Free Cash Flow as Microsoft, Meta, Alphabet and Amazon Combined \- 24/7 Wall St\.](https://news.google.com/rss/articles/CBMiygFBVV95cUxPbDJCOUpjR0wwSklsSWs5OUZyNl9FR3IxTVMtYUNub2Zua3F0ckJIeWp0ZUxoVmNzQUNYUHdZeUJMTFMwd1ptdFVSdVY0ME5EM2RBZTBUZVJ2bWpaZWRuQ19iTmJNcy1ic3hteGVxSmtFeGlqdklNVHVtQWY1N01RUmRjZlNSQ2I5QU1HX05rM285dUFxcG9RaVZDbWVYY3V1cjdKZkNsUmxEME9WWmktazRTQ3pjNjdLZTlISklLbnJqNmZOa1RjaWF3?oc=5) - 24/7 Wall St\. (2026\-12\-26); headline only
 
-Company watch: 10 companies, 14 stories, 12 new since the last check, 0 model calls.
+Company watch: 10 companies, 14 stories, cached from the last check, 0 model calls.
 
 ## The ones that were dropped
 
@@ -115,7 +110,7 @@ Nothing has been dropped after a model probability yet, so there is nothing to j
 
 ## Which gates do the work
 
-Removals over the last 40 runs:
+Removals over the last 41 runs:
 
 - News the market has already priced: 226
 - The model provider could not answer: 48
@@ -130,7 +125,7 @@ A gate that never fires is not necessarily a dead gate. It may be the reason a b
 ## Calibration so far
 
 POLYMARKET SUGGESTION BOT -- RECORD
-Generated: 2026-12-26 18:17 UTC
+Generated: 2026-12-26 19:06 UTC
 
 Suggestions made: 0
 Resolved: 0
