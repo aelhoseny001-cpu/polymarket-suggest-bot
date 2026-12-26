@@ -1,42 +1,42 @@
 # Polymarket suggestions
 
-Updated: 2026-12-26 11:15 UTC
+Updated: 2026-12-26 11:51 UTC
 
 Paper only. No order was placed.
 
 **Nothing worth taking this run.** That is the normal case, and the counts below say where everything stopped.
-- Arithmetic mispricings: none, after checking 7 two-sided books and 76 multi-outcome sets.
-- Markets: 2,091 open markets listed, 109 passed the hard filters, 7 reached the full analysis.
-- Companies: 10 watched, 14 stories, 9 new since the last check.
+- Arithmetic mispricings: none, after checking 5 two-sided books and 79 multi-outcome sets.
+- Markets: 2,098 open markets listed, 126 passed the hard filters, 5 reached the full analysis.
+- Companies: 10 watched, 14 stories, unchanged since the last check.
 - Closest call: Will the Fed increase interest rates by 25 bps after the January 2027 meeting? (stopped because the model provider was unavailable).
 
 ## Arithmetic mispricings
 
 These need no view about the future. If a set of outcomes that must pay exactly $1 can be bought for less than $1 after fees, the profit is arithmetic. It is still paper only: nothing is bought here.
 
-None found this run. Checked 7 two-sided books and 76 multi-outcome sets, and priced 0 of them at the real asks.
+None found this run. Checked 5 two-sided books and 79 multi-outcome sets, and priced 0 of them at the real asks.
 
 ## This run
-- Started: 2026-12-26 11:15 UTC
-- Previous completed run: 2026-12-26 10:18 UTC (57 minutes before this one)
-- Open markets listed: 2091
-- Markets passing the hard filters: 109
-- Market feed health: ok (2091 of 2091 markets well formed)
-- Duplicate markets of the same event: 58
+- Started: 2026-12-26 11:51 UTC
+- Previous completed run: 2026-12-26 11:15 UTC (36 minutes before this one)
+- Open markets listed: 2098
+- Markets passing the hard filters: 126
+- Market feed health: ok (2098 of 2098 markets well formed)
+- Duplicate markets of the same event: 70
 - Markets screened without a model call: 12
-- Markets that reached the full analysis: 7
+- Markets that reached the full analysis: 5
 - Model calls spent: 3 (ceiling 8)
 - Markets that reached the model: 2 (ceiling 2)
 - Suggestions: 0
 - Model provider: primary (gpt-6.3-astra) refused every call
 
-Markets passing the filters, by category: Other 22, Geopolitics 13, Crypto 5, Politics & Elections 5, Economy & Fed 2, Companies & Earnings 1, Sports 1, Culture 1
+Markets passing the filters, by category: Other 26, Geopolitics 13, Crypto 5, Politics & Elections 5, Economy & Fed 2, Sports 2, Companies & Earnings 1, Culture 1
 
 Where the others went:
 - Rules could not settle the question: 1
 - No usable news: 0
 - News search failed: 0
-- News already priced in: 4
+- News already priced in: 6
 - No article could be read: 0
 - Model had no view: 0
 - Model answer unusable: 0
@@ -107,7 +107,7 @@ This is a news watcher. It reports what happened and what it means for the busin
 - **NEW** [Microsoft stock: Italy opens probe over Xbox Game Pass changes \- AD HOC NEWS](https://www.ad-hoc-news.de/boerse/news/corporate-news/microsoft-stock-italy-opens-probe-over-xbox-game-pass-changes/70701938) - AD HOC NEWS (2026\-12\-26); article read
 - [Reid Hoffman Says Microsoft and OpenAI Rivalry Helps Innovation \- JournalArta](https://news.google.com/rss/articles/CBMikAFBVV95cUxNaEZtNENRX3ZpcF9ROW4zQ195ZWhPM1R6dXVPcUVLX3Q3NWVJZzRuSU9UdHk4TnZqdkdVRDVIemhBN2VqOGNKa3JyZzUyWVRIS1kxTGpna3o2WnAwNmktdmZsOWdaa3BnZ1dIZGFLWHRrVzgyNVIwMUJxVWotd1N2c1FsSWMzUTlDVXRIOVB6MHE?oc=5) - JournalArta (2026\-12\-26); headline only
 
-Company watch: 10 companies, 14 stories, 9 new since the last check, 0 model calls.
+Company watch: 10 companies, 14 stories, cached from the last check, 0 model calls.
 
 ## The ones that were dropped
 
@@ -115,11 +115,11 @@ Nothing has been dropped after a model probability yet, so there is nothing to j
 
 ## Which gates do the work
 
-Removals over the last 32 runs:
+Removals over the last 33 runs:
 
-- News the market has already priced: 198
-- The model provider was unavailable: 34
-- Question date contradicts the resolution date: 32
+- News the market has already priced: 204
+- The model provider was unavailable: 36
+- Question date contradicts the resolution date: 33
 - Model answer unusable: 30
 - No article could be read: 2
 
@@ -130,7 +130,7 @@ A gate that never fires is not necessarily a dead gate. It may be the reason a b
 ## Calibration so far
 
 POLYMARKET SUGGESTION BOT -- RECORD
-Generated: 2026-12-26 11:15 UTC
+Generated: 2026-12-26 11:51 UTC
 
 Suggestions made: 0
 Resolved: 0
