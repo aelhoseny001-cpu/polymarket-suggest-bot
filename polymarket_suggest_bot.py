@@ -146,6 +146,11 @@ NEWS_LOOKBACK = "14d"           # Google News "when:" operator
 MAX_NEWS_ITEMS = 8
 NEWS_TIMEOUT = 25
 NEWS_SLEEP_SECONDS = 1.2        # Google rate-limits a burst of searches
+# Most of a run is spent waiting between Google searches, not working. The pace
+# starts cautious and only speeds up after a clean stretch; one 429 puts it back
+# to the slow pace, so the throttle is still doing its job.
+NEWS_SLEEP_FLOOR_SECONDS = 0.5
+NEWS_CLEAN_CALLS_BEFORE_SPEEDUP = 5
 NEWS_RETRY_SLEEP_SECONDS = 6.0  # one patient retry when it says 429
 NEWS_BLOCK_AFTER = 3            # consecutive 429s before the reader stops for the run
 # A second free news source, used only when Google refuses. One search engine is
@@ -1470,6 +1475,7 @@ _last_news_call = [0.0]
 # asking for the rest of the run instead of making the block worse.
 _NEWS_FAILURES = [0]
 _NEWS_429_STREAK = [0]
+_NEWS_CLEAN_STREAK = [0]
 _GDELT_CALLS = [0]
 _GDELT_LAST_CALL = [0.0]
 _GDELT_ANSWERED = [0]
@@ -1480,9 +1486,22 @@ def news_blocked():
     return _NEWS_429_STREAK[0] >= NEWS_BLOCK_AFTER
 
 
+def _news_pace():
+    """How long to leave between searches right now.
+
+    A burst of searches gets a 429, and a 429 costs more than the wait it was
+    trying to avoid: the search is retried after six seconds, and three in a row
+    stop the reader for the run. So the pace starts at the cautious value, only
+    tightens after a clean stretch, and any 429 puts it straight back.
+    """
+    if _NEWS_CLEAN_STREAK[0] >= NEWS_CLEAN_CALLS_BEFORE_SPEEDUP:
+        return min(NEWS_SLEEP_FLOOR_SECONDS, NEWS_SLEEP_SECONDS)
+    return NEWS_SLEEP_SECONDS
+
+
 def _throttle_news():
     """Space out Google News requests. A burst gets a 429 and loses the market."""
-    wait = NEWS_SLEEP_SECONDS - (time.time() - _last_news_call[0])
+    wait = _news_pace() - (time.time() - _last_news_call[0])
     if wait > 0:
         time.sleep(wait)
     _last_news_call[0] = time.time()
@@ -1618,6 +1637,7 @@ def fetch_stories_for(query_text, lookback, limit):
                 continue
             if status == 429:
                 _NEWS_429_STREAK[0] += 1
+                _NEWS_CLEAN_STREAK[0] = 0
                 if news_blocked():
                     log("news reader blocked: Google refused the last "
                         f"{NEWS_BLOCK_AFTER} searches; stopping news for this run")
@@ -1633,6 +1653,7 @@ def fetch_stories_for(query_text, lookback, limit):
         # market with no evidence, so it gets one attempt at the second source.
         return fetch_stories_gdelt(query_text, lookback, limit)
     _NEWS_429_STREAK[0] = 0
+    _NEWS_CLEAN_STREAK[0] += 1
     items = []
     seen = set()
     for entry in root.findall(".//item"):
@@ -4075,6 +4096,7 @@ def cmd_scan():
     _GDELT_ANSWERED[0] = 0
     _NEWS_FAILURES[0] = 0
     _NEWS_429_STREAK[0] = 0
+    _NEWS_CLEAN_STREAK[0] = 0
     counts = {"markets_found": 0, "candidates": 0, "screened": 0, "shortlisted": 0,
               "no_news": 0, "news_fetch_failed": 0,
               "already_priced": 0, "no_book": 0, "wide_spread": 0,
@@ -5879,6 +5901,23 @@ def cmd_selftest():
                                              [{"question": "q"}], [{"question": "q"}]))
     check("an empty week says the record did not move",
           "did not move" in weekly_recap(None, now_utc(), now_utc(), [], [], []))
+    # The pace starts cautious, tightens after a clean stretch, and loosens the
+    # moment Google refuses: the wait exists to avoid a 429, not for its own sake.
+    _real_sleep_value = globals()["NEWS_SLEEP_SECONDS"]
+    _real_floor = globals()["NEWS_SLEEP_FLOOR_SECONDS"]
+    _real_clean = _NEWS_CLEAN_STREAK[0]
+    globals()["NEWS_SLEEP_SECONDS"] = 1.2
+    globals()["NEWS_SLEEP_FLOOR_SECONDS"] = 0.5
+    _NEWS_CLEAN_STREAK[0] = 0
+    check("the pace starts at the cautious value", _news_pace() == 1.2, str(_news_pace()))
+    _NEWS_CLEAN_STREAK[0] = NEWS_CLEAN_CALLS_BEFORE_SPEEDUP
+    check("a clean stretch tightens the pace", _news_pace() == 0.5, str(_news_pace()))
+    globals()["NEWS_SLEEP_SECONDS"] = 0.0
+    check("a zeroed sleep in a test is not overridden by the floor",
+          _news_pace() == 0.0, str(_news_pace()))
+    globals()["NEWS_SLEEP_SECONDS"] = _real_sleep_value
+    globals()["NEWS_SLEEP_FLOOR_SECONDS"] = _real_floor
+    _NEWS_CLEAN_STREAK[0] = _real_clean
     check("money puts the sign before the dollar sign", _money(-55.0, signed=True) == "-$55.00",
           _money(-55.0, signed=True))
     check("a plain amount has no plus", _money(180.0) == "$180.00", _money(180.0))

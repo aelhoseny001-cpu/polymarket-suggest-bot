@@ -372,6 +372,8 @@ this list cannot quietly go out of date.
 | `SHADOW_MAX` | `120` | Dropped candidates kept for later scoring. |
 | `RELIABILITY_MIN_RESOLVED` | `10` | Resolved suggestions before the reliability table is shown. |
 | `NEWS_BLOCK_AFTER` | `3` | Consecutive rate limits before the news reader stops for the run. |
+| `NEWS_SLEEP_FLOOR_SECONDS` | `0.5` | Fastest pace between searches, reached only after a clean stretch. |
+| `NEWS_CLEAN_CALLS_BEFORE_SPEEDUP` | `5` | Clean searches in a row before the pace tightens; any 429 resets it. |
 | `GDELT_MAX_CALLS` | `4` | Fallback news searches per run, used only when Google News refuses. |
 | `SCHEDULE_INTERVAL_MINUTES` | `30` | What the workflow's cron asks for; used to say when scheduled runs were dropped. |
 | `SCHEDULE_GAP_WARN_MINUTES` | `90` | A gap this long since the last run gets a line in the report naming the dropped slots. |

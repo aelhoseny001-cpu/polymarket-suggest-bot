@@ -1112,6 +1112,33 @@ one failure mode the bot could not report on itself.
 
 ---
 
+## Round 50 - Most of a run was spent waiting
+
+**Measured first.** A full run against the live APIs, with the news fallback and
+the whale reads in: 40.0 seconds wall clock and 106 HTTP calls. Only about 19
+seconds of that was network. The rest was the news throttle - a fixed 1.2 second
+wait before every Google search, and a run makes around thirty of them.
+
+**What changed.** The wait is now a pace, not a constant: it starts at the same
+cautious 1.2 seconds, tightens to 0.5 seconds after five clean searches in a row,
+and goes straight back to 1.2 on any 429. The reason for the wait is to avoid a
+429, and a 429 costs more than the wait it was avoiding: a six-second retry, and
+three in a row stop the reader for the whole run.
+
+**Measured after, same state, same coverage.** 40.0 seconds to 22.9 seconds,
+106 HTTP calls to 107, and no 429s during the run. The mechanism is deterministic
+(sleep arithmetic), so the saving is the throttle itself, not network luck - but
+it is one run each side, and a burst of 429s would put it back where it was,
+which is the point.
+
+**What did not change.** The same markets are screened, the same articles are
+read, the same fallback rules apply. Nothing was traded away for speed except
+waiting that had no evidence behind it.
+
+**Cost.** Three new offline checks (428 total): the pace starts cautious, tightens
+after a clean stretch, and a zeroed sleep in a test is not overridden by the
+floor.
+
 ## Round 49 - "What it means" now says which story it means it from
 
 **Problem.** The company watch asks the model for one line per company on what
