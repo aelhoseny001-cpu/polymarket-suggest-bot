@@ -3028,6 +3028,75 @@
       "markets_analysed": 0,
       "budget_hit": false,
       "quota_hit": false
+    },
+    {
+      "at": "2026-12-26T21:49:11.889096+00:00",
+      "finished_at": "2026-12-26T21:49:48.674638+00:00",
+      "counts": {
+        "markets_found": 113,
+        "candidates": 12,
+        "screened": 8,
+        "shortlisted": 8,
+        "no_news": 0,
+        "news_fetch_failed": 0,
+        "already_priced": 4,
+        "no_book": 0,
+        "wide_spread": 0,
+        "duplicate_markets_dropped": 65,
+        "rules_too_short": 0,
+        "rules_vague": 0,
+        "deadline_mismatch": 0,
+        "rules_unclear": 0,
+        "book_error": 0,
+        "no_article_text": 0,
+        "no_view": 0,
+        "bad_answer": 0,
+        "low_confidence": 0,
+        "model_unavailable": 2,
+        "estimates_disagree": 0,
+        "no_edge_reason": 0,
+        "no_fill": 0,
+        "edge_too_small": 0,
+        "defeated_by_adversary": 0,
+        "suggested": 0,
+        "errors": 0,
+        "feed_problems": 0,
+        "markets_listed": 2096,
+        "by_category": {
+          "Other": 25,
+          "Geopolitics": 13,
+          "Crypto": 4,
+          "Politics & Elections": 3,
+          "Economy & Fed": 2,
+          "Sports": 1
+        },
+        "arbitrage_found": 0,
+        "arbitrage_checked": 8,
+        "benchmark_added": 0,
+        "markets_analysed": 2
+      },
+      "coverage": {
+        "pages": 21,
+        "markets_listed": 2096,
+        "truncated": false,
+        "page_size": 100,
+        "max_pages": 40,
+        "tags": []
+      },
+      "arbitrage": {
+        "complements_checked": 8,
+        "set_candidates": 64,
+        "sets_confirmed": 0,
+        "rechecked": 0,
+        "recheck_dropped": 0,
+        "found": 0
+      },
+      "model_calls": 3,
+      "scan_calls": 3,
+      "equity_calls": 0,
+      "markets_analysed": 2,
+      "budget_hit": false,
+      "quota_hit": false
     }
   ],
   "last_summary_date": "2026-12-26",
@@ -3038,6 +3107,7 @@
       "07cc0f3fc2005220",
       "0a31e76f49e76565",
       "0a6d86194e0f24b3",
+      "0b9c13474f4be224",
       "0c427da97627f024",
       "0d13d21c6f8128d9",
       "0e35b037e94f58d7",
@@ -3082,6 +3152,7 @@
       "56ba7909284d84c4",
       "5725e33381242073",
       "61175e1141fd07b0",
+      "6546f6b0390fe449",
       "65706a5b812a575c",
       "67520e23e5b2233e",
       "67bfb9263b010443",
@@ -3095,6 +3166,7 @@
       "721dce59dca4c333",
       "72d2d647c2142370",
       "735605a00024cd9b",
+      "7364bb6aaa38ec12",
       "73d729eb623ddb60",
       "75e7225f781fedd9",
       "766a4390dbeb5ef1",
@@ -3103,6 +3175,7 @@
       "7cadc9f592c5fe3c",
       "7d44986110bfd8d5",
       "81beeb582938ab83",
+      "831d8f35581a50ed",
       "871c3cba2d97bd8c",
       "87659d34f2714be7",
       "87f6c723f3fdcc82",
@@ -3116,6 +3189,7 @@
       "984ba7a31bd7c3bd",
       "9a6788c149aa99bf",
       "9e59a053a7cf7b0e",
+      "a05c307629df6361",
       "a0af874bdccd77ad",
       "a1501c9050f171fe",
       "a1c5c7c2a54e387f",
@@ -3155,6 +3229,7 @@
       "d22848f0f953744d",
       "d2418834dce983a0",
       "d3d88ab1b2bff45b",
+      "d44cd9456b00d817",
       "d466bc47d3a32d6f",
       "d517fd3bb1935614",
       "d683375debaf006b",
@@ -3162,6 +3237,7 @@
       "d719a4741fe802b8",
       "d8633952a3912bf8",
       "ded3f5460a170274",
+      "dee0ba4e91d6b704",
       "e4d63ae9645b86b9",
       "e5a838784d244a35",
       "e72f043884dc6046",
@@ -3181,10 +3257,10 @@
       "fa2dca68ad2134a3",
       "fb995f96d0a383b5"
     ],
-    "last_run": "2026-12-26T18:17:26.783950+00:00",
-    "last_section": "## Companies and sectors\n\nChecked 2026-12-26 18:17 UTC. New since the last check is marked NEW.\n\nThis is a news watcher. It reports what happened and what it means for the business. It does not predict share prices and it does not place any order.\n\n### Autos and energy\n\n**TSLA** Tesla\n- **NEW** [JPMorgan Cut Its Tesla \\(TSLA\\) Stake by 8\\.9M Shares, or 21% \\- FourWeekMBA](https://news.google.com/rss/articles/CBMia0FVX3lxTFBRVTJPTDZUSkh1cm5rQk1CZ29ZczlmZnFtRjhnVGI0bUNHVVJTYmQ5NUx0SDllc3h1eEtZWDVTd2dNczRrRGY5ZjExQTVKSGNzeFRwUWZhRjVyQXFnQkZQU01jMVRMRUdyNzEw?oc=5) - FourWeekMBA (2026\\-12\\-26); headline only\n- **NEW** [Jeff Bezos\\-backed truck gives Tesla a $24,950 problem \\- TheStreet](https://news.google.com/rss/articles/CBMikgFBVV95cUxNTkZUbHRiMS1pVzlXenpjR1hDMVN2U0dSV3VqbElMeEJta3ByN05DVHU4dXh2aWE2cy1rVUdzbFZuRGpMWmJaQ1hBNlE4UTl3VHpOWFJnWE1MeV8tNUpYd1VSNWVEcjNhSVRPSUs0dnBrV19lWWQ1RGtEc1hjS25SaEU0c3BmblhxbjdKTmFWYVAxQQ?oc=5) - TheStreet (2026\\-12\\-26); headline only\n\n### Consumer hardware\n\n**AAPL** Apple\n- **NEW** [Apple's Premium Multiple Faces a Near\\-Flat Quarter — With an $8\\.5 Billion Memory Bet in the Backgr \\- AD HOC NEWS](https://www.ad-hoc-news.de/boerse/news/unternehmensnachrichten/apple-s-premium-multiple-faces-a-near-flat-quarter-with-an-8-5-billion-memory-bet-in-the-background/70702478) - AD HOC NEWS (2026\\-12\\-26); article read\n- **NEW** [The article’s author favors Alphabet over Apple for 2027, citing faster growth forecasts and a lower forward valuation\\. \\- Pluang](https://pluang.com/en/news-feed/alphabet-vs-apple-saham-buffett-terbaik-2027) - Pluang (2026\\-12\\-26); headline only\n\n### Healthcare\n\n**LLY** Eli Lilly\n- [Eli Lilly revenue rises as obesity drug margins narrow \\- JournalArta](https://news.google.com/rss/articles/CBMiowFBVV95cUxPaGRGazkycm1KbEVCRE1PUW0tOGhXcHdLdEtLaUZZUGZvTkEyNU1SbWNaYWduVmJjSmFuZXR4RXRZTU5saGdFWEgzOTkwdi1WRjNRQ2hzTU54MDJ6Y1hZREJKWWd5eE1Kb1lCc3NUUHR1UVBzM2tjU2ptb1NRdjVMTXlfMlF2a2gtNERoQ0JYNm9uT2lWSHF3dTRBOUQ5QWV6NEJJ?oc=5) - JournalArta (2026\\-12\\-26); headline only\n- [Eli Lilly Stock \\(LLY\\) Is Up 25\\.6% in 2026; Profit, 51% \\- FourWeekMBA](https://news.google.com/rss/articles/CBMiigFBVV95cUxOVXZyVWl2bHg0Wmp3VUN6bXZrRHhZMmpxbzJmMG9LRTZ3QmJRNklOZExwdUxLdjNUcVNpaE5tZkh5SXM1VGxYa0RwMG90VnlpaGc5WWFnRk5DX3BrOEVJcVFkN1ZOMUVZX3h1azh5REdFd0VjZGMxZ19TS2V3dnA4QlpwdFlzLVdLbUE?oc=5) - FourWeekMBA (2026\\-12\\-26); headline only\n\n### Internet and advertising\n\n**META** Meta\n- **NEW** [Meta Employees Warned Meta AI Could Drain Publisher Traffic, Unsealed Court Filing Shows \\- Android Headlines](https://www.androidheadlines.com/2026/12/meta-employees-warned-ai-drain-publisher-traffic.html) - Android Headlines (2026\\-12\\-26); headline only\n- **NEW** [Anthropic \\(ANT\\) Surpasses Meta \\(NASDAQ: META\\) In Market Value Despite Earning A Fraction Of Its Revenue \\- Foreign Policy Journal](https://news.google.com/rss/articles/CBMi4AFBVV95cUxNMVRuajZRWmJBRXJVYTFObGdnSF9EemR4bnlYVXZzb2xqeFNTV2J3Smx4dnY2NXgwTzNieW1CQ1ZYVmVheUVVR3ZRSHJBLWVPenVsT1c3TXowMzRqNEpYbnF4TmxjN0hVT0s5RE1zb0JDWFhQWDhMTndTb1dhTzBFeXhDU2YwU2YzYVkxWU9DcGZrdlBmc09RTHN3RzJHbFR0aFFQZ2FEZlN6ZmhMUEZKSDNFdC0yUzFNWUlCbkNSNS1jRkl5eEtiMzFqYnlLdGp0bVkwMVBxWTRQZ2VDdFFvcQ?oc=5) - Foreign Policy Journal (2026\\-12\\-26); headline only\n\n### Retail and cloud\n\n**AMZN** Amazon\n- **NEW** [Amazon \\(AMZN\\) Outspends Netflix: $69M a Day on Video, Music \\- FourWeekMBA](https://news.google.com/rss/articles/CBMickFVX3lxTFAzM0ozRVBjVmdWZzVkQkF6MEl0WUNrdHJUS0NFVE5LS0dPSE01RHBwZkgwUDFROGxiMm1zWEpVcndGdkZ5YUgtall0alpFLVhvLWUzUHRVa0Uyd08ybWZkM2hwdTJ4RWhzb0hieWdsOVpzdw?oc=5) - FourWeekMBA (2026\\-12\\-26); headline only\n\n### Semiconductors\n\n**NVDA** Nvidia\n- **NEW** [SCHD Doesn't Own Apple or Nvidia\\. Fidelity's High Dividend ETF Owns Both, Yields About 3% and Has Averaged Nearly 13% a Year Since 2016 \\- 24/7 Wall St\\.](https://247wallst.com/investing/etf/2026/12/26/schd-doesnt-own-apple-or-nvidia-fidelitys-high-dividend-etf-owns-both-yields-about-3-and-has-averaged-nearly-13-a-year-since-2016/) - 24/7 Wall St\\. (2026\\-12\\-26); article read\n- **NEW** [Prediction: A $3,000 Investment in Nvidia Made Today Will Be Worth This Much 12 Months From Now \\- Yahoo Finance](https://news.google.com/rss/articles/CBMioAFBVV95cUxOLU56dFpLR2tpNUtiTGlVV185VzgtSHJIaVVfbjJyQ0dDRUZJOTNGb3c5YUFiMHNoMzkwYWphWjVLVEdJYWV6QWlRamhKYWh1UjF4THFSMFZLQ0FPSm53QlJvWE43NzVERnV6cDdHaldwX0l5bGFzdDZ1b1FQMGNxN2ZaVDI1c2doTi1CTmx2MENvN3NTNW1YUnJKellxMUt1?oc=5) - Yahoo Finance (2026\\-12\\-26); headline only\n\n### Software\n\n**MSFT** Microsoft\n- **NEW** [Google vs\\. Microsoft vs\\. Amazon: Which Stock Could Benefit Most From AI in 2027? \\- Coinpaper](https://news.google.com/rss/articles/CBMipwFBVV95cUxNYUNrdTlnbG90cFFjY1R1bExPRUdxYUlEQ1pTNWRtWmM1TGVnSVJwMGYxTWNDNXRuaUlEbk13YnZoeUtIQXkxdTVlVDlMUHpmV21FWTRjQndiSXhEaW5NbWxaQW9VdUlDSE1aZk9LZGF6TUpMdWF6UlNQQjh2SDVjamJ2STZQQm9hNlVDXzFkbzZfTm0taEpHcFhsdkl0S1pBRkVsSDMxbw?oc=5) - Coinpaper (2026\\-12\\-26); headline only\n- **NEW** [Apple Made Twice as Much Free Cash Flow as Microsoft, Meta, Alphabet and Amazon Combined \\- 24/7 Wall St\\.](https://news.google.com/rss/articles/CBMiygFBVV95cUxPbDJCOUpjR0wwSklsSWs5OUZyNl9FR3IxTVMtYUNub2Zua3F0ckJIeWp0ZUxoVmNzQUNYUHdZeUJMTFMwd1ptdFVSdVY0ME5EM2RBZTBUZVJ2bWpaZWRuQ19iTmJNcy1ic3hteGVxSmtFeGlqdklNVHVtQWY1N01RUmRjZlNSQ2I5QU1HX05rM285dUFxcG9RaVZDbWVYY3V1cjdKZkNsUmxEME9WWmktazRTQ3pjNjdLZTlISklLbnJqNmZOa1RjaWF3?oc=5) - 24/7 Wall St\\. (2026\\-12\\-26); headline only\n",
+    "last_run": "2026-12-26T21:49:39.366835+00:00",
+    "last_section": "## Companies and sectors\n\nChecked 2026-12-26 21:49 UTC. New since the last check is marked NEW.\n\nThis is a news watcher. It reports what happened and what it means for the business. It does not predict share prices and it does not place any order.\n\n### Autos and energy\n\n**TSLA** Tesla\n- [JPMorgan Cut Its Tesla \\(TSLA\\) Stake by 8\\.9M Shares, or 21% \\- FourWeekMBA](https://news.google.com/rss/articles/CBMia0FVX3lxTFBRVTJPTDZUSkh1cm5rQk1CZ29ZczlmZnFtRjhnVGI0bUNHVVJTYmQ5NUx0SDllc3h1eEtZWDVTd2dNczRrRGY5ZjExQTVKSGNzeFRwUWZhRjVyQXFnQkZQU01jMVRMRUdyNzEw?oc=5) - FourWeekMBA (2026\\-12\\-26); headline only\n\n### Consumer hardware\n\n**AAPL** Apple\n- **NEW** [A commentator compared XRP with Apple shares an\\.\\.\\. \\- Pluang](https://news.google.com/rss/articles/CBMif0FVX3lxTE1RbjVnNXhoQ3hyRjQ0WlN4UDR0QVNlVzJwNlhUYUYwTW9sQlQ2akZRVkVJamRxaUY5NWJubF9nSXctUzlMa1BDd0JoQnNXRG55UlV5Y0RFU09Nd0FObFlac24xWGFZUU9IR1NrQ3BLdS13cUIwOHltVVRHTkoyNlU?oc=5) - Pluang (2026\\-12\\-26); headline only\n- **NEW** [CalPERS Added 6\\.5M Apple \\(AAPL\\) Shares, Now $12\\.5B Worth \\- FourWeekMBA](https://news.google.com/rss/articles/CBMiakFVX3lxTFBEUUc3cUFobEY5dXdUSHFIenRTblk1V0s2RE5rM0VMelJoY2R6bzRiSDljc3NUZU5DcXFIZDZMSWRLVzkxLVIzcFduMWlXYkNrVWdwWER6QjBtSWFlbC1wLWRCTFB0cktoZVE?oc=5) - FourWeekMBA (2026\\-12\\-26); headline only\n\n### Healthcare\n\n**LLY** Eli Lilly\n- [Eli Lilly revenue rises as obesity drug margins narrow \\- JournalArta](https://news.google.com/rss/articles/CBMiowFBVV95cUxPaGRGazkycm1KbEVCRE1PUW0tOGhXcHdLdEtLaUZZUGZvTkEyNU1SbWNaYWduVmJjSmFuZXR4RXRZTU5saGdFWEgzOTkwdi1WRjNRQ2hzTU54MDJ6Y1hZREJKWWd5eE1Kb1lCc3NUUHR1UVBzM2tjU2ptb1NRdjVMTXlfMlF2a2gtNERoQ0JYNm9uT2lWSHF3dTRBOUQ5QWV6NEJJ?oc=5) - JournalArta (2026\\-12\\-26); headline only\n- [Eli Lilly Stock \\(LLY\\) Is Up 25\\.6% in 2026; Profit, 51% \\- FourWeekMBA](https://news.google.com/rss/articles/CBMiigFBVV95cUxOVXZyVWl2bHg0Wmp3VUN6bXZrRHhZMmpxbzJmMG9LRTZ3QmJRNklOZExwdUxLdjNUcVNpaE5tZkh5SXM1VGxYa0RwMG90VnlpaGc5WWFnRk5DX3BrOEVJcVFkN1ZOMUVZX3h1azh5REdFd0VjZGMxZ19TS2V3dnA4QlpwdFlzLVdLbUE?oc=5) - FourWeekMBA (2026\\-12\\-26); headline only\n\n### Internet and advertising\n\n**GOOGL** Alphabet\n- [The article’s author favors Alphabet over Apple for 2027, citing faster growth forecasts and a lower forward valuation\\. \\- Pluang](https://news.google.com/rss/articles/CBMiggFBVV95cUxOUEZpeU5sVTR6M1hqQnY3US03OUU0N3Z4eWpocjJBYTY1ZUtQYWhkUW9IZzQyQ1JHZXF2NkxfYVhJMW9jMm9LcHV2TXBHdE5qclQ4NHNtSzlIeFhoVWg5MHRHMVU4TjcxRDZTemJ3ajhGVGRuQmdFTVdyRGMzUDdwSHN3?oc=5) - Pluang (2026\\-12\\-26); headline only\n\n**META** Meta\n- **NEW** [Meta AI White Paper: Why Faster Marketing Output Is Not Enough \\- WeRSM](https://wersm.com/meta-ai-marketing-whitepaper-human-expertise/) - WeRSM (2026\\-12\\-26); article read\n- **NEW** [Dutch court bans Meta smart glasses as privacy concerns grow worldwide \\- ktnv\\.com](https://www.ktnv.com/videos/news/national-news/dutch-court-bans-meta-smart-glasses-as-privacy-concerns-grow-worldwide) - ktnv\\.com (2026\\-12\\-26); headline only\n\n### Retail and cloud\n\n**AMZN** Amazon\n- **NEW** [Should Joint Employer Ruling Require Action From Amazon \\(AMZN\\) Investors? \\- Yahoo Finance](https://news.google.com/rss/articles/CBMiowFBVV95cUxPZGE1RXZ6Q2UxT1NGSDlCamQ4Xy1jMDFYeFlFMXFPU3U4dWxHQWl6STR1bHptQVhkTmlmSzZSNjM0UXdyVEd2RDl5OFFzMTZxYXlZeGlibVB0VkE2YWpzUXl3RzJUQ1ZDazZVbWRrTE5ZMkNTVmMzaDNzaTlxZDVQOFBnU0NTSnhWN3ViSzZRcS1mUktVOGxPQ2hLVWdkNHB2amd3?oc=5) - Yahoo Finance (2026\\-12\\-26); headline only\n\n### Semiconductors\n\n**NVDA** Nvidia\n- **NEW** [Michael Burry Sold His Nvidia Stake Within a Week, and He’s Building a New Position in This AI Chip Stock Instead \\- Yahoo Finance](https://finance.yahoo.com/markets/stocks/articles/michael-burry-sold-nvidia-stake-205002164.html) - Yahoo Finance (2026\\-12\\-26); article read\n- **NEW** [Jensen Huang Says Nvidia Will Be a Frontier AI Model Company: The 5 Families, Nemotron 4 Gap & NVDA Stakes \\- theoptimist\\.news](https://theoptimist.news/jensen-huang-nvidia-frontier-ai-model/) - theoptimist\\.news (2026\\-12\\-26); headline only\n\n### Software\n\n**MSFT** Microsoft\n- [Google vs\\. Microsoft vs\\. Amazon: Which Stock Could Benefit Most From AI in 2027? \\- Coinpaper](https://news.google.com/rss/articles/CBMipwFBVV95cUxNYUNrdTlnbG90cFFjY1R1bExPRUdxYUlEQ1pTNWRtWmM1TGVnSVJwMGYxTWNDNXRuaUlEbk13YnZoeUtIQXkxdTVlVDlMUHpmV21FWTRjQndiSXhEaW5NbWxaQW9VdUlDSE1aZk9LZGF6TUpMdWF6UlNQQjh2SDVjamJ2STZQQm9hNlVDXzFkbzZfTm0taEpHcFhsdkl0S1pBRkVsSDMxbw?oc=5) - Coinpaper (2026\\-12\\-26); headline only\n",
     "last_notes": {},
-    "last_story_count": 14
+    "last_story_count": 12
   },
   "last_weekly_at": "2026-12-25T05:39:03.924209+00:00",
   "benchmark": [
@@ -3254,8 +3330,8 @@
     }
   ],
   "provider": {
-    "down": false,
-    "status": 0,
-    "checked_at": "2026-12-26T20:51:21.186252+00:00"
+    "down": true,
+    "status": 503,
+    "checked_at": "2026-12-26T21:49:48.674996+00:00"
   }
 }
