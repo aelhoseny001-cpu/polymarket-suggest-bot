@@ -1112,6 +1112,50 @@ one failure mode the bot could not report on itself.
 
 ---
 
+## Round 67 - The bot can now correct its own numbers against what actually happened
+
+**What it can do that it could not before:** turn its resolved record into a
+calibration curve and apply it to every new probability, instead of using raw
+numbers forever.
+
+Every number the bot has produced was raw. It said 0.70 and meant 0.70, and
+nothing had ever checked whether events it called 0.70 happen 70% of the time -
+the record section said as much: "The model's probabilities are raw. A calibration
+curve needs 30 resolved suggestions and there are 0 so far."
+
+**What was built.**
+
+- `fit_calibration` fits five buckets from the resolved record and stores what was
+  predicted against what happened. It returns nothing below thirty resolved
+  suggestions, because a curve fitted to a handful of results would make the
+  numbers look better than they are.
+- Each bucket's observed rate is pulled toward the overall rate in proportion to
+  how little it has seen (ten results of weight). A bucket with six results that
+  all happened is not evidence that a 0.55 means 1.00.
+- The curve is forced to rise with the probability: a higher number cannot mean a
+  lower chance of happening.
+- `apply_calibration` maps a new probability through that curve, holds the ends
+  rather than extrapolating past the evidence, and never moves a number by more
+  than twenty points, so a thin record cannot override the model outright.
+- The curve is fitted when suggestions resolve, stored in the state file, and
+  loaded at the start of every run. The record section prints the curve it is
+  using, bucket by bucket, or says the numbers are raw and how many results away
+  the bar is.
+
+**Worked example, from the tests:** a record where the model's 0.90 bucket
+actually came in 83% of the time, over thirty results, reads a 0.90 as 0.70. The
+same record's 0.10 bucket reads as 0.30, because six lucky results do not make a
+10% call a 17% call.
+
+**Why it matters.** Everything downstream - the edge test, the stake, the record -
+rests on the model's probability being honest. This is the piece that makes it
+honest from the bot's own results rather than from a promise.
+
+**Cost.** Twelve new offline checks (543 total): no curve below the bar, one
+bucket is not a curve, shrinkage keeps every bucket between its raw rate and the
+overall rate, the curve rises, the cap holds, the ends are held not extrapolated,
+and the record says which state it is in.
+
 ## Round 66 - The last two places still called a run with no model a quiet day
 
 The headline was fixed in round 62. Two sections under it were still saying the

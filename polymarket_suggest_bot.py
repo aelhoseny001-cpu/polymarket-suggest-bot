@@ -4020,6 +4020,10 @@ def full_analysis(context, budget):
             f"{(estimates.get('resolution_note') or 'no note')[:80]}")
         return None, "rules_unclear"
     p_yes = estimates["combined"]
+    calibrated = apply_calibration(p_yes)
+    if abs(calibrated - p_yes) >= 0.005:
+        log(f"  calibrated {p_yes:.3f} -> {calibrated:.3f} from the resolved record")
+        p_yes = calibrated
     market_price_yes = market["market_yes_price"]
 
     # The price anchor. If our number is meaningfully away from the market and
@@ -4373,6 +4377,7 @@ def cmd_scan():
     _REDIRECT_FAILURES[0] = 0
     _BOOK_LEVEL_DROPS[0] = 0
     _PROVIDER_SKIPPED[0] = False
+    _CALIBRATION[0] = state.get("calibration") or None
     # A stake factor left over from an earlier run in the same process would
     # size this run's suggestions on a record it never read.
     _RECORD_STAKE_FACTOR[0] = 1.0
@@ -5121,6 +5126,12 @@ def cmd_resolve():
             resolved += 1
         time.sleep(0.3)
     shadow_resolved = resolve_shadow(state)
+    fitted = fit_calibration(state["suggestions"])
+    if fitted:
+        state["calibration"] = fitted
+        log(f"calibration fitted from {fitted['n']} resolved suggestions")
+    elif state.get("calibration"):
+        log("calibration left as it was: this run did not change the resolved record")
     save_state(state)
     log(f"resolved {resolved} suggestion(s) and {shadow_resolved} dropped candidate(s)")
     return 0
@@ -5239,6 +5250,120 @@ def reliability_table(resolved):
               "table is the raw evidence a calibration curve would be fitted to; "
               "it is not itself a correction."]
     return lines
+
+
+CALIBRATION_BINS = 5          # buckets the curve is fitted over
+CALIBRATION_SHRINK = 10.0     # results a bucket borrows from the overall rate
+CALIBRATION_MAX_SHIFT = 0.20  # a correction may not move a number further than this
+_CALIBRATION = [None]         # the curve this run applies, from the record
+
+
+def fit_calibration(items, min_n=CALIBRATION_MIN_RESOLVED):
+    """Fit a correction from the bot's own resolved forecasts, or None.
+
+    The bot's numbers are raw: when it says 0.70 it means 0.70, and nothing has
+    ever checked whether events it called 0.70 happen 70% of the time. This fits
+    that check from the resolved record, in five buckets, and stores what was
+    observed in each. Below the bar the record cannot support a correction, and
+    a curve fitted to a handful of results would make the numbers look better
+    than they are, so it returns None and the record says the numbers are raw.
+
+    Each bucket keeps its mean predicted probability and its observed rate. The
+    curve is the line through those points, which is what gets applied.
+    """
+    scored = [s for s in (items or [])
+              if s.get("status") == "resolved"
+              and isinstance(s.get("model_probability_yes"), (int, float))
+              and s.get("outcome_yes") in (0, 1)]
+    if len(scored) < min_n:
+        return None
+    bins = []
+    for index in range(CALIBRATION_BINS):
+        low = index / CALIBRATION_BINS
+        high = (index + 1) / CALIBRATION_BINS
+        group = [s for s in scored
+                 if low <= float(s["model_probability_yes"])
+                 < (high if index < CALIBRATION_BINS - 1 else high + 1e-9)]
+        if not group:
+            continue
+        predicted = sum(float(s["model_probability_yes"]) for s in group) / len(group)
+        observed = sum(int(s["outcome_yes"]) for s in group) / len(group)
+        bins.append({"low": round(low, 2), "high": round(high, 2),
+                     "n": len(group), "predicted": round(predicted, 4),
+                     "observed": round(observed, 4)})
+    if len(bins) < 2:
+        # One bucket is a single number, not a curve: there is nothing to
+        # interpolate between and no evidence the correction varies.
+        return None
+    # A bucket with eight results that happened to all come in is not evidence
+    # that a 0.55 means 1.00. Each bucket's observed rate is pulled toward the
+    # overall rate in proportion to how little it has seen, which is what keeps
+    # a thin record from producing an extreme curve.
+    base = sum(int(s["outcome_yes"]) for s in scored) / len(scored)
+    for bucket in bins:
+        weight = bucket["n"] / (bucket["n"] + CALIBRATION_SHRINK)
+        bucket["raw_observed"] = bucket["observed"]
+        bucket["observed"] = round(base + weight * (bucket["observed"] - base), 4)
+    # Calibration has to be monotonic: a higher probability cannot mean a lower
+    # chance of happening. Enforced in order, conservatively.
+    running = 0.0
+    for bucket in bins:
+        running = max(running, bucket["observed"])
+        bucket["observed"] = running
+    return {"bins": bins, "n": len(scored), "base_rate": round(base, 4),
+            "fitted_at": now_utc().isoformat(), "source": "resolved suggestions"}
+
+
+def apply_calibration(probability, curve=None):
+    """The model's probability, corrected by the fitted curve.
+
+    Linear between bucket centres and flat outside them: extrapolating a
+    correction past the evidence is how a curve invents confidence nobody
+    measured. The result stays inside the range the prompt itself allows.
+    """
+    curve = _CALIBRATION[0] if curve is None else curve
+    try:
+        value = float(probability)
+    except (TypeError, ValueError):
+        return probability
+    if not curve or not curve.get("bins"):
+        return value
+    points = sorted((b["predicted"], b["observed"]) for b in curve["bins"])
+    if value <= points[0][0]:
+        corrected = points[0][1]
+    elif value >= points[-1][0]:
+        corrected = points[-1][1]
+    else:
+        corrected = points[-1][1]
+        for (x0, y0), (x1, y1) in zip(points, points[1:]):
+            if x0 <= value <= x1:
+                span = x1 - x0
+                corrected = y0 if span <= 0 else y0 + (y1 - y0) * (value - x0) / span
+                break
+    # A correction may not move a number by more than the cap: a curve fitted to
+    # a small record can say a 0.60 means 0.95, and acting on that would be the
+    # bot trusting its own thin evidence over the model.
+    shift = max(-CALIBRATION_MAX_SHIFT, min(CALIBRATION_MAX_SHIFT, corrected - value))
+    return round(min(0.97, max(0.03, value + shift)), 4)
+
+
+def calibration_line(state):
+    """One line for the record: is the correction in force, and what it does."""
+    curve = (state.get("calibration") or None)
+    if not curve or not curve.get("bins"):
+        readiness = calibration_readiness(state)
+        return (f"The model's numbers are raw: no correction is applied until "
+                f"{CALIBRATION_MIN_RESOLVED} suggestions have resolved and there are "
+                f"{readiness['resolved']}.")
+    points = ", ".join(f"{b['predicted']:.2f}->{b['observed']:.2f} (n={b['n']})"
+                       for b in curve["bins"])
+    return (f"A fitted correction is applied to every probability this run, from "
+            f"{curve['n']} resolved suggestions: {points}. Each bucket is pulled "
+            f"toward the overall rate by how little it has seen ({CALIBRATION_SHRINK:g} "
+            "results of weight), the curve is forced to rise with the probability, "
+            f"and no correction moves a number by more than "
+            f"{CALIBRATION_MAX_SHIFT:.2f}. Outside the fitted range the nearest end "
+            "is used, not an extrapolation.")
 
 
 def weekly_due(state, now=None):
@@ -5539,6 +5664,7 @@ def calibration_report(state):
     _factor, _code, _note = record_stake_factor(state)
     _stake_word = {0.0: "stopped", 0.5: "half size"}.get(_factor, "base size")
     lines += ["", f"### Paper stake: {_stake_word}", "", _note]
+    lines += ["", "### Calibration", "", calibration_line(state)]
     readiness = calibration_readiness(state)
     if readiness["table_ready"]:
         lines += ["", "### Predicted versus observed", ""]
@@ -7024,6 +7150,55 @@ def cmd_selftest():
           "Nothing worth taking today." in _quiet_result, _quiet_result[-600:])
     check("a genuine quiet day still lists where the markets went",
           "Where the others went:" in _quiet_result)
+
+    # Calibration: the bot's numbers are corrected by what its own record says
+    # they mean, and never before the record can support it.
+    def _bucket_items(rows):
+        """rows of (probability, yes count, n): a record spread over buckets."""
+        out = []
+        for probability, yes, n in rows:
+            for index in range(n):
+                out.append({"status": "resolved",
+                            "model_probability_yes": probability,
+                            "outcome_yes": 1 if index < yes else 0})
+        return out
+
+    _record = _bucket_items([(0.1, 1, 6), (0.3, 2, 6), (0.5, 3, 6),
+                             (0.7, 4, 6), (0.9, 5, 6)])
+    check("no curve is fitted below the resolved bar",
+          fit_calibration(_record[:CALIBRATION_MIN_RESOLVED - 1]) is None)
+    _curve = fit_calibration(_record)
+    check("a curve is fitted once the record is big enough",
+          _curve is not None and _curve["n"] == CALIBRATION_MIN_RESOLVED, str(_curve)[:120])
+    check("the curve has a bucket per part of the range",
+          _curve is not None and len(_curve["bins"]) >= 4, str(_curve)[:160])
+    check("every bucket's rate is pulled toward the overall rate",
+          _curve is not None and all(
+              min(b["raw_observed"], _curve["base_rate"]) - 1e-9 <= b["observed"]
+              <= max(b["raw_observed"], _curve["base_rate"]) + 1e-9
+              for b in _curve["bins"]), str((_curve or {}).get("bins"))[:300])
+    _observed = [b["observed"] for b in (_curve or {}).get("bins", [])]
+    check("the curve is forced to rise with the probability",
+          _observed == sorted(_observed), str(_observed))
+    _mapped = [apply_calibration(v, _curve) for v in (0.05, 0.25, 0.45, 0.65, 0.85, 0.99)]
+    check("the correction never moves a number by more than the cap",
+          all(abs(m - v) <= CALIBRATION_MAX_SHIFT + 1e-9
+              for m, v in zip(_mapped, (0.05, 0.25, 0.45, 0.65, 0.85, 0.99))), str(_mapped))
+    check("the correction rises with the probability",
+          _mapped == sorted(_mapped), str(_mapped))
+    check("the correction stays inside the range the prompt allows",
+          all(0.03 <= m <= 0.97 for m in _mapped), str(_mapped))
+    check("no curve means no change", apply_calibration(0.63, None) == 0.63)
+    check("one bucket is a number, not a curve",
+          fit_calibration([{"status": "resolved", "model_probability_yes": 0.9,
+                            "outcome_yes": 1 if i % 2 else 0}
+                           for i in range(CALIBRATION_MIN_RESOLVED)]) is None)
+    check("the record says the numbers are raw when no curve exists",
+          "numbers are raw" in calibration_line({"suggestions": []}),
+          calibration_line({"suggestions": []}))
+    check("the record shows the curve when one is fitted",
+          "fitted correction is applied" in calibration_line({"calibration": _curve}),
+          calibration_line({"calibration": _curve})[:200])
 
     # An order book is a feed, and a feed can send a number that is not a price.
     # Every comparison against a NaN is false, so a NaN ask used to pass the edge
