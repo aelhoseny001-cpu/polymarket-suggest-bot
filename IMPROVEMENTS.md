@@ -1112,6 +1112,77 @@ one failure mode the bot could not report on itself.
 
 ---
 
+## Round 71 - One run of delay costs 0.6 points, and the record can now say so
+
+**What it can do that it could not before:** it can measure what its own cadence
+costs. Until this round the replay assumed the price a decision was made at was the
+price it would have been filled at, which made the cost of running once an hour
+invisible. It now keeps the market's price path, fills one run later, and reports
+the difference.
+
+**Where the paths come from.** Polymarket's Data API serves price history per
+outcome token with no key: `data-api.polymarket.com/v2/prices-history?token_id=<id>`
+with `interval` and `bucket_seconds`. `market=` is rejected with HTTP 400 and
+`token_id`/`tokenId` work; `interval=1d&bucket_seconds=300` returned 286 points over
+a day for an active market, and a market with no trades in the day returns an empty
+series, which is reported as empty rather than filled in. Each stored path carries
+the interval, the bucket it was asked for, and the cadence it was kept at, so a
+later replay knows what resolution it is looking at.
+
+**The number.** Tonight's shortlist, 11 markets with usable paths and 3,033
+hour-long windows in the last day:
+
+| Measure | Value |
+| --- | --- |
+| Median move in one hour | 0.6 points |
+| Windows moving at least the 6-point minimum edge | 122 of 3,033 (4.0%) |
+| Noisiest single hour | 36.2 points |
+
+At one run an hour, the fill assumption costs about half a point on a typical hour.
+That is small next to a 6-point edge, so the cadence is not where this bot loses
+money - but 4% of hours move more than the entire edge, so a decision that lands
+just before a news hour can be wrong by more than it was ever right, and that tail
+was invisible before there were paths to look at.
+
+**What else the record can now answer.** A stop at half what was paid and a target
+at one and a half times are scored against holding to settlement on the same
+markets; the equity curve starts from the $100 paper bankroll and reports the worst
+peak-to-trough dip; and the resolved record is split by resolution date, earliest
+half in sample, the rest out, so a rule is not scored on the markets that chose it.
+
+**What it costs.** 26 KB of stored paths for 11 markets, pruned to 12 markets, in
+`state.json`, which the workflow already commits every run. No new dependency: the
+bot is still the standard library plus `requests`, and the path layer is arithmetic
+on lists.
+
+**Checked offline.** 601 selftest checks (was 564). The new ones pin the parts that
+are easy to get quietly wrong: a price outside 0..1 or a bad timestamp is dropped, a
+path's newest point survives compaction, a match one second apart keeps the later
+row, a fill one run later is scored at the later price and the same trade at the
+decision price makes more, a stop that fired is scored as an exit rather than as the
+settlement, a NO position's stop is measured on 1 - price, the drawdown is the worst
+peak-to-trough dip, a record too small to split is not split, a refused path is a
+reason and not an exception, and the decision time comes from the suggestion rather
+than from the path's refresh time.
+
+**The frame this is built in, and it belongs in the code as much as here:** a
+backtest cannot make the hit rate rise. It can say which rule would have done better
+on the data already in the record, and it can be overfitted to that data.
+
+**What this does not claim.** No resolved market has a stored path yet, so the
+ledger's path section is empty until the first suggestion resolves; the drift number
+is a measurement of price movement, not of money lost, because it moves both ways.
+And nothing here was adopted from a framework: the two that looked plausible failed
+on licence or weight (AGPL; Commons Clause plus numba), and the lightest one is at
+version 0.3.0 with a "Planning" status while the bot needs no dependency at all.
+
+**Next:** when the provider returns, the first thing to check is whether the stored
+paths actually cover decision + one hour for the markets the bot suggests. If they
+do not, the fill is counted as missing and the report says so rather than assuming
+it was free.
+
+---
+
 ## Round 70 - The scanner that read 6% of the code, and the article that was called "read"
 
 **What it can do that it could not before:** the security scan of this repo now

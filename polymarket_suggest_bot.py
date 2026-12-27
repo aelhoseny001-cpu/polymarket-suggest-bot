@@ -34,6 +34,7 @@ import ipaddress
 import json
 import math
 import shutil
+import statistics
 import os
 import re
 import sys
@@ -140,6 +141,21 @@ MIN_MODEL_CONFIDENCE = "low"    # low | medium | high  (lowest accepted)
 DEFAULT_FEE_RATE = 0.05
 
 # Paper sizing. Nothing here touches real money -- it is a number in a log.
+# The price path behind every decision. The bot decides at one price and could
+# only act at another: it runs about once an hour, so the fill it would get is the
+# price one run later, not the price it saw. Until these paths existed the replay
+# assumed the two were the same number, which hid the cost of the delay entirely.
+PRICE_HISTORY_URL = "https://data-api.polymarket.com/v2/prices-history"
+PATH_INTERVAL = "1d"            # the window asked of the Data API
+PATH_BUCKET_SECONDS = 300       # seconds per point; recorded with every path
+PATH_KEEP_POINTS = 96           # points kept per market in the record
+PATH_MAX_MARKETS = 12           # markets kept in the record
+PATH_FETCH_LIMIT = 12           # fetches per run, so a bad day cannot stall the job
+PATH_TIMEOUT = 20
+FILL_DELAY_SECONDS = 3600       # one run: the bot's next chance to act on a decision
+PATH_RULES = ({"kind": "stop", "factor": 0.5},      # sell at half of what was paid
+              {"kind": "target", "factor": 1.5})    # sell at one and a half times
+
 PAPER_BANKROLL_USD = 100.0
 PAPER_STAKE_USD = 20.0          # hard cap per suggestion
 KELLY_FRACTION = 0.25           # quarter Kelly, then capped above
@@ -3373,7 +3389,7 @@ def build_latest_report(run_started, counts, quota_hit, suggestions, state,
                         coverage=None, feed_health=None, weekly_section="",
                         equity_section="", equity_stats=None,
                         arbitrage_section="", closest=None, morning="",
-                        recovered=None):
+                        recovered=None, fill_cost_block=""):
     finished = now_utc()
     lines = [
         "# Polymarket suggestions",
@@ -3389,6 +3405,8 @@ def build_latest_report(run_started, counts, quota_hit, suggestions, state,
         lines += [f"**{recovery_note(recovered)}**", ""]
     if morning:
         lines += [morning.rstrip(), ""]
+    if fill_cost_block:
+        lines += [fill_cost_block.rstrip(), ""]
     if arbitrage_section:
         lines += [arbitrage_section.rstrip(), ""]
     lines += [
@@ -4581,6 +4599,21 @@ def cmd_scan():
 
     shortlist.sort(key=lambda item: item["score"], reverse=True)
     counts["shortlisted"] = len(shortlist)
+    # What the price did in the hour before this run, on the markets it looked at.
+    # A run that skipped the model stage has no shortlist, so the pool it would
+    # have screened is what "looked at" means on that run.
+    try:
+        path_report = record_price_paths(state, shortlist or pool)
+        counts["paths_fetched"] = path_report["fetched"]
+        counts["paths_stored"] = path_report["stored"]
+        counts["fill_cost"] = drift_summary(path_report["rows"])
+        counts["path_markets"] = path_report["markets"]
+        log(f"price paths: {path_report['fetched']} fetched, "
+            f"{counts['fill_cost']['n']} usable for the fill-cost number")
+    except Exception as exc:
+        counts["errors"] += 1
+        counts["fill_cost"] = drift_summary([])
+        log(f"price paths failed: {exc.__class__.__name__}")
     # The baseline is recorded whether or not a model can answer today, so the
     # comparison exists on the day the first suggestion lands.
     try:
@@ -4809,6 +4842,10 @@ def cmd_scan():
         }),
         equity_section=equity_section, equity_stats=equity_stats,
         arbitrage_section=arbitrage_section,
+        fill_cost_block=fill_cost_section(counts.get("fill_cost"),
+                                          stored=counts.get("paths_stored", 0),
+                                          fetched=counts.get("paths_fetched", 0),
+                                          markets=counts.get("path_markets", 0)),
     )
     gaps = report_gaps(report, suggestions=report_suggestions,
                        weekly=bool(weekly_section), equity=bool(equity_section),
@@ -5558,6 +5595,419 @@ def resolved_for_replay(state):
     return items
 
 
+# ---------------------------------------------------------------------------
+# 5c. What the market did after the decision
+# ---------------------------------------------------------------------------
+#
+# A backtest cannot make the hit rate rise. It can say which rule would have done
+# better on the data already in the record, and it can be overfitted to that data.
+# Everything here is written with that in mind: the numbers are measurements of
+# the past, and the split by resolution date exists so a rule is not scored on the
+# same markets that chose it.
+
+def _market_of(context):
+    """A screening context wraps its market; a pool entry is the market."""
+    if isinstance(context, dict) and isinstance(context.get("market"), dict):
+        return context["market"]
+    return context or {}
+
+
+def _path_points(payload):
+    """[{timestamp, price}] from the Data API -> [[ts, price]], sorted, junk gone."""
+    points = []
+    for row in (payload or {}).get("data") or []:
+        if not isinstance(row, dict):
+            continue
+        ts, price = row.get("timestamp"), row.get("price")
+        if not isinstance(ts, (int, float)) or not isinstance(price, (int, float)):
+            continue
+        if not 0.0 <= float(price) <= 1.0:
+            continue
+        points.append([int(ts), round(float(price), 4)])
+    points.sort(key=lambda point: point[0])
+    out = []
+    for point in points:
+        if out and out[-1][0] == point[0]:
+            out[-1] = point
+        else:
+            out.append(point)
+    return out
+
+
+def fetch_price_path(token_id, interval=PATH_INTERVAL,
+                     bucket_seconds=PATH_BUCKET_SECONDS, timeout=PATH_TIMEOUT):
+    """One token's price history. Never raises, and says why when it fails.
+
+    The interval and the bucket travel with the points: a replay that does not know
+    what resolution it is looking at will read a 12-hour path as if it were a
+    minute-by-minute one.
+    """
+    result = {"token_id": token_id, "interval": interval,
+              "bucket_seconds": bucket_seconds, "points": [],
+              "fetched_at": now_utc().isoformat(), "reason": "ok"}
+    if not token_id:
+        result["reason"] = "no token id"
+        return result
+    try:
+        resp = requests.get(
+            PRICE_HISTORY_URL,
+            params={"token_id": token_id, "interval": interval,
+                    "bucket_seconds": bucket_seconds},
+            timeout=timeout,
+            headers={"User-Agent": USER_AGENT, "Accept": "application/json"},
+        )
+        resp.raise_for_status()
+        payload = resp.json()
+    except Exception as exc:
+        result["reason"] = exc.__class__.__name__
+        return result
+    points = _path_points(payload)
+    if not points:
+        result["reason"] = "empty"
+        return result
+    result["points"] = points
+    return result
+
+
+def compact_path(points, keep=PATH_KEEP_POINTS):
+    """The newest points, decimated to `keep`, with the last point kept exactly.
+
+    Recency is what the fill question needs and coverage is what the exit question
+    needs, so the stride starts from the newest point rather than the oldest.
+    """
+    points = list(points or [])
+    if keep <= 0 or len(points) <= keep:
+        return points
+    stride = int(math.ceil(len(points) / float(keep)))
+    kept = points[::-1][::stride][::-1]
+    if kept and kept[-1] != points[-1]:
+        kept.append(points[-1])
+    return kept
+
+
+def path_price_at(points, when, tolerance=900):
+    """The price nearest `when`, or None when the path does not reach it.
+
+    Named apart from `price_at`, which walks a news-price history and returns the
+    whole row; a shared name would have silently swapped one for the other.
+    """
+    best = None
+    for point in points or []:
+        gap = abs(point[0] - when)
+        if best is None or gap < best[0]:
+            best = (gap, point[1])
+    if best is None or best[0] > tolerance:
+        return None
+    return best[1]
+
+
+def fill_drift(points, delay=FILL_DELAY_SECONDS, tolerance=900):
+    """How far the price moved over one run, measured on the path itself."""
+    points = list(points or [])
+    if len(points) < 2:
+        return None
+    end_ts, end_price = points[-1]
+    then = path_price_at(points, end_ts - delay, tolerance=tolerance)
+    if then is None:
+        return None
+    return {"at": end_ts, "from": then, "to": end_price,
+            "drift_points": round(100.0 * (end_price - then), 1)}
+
+
+def drift_windows(points, delay=FILL_DELAY_SECONDS):
+    """Every hour-long window in one path: one market gives many samples.
+
+    A single window at one moment says what happened once. The distribution over
+    the whole day says what an hour of delay usually costs.
+    """
+    points = list(points or [])
+    rows = []
+    for end_ts, end_price in points:
+        then = path_price_at(points, end_ts - delay)
+        if then is None:
+            continue
+        rows.append({"drift_points": round(100.0 * (end_price - then), 1)})
+    return rows
+
+
+def drift_summary(rows, edge_points=None):
+    """Median move over one run, and how often it was at least the edge needed."""
+    edge = round(MIN_EDGE * 100) if edge_points is None else edge_points
+    drifts = sorted(abs(float(row["drift_points"])) for row in rows or []
+                    if isinstance(row.get("drift_points"), (int, float)))
+    if not drifts:
+        return {"n": 0, "median_abs_points": None, "n_at_least_edge": 0,
+                "share_at_least_edge": None, "edge_points": edge}
+    at_edge = len([d for d in drifts if d >= edge])
+    return {"n": len(drifts), "median_abs_points": round(statistics.median(drifts), 1),
+            "n_at_least_edge": at_edge,
+            "share_at_least_edge": round(100.0 * at_edge / len(drifts), 1),
+            "edge_points": edge}
+
+
+def path_exit(points, side, entry_price, rule):
+    """Did a stop or a target fire on the side we hold, before settlement?
+
+    Levels are expressed in the price of the side held, so a NO position's stop at
+    0.20 means the NO price fell to 0.20 (the YES price rose to 0.80).
+    """
+    if not points or not rule:
+        return {"hit": False}
+    level = rule.get("level")
+    kind = rule.get("kind")
+    if not isinstance(level, (int, float)) and isinstance(rule.get("factor"), (int, float)):
+        # A factor is relative to what was paid, so the same rule means the same
+        # thing on a 0.10 entry and on a 0.70 one.
+        level = float(entry_price) * float(rule["factor"])
+    if not isinstance(level, (int, float)):
+        return {"hit": False}
+    for ts, price in points:
+        held = price if side == "yes" else 1.0 - price
+        if kind == "stop" and held <= float(level):
+            return {"hit": True, "at": ts, "price": round(held, 4)}
+        if kind == "target" and held >= float(level):
+            return {"hit": True, "at": ts, "price": round(held, 4)}
+    return {"hit": False}
+
+
+def _settle_pnl(cost, stake, won):
+    return (stake / cost - stake) if won else -stake
+
+
+def replay_with_paths(items, rules=None, variant=None, delay=FILL_DELAY_SECONDS,
+                      stake=PAPER_STAKE_USD, curve=None):
+    """Score hold-to-settlement and path exits, filling one run late.
+
+    The fill is the price on the stored path at decision + delay, not the price the
+    decision was made at. When the path does not reach that far the decision price
+    is used and the trade is counted as a late fill that could not be measured,
+    rather than silently assumed to be free.
+    """
+    variant = variant or {"min_edge": MIN_EDGE, "min_confidence": "low"}
+    rules = rules or []
+    hold = {"trades": 0, "wins": 0, "pnl_usd": 0.0, "briers": []}
+    rule_stats = [{"rule": dict(rule), "trades": 0, "wins": 0, "pnl_usd": 0.0,
+                   "exits": 0} for rule in rules]
+    late = {"measured": 0, "missing": 0}
+    settlements = []
+    for item in items or []:
+        probability = item.get("model_probability_yes")
+        price = item.get("market_price_yes")
+        outcome = item.get("outcome_yes")
+        points = item.get("path") or []
+        if not isinstance(probability, (int, float)) or not isinstance(price, (int, float)):
+            continue
+        if outcome not in (0, 1) or not 0.0 < float(price) < 1.0:
+            continue
+        side, used = _variant_takes(variant, probability, float(price),
+                                    item.get("confidence"), curve)
+        if side is None:
+            continue
+        decided_ts = item.get("decided_ts")
+        if not isinstance(decided_ts, (int, float)):
+            # Not `or`: a decision stamped at epoch 0 is a real timestamp, and
+            # treating it as missing would silently fill at the last point instead.
+            decided_ts = points[-1][0] if points else None
+        fill = None
+        if points and decided_ts is not None:
+            fill = path_price_at(points, decided_ts + delay)
+        if fill is None:
+            fill = float(price)
+            late["missing"] += 1
+        else:
+            late["measured"] += 1
+        cost = fill if side == "yes" else 1.0 - fill
+        if not 0.0 < cost < 1.0:
+            continue
+        won = (outcome == 1) if side == "yes" else (outcome == 0)
+        pnl = _settle_pnl(cost, stake, won)
+        hold["trades"] += 1
+        hold["wins"] += 1 if won else 0
+        hold["pnl_usd"] += pnl
+        hold["briers"].append((used - outcome) ** 2)
+        settlements.append({"at": item.get("resolved_ts") or item.get("decided_ts") or 0,
+                            "pnl_usd": pnl})
+        # The path after the fill is what a stop or a target would have seen.
+        after = [[ts, p] for ts, p in points
+                 if decided_ts is not None and ts >= decided_ts]
+        for index, rule in enumerate(rules):
+            exit_hit = path_exit(after, side, fill, rule)
+            stats = rule_stats[index]
+            stats["trades"] += 1
+            if exit_hit.get("hit"):
+                stats["exits"] += 1
+                stats["pnl_usd"] += stake * (exit_hit["price"] / cost - 1.0)
+                stats["wins"] += 1 if exit_hit["price"] > cost else 0
+            else:
+                stats["pnl_usd"] += pnl
+                stats["wins"] += 1 if won else 0
+    def _rate(stats):
+        return round(100.0 * stats["wins"] / stats["trades"], 1) if stats["trades"] else None
+    hold["hit_rate"] = _rate(hold)
+    hold["brier"] = (round(sum(hold["briers"]) / len(hold["briers"]), 4)
+                     if hold["briers"] else None)
+    hold.pop("briers", None)
+    hold["pnl_usd"] = round(hold["pnl_usd"], 2)
+    for stats in rule_stats:
+        stats["hit_rate"] = _rate(stats)
+        stats["pnl_usd"] = round(stats["pnl_usd"], 2)
+    return {"hold": hold, "rules": rule_stats, "late_fills": late,
+            "equity": equity_curve(settlements)}
+
+
+def equity_curve(settlements, start=PAPER_BANKROLL_USD):
+    """Cumulative paper PnL in resolution order, and the worst peak-to-trough dip."""
+    rows = [row for row in settlements or []
+            if isinstance(row.get("pnl_usd"), (int, float))]
+    rows.sort(key=lambda row: row.get("at") or 0)
+    equity = float(start)
+    peak = equity
+    worst = 0.0
+    worst_pct = 0.0
+    points = []
+    for row in rows:
+        equity += float(row["pnl_usd"])
+        peak = max(peak, equity)
+        dip = peak - equity
+        if dip > worst:
+            worst = dip
+            worst_pct = (100.0 * dip / peak) if peak > 0 else 0.0
+        points.append([row.get("at"), round(equity, 2)])
+    return {"points": points, "final_usd": round(equity, 2),
+            "max_drawdown_usd": round(worst, 2),
+            "max_drawdown_pct": round(worst_pct, 1), "n": len(points),
+            "start_usd": round(float(start), 2)}
+
+
+def split_by_resolution(items, share=0.5):
+    """Earliest half of the resolved record trains, the rest validates.
+
+    A variant scored on every resolved market is scored in sample: the same
+    markets that would have chosen it. The split is by resolution date because
+    that is the order the record actually happened in.
+    """
+    rows = [item for item in items or []
+            if isinstance(item.get("resolved_ts"), (int, float))]
+    rows.sort(key=lambda item: item["resolved_ts"])
+    if len(rows) < 4:
+        return rows, []
+    cut = int(round(len(rows) * share))
+    cut = max(1, min(cut, len(rows) - 1))
+    return rows[:cut], rows[cut:]
+
+
+def _iso_epoch(value):
+    """An ISO timestamp from the record as epoch seconds, or None."""
+    if not value:
+        return None
+    try:
+        return datetime.fromisoformat(str(value).replace("Z", "+00:00")).timestamp()
+    except (TypeError, ValueError):
+        return None
+
+
+def attach_paths(state, items):
+    """Resolved items joined to the stored price path for their market."""
+    paths = state.get("price_paths") or {}
+    out = []
+    for item in items or []:
+        stored = paths.get(item.get("condition_id")) or {}
+        points = stored.get("points") or []
+        if not points:
+            continue
+        row = dict(item)
+        row["path"] = points
+        # The decision time is when the suggestion was made, not when the path was
+        # last refreshed: a path stored on a later run covers the hour after the
+        # decision, and using the fetch time would move the fill to the wrong place.
+        row["decided_ts"] = (_iso_epoch(item.get("created_at"))
+                             or _iso_epoch(item.get("at"))
+                             or _iso_epoch(item.get("decided_ts"))
+                             or _iso_epoch(stored.get("fetched_at")))
+        out.append(row)
+    return out
+
+
+def record_price_paths(state, contexts, limit=PATH_FETCH_LIMIT):
+    """Fetch and store the price path of each market this run looked at.
+
+    Only the markets the run actually considered: storing paths for the whole
+    market list would put megabytes into a file committed every hour.
+    """
+    store = state.setdefault("price_paths", {})
+    rows = []
+    fetched = 0
+    markets_with_windows = 0
+    for context in (contexts or [])[:limit]:
+        market = _market_of(context)
+        token = market.get("yes_token")
+        condition = market.get("condition_id")
+        if not token or not condition:
+            continue
+        path = fetch_price_path(token)
+        if path["reason"] != "ok":
+            log(f"  price path {condition[:10]}: {path['reason']}")
+            continue
+        fetched += 1
+        stride = max(1, int(math.ceil(len(path["points"]) / float(PATH_KEEP_POINTS))))
+        store[condition] = {
+            "question": market.get("question", ""),
+            "token_id": token,
+            "interval": path["interval"],
+            "bucket_seconds": path["bucket_seconds"],
+            "kept_seconds": path["bucket_seconds"] * stride,
+            "fetched_at": path["fetched_at"],
+            "points": compact_path(path["points"]),
+        }
+        windows = drift_windows(path["points"])
+        if windows:
+            markets_with_windows += 1
+            rows.extend(windows)
+    if len(store) > PATH_MAX_MARKETS:
+        newest = sorted(store.items(),
+                        key=lambda kv: (kv[1] or {}).get("fetched_at") or "",
+                        reverse=True)[:PATH_MAX_MARKETS]
+        state["price_paths"] = dict(newest)
+    return {"rows": rows, "fetched": fetched, "stored": len(store),
+            "markets": markets_with_windows}
+
+
+def fill_cost_section(summary, stored=0, fetched=0, markets=0):
+    """The report block: what one run of delay costs, and what it does not mean."""
+    summary = summary or {}
+    n = summary.get("n") or 0
+    if not n:
+        return ""
+    markets = markets or summary.get("markets") or 0
+    edge = summary.get("edge_points") or round(MIN_EDGE * 100)
+    median = summary.get("median_abs_points")
+    at_edge = summary.get("n_at_least_edge") or 0
+    share = summary.get("share_at_least_edge")
+    lines = [
+        "## What one run of delay costs",
+        "",
+        f"The bot decides at one price and could only act at another: it runs about "
+        f"once an hour. Across {_count(markets, 'market')} it looked at, and "
+        f"{n:,} hour-long windows in their price paths, the YES price moved a "
+        f"median of {median} points in an hour, and moved at least the {edge} points "
+        f"it needs as a minimum edge in {at_edge:,} of {n:,}"
+        + (f" ({share}%)" if share is not None else "") + ".",
+        "",
+        "That drift is not a loss - it moves both ways - but it is the error the "
+        "replay's \"fill at the decision price\" assumption introduces, and it is "
+        "the size of the mistake when the edge is thin.",
+        "",
+        f"- Price paths stored: {stored} (asked as interval={PATH_INTERVAL}, "
+        f"{PATH_BUCKET_SECONDS}s points, kept at the recorded cadence)",
+        f"- Paths fetched this run: {fetched}",
+        "",
+        "A backtest cannot make the hit rate rise. It can say which rule would have "
+        "done better on the data already in the record, and it can be overfitted to "
+        "that data.",
+    ]
+    return "\n".join(lines)
+
+
 def ensure_variant(state, variant=None, name="current rules", variant_id="v1-current"):
     """Register the running rules as a variant, once."""
     variants = state.setdefault("variants", [])
@@ -5585,6 +6035,23 @@ def update_experiments(state):
         variant["last_result"] = replay_variant(variant.get("assumptions") or {},
                                                 items, curve=curve)
         variant["last_scored_on"] = len(items)
+    # Path questions, scored only on markets whose price path was kept while they
+    # were live. Until one resolves with a path there is nothing to say, and the
+    # record says nothing rather than a zero.
+    try:
+        timed = attach_paths(state, items)
+        if timed:
+            scored = replay_with_paths(timed, rules=list(PATH_RULES), curve=curve)
+            train, validate = split_by_resolution(timed)
+            scored["in_sample"] = (replay_with_paths(train, rules=list(PATH_RULES),
+                                                     curve=curve)["hold"] if train else None)
+            scored["out_of_sample"] = (replay_with_paths(validate, rules=list(PATH_RULES),
+                                                         curve=curve)["hold"] if validate else None)
+            scored["scored_on"] = len(timed)
+            scored["at"] = now_utc().isoformat()
+            state["path_replay"] = scored
+    except Exception as exc:
+        log(f"path replay failed: {exc.__class__.__name__}")
     active = next((v for v in state.get("variants") or [] if v.get("status") == "active"), None)
     if not active or not items:
         return state.get("variants") or []
@@ -7024,6 +7491,228 @@ def cmd_selftest():
     gates_text = "\n".join(gates) if isinstance(gates, list) else gates
     check("the gates line says one read was partial", "only partly" in gates_text,
           gates_text[:200])
+
+    # A decision is made at one price and acted on at another. These pin the path
+    # layer: what the price did, what the fill would have been, whether a stop
+    # would have helped, and the fact that a small record is not split.
+    _raw_path = {"data": [
+        {"timestamp": 1000, "price": 0.40},
+        {"timestamp": 1060, "price": 0.42},
+        {"timestamp": 1300, "price": 0.39},
+        {"timestamp": 1000, "price": 0.41},   # same second: the later row wins
+        {"timestamp": 1360, "price": 1.4},    # not a probability
+        {"timestamp": "x", "price": 0.5},     # not a timestamp
+    ]}
+    _points = _path_points(_raw_path)
+    check("path points are sorted and de-duplicated",
+          [point[0] for point in _points] == [1000, 1060, 1300], str(_points))
+    check("a price outside 0..1 is dropped and the later row at one second wins",
+          _points[0][1] == 0.41 and all(0.0 <= point[1] <= 1.0 for point in _points),
+          str(_points))
+
+    _long_path = [[1000 + 300 * i, 0.5] for i in range(400)]
+    _kept = compact_path(_long_path, keep=96)
+    check("compacting keeps the newest point exactly", _kept[-1] == _long_path[-1],
+          str(_kept[-1]))
+    check("compacting caps the stored points", len(_kept) <= 97, str(len(_kept)))
+
+    check("the nearest price is found within the tolerance",
+          path_price_at(_points, 1070, tolerance=30) == 0.42,
+          str(path_price_at(_points, 1070, tolerance=30)))
+    check("a price outside the tolerance is not invented",
+          path_price_at(_points, 1200, tolerance=30) is None)
+
+    _hour_path = [[0, 0.30], [1800, 0.34], [3600, 0.40]]
+    _drift = fill_drift(_hour_path, delay=3600)
+    check("the fill drift is signed in probability points",
+          _drift and _drift["from"] == 0.30 and _drift["to"] == 0.40
+          and _drift["drift_points"] == 10.0, str(_drift))
+    check("a path shorter than the delay reports nothing",
+          fill_drift([[0, 0.4]], delay=3600) is None)
+
+    _day_path = [[3600 * i, 0.40 + 0.01 * i] for i in range(6)]
+    _windows = drift_windows(_day_path, delay=3600)
+    check("one path gives many hour-long samples, not one",
+          len(_windows) == 5 and _windows[0]["drift_points"] == 1.0, str(_windows[:2]))
+
+    _summary = drift_summary([{"drift_points": 2.0}, {"drift_points": -8.0},
+                              {"drift_points": 6.0}, {"drift_points": 0.5}])
+    check("the drift summary reports the median move and the edge count",
+          _summary["n"] == 4 and _summary["median_abs_points"] == 4.0
+          and _summary["n_at_least_edge"] == 2, str(_summary))
+    check("an empty drift record says nothing rather than zero",
+          drift_summary([])["median_abs_points"] is None, str(drift_summary([])))
+
+    _fall_path = [[0, 0.60], [600, 0.45], [1200, 0.20], [1800, 0.10]]
+    _stop_hit = path_exit(_fall_path, "yes", 0.60, {"kind": "stop", "level": 0.25})
+    check("a stop fires on the side held", _stop_hit["hit"] and _stop_hit["price"] == 0.20,
+          str(_stop_hit))
+    check("a stop above the entry never fires",
+          path_exit(_fall_path, "no", 0.40, {"kind": "stop", "level": 0.30})["hit"] is False,
+          str(path_exit(_fall_path, "no", 0.40, {"kind": "stop", "level": 0.30})))
+    _no_stop = path_exit([[0, 0.40], [600, 0.75]], "no", 0.40,
+                         {"kind": "stop", "level": 0.30})
+    check("a NO position's stop is measured on 1 - price",
+          _no_stop["hit"] and _no_stop["price"] == 0.25, str(_no_stop))
+    check("a target fires on the way up",
+          path_exit([[0, 0.40], [600, 0.55]], "yes", 0.40,
+                    {"kind": "target", "level": 0.50})["hit"] is True)
+
+    # Filling one run late: the decision price is 0.40, the price an hour later is
+    # 0.46, and the settlement is YES. The trade has to be scored at 0.46.
+    _resolved = [{"model_probability_yes": 0.70, "market_price_yes": 0.40,
+                  "outcome_yes": 1, "confidence": "high", "decided_ts": 0,
+                  "resolved_ts": 9000,
+                  "path": [[0, 0.40], [1800, 0.40], [3600, 0.46], [5400, 0.50]]}]
+    _late = replay_with_paths(_resolved)
+    _hold_pnl = round(PAPER_STAKE_USD / 0.46 - PAPER_STAKE_USD, 2)
+    check("a trade is filled one run late, at the path price",
+          _late["hold"]["pnl_usd"] == _hold_pnl and _late["late_fills"]["measured"] == 1,
+          str(_late["hold"]))
+    _at_decision = replay_with_paths(_resolved, delay=0)
+    check("the same trade at the decision price makes more",
+          _at_decision["hold"]["pnl_usd"] > _late["hold"]["pnl_usd"],
+          f"{_at_decision['hold']['pnl_usd']} vs {_late['hold']['pnl_usd']}")
+    _no_path = replay_with_paths([{**_resolved[0], "path": []}])
+    check("a trade with no path says it could not measure the fill",
+          _no_path["late_fills"]["missing"] == 1, str(_no_path["late_fills"]))
+
+    # A stop would have helped here: the price dipped to 0.20 and the market
+    # settled NO, so holding lost the whole stake and the stop lost less.
+    _dip = [{"model_probability_yes": 0.70, "market_price_yes": 0.40, "outcome_yes": 0,
+             "confidence": "high", "decided_ts": 3600, "resolved_ts": 9000,
+             "path": [[3600, 0.40], [4200, 0.20], [5400, 0.30], [7200, 0.10]]}]
+    _stopped = replay_with_paths(_dip, rules=[{"kind": "stop", "level": 0.25}], delay=0)
+    check("a stop that fired is scored as an exit, not as the settlement",
+          _stopped["rules"][0]["exits"] == 1
+          and _stopped["rules"][0]["pnl_usd"] > _stopped["hold"]["pnl_usd"],
+          f"stop {_stopped['rules'][0]['pnl_usd']} vs hold {_stopped['hold']['pnl_usd']}")
+
+    check("a relative stop is measured against what was paid",
+          path_exit([[0, 0.40], [600, 0.18]], "yes", 0.40,
+                    {"kind": "stop", "factor": 0.5})["hit"] is True)
+    check("a relative target is measured against what was paid",
+          path_exit([[0, 0.40], [600, 0.65]], "yes", 0.40,
+                    {"kind": "target", "factor": 1.5})["hit"] is True)
+
+    _state_paths = {"price_paths": {"0xabc": {"points": [[0, 0.4], [3600, 0.5]],
+                                              "fetched_at": "2026-12-27T00:00:00+00:00"}}}
+    _joined = attach_paths(_state_paths, [{"condition_id": "0xabc", "outcome_yes": 1,
+                                           "created_at": "2026-12-26T23:00:00+00:00"},
+                                          {"condition_id": "0xnopath", "outcome_yes": 1}])
+    check("a resolved item is joined to its stored path, and one without a path is left out",
+          len(_joined) == 1 and _joined[0]["decided_ts"] is not None, str(_joined)[:160])
+    check("the decision time comes from the suggestion, not from the path refresh",
+          _joined[0]["decided_ts"] == _iso_epoch("2026-12-26T23:00:00+00:00"),
+          str(_joined[0]["decided_ts"]))
+
+    _ledger_state = {"price_paths": {"0xabc": {"points": [[0, 0.40], [1800, 0.40], [3600, 0.46]],
+                                               "fetched_at": "2026-12-27T00:00:00+00:00"}},
+                     "suggestions": [{"status": "resolved", "condition_id": "0xabc",
+                                      "model_probability_yes": 0.7, "market_price_yes": 0.40,
+                                      "outcome_yes": 1, "confidence": "high",
+                                      "created_at": "2026-12-26T23:00:00+00:00",
+                                      "resolved_ts": 1000}],
+                     "runs": []}
+    update_experiments(_ledger_state)
+    _pr = _ledger_state.get("path_replay") or {}
+    check("the ledger scores the path questions once a resolved market has a path",
+          _pr.get("scored_on") == 1 and (_pr.get("hold") or {}).get("trades") == 1
+          and len(_pr.get("rules") or []) == 2, str(_pr)[:220])
+    check("the ledger says nothing is out of sample when the record is too small",
+          _pr.get("out_of_sample") is None, str(_pr.get("out_of_sample")))
+
+    _curve = equity_curve([{"at": 1, "pnl_usd": 10.0}, {"at": 2, "pnl_usd": -30.0},
+                           {"at": 3, "pnl_usd": 5.0}], start=100.0)
+    check("the equity curve ends where the trades took it",
+          _curve["final_usd"] == 85.0, str(_curve["final_usd"]))
+    check("the drawdown is the worst peak-to-trough dip",
+          _curve["max_drawdown_usd"] == 30.0 and _curve["max_drawdown_pct"] == 27.3,
+          f"{_curve['max_drawdown_usd']} / {_curve['max_drawdown_pct']}")
+
+    _few = split_by_resolution([{"resolved_ts": t} for t in (1, 2, 3)])
+    check("a record too small to split is not split",
+          len(_few[0]) == 3 and _few[1] == [], str(_few))
+    _many = split_by_resolution([{"resolved_ts": t} for t in (5, 1, 4, 2, 3, 6)])
+    check("the split is by resolution date, earliest first",
+          [row["resolved_ts"] for row in _many[0]] == [1, 2, 3]
+          and [row["resolved_ts"] for row in _many[1]] == [4, 5, 6], str(_many))
+
+    # The fetch itself: a real-shaped payload, a refusal, an empty answer, and what
+    # gets stored next to the points.
+    _real_requests_for_path = globals()["requests"]
+
+    class _PathResp:
+        def __init__(self, payload, status=200):
+            self._payload = payload
+            self.status_code = status
+
+        def raise_for_status(self):
+            if self.status_code >= 400:
+                raise _real_requests_for_path.HTTPError(response=self)
+
+        def json(self):
+            return self._payload
+
+    class _PathRequests:
+        HTTPError = _real_requests_for_path.HTTPError
+        RequestException = _real_requests_for_path.RequestException
+
+        def __init__(self, payload=None, status=200):
+            self.payload = payload
+            self.status = status
+            self.calls = []
+
+        def get(self, url=None, params=None, **kwargs):
+            self.calls.append({"url": url, "params": params or {}})
+            return _PathResp(self.payload, self.status)
+
+    try:
+        ok_requests = _PathRequests({"data": [{"timestamp": 10, "price": 0.5},
+                                             {"timestamp": 20, "price": 0.6}]})
+        globals()["requests"] = ok_requests
+        _path = fetch_price_path("token-1")
+        check("a path comes back with the interval and bucket it was asked for",
+              _path["reason"] == "ok" and _path["interval"] == PATH_INTERVAL
+              and _path["bucket_seconds"] == PATH_BUCKET_SECONDS
+              and len(_path["points"]) == 2, str(_path))
+        check("the path request names the token and the window",
+              bool(ok_requests.calls)
+              and ok_requests.calls[0]["params"].get("token_id") == "token-1"
+              and ok_requests.calls[0]["params"].get("interval") == PATH_INTERVAL,
+              str(ok_requests.calls))
+        globals()["requests"] = _PathRequests({"error": "bad"}, status=400)
+        _bad = fetch_price_path("token-2")
+        check("a refused path is a reason, not an exception",
+              _bad["reason"] == "HTTPError" and _bad["points"] == [], str(_bad))
+        globals()["requests"] = _PathRequests({"data": []})
+        _empty = fetch_price_path("token-3")
+        check("an empty path says empty", _empty["reason"] == "empty", str(_empty))
+        globals()["requests"] = _PathRequests({"data": [{"timestamp": 10, "price": 0.5},
+                                                        {"timestamp": 20, "price": 0.7}]})
+        _state_for_paths = {}
+        record_price_paths(_state_for_paths, [{"market": {
+            "condition_id": "0xabc", "yes_token": "t1", "question": "Q?"}}])
+        _stored = (_state_for_paths.get("price_paths") or {}).get("0xabc") or {}
+        check("a stored path carries what resolution it is",
+              _stored.get("interval") == PATH_INTERVAL
+              and _stored.get("bucket_seconds") == PATH_BUCKET_SECONDS
+              and _stored.get("kept_seconds") and _stored.get("points"), str(_stored))
+        check("the stored path records the market it belongs to",
+              _stored.get("question") == "Q?" and _stored.get("token_id") == "t1",
+              str(_stored))
+    finally:
+        globals()["requests"] = _real_requests_for_path
+
+    _block = fill_cost_section({"n": 120, "median_abs_points": 3.0,
+                                "n_at_least_edge": 40, "share_at_least_edge": 33.3,
+                                "edge_points": 6}, stored=12, fetched=12, markets=12)
+    check("the fill-cost block states the number and its caveat",
+          "median of 3.0 points" in _block
+          and "12 markets" in _block
+          and "cannot make the hit rate rise" in _block, _block[:260])
+    check("an empty record produces no fill-cost block",
+          fill_cost_section({"n": 0}) == "")
 
     # A failed news search is not an empty day.
     real_requests = globals()["requests"]
