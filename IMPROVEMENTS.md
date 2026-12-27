@@ -1112,6 +1112,54 @@ one failure mode the bot could not report on itself.
 
 ---
 
+## Round 81 - Forty markets that lived long enough, and what they say about exits
+
+**What it can do that it could not before:** the replay has a sample worth reading.
+It now pages through the closed-market list, keeps the markets that lived long enough
+for the question, and only then fetches their histories - so the answer comes from
+markets the question applies to instead of from whatever closed most recently.
+
+**The number.** From 300 recently closed markets, 254 lived less than the week the
+question needs - five-minute crypto markets, mostly - which left 46 candidates, and 40
+were replayed. Entering a week before the resolution date, on the side the price
+favoured:
+
+| Rule | Won | Paper PnL on 20 a trade |
+| --- | --- | --- |
+| Hold to settlement | 5 of 40 (12.5%) | -489.06 |
+| Stop at half what was paid | 5 of 40, 35 exited early | -149.06 |
+| Target at one and a half times | 7 of 40, 7 exited early | -590.00 |
+
+**What it means.** On markets that live for weeks, buying the cheap side loses about
+seven times out of eight: the price is informative and the longshot is the longshot.
+The only rule that helped was the stop, which cut the loss to a third; the take-profit
+made it worse. That is a fact about the market rather than about the bot, since the
+rule tested here has no edge at all - but it is the first evidence this bot has about
+exits, and it points the same way the record will have to be read: a stop is the exit
+worth considering, and a take-profit is not.
+
+**And the drawdown says the same thing louder.** Flat stakes on these markets went
+489 dollars underwater against a 100-dollar paper bankroll, which is a number that
+cannot be a percentage of anything. The report now says that in words instead of
+printing a 489% dip.
+
+**Checked.** 669 selftest checks (was 667): a market's own dates decide whether the
+week-before question applies, a market with no dates is left to its path rather than
+guessed at, and the sample is paged rather than taken from the first page.
+
+**The frame, unchanged, and this round is why it matters:** a backtest cannot make the
+hit rate rise. It can say which rule would have done better on the data already in the
+record, and it can be overfitted to that data. Forty markets, an entry chosen after
+the fact, and a rule with no edge is evidence about the market and not a promise about
+the bot.
+
+**Next:** the same replay on the rule the bot actually uses - enter only when the
+model's probability is at least six points away from the price - which needs the model
+and so waits for the provider. Until then the honest use of this tool is to watch the
+market's own behaviour, not to grade the bot.
+
+---
+
 ## Round 80 - The exit question, asked of markets that already finished
 
 **What it can do that it could not before:** it can answer "would a stop have helped"

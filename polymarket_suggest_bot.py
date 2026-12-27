@@ -5006,6 +5006,15 @@ def score_path_rows(rows, rules=HISTORY_REPLAY_RULES, stake=PAPER_STAKE_USD):
     return {"hold": hold, "rules": rule_stats, "equity": equity_curve(settlements)}
 
 
+def long_enough(raw, lookback_days=7):
+    """Did this market live long enough for the week-before question to apply?"""
+    started = parse_iso((raw or {}).get("startDate"))
+    ended = parse_iso((raw or {}).get("endDate"))
+    if not started or not ended:
+        return True          # no dates: let the path decide, not a guess
+    return (ended - started).total_seconds() >= lookback_days * 86400
+
+
 def history_rows(markets, fetch=None, lookback_days=7, limit=PATH_FETCH_LIMIT):
     """Resolved markets as replay rows: an entry price, a path, and the outcome.
 
@@ -5022,9 +5031,7 @@ def history_rows(markets, fetch=None, lookback_days=7, limit=PATH_FETCH_LIMIT):
         if outcome is None:
             skipped["no_outcome"] += 1
             continue
-        started = parse_iso(raw.get("startDate"))
-        ended = parse_iso(raw.get("endDate"))
-        if started and ended and (ended - started).total_seconds() < lookback_days * 86400:
+        if not long_enough(raw, lookback_days):
             skipped["too_short"] += 1
             continue
         try:
@@ -5086,10 +5093,17 @@ def render_history_replay(result, markets=0, lookback_days=7, skipped=None):
                       "too coarse to see the level being touched."]
     equity = result.get("equity") or {}
     if equity.get("n"):
-        lines += ["", f"Worst peak-to-trough dip on flat stakes: "
-                      f"{equity['max_drawdown_usd']:.2f} of the "
-                      f"{equity['start_usd']:.0f} paper bankroll "
-                      f"({equity['max_drawdown_pct']}%)."]
+        dip = equity["max_drawdown_usd"]
+        if dip >= equity["start_usd"]:
+            # A percentage of the bankroll past 100% is not a percentage of anything:
+            # say what it means instead of printing a number that cannot be one.
+            lines += ["", f"Worst peak-to-trough dip on flat stakes: {dip:.2f}, more "
+                          f"than the {equity['start_usd']:.0f} paper bankroll - this "
+                          "rule would have been wiped out before the sample ended."]
+        else:
+            lines += ["", f"Worst peak-to-trough dip on flat stakes: {dip:.2f} of the "
+                          f"{equity['start_usd']:.0f} paper bankroll "
+                          f"({equity['max_drawdown_pct']}%)."]
     if skipped:
         parts = []
         if skipped.get("too_short"):
@@ -5108,38 +5122,52 @@ def render_history_replay(result, markets=0, lookback_days=7, skipped=None):
     return "\n".join(lines)
 
 
+def closed_market_page(offset=0, page_size=100, days=30, now=None):
+    """One page of recently closed markets, newest resolution date first."""
+    now = now or now_utc()
+    return get_json(f"{GAMMA}/markets",
+                    params={"closed": "true", "limit": str(page_size),
+                            "offset": str(offset),
+                            "order": "endDate", "ascending": "false",
+                            # Markets whose resolution date has just passed: sorting
+                            # by end date alone returns long-dated novelty markets
+                            # that closed years early. A month back, because most of
+                            # what closes in a day lives for minutes.
+                            "end_date_min": (now - timedelta(days=days)).strftime(
+                                "%Y-%m-%dT%H:%M:%SZ"),
+                            "end_date_max": now.strftime("%Y-%m-%dT%H:%M:%SZ")},
+                    host="gamma-api.polymarket.com")
+
+
 def cmd_replay():
     """Replay resolved markets from their own price histories. No model, no money."""
-    limit = PATH_FETCH_LIMIT
+    want = PATH_FETCH_LIMIT
     if len(sys.argv) > 2:
         try:
-            limit = max(1, min(500, int(sys.argv[2])))
+            want = max(1, min(120, int(sys.argv[2])))
         except ValueError:
-            limit = PATH_FETCH_LIMIT
-    lookback = 7
+            want = PATH_FETCH_LIMIT
+    lookback, pages, page_size = 7, 8, 100
+    seen = 0
+    candidates = []
     try:
-        now = now_utc()
-        batch = get_json(f"{GAMMA}/markets",
-                         params={"closed": "true", "limit": str(limit),
-                                 "order": "endDate", "ascending": "false",
-                                 # Markets whose resolution date has just passed:
-                                 # sorting by end date alone returns long-dated
-                                 # novelty markets that closed years early.
-                                 # A month back: most of what closes in a day lives
-                                 # for minutes, so a narrow window leaves nothing to
-                                 # ask the week-before question about.
-                                 "end_date_min": (now - timedelta(days=30)).strftime(
-                                     "%Y-%m-%dT%H:%M:%SZ"),
-                                 "end_date_max": now.strftime("%Y-%m-%dT%H:%M:%SZ")},
-                         host="gamma-api.polymarket.com")
+        for page in range(pages):
+            batch = closed_market_page(offset=page * page_size, page_size=page_size)
+            if not batch:
+                break
+            seen += len(batch)
+            candidates.extend([raw for raw in batch if long_enough(raw, lookback)])
+            if len(candidates) >= want:
+                break
     except Exception as exc:
         print(f"The closed-market list could not be read ({exc.__class__.__name__}).")
         return 1
-    rows = history_rows(batch or [], lookback_days=lookback,
-                        limit=max(limit, PATH_FETCH_LIMIT))
+    rows = history_rows(candidates[:want], lookback_days=lookback, limit=want)
     result = score_path_rows(rows)
-    print(render_history_replay(result, markets=len(batch or []), lookback_days=lookback,
-                                skipped=getattr(history_rows, "skipped", None)))
+    skipped = dict(getattr(history_rows, "skipped", None) or {})
+    skipped["too_short"] = seen - len(candidates)
+    print(render_history_replay(result, markets=seen, lookback_days=lookback,
+                                skipped=skipped))
     return 0
 
 
@@ -9549,6 +9577,14 @@ def cmd_selftest():
     check("the replay says what it replayed and what it does not promise",
           "stop at half what was paid" in _text and "not a promise" in _text,
           _text[:200])
+    check("a market's own dates decide whether the week-before question applies",
+          long_enough({"startDate": "2026-12-01T00:00:00Z", "endDate": "2026-12-20T00:00:00Z"})
+          is True
+          and long_enough({"startDate": "2026-12-19T23:00:00Z",
+                           "endDate": "2026-12-20T00:00:00Z"}) is False)
+    check("a market with no dates is left to its path, not guessed at",
+          long_enough({"endDate": "2026-12-20T00:00:00Z"}) is True)
+
     check("the replay says what it left out, and why",
           "51 that lived less than the lookback" in _text
           and "4 with no readable path" in _text, _text[-400:])
