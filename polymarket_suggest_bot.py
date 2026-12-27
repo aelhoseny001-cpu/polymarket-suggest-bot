@@ -149,6 +149,7 @@ PRICE_HISTORY_URL = "https://data-api.polymarket.com/v2/prices-history"
 PATH_INTERVAL = "1d"            # the window asked of the Data API
 PATH_BUCKET_SECONDS = 300       # seconds per point; recorded with every path
 PATH_KEEP_POINTS = 96           # points kept per market in the record
+PATH_FINE_SECONDS = 6 * 3600    # every point this close to the decision is kept
 PATH_MAX_MARKETS = 12           # markets kept in the record
 PATH_FETCH_LIMIT = 12           # fetches per run, so a bad day cannot stall the job
 PATH_TIMEOUT = 20
@@ -5674,6 +5675,42 @@ def fetch_price_path(token_id, interval=PATH_INTERVAL,
     return result
 
 
+def merge_paths(old_points, new_points, keep=PATH_KEEP_POINTS,
+                fine_seconds=PATH_FINE_SECONDS):
+    """Union two paths, keeping fine detail near the decision and coverage after it.
+
+    The first point is the decision, so the hour the fill is measured at stays at
+    full resolution, while the rest of the market's life is thinned to fit the
+    record. Replacing the path every run instead would leave the exit question
+    answerable only for the first day of a market that lives for weeks.
+    """
+    merged = {}
+    for point in list(old_points or []) + list(new_points or []):
+        if not point or len(point) < 2:
+            continue
+        merged[int(point[0])] = [int(point[0]), round(float(point[1]), 4)]
+    points = [merged[ts] for ts in sorted(merged)]
+    if len(points) <= keep:
+        return points
+    first = points[0][0]
+    fine = [point for point in points if point[0] - first <= fine_seconds]
+    coarse = [point for point in points if point[0] - first > fine_seconds]
+    budget_fine = min(len(fine), max(1, keep // 2))
+    if len(fine) > budget_fine:
+        stride = int(math.ceil(len(fine) / float(budget_fine)))
+        fine = fine[::stride]
+        if points[0] not in fine:
+            fine.insert(0, points[0])
+    room = max(0, keep - len(fine))
+    if coarse and room:
+        stride = int(math.ceil(len(coarse) / float(room)))
+        coarse = coarse[::stride]
+    kept = sorted(fine + coarse, key=lambda point: point[0])
+    if kept[-1] != points[-1]:
+        kept.append(points[-1])
+    return kept
+
+
 def compact_path(points, keep=PATH_KEEP_POINTS):
     """The newest points, decimated to `keep`, with the last point kept exactly.
 
@@ -5985,15 +6022,21 @@ def record_price_paths(state, contexts, limit=PATH_FETCH_LIMIT):
             log(f"  price path {condition[:10]}: {path['reason']}")
             continue
         fetched += 1
-        stride = max(1, int(math.ceil(len(path["points"]) / float(PATH_KEEP_POINTS))))
+        previous = (store.get(condition) or {}).get("points") or []
+        points = merge_paths(previous, path["points"])
+        stride = max(1, int(math.ceil(len(points) / float(PATH_KEEP_POINTS))))
         store[condition] = {
             "question": market.get("question", ""),
             "token_id": token,
             "interval": path["interval"],
             "bucket_seconds": path["bucket_seconds"],
             "kept_seconds": path["bucket_seconds"] * stride,
+            "fine_seconds": PATH_FINE_SECONDS,
+            # How much of the market's life the stored path actually covers. A
+            # replay that cannot see day three must not answer for day three.
+            "coverage_seconds": (points[-1][0] - points[0][0]) if points else 0,
             "fetched_at": path["fetched_at"],
-            "points": compact_path(path["points"]),
+            "points": points,
         }
         windows = drift_windows(path["points"])
         if windows:
@@ -6030,8 +6073,9 @@ def fill_cost_section(summary, stored=0, fetched=0, markets=0):
         "replay's \"fill at the decision price\" assumption introduces, and it is "
         "the size of the mistake when the edge is thin.",
         "",
-        f"- Price paths stored: {stored} (asked as interval={PATH_INTERVAL}, "
-        f"{PATH_BUCKET_SECONDS}s points, kept at the recorded cadence)",
+        f"- Price paths stored: {stored} (asked as interval={PATH_INTERVAL} at "
+        f"{PATH_BUCKET_SECONDS}s, merged run over run so each covers the market's life "
+        f"so far, at full resolution for the first {PATH_FINE_SECONDS // 3600} hours)",
         f"- Paths fetched this run: {fetched}",
         "",
         "A backtest cannot make the hit rate rise. It can say which rule would have "
@@ -7549,6 +7593,42 @@ def cmd_selftest():
           str(_kept[-1]))
     check("compacting caps the stored points", len(_kept) <= 97, str(len(_kept)))
 
+    # A market that lives for weeks: the path has to cover the weeks, not the last
+    # day of them, or a stop that fired on day three is scored as a hold.
+    _day = 86400
+    _old_path = [[0, 0.40], [1800, 0.42], [3600, 0.44]]
+    _new_path = [[_day * 3, 0.20], [_day * 20, 0.55], [_day * 21, 1.0]]
+    _merged = merge_paths(_old_path, _new_path)
+    check("merging unions the two paths by timestamp",
+          [point[0] for point in _merged] == [0, 1800, 3600, _day * 3, _day * 20, _day * 21],
+          str([point[0] for point in _merged]))
+    check("merging covers the whole life, not just the newest window",
+          _merged[-1][0] - _merged[0][0] == _day * 21, str(_merged[-1][0] - _merged[0][0]))
+    check("the newer value wins at a timestamp both paths hold",
+          merge_paths([[1000, 0.40]], [[1000, 0.45]]) == [[1000, 0.45]],
+          str(merge_paths([[1000, 0.40]], [[1000, 0.45]])))
+    check("the decision point survives a merge",
+          _merged[0] == [0, 0.40], str(_merged[0]))
+    check("a stop on day three is found once the path covers it",
+          path_exit(_merged, "yes", 0.40, {"kind": "stop", "level": 0.25})["hit"] is True,
+          str(path_exit(_merged, "yes", 0.40, {"kind": "stop", "level": 0.25})))
+
+    _long_old = [[300 * i, 0.5] for i in range(80)]          # first 6.6 hours, fine
+    _long_new = [[_day * d, 0.5] for d in range(1, 40)]       # then six weeks, coarse
+    _big_merge = merge_paths(_long_old, _long_new, keep=96)
+    check("the merged path stays inside its budget", len(_big_merge) <= 97, str(len(_big_merge)))
+    _fine_kept = len([point for point in _big_merge if point[0] <= PATH_FINE_SECONDS])
+    check("the fine window near the decision keeps its detail",
+          _fine_kept >= 30, f"{_fine_kept} points in the first {PATH_FINE_SECONDS // 3600}h")
+    check("a fill one hour after the decision is still measurable after merging",
+          path_price_at(_big_merge, 3600, tolerance=900) is not None,
+          str(path_price_at(_big_merge, 3600, tolerance=900)))
+    check("the last point of the newer path is kept",
+          _big_merge[-1][0] == _day * 39, str(_big_merge[-1]))
+    check("coverage is wider than either input alone",
+          _big_merge[-1][0] - _big_merge[0][0] > _long_new[-1][0] - _long_new[0][0],
+          str(_big_merge[-1][0] - _big_merge[0][0]))
+
     check("the nearest price is found within the tolerance",
           path_price_at(_points, 1070, tolerance=30) == 0.42,
           str(path_price_at(_points, 1070, tolerance=30)))
@@ -7750,8 +7830,20 @@ def cmd_selftest():
         globals()["requests"] = _PathRequests({"data": [{"timestamp": 10, "price": 0.5},
                                                         {"timestamp": 20, "price": 0.7}]})
         _state_for_paths = {}
-        record_price_paths(_state_for_paths, [{"market": {
-            "condition_id": "0xabc", "yes_token": "t1", "question": "Q?"}}])
+        _context_for_paths = [{"market": {
+            "condition_id": "0xabc", "yes_token": "t1", "question": "Q?"}}]
+        record_price_paths(_state_for_paths, _context_for_paths)
+        globals()["requests"] = _PathRequests({"data": [{"timestamp": 20, "price": 0.6},
+                                                        {"timestamp": 900, "price": 0.8}]})
+        record_price_paths(_state_for_paths, _context_for_paths)
+        _merged_store = (_state_for_paths.get("price_paths") or {}).get("0xabc") or {}
+        check("a second fetch is merged into the stored path, not written over it",
+              [point[0] for point in _merged_store.get("points") or []] == [10, 20, 900],
+              str(_merged_store.get("points")))
+        check("the stored path says how much of the market's life it covers",
+              _merged_store.get("coverage_seconds") == 890
+              and _merged_store.get("fine_seconds") == PATH_FINE_SECONDS,
+              str({k: _merged_store.get(k) for k in ("coverage_seconds", "fine_seconds")}))
         _stored = (_state_for_paths.get("price_paths") or {}).get("0xabc") or {}
         check("a stored path carries what resolution it is",
               _stored.get("interval") == PATH_INTERVAL

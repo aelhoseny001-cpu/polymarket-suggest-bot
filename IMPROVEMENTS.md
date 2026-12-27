@@ -1112,6 +1112,52 @@ one failure mode the bot could not report on itself.
 
 ---
 
+## Round 74 - The stop that fired on day three, and the path that only kept one day
+
+**What it can do that it could not before:** a price path now covers the market's
+whole life so far instead of the last day of it, so "would a stop have helped" is
+answerable for a market that takes weeks to resolve - which is most of them.
+
+**The defect.** Every run fetched a one-day window and wrote it over the stored
+path. For a market that resolves in three weeks, the stored path was always the
+most recent 24 hours: the decision point fell out of it on the second day, and a
+stop that fired on day three was invisible. The ledger would then have scored that
+trade as a hold to settlement and reported the exit question as answered. That is
+the same failure as a number that cannot say what it measured, and it was sitting
+in the code I wrote two rounds ago.
+
+**The fix.** Paths are merged run over run instead of replaced: the union by
+timestamp, with the newer value winning where both hold a second. The merge keeps
+full resolution for the first six hours after the decision - that is the window the
+fill question needs - and thins the rest of the life to fit the same 96-point
+budget, always keeping the newest point. Each stored path now records
+`coverage_seconds`, so a replay that cannot see day three does not answer for day
+three.
+
+**Verified on live data, not only on fixtures.** Three of tonight's shortlist
+fetched, stored, then fetched again: 91 points, 86,347 seconds of coverage, six
+hours of it at full resolution, the fill one hour after the decision still
+measurable, and 2.3 KB per market (about 28 KB for the twelve the record keeps). The
+819 hour-long windows from that run's fresh fetch gave the same 0.5-point median as
+before, which is the check that merging did not disturb the fill measurement.
+
+**Checked.** 620 selftest checks (was 608). The new ones pin the merge: the union is
+by timestamp, the newer value wins at a shared second, the decision point survives,
+the merged path covers more time than either input, the budget holds at 96 points,
+the fine window keeps its detail, a fill one hour after the decision is still
+measurable after merging, a stop on day three is found once the path covers it, and
+a second fetch merges into the store rather than writing over it.
+
+**The frame, unchanged:** a backtest cannot make the hit rate rise. It can say which
+rule would have done better on the data already in the record, and it can be
+overfitted to that data.
+
+**Next:** the record still cannot say how much of a suggested market's life its path
+covers in the report itself, only in the stored record. Once a suggestion exists,
+the report should name any gap between the decision and the resolution it never saw.
+
+---
+
 ## Round 73 - The report called itself incomplete on a run that was complete
 
 **What it can do that it could not before:** it no longer accuses itself of a
