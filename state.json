@@ -3448,6 +3448,76 @@
       "markets_analysed": 0,
       "budget_hit": false,
       "quota_hit": false
+    },
+    {
+      "at": "2026-12-27T03:31:20.374520+00:00",
+      "finished_at": "2026-12-27T03:32:03.444231+00:00",
+      "counts": {
+        "markets_found": 105,
+        "candidates": 12,
+        "screened": 9,
+        "shortlisted": 9,
+        "no_news": 0,
+        "news_fetch_failed": 0,
+        "already_priced": 3,
+        "no_book": 0,
+        "wide_spread": 0,
+        "duplicate_markets_dropped": 60,
+        "rules_too_short": 0,
+        "rules_vague": 0,
+        "deadline_mismatch": 0,
+        "rules_unclear": 0,
+        "book_error": 0,
+        "no_article_text": 0,
+        "no_view": 0,
+        "bad_answer": 0,
+        "low_confidence": 0,
+        "model_unavailable": 2,
+        "estimates_disagree": 0,
+        "no_edge_reason": 0,
+        "no_fill": 0,
+        "edge_too_small": 0,
+        "defeated_by_adversary": 0,
+        "suggested": 0,
+        "errors": 0,
+        "feed_problems": 0,
+        "distinct_markets": 45,
+        "markets_listed": 2083,
+        "by_category": {
+          "Other": 24,
+          "Geopolitics": 11,
+          "Crypto": 4,
+          "Economy & Fed": 3,
+          "Politics & Elections": 2,
+          "Sports": 1
+        },
+        "arbitrage_found": 0,
+        "arbitrage_checked": 9,
+        "benchmark_added": 0,
+        "markets_analysed": 2
+      },
+      "coverage": {
+        "pages": 21,
+        "markets_listed": 2083,
+        "truncated": false,
+        "page_size": 100,
+        "max_pages": 40,
+        "tags": []
+      },
+      "arbitrage": {
+        "complements_checked": 9,
+        "set_candidates": 70,
+        "sets_confirmed": 0,
+        "rechecked": 0,
+        "recheck_dropped": 0,
+        "found": 0
+      },
+      "model_calls": 3,
+      "scan_calls": 3,
+      "equity_calls": 0,
+      "markets_analysed": 2,
+      "budget_hit": false,
+      "quota_hit": false
     }
   ],
   "last_summary_date": "2026-12-27",
@@ -3701,8 +3771,31 @@
     }
   ],
   "provider": {
-    "down": false,
-    "status": 0,
-    "checked_at": "2026-12-27T02:30:51.809303+00:00"
-  }
+    "down": true,
+    "status": 503,
+    "checked_at": "2026-12-27T03:32:03.445078+00:00"
+  },
+  "variants": [
+    {
+      "id": "v1-current",
+      "name": "current rules",
+      "status": "active",
+      "assumptions": {
+        "min_edge": 0.06,
+        "price_floor": 0.0,
+        "min_confidence": "low",
+        "calibration": false
+      },
+      "created_at": "2026-12-27T03:32:03.444568+00:00",
+      "history": [],
+      "last_result": {
+        "trades": 0,
+        "wins": 0,
+        "hit_rate": null,
+        "brier": null,
+        "pnl_usd": 0.0
+      },
+      "last_scored_on": 0
+    }
+  ]
 }
