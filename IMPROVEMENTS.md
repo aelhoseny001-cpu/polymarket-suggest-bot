@@ -1112,6 +1112,47 @@ one failure mode the bot could not report on itself.
 
 ---
 
+## Round 77 - The record was paying for forty zeroes a run
+
+**What it can do that it could not before:** it keeps the run history the report
+actually reads at about two fifths of the size, in a file that is committed every
+hour and that was on course to pass 450 KB of mostly zeroes.
+
+**The waste.** Every run wrote its full counts dict into `state.json` - about forty
+keys, most of them zero on a normal run - and kept two hundred of those runs. At
+200 runs the file would have been 466 KB, committed hourly, with the history of
+the repository carrying a copy of every one of those zeroes.
+
+**What it does now.** A count of zero is written as the absence of the key, because
+every reader already treats a missing count as zero. Runs older than the last sixty
+keep only what the report asks of them: when they started and finished, how many
+model calls they spent, whether they hit the ceiling, and how many suggestions they
+made. The recent sixty stay whole, which covers the gate table's forty-eight-run
+window.
+
+**Measured on the live record.** `state.json` goes from 202,827 bytes to 163,421 on
+the next run, a fifth smaller with nothing lost. Padded to the 200 runs it is
+allowed, it goes from 466,111 to 192,885 bytes, 59% smaller. The gate history, the
+efficiency numbers and the weekly summary render byte-for-byte identically before
+and after compaction, which is the only thing that makes the saving worth having.
+
+**Checked.** 636 selftest checks (was 629). The new ones pin what compaction must
+not cost: a zero count is not written and a count that happened is kept; an old run
+keeps the fields the report reads and is marked as compacted; the recent runs stay
+whole; the gate table and the efficiency numbers read the same before and after;
+and the record really does come out smaller, on a fixture whose runs look like real
+ones rather than two-key toys.
+
+**The frame, unchanged:** a backtest cannot make the hit rate rise. It can say which
+rule would have done better on the data already in the record, and it can be
+overfitted to that data.
+
+**Next:** the same size question for the price paths, which are now the largest thing
+in the record at 28 KB for twelve markets, and which keep full resolution for six
+hours after a decision that may be three weeks old.
+
+---
+
 ## Round 76 - A network failure was being written down as "the market never reported"
 
 **What it can do that it could not before:** it tells its own blind spot apart from

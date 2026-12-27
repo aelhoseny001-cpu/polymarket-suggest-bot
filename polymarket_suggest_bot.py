@@ -34,6 +34,7 @@ import ipaddress
 import json
 import math
 import shutil
+import copy
 import statistics
 import os
 import re
@@ -74,6 +75,8 @@ MAX_SPREAD = 0.04               # best ask - best bid, in probability points
 MAX_SLIPPAGE = 0.02             # vwap - best ask for the paper stake
 RESUGGEST_COOLDOWN_DAYS = 14    # don't re-send the same market for two weeks
 GATE_HISTORY_RUNS = 48          # runs the gate table looks back over
+RUNS_DETAILED = 60              # runs kept whole; older ones keep only what is read
+RUNS_KEPT = 200                 # runs kept at all
 CALIBRATION_MIN_RESOLVED = 30   # resolved suggestions before a curve is fitted
 # The benchmark. "Did the model beat the market?" is the only question the record
 # exists to answer, and it cannot be answered from suggestions alone: a handful
@@ -4828,7 +4831,7 @@ def cmd_scan():
         "budget_hit": budget_hit,
         "quota_hit": quota_hit,
     })
-    state["runs"] = state["runs"][-200:]
+    compact_runs(state)
     arbitrage_section = render_arbitrage(arbitrage, arb_stats)
     weekly_section = ""
     if weekly_due(state):
@@ -5340,6 +5343,57 @@ GATE_LABELS = {
     "defeated_by_adversary": "Adversary defeated the thesis",
     "suggested": "Reached the report",
 }
+
+
+def compact_run(run):
+    """One run row without the counts that are zero.
+
+    The record is committed every hour. Forty counts that are all zero cost the
+    same as forty that are not, and every reader already treats a missing count as
+    zero, so the zeroes are written as their absence instead.
+    """
+    out = {}
+    for key, value in (run or {}).items():
+        if key == "counts" and isinstance(value, dict):
+            kept = {}
+            for count_key, count_value in value.items():
+                if (isinstance(count_value, (int, float))
+                        and not isinstance(count_value, bool) and count_value == 0):
+                    continue
+                kept[count_key] = count_value
+            out[key] = kept
+        else:
+            out[key] = value
+    return out
+
+
+def compact_runs(state, detailed=RUNS_DETAILED, kept=RUNS_KEPT):
+    """Keep the recent runs whole and the older ones only as what the report reads.
+
+    The gate table looks back 48 runs, the efficiency numbers want calls and
+    findings for every run, and the weekly read wants the start, the finish and
+    whether the ceiling was hit. Nothing else is read from an old run, so nothing
+    else is kept.
+    """
+    runs = [run for run in (state.get("runs") or []) if isinstance(run, dict)][-kept:]
+    out = []
+    for index, run in enumerate(runs):
+        age = len(runs) - index
+        if age <= detailed:
+            out.append(compact_run(run))
+            continue
+        counts = run.get("counts") or {}
+        row = {"at": run.get("at"), "finished_at": run.get("finished_at"),
+               "model_calls": run.get("model_calls"),
+               "budget_hit": run.get("budget_hit"), "compacted": True,
+               "counts": {}}
+        for key in ("suggested", "errors"):
+            value = counts.get(key)
+            if value:
+                row["counts"][key] = value
+        out.append(row)
+    state["runs"] = out
+    return out
 
 
 def gate_totals(state, runs=GATE_HISTORY_RUNS):
@@ -8927,6 +8981,47 @@ def cmd_selftest():
         _MODEL_ATTEMPTS[0] = 0
         _MODEL_LAST_STATUS[0] = 0
         _MODEL_LAST_REFUSAL[0] = ""
+
+    # The record is committed every hour, so a run row has to cost what it is read
+    # for. The zeroes are written as absence, and old runs keep only what the
+    # report asks them.
+    _run_row = compact_run({"at": "t0", "finished_at": "t1", "model_calls": 3,
+                            "counts": {"no_news": 0, "no_view": 4, "suggested": 0,
+                                       "by_category": {"Politics": 2}}})
+    check("a count of zero is not written down", "no_news" not in _run_row["counts"],
+          str(_run_row["counts"]))
+    check("a count that happened is kept",
+          _run_row["counts"].get("no_view") == 4
+          and _run_row["counts"].get("by_category") == {"Politics": 2},
+          str(_run_row["counts"]))
+
+    # A run's counts look like a real one: forty keys, most of them zero.
+    _gate_keys = list(GATE_LABELS)
+    _run_counts = {key: 0 for key in _gate_keys}
+    _run_counts.update({"no_news": 3, "markets_listed": 2000, "suggested": 0,
+                        "by_category": {"Politics": 12, "Sports": 8}})
+    _many_runs = {"runs": [{"at": f"2026-12-{1 + i % 27:02d}T00:00:00+00:00",
+                            "finished_at": f"2026-12-{1 + i % 27:02d}T00:05:00+00:00",
+                            "model_calls": 2, "budget_hit": False,
+                            "counts": dict(_run_counts)} for i in range(120)]}
+    _many_before = copy.deepcopy(_many_runs)
+    compact_runs(_many_runs)
+    _old = _many_runs["runs"][0]
+    check("an old run keeps what the report reads from it",
+          _old.get("compacted") is True and _old.get("at") and _old.get("finished_at")
+          and _old.get("model_calls") == 2, str(_old))
+    check("the recent runs are still whole",
+          _many_runs["runs"][-1].get("compacted") is None
+          and _many_runs["runs"][-1]["counts"].get("no_news") == 3,
+          str(_many_runs["runs"][-1]))
+    check("the gate table reads the same before and after compaction",
+          render_gate_history(_many_before) == render_gate_history(_many_runs))
+    check("the efficiency numbers read the same before and after compaction",
+          efficiency_numbers(_many_before) == efficiency_numbers(_many_runs),
+          str(efficiency_numbers(_many_runs)))
+    check("the compacted record is smaller",
+          len(json.dumps(_many_runs, indent=2)) < 0.6 * len(json.dumps(_many_before, indent=2)),
+          f"{len(json.dumps(_many_runs, indent=2))} vs {len(json.dumps(_many_before, indent=2))}")
 
     # The report checks itself: a missing section must be named, not assumed.
     full_report = build_latest_report(
