@@ -32,6 +32,7 @@ Persistent outputs are state.json and reports/latest.md; secrets are never writt
 import hashlib
 import ipaddress
 import json
+import math
 import shutil
 import os
 import re
@@ -833,14 +834,33 @@ def fetch_book(token_id):
     return book or {}
 
 
+# Levels the feed sent that are not prices at all. Counted so a broken book
+# cannot disappear in silence, and reported once per run.
+_BOOK_LEVEL_DROPS = [0]
+
+
 def book_levels(book, side):
-    """Return [(price, size)] sorted so the best price is first."""
+    """Return [(price, size)] sorted so the best price is first.
+
+    A level is kept only if it is a real price: a finite number strictly between
+    0 and 1, with a positive finite size. A feed can send a NaN, a price above a
+    dollar, a negative price or a negative size, and every comparison against a
+    NaN is false - which is how a NaN ask used to pass the edge gate and reach
+    the prompt as the market's price.
+    """
     rows = []
     for level in book.get(side) or []:
         try:
-            rows.append((float(level["price"]), float(level["size"])))
+            price = float(level["price"])
+            size = float(level["size"])
         except (KeyError, TypeError, ValueError):
+            _BOOK_LEVEL_DROPS[0] += 1
             continue
+        if (not math.isfinite(price) or not math.isfinite(size)
+                or not 0.0 < price < 1.0 or size <= 0.0):
+            _BOOK_LEVEL_DROPS[0] += 1
+            continue
+        rows.append((price, size))
     rows.sort(key=lambda r: r[0], reverse=(side == "bids"))
     return rows
 
@@ -900,6 +920,11 @@ def evaluate_side(probability, asks, fee_rate, stake_usd):
     best_ask = asks[0][0] if asks else None
     fee_total = fill["shares"] * taker_fee_per_share(fill["vwap"], fee_rate)
     fee_per_share = fee_total / fill["shares"]
+    if not (math.isfinite(fill["vwap"]) and math.isfinite(fee_per_share)
+            and math.isfinite(fill["shares"])):
+        # Defence in depth: a non-finite cost cannot produce a real edge, and a
+        # NaN would pass every "is it big enough" comparison below.
+        return None
     effective_cost = fill["vwap"] + fee_per_share
     return {
         "best_ask": best_ask,
@@ -4295,6 +4320,7 @@ def cmd_scan():
     recovered = state.pop("recovered_from", None)
     run_started = now_utc()
     _REDIRECT_FAILURES[0] = 0
+    _BOOK_LEVEL_DROPS[0] = 0
     # A stake factor left over from an earlier run in the same process would
     # size this run's suggestions on a record it never read.
     _RECORD_STAKE_FACTOR[0] = 1.0
@@ -4675,6 +4701,8 @@ def cmd_scan():
                                 "Paper only. No order was placed.\n\n" + warning + "\n", 1)
         run_notes.append(f"Report check: missing section(s) {', '.join(gaps)}.")
         log(f"report check: missing section(s) {', '.join(gaps)}")
+    if _BOOK_LEVEL_DROPS[0]:
+        log(f"{_BOOK_LEVEL_DROPS[0]} order-book level(s) dropped as not a real price")
     state["provider"] = provider_state_after_run(skip_model_stage)
     write_latest_report(report)
     save_state(state)
@@ -6859,6 +6887,40 @@ def cmd_selftest():
     check("a skipped run does not claim it screened markets",
           "Markets screened without a model call: 0" in _skipped_report,
           _skipped_report[:900])
+
+    # An order book is a feed, and a feed can send a number that is not a price.
+    # Every comparison against a NaN is false, so a NaN ask used to pass the edge
+    # gate and reach the prompt as the market's price.
+    _BOOK_LEVEL_DROPS[0] = 0
+    check("a NaN ask is not a price",
+          best_prices({"asks": [{"price": "nan", "size": "1000"}], "bids": []})[1] is None)
+    check("an ask above a dollar is not a price",
+          best_prices({"asks": [{"price": "1.5", "size": "1000"}], "bids": []})[1] is None)
+    check("a negative price is not a price",
+          best_prices({"asks": [{"price": "-0.2", "size": "1000"}], "bids": []})[1] is None)
+    check("an infinite price is not a price",
+          best_prices({"asks": [{"price": "inf", "size": "1000"}], "bids": []})[1] is None)
+    check("a level with no size is not a price",
+          best_prices({"asks": [{"price": "0.4", "size": "0"}], "bids": []})[1] is None)
+    check("a negative size is not a price",
+          best_prices({"asks": [{"price": "0.4", "size": "-5"}], "bids": []})[1] is None)
+    check("every dropped level is counted, so a broken book is not silent",
+          _BOOK_LEVEL_DROPS[0] == 6, str(_BOOK_LEVEL_DROPS[0]))
+    check("a real level still prices",
+          best_prices({"asks": [{"price": "0.4", "size": "1000"}], "bids": []})[1] == 0.4)
+    check("a valid level survives next to a broken one",
+          best_prices({"asks": [{"price": "nan", "size": "1000"},
+                                {"price": "0.4", "size": "1000"}], "bids": []})[1] == 0.4)
+    _BOOK_LEVEL_DROPS[0] = 0
+    _real_simulate_nan = globals()["simulate_buy"]
+    globals()["simulate_buy"] = lambda asks, stake: {"shares": float("nan"),
+                                                     "spent": 1.0, "unfilled_usd": 0.0,
+                                                     "vwap": float("nan")}
+    try:
+        check("a non-finite fill is not priced",
+              evaluate_side(0.6, [(0.5, 100)], 0.05, 20.0) is None)
+    finally:
+        globals()["simulate_buy"] = _real_simulate_nan
 
     # Nothing the bot did not write may act like an instruction: the rules and
     # the reporting arrive from strangers, and every prompt that carries them

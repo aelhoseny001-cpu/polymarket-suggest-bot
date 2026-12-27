@@ -1112,6 +1112,60 @@ one failure mode the bot could not report on itself.
 
 ---
 
+## Round 64 - open·kritt run against the bot: three findings, one fix that mattered, and two of my own findings that were noise
+
+Ahmed sent the tool from the reel and asked for it to be run against the bot. It
+was run from a separate checkout, on a copy of the tree, and what follows is the
+board plus the honest part.
+
+**The tool skipped the bot.** `kritt scope` walks files under 400,000 bytes. The
+bot is 411,876, so the scoper silently left out the only file with anything
+interesting in it and produced three tasks covering the workflow YAML and
+`requirements.txt`. I reviewed the bot by hand and wrote the findings against it
+anyway; `kritt ingest` checks a claim against the real tree, not against the task
+list, so the claims were still checked line by line.
+
+**The board.** Four findings written, three kept, one merged as the same root cause
+within twenty lines, and one proven before the fix: an order book's levels were
+converted to floats and never checked, so a level with price `nan` became the
+book's best ask. That ask reached the model prompt as the market's price, and every
+comparison against a NaN is false, so the edge gate passed it. Two more stayed
+leads because they cannot be proven by a command in this tree: checkout leaving the
+workflow token in `.git/config` while `pip install` runs code from PyPI, and the
+actions being pinned to movable tags.
+
+**The noise, which is the useful part.** My first pass produced two findings that
+were wrong, and I only caught them by reading the proof output rather than the
+status:
+
+- "A zero-priced ask is free money" was **false**. The fill-share rule already
+  refuses a book that cannot fill the reference stake, so the gap came back `None`.
+  The tool still marked it proven, because my expected string appeared in the
+  output ("FREE_MONEY_GAP None"). A proof that prints its label whether or not the
+  defect is there proves nothing.
+- "Checkout has no `persist-credentials` setting" was written with the expectation
+  inverted - I asked the proof to find one occurrence when zero was the defect - so
+  the tool called it refuted when it was real.
+
+Both were rewritten so the expected string only appears when the defect does. That
+is the whole discipline: the tool checks the claim against the files, and the claim
+is only as good as the proof.
+
+**What changed.** `book_levels` now keeps a level only if the price is finite and
+strictly between 0 and 1 and the size is finite and positive, counts what it
+drops, and the run logs the count so a broken book cannot disappear in silence.
+`evaluate_side` refuses a non-finite fill as a second line of defence. `requests`
+is bounded above. The workflow checks out with `persist-credentials: false` and
+gives the token to the commit step's shell alone.
+
+**After the fix**, re-ingesting and re-verifying marks the two code findings
+`stale`: their cited lines changed, which is the tool saying the code moved under
+the finding. That is the outcome I wanted - a fix that the record can see.
+
+**Cost.** Ten new offline checks (521 total): a NaN, infinite, negative, over-one
+or sizeless level is not a price, a valid level still prices, a broken level does
+not poison a good one, the drops are counted, and a non-finite fill is not priced.
+
 ## Round 63 - Audit pass: four holes closed, and what the sweep found clean
 
 Ahmed asked for a full audit in a fixed order. What follows is what I checked, what
