@@ -1112,6 +1112,53 @@ one failure mode the bot could not report on itself.
 
 ---
 
+## Round 73 - The report called itself incomplete on a run that was complete
+
+**What it can do that it could not before:** it no longer accuses itself of a
+missing section on a run that had nothing to put in that section. The warning is
+now worth reading, which is the only reason to have one.
+
+**What the reader saw.** Every run since the provider went down has carried this at
+the top of `reports/latest.md`:
+
+> This report is missing a section it should have: gates. Treat what follows as
+> incomplete.
+
+The run it appeared on had screened nothing, because the provider was unavailable at
+the last check, and the report said so in the place the gate list would have been:
+"No market was screened this run, so no gate fired." That line is the section. The
+checker demanded the marker for a list that could not exist, so the artefact told
+Ahmed to distrust a complete report - the same defect class as a number that cannot
+say what it measured, only pointed the other way.
+
+**The fix.** The gate list is expected only when the run had gates to show. A run
+that skipped screening prints why, and the checker reads that as the section it is.
+A run that did screen still gets flagged if the list goes missing, which is the
+check doing its job.
+
+**Checked on the live report, not on a fixture.** `report_gaps` on the report the
+workflow committed at 06:22 UTC returns `['gates']` under the old rule and `[]`
+under the fix, with every other marker present. 608 selftest checks (was 606): a
+report from a skipped-screening run is not called incomplete, and the same report
+is still flagged when the run did have gates to show.
+
+**The path layer, live for the first time.** The same report carried round 71's
+section on its first real run: 11 markets, 3,042 hour-long windows, a median move of
+0.5 points in an hour, and 104 of those windows (3.4%) moving at least the 6-point
+edge - close to the 0.6 points and 4.0% measured offline, which is what a
+measurement of the same market should do. Twelve paths were stored, eleven fetched
+on that run, one market having traded too little in the day to have a path at all.
+
+**The frame, unchanged:** a backtest cannot make the hit rate rise. It can say which
+rule would have done better on the data already in the record, and it can be
+overfitted to that data.
+
+**Next:** the drift number still comes from market history rather than from what the
+bot paid. Once a suggestion resolves with a stored path, the report should show the
+drift it paid beside the drift the market usually shows.
+
+---
+
 ## Round 72 - The split that never split, and the paths that would have been thrown away
 
 **What it can do that it could not before:** the out-of-sample split and the

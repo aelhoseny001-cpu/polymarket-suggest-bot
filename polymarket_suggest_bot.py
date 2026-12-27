@@ -3326,13 +3326,16 @@ REPORT_SECTION_MARKERS = {
 ALWAYS_IN_REPORT = ("header", "this_run", "feed_health", "gates", "calibration")
 
 
-def report_gaps(report, suggestions=None, weekly=False, equity=False, arbitrage=False):
+def report_gaps(report, suggestions=None, weekly=False, equity=False, arbitrage=False,
+                gates=True):
     """Sections this run promised and the report does not contain.
 
     Only sections the run's own inputs call for are demanded: a quiet run has no
-    suggestions section to lose, and asking for one would be padding.
+    suggestions section to lose, and asking for one would be padding. A run that
+    skipped screening has no gate list either - it prints why there was none
+    instead, and that line is the section.
     """
-    expected = list(ALWAYS_IN_REPORT)
+    expected = [name for name in ALWAYS_IN_REPORT if name != "gates" or gates]
     if suggestions:
         expected.append("suggestions")
     if weekly:
@@ -4849,7 +4852,9 @@ def cmd_scan():
     )
     gaps = report_gaps(report, suggestions=report_suggestions,
                        weekly=bool(weekly_section), equity=bool(equity_section),
-                       arbitrage=bool(arbitrage_section))
+                       arbitrage=bool(arbitrage_section),
+                       gates=not (counts.get("screening_skipped")
+                                  and not counts.get("screened", 0)))
     if gaps:
         # Say it in the artefact itself, not only in a log nobody reads.
         warning = ("This report is missing a section it should have: "
@@ -8658,6 +8663,15 @@ def cmd_selftest():
         feed_health={"listed": 300, "well_formed": 300, "problems": []})
     check("a quiet run does not demand a suggestions section",
           report_gaps(quiet_report) == [], str(report_gaps(quiet_report)))
+    skipped = build_latest_report(
+        now_utc(), {"markets_listed": 300, "markets_found": 5, "screening_skipped": 12},
+        False, [], {"suggestions": [], "runs": [], "shadow": []},
+        feed_health={"listed": 300, "well_formed": 300, "problems": []})
+    check("a run that screened nothing is not called incomplete for having no gates",
+          "no gate fired" in skipped and report_gaps(skipped, gates=False) == [],
+          str(report_gaps(skipped, gates=False)))
+    check("the same run is still flagged when it did have gates to show",
+          report_gaps(skipped) == ["gates"], str(report_gaps(skipped)))
     check("a quiet run that was promised suggestions does flag the gap",
           report_gaps(quiet_report, suggestions=[1]) == ["suggestions"])
     check("the report carries the weekly section",
