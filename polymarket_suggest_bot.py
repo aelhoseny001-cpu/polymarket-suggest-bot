@@ -4917,6 +4917,233 @@ def cmd_scan():
 
 
 # ---------------------------------------------------------------------------
+# 5d. The same question, asked of markets that already finished
+# ---------------------------------------------------------------------------
+#
+# The exit question has been answerable only for markets the bot suggested on, and
+# there are none yet. Every closed market on Polymarket publishes its whole price
+# history, so the question can be asked of the past instead of waited for: buy the
+# side the price favours, then compare holding to settlement against a stop and a
+# target. No model, no news, no money - the arithmetic of the paths themselves.
+
+HISTORY_REPLAY_RULES = ({"kind": "stop", "factor": 0.5},
+                        {"kind": "target", "factor": 1.5})
+
+
+def resolved_outcome(raw):
+    """1 for YES, 0 for NO, None when the market has not settled."""
+    if not raw or not raw.get("closed"):
+        return None
+    try:
+        prices = [float(value) for value in json.loads(raw.get("outcomePrices") or "[]")]
+    except (TypeError, ValueError):
+        return None
+    if len(prices) != 2:
+        return None
+    if abs(prices[0] - 1.0) < 1e-9 and abs(prices[1]) < 1e-9:
+        return 1
+    if abs(prices[1] - 1.0) < 1e-9 and abs(prices[0]) < 1e-9:
+        return 0
+    return None
+
+
+def entry_point(points, at_ts):
+    """The first price at or after `at_ts`, or the first point the path has."""
+    points = list(points or [])
+    if not points:
+        return None
+    for point in points:
+        if point[0] >= at_ts:
+            return point
+    return points[0]
+
+
+def score_path_rows(rows, rules=HISTORY_REPLAY_RULES, stake=PAPER_STAKE_USD):
+    """Hold-to-settlement against a stop and a target, on paths that already ended."""
+    hold = {"trades": 0, "wins": 0, "pnl_usd": 0.0}
+    rule_stats = [{"rule": dict(rule), "trades": 0, "wins": 0, "pnl_usd": 0.0,
+                   "exits": 0, "uncertain": 0} for rule in rules]
+    settlements = []
+    for row in rows or []:
+        points = row.get("points") or []
+        cost = row.get("entry_price")
+        side = row.get("side")
+        outcome = row.get("outcome_yes")
+        if not points or not isinstance(cost, (int, float)) or side not in ("yes", "no"):
+            continue
+        if outcome not in (0, 1) or not 0.0 < float(cost) < 1.0:
+            continue
+        won = (outcome == 1) if side == "yes" else (outcome == 0)
+        pnl = _settle_pnl(float(cost), stake, won)
+        hold["trades"] += 1
+        hold["wins"] += 1 if won else 0
+        hold["pnl_usd"] += pnl
+        settlements.append({"at": row.get("resolved_ts") or points[-1][0], "pnl_usd": pnl})
+        after = [point for point in points if point[0] >= row["entry_ts"]]
+        range_row = dict(path_extremes(after) or {})
+        range_row["gaps"] = row.get("gaps")
+        for index, rule in enumerate(rules):
+            stats = rule_stats[index]
+            stats["trades"] += 1
+            exit_hit = (exit_from_extremes(range_row, side, float(cost), rule)
+                        if range_row else path_exit(after, side, float(cost), rule))
+            if exit_hit.get("certain") is False:
+                stats["uncertain"] += 1
+            if exit_hit.get("hit"):
+                stats["exits"] += 1
+                stats["pnl_usd"] += stake * (exit_hit["price"] / float(cost) - 1.0)
+                stats["wins"] += 1 if exit_hit["price"] > float(cost) else 0
+            else:
+                stats["pnl_usd"] += pnl
+                stats["wins"] += 1 if won else 0
+    hold["hit_rate"] = (round(100.0 * hold["wins"] / hold["trades"], 1)
+                        if hold["trades"] else None)
+    hold["pnl_usd"] = round(hold["pnl_usd"], 2)
+    for stats in rule_stats:
+        stats["hit_rate"] = (round(100.0 * stats["wins"] / stats["trades"], 1)
+                             if stats["trades"] else None)
+        stats["pnl_usd"] = round(stats["pnl_usd"], 2)
+    return {"hold": hold, "rules": rule_stats, "equity": equity_curve(settlements)}
+
+
+def history_rows(markets, fetch=None, lookback_days=7, limit=PATH_FETCH_LIMIT):
+    """Resolved markets as replay rows: an entry price, a path, and the outcome.
+
+    A market that lived for five minutes cannot answer a question about entering a
+    week before it resolved, and most of what resolves on Polymarket in a day is
+    exactly that: five-minute crypto coin flips. Those are counted and left out, so
+    the number that comes back is about markets the question applies to.
+    """
+    fetch = fetch or fetch_price_path
+    rows = []
+    skipped = {"too_short": 0, "no_path": 0, "no_outcome": 0}
+    for raw in (markets or [])[:limit]:
+        outcome = resolved_outcome(raw)
+        if outcome is None:
+            skipped["no_outcome"] += 1
+            continue
+        started = parse_iso(raw.get("startDate"))
+        ended = parse_iso(raw.get("endDate"))
+        if started and ended and (ended - started).total_seconds() < lookback_days * 86400:
+            skipped["too_short"] += 1
+            continue
+        try:
+            token = json.loads(raw.get("clobTokenIds") or "[]")[0]
+        except (ValueError, TypeError, IndexError):
+            skipped["no_path"] += 1
+            continue
+        path = fetch(token, interval="max", bucket_seconds=None)
+        if path.get("reason") != "ok" or len(path.get("points") or []) < 3:
+            skipped["no_path"] += 1
+            continue
+        points = path["points"]
+        end = parse_iso(raw.get("endDate"))
+        entry_ts = (end.timestamp() - lookback_days * 86400) if end else points[0][0]
+        if points[0][0] > entry_ts:
+            # The market opened after the moment the question wants to enter at.
+            skipped["too_short"] += 1
+            continue
+        entry = entry_point(points, entry_ts)
+        if entry is None:
+            skipped["no_path"] += 1
+            continue
+        price = float(entry[1])
+        side = "yes" if price < 0.5 else "no"
+        rows.append({"question": raw.get("question", ""), "points": points,
+                     "entry_ts": entry[0],
+                     # What the side actually cost: the YES price, or 1 - it for NO.
+                     "entry_price": price if side == "yes" else 1.0 - price,
+                     "yes_price": price, "side": side,
+                     "outcome_yes": outcome, "resolved_ts": points[-1][0]})
+    rows.sort(key=lambda row: row["resolved_ts"])
+    history_rows.skipped = skipped
+    return rows
+
+
+def render_history_replay(result, markets=0, lookback_days=7, skipped=None):
+    """The answer, in the same voice as the report."""
+    hold = result.get("hold") or {}
+    if not hold.get("trades"):
+        return "No resolved market could be replayed: nothing to compare."
+    lines = [
+        f"Replayed {_count(hold['trades'], 'resolved market')} from their own price "
+        f"histories, entering {lookback_days} days before the resolution date at the "
+        "price then, on the side the price favoured.",
+        "",
+        f"- Hold to settlement: {hold['wins']} of {hold['trades']} won "
+        f"({hold['hit_rate']}%), paper PnL {hold['pnl_usd']:+.2f} on "
+        f"{PAPER_STAKE_USD:g} a trade",
+    ]
+    for stats in result.get("rules") or []:
+        label = ("stop at half what was paid" if stats["rule"].get("kind") == "stop"
+                 else "target at one and a half times")
+        lines.append(f"- {label}: {stats['exits']} exited early, "
+                     f"{stats['wins']} of {stats['trades']} won ({stats['hit_rate']}%), "
+                     f"paper PnL {stats['pnl_usd']:+.2f}")
+    uncertain = sum(stats["uncertain"] for stats in result.get("rules") or [])
+    if uncertain:
+        lines += ["", f"{uncertain} exit(s) could not be judged exactly: the path was "
+                      "too coarse to see the level being touched."]
+    equity = result.get("equity") or {}
+    if equity.get("n"):
+        lines += ["", f"Worst peak-to-trough dip on flat stakes: "
+                      f"{equity['max_drawdown_usd']:.2f} of the "
+                      f"{equity['start_usd']:.0f} paper bankroll "
+                      f"({equity['max_drawdown_pct']}%)."]
+    if skipped:
+        parts = []
+        if skipped.get("too_short"):
+            parts.append(f"{skipped['too_short']} that lived less than the lookback")
+        if skipped.get("no_path"):
+            parts.append(f"{skipped['no_path']} with no readable path")
+        if skipped.get("no_outcome"):
+            parts.append(f"{skipped['no_outcome']} with no settled outcome")
+        lines += ["", f"Left out of {_count(markets, 'closed market')}: "
+                      + (", ".join(parts) or "none")
+                      + ". A market that lived for five minutes cannot say what a week "
+                        "of holding would have done."]
+    lines += ["", "A stop that comes out ahead here is not a promise: the entry price "
+                  "and the level are both chosen after the fact, and the same rule on "
+                  "another sample can come out the other way."]
+    return "\n".join(lines)
+
+
+def cmd_replay():
+    """Replay resolved markets from their own price histories. No model, no money."""
+    limit = PATH_FETCH_LIMIT
+    if len(sys.argv) > 2:
+        try:
+            limit = max(1, min(500, int(sys.argv[2])))
+        except ValueError:
+            limit = PATH_FETCH_LIMIT
+    lookback = 7
+    try:
+        now = now_utc()
+        batch = get_json(f"{GAMMA}/markets",
+                         params={"closed": "true", "limit": str(limit),
+                                 "order": "endDate", "ascending": "false",
+                                 # Markets whose resolution date has just passed:
+                                 # sorting by end date alone returns long-dated
+                                 # novelty markets that closed years early.
+                                 # A month back: most of what closes in a day lives
+                                 # for minutes, so a narrow window leaves nothing to
+                                 # ask the week-before question about.
+                                 "end_date_min": (now - timedelta(days=30)).strftime(
+                                     "%Y-%m-%dT%H:%M:%SZ"),
+                                 "end_date_max": now.strftime("%Y-%m-%dT%H:%M:%SZ")},
+                         host="gamma-api.polymarket.com")
+    except Exception as exc:
+        print(f"The closed-market list could not be read ({exc.__class__.__name__}).")
+        return 1
+    rows = history_rows(batch or [], lookback_days=lookback,
+                        limit=max(limit, PATH_FETCH_LIMIT))
+    result = score_path_rows(rows)
+    print(render_history_replay(result, markets=len(batch or []), lookback_days=lookback,
+                                skipped=getattr(history_rows, "skipped", None)))
+    return 0
+
+
+# ---------------------------------------------------------------------------
 # 6b. Another crowd, for comparison only
 # ---------------------------------------------------------------------------
 #
@@ -5813,18 +6040,25 @@ def fetch_price_path(token_id, interval=PATH_INTERVAL,
     _throttle_price_path()
     _PATH_CALLS[0] += 1
     try:
+        params = {"token_id": token_id, "interval": interval}
+        if bucket_seconds:
+            params["bucket_seconds"] = bucket_seconds
         resp = requests.get(
             PRICE_HISTORY_URL,
-            params={"token_id": token_id, "interval": interval,
-                    "bucket_seconds": bucket_seconds},
+            params=params,
             timeout=timeout,
             headers={"User-Agent": USER_AGENT, "Accept": "application/json"},
         )
         resp.raise_for_status()
         payload = resp.json()
     except Exception as exc:
-        _PATH_FAIL_STREAK[0] += 1
-        if exc.__class__.__name__ in ("HTTPError", "ConnectionError", "Timeout"):
+        # A 400 is this code's own bad request: worth a reason, not worth stopping
+        # the run over. Only a refusal or a dead connection trips the brake.
+        status = getattr(getattr(exc, "response", None), "status_code", None)
+        refused = (status in (429, 500, 502, 503, 504)
+                   or exc.__class__.__name__ in ("ConnectionError", "Timeout"))
+        if refused:
+            _PATH_FAIL_STREAK[0] += 1
             _PATH_REFUSED[0] += 1
         result["reason"] = exc.__class__.__name__
         if price_path_blocked():
@@ -6021,10 +6255,15 @@ def exit_from_extremes(entry, side, entry_price, rule):
     gaps = (entry.get("gaps") or {}).get("count") or 0
     if rule.get("kind") == "stop" and held_low <= float(level):
         at = entry.get("low_at") if side == "yes" else entry.get("high_at")
-        return {"hit": True, "at": at, "price": round(held_low, 4), "certain": True}
+        # Filled at the level: the range says the level was touched, not that anyone
+        # sold at the bottom, and pricing the exit at the extreme would assume a
+        # fill nobody gets.
+        return {"hit": True, "at": at, "price": round(float(level), 4),
+                "reached": round(held_low, 4), "certain": True}
     if rule.get("kind") == "target" and held_high >= float(level):
         at = entry.get("high_at") if side == "yes" else entry.get("low_at")
-        return {"hit": True, "at": at, "price": round(held_high, 4), "certain": True}
+        return {"hit": True, "at": at, "price": round(float(level), 4),
+                "reached": round(held_high, 4), "certain": True}
     # A miss over a range with holes is not the same answer as a miss over a whole
     # one: the level could have been touched inside a gap nobody looked at.
     return {"hit": False, "certain": not gaps, "gaps": gaps}
@@ -9240,6 +9479,82 @@ def cmd_selftest():
           len(json.dumps(_many_runs, indent=2)) < 0.6 * len(json.dumps(_many_before, indent=2)),
           f"{len(json.dumps(_many_runs, indent=2))} vs {len(json.dumps(_many_before, indent=2))}")
 
+    # The history replay: the same exit question, asked of markets that finished.
+    check("a settled market's outcome is read from its prices",
+          resolved_outcome({"closed": True, "outcomePrices": '["1", "0"]'}) == 1
+          and resolved_outcome({"closed": True, "outcomePrices": '["0", "1"]'}) == 0,
+          str(resolved_outcome({"closed": True, "outcomePrices": '["1", "0"]'})))
+    check("an unsettled or ambiguous market has no outcome",
+          resolved_outcome({"closed": False, "outcomePrices": '["1", "0"]'}) is None
+          and resolved_outcome({"closed": True, "outcomePrices": '["0.5", "0.5"]'}) is None)
+    check("the entry is the first price at or after the moment asked for",
+          entry_point([[100, 0.4], [200, 0.5], [300, 0.6]], 150) == [200, 0.5],
+          str(entry_point([[100, 0.4], [200, 0.5], [300, 0.6]], 150)))
+    check("an entry before the path starts takes the first point",
+          entry_point([[100, 0.4], [200, 0.5]], 50) == [100, 0.4])
+
+    _history = [
+        # a winner held to settlement: 0.40 paid, resolves YES
+        {"side": "yes", "entry_price": 0.40, "entry_ts": 0, "outcome_yes": 1,
+         "points": [[0, 0.40], [1000, 0.45], [2000, 0.50]], "resolved_ts": 2000},
+        # a loser a stop would have caught: 0.60 paid, falls to 0.05, resolves NO
+        {"side": "yes", "entry_price": 0.60, "entry_ts": 0, "outcome_yes": 0,
+         "points": [[0, 0.60], [1000, 0.20], [2000, 0.05]], "resolved_ts": 2000},
+        # a loser a target would have taken out at a profit: 0.30 paid, runs to 0.50
+        {"side": "yes", "entry_price": 0.30, "entry_ts": 0, "outcome_yes": 0,
+         "points": [[0, 0.30], [1000, 0.40], [2000, 0.50]], "resolved_ts": 2000},
+    ]
+    _scored = score_path_rows(_history)
+    check("the history replay scores holding to settlement",
+          _scored["hold"]["trades"] == 3 and _scored["hold"]["wins"] == 1
+          and _scored["hold"]["pnl_usd"] == -10.0, str(_scored["hold"]))
+    _stop_rule = _scored["rules"][0]
+    check("a stop that fired is scored at the level, not at the bottom",
+          _stop_rule["exits"] == 1 and _stop_rule["pnl_usd"] == 0.0, str(_stop_rule))
+    _target_rule = _scored["rules"][1]
+    check("a target that fired is scored at the level, not at the top",
+          _target_rule["exits"] == 1 and _target_rule["pnl_usd"] == 20.0,
+          str(_target_rule))
+    _hit = exit_from_extremes({"low": 0.05, "low_at": 1, "high": 0.60, "high_at": 2},
+                              "yes", 0.40, {"kind": "stop", "factor": 0.5})
+    check("the fill is the level while the evidence keeps the extreme",
+          _hit["price"] == 0.2 and _hit["reached"] == 0.05, str(_hit))
+
+    _stub_path = {"reason": "ok", "interval": "max", "bucket_seconds": None,
+                  "points": [[1000, 0.30], [2000, 0.35], [3000, 1.0]]}
+    _rows = history_rows([{"closed": True, "outcomePrices": '["1", "0"]',
+                           "clobTokenIds": '["tok"]',
+                           "endDate": "2026-12-27T00:00:00Z", "question": "Q?"}],
+                         fetch=lambda token, interval=None, bucket_seconds=None: _stub_path,
+                         lookback_days=7, limit=1)
+    check("a replay row buys the cheap side at what it costs",
+          _rows and _rows[0]["side"] == "yes" and _rows[0]["entry_price"] == 0.30,
+          str(_rows[:1]))
+    _calls = []
+
+    def _counting_fetch(token, interval=None, bucket_seconds=None):
+        _calls.append(token)
+        return _stub_path
+
+    _short_rows = history_rows(
+        [{"closed": True, "outcomePrices": '["1", "0"]', "clobTokenIds": '["tok2"]',
+          "startDate": "2026-12-26T23:00:00Z", "endDate": "2026-12-27T00:00:00Z"}],
+        fetch=_counting_fetch, lookback_days=7, limit=1)
+    check("a market that lived an hour is left out before its path is fetched",
+          _short_rows == [] and _calls == [] and history_rows.skipped["too_short"] == 1,
+          str(history_rows.skipped))
+
+    _text = render_history_replay(_scored, markets=2,
+                                 skipped={"too_short": 51, "no_path": 4})
+    check("the replay says what it replayed and what it does not promise",
+          "stop at half what was paid" in _text and "not a promise" in _text,
+          _text[:200])
+    check("the replay says what it left out, and why",
+          "51 that lived less than the lookback" in _text
+          and "4 with no readable path" in _text, _text[-400:])
+    check("a replay with nothing to score says so",
+          "nothing to compare" in render_history_replay({"hold": {"trades": 0}}))
+
     # The report checks itself: a missing section must be named, not assumed.
     full_report = build_latest_report(
         now_utc(), {"markets_listed": 300, "markets_found": 5, "suggested": 1},
@@ -10877,6 +11192,7 @@ USAGE = """Usage: python polymarket_suggest_bot.py <command>
   scan       find markets, read news, ask the model, send suggestions (the job)
   resolve    score suggestions whose market has closed
   report     print the calibration record
+  replay     replay closed markets from their own price histories (no model)
   selftest   offline checks; needs no network and no keys
 """
 
@@ -10894,6 +11210,8 @@ def main(argv):
         return cmd_report()
     if command == "selftest":
         return cmd_selftest()
+    if command == "replay":
+        return cmd_replay()
     print(USAGE)
     return 2
 

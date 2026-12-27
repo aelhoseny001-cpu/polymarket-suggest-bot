@@ -1112,6 +1112,53 @@ one failure mode the bot could not report on itself.
 
 ---
 
+## Round 80 - The exit question, asked of markets that already finished
+
+**What it can do that it could not before:** it can answer "would a stop have helped"
+today, on markets that have already resolved, instead of waiting for its own first
+suggestion to settle.
+
+**The tool.** `python polymarket_suggest_bot.py replay [N]` reads recently closed
+markets, takes each one's own price history, enters a week before the resolution date
+at the price then, on the side the price favoured, and scores three rules on the same
+markets: hold to settlement, a stop at half what was paid, and a target at one and a
+half times. No model, no news, no money, and it writes nothing.
+
+**What it found, on 100 closed markets from the last month.** Ninety-two of them
+lived less than a week - the closed feed is dominated by five-minute crypto coin
+flips, which cannot say what a week of holding would have done - so eight were
+replayed. All eight lost: paper PnL -160 on 20 a trade holding to settlement, -90
+with a stop at half, and the target never fired. The cheap side lost every time,
+which is the price being right, and on eight markets it is not evidence of anything.
+What the round delivers is the tool that will answer the question once the sample is
+bigger, and the demonstration that one API page of history is too thin to answer it.
+
+**Two defects found while building it, both mine, both fixed.** The first: an exit
+was priced at the extreme the price later reached rather than at the level that
+triggered it, so a stop was scored as if it sold at the very bottom and a target as if
+it sold at the very top. That flattered both rules and is the kind of number that
+looks like a result. The second: the sample was whatever had closed most recently,
+which is the coin flips. Markets are now filtered on their own start and end dates
+before any path is fetched, and the report says how many were left out and why.
+
+**Checked.** 667 selftest checks (was 654): an outcome is read only from a settled
+pair of prices; the entry is the first price at or after the moment asked for; holding
+and both rules are scored on a fixture whose arithmetic is worked out by hand; a stop
+that fired is scored at the level while the evidence keeps the extreme it reached; a
+market that lived an hour is left out before its path is fetched; and the replay says
+what it left out and that a stop coming out ahead here is not a promise.
+
+**The frame, unchanged:** a backtest cannot make the hit rate rise. It can say which
+rule would have done better on the data already in the record, and it can be
+overfitted to that data - and this round is the clearest example yet: eight markets
+can show a stop "helping" by 70 dollars and mean nothing at all.
+
+**Next:** page deeper into the closed-market history so the replay has a sample worth
+reading, and add the one thing the current run cannot say: how many of the eight
+would have been worth entering at all, by the bot's own edge rule.
+
+---
+
 ## Round 79 - The range was exact about what it saw and silent about what it did not
 
 **What it can do that it could not before:** it can say where it lost sight of a
