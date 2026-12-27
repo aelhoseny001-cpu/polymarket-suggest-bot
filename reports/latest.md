@@ -1,46 +1,47 @@
 # Polymarket suggestions
 
-Updated: 2026-12-27 00:17 UTC
+Updated: 2026-12-27 01:44 UTC
 
 Paper only. No order was placed.
 
 **Nothing to take this run, and the model was never asked.** Nothing was evaluated with a model, so this is a broken run, not a quiet market: the counts below say where everything stopped.
-- Arithmetic mispricings: none, after checking 0 two-sided books and 62 multi-outcome sets.
-- Markets: 2,079 open markets listed, 107 passed the hard filters (42 distinct events after collapsing 65 duplicate markets of the same event), 0 reached the full analysis.
-- Companies: 10 watched, 12 stories, unchanged since the last check.
+- Arithmetic mispricings: none, after checking 9 two-sided books and 70 multi-outcome sets.
+- Markets: 2,092 open markets listed, 100 passed the hard filters (41 distinct events after collapsing 59 duplicate markets of the same event), 9 reached the full analysis.
+- Companies: 10 watched, 17 stories, 12 new since the last check.
+- Closest call: Will there be no change in Fed interest rates after the January 2027 meeting? (stopped because the model provider could not answer).
 
 ## Arithmetic mispricings
 
 These need no view about the future. If a set of outcomes that must pay exactly $1 can be bought for less than $1 after fees, the profit is arithmetic. It is still paper only: nothing is bought here.
 
-None found this run. Checked 0 two-sided books and 62 multi-outcome sets, and priced 0 of them at the real asks.
+None found this run. Checked 9 two-sided books and 70 multi-outcome sets, and priced 0 of them at the real asks.
 
 ## This run
-- Started: 2026-12-27 00:17 UTC
-- Previous completed run: 2026-12-26 23:46 UTC (30 minutes before this one)
-- Open markets listed: 2079
-- Markets passing the hard filters: 107
-- Market feed health: ok (2079 of 2079 markets well formed)
-- Duplicate markets of the same event: 65
-- Markets screened without a model call: 0
-- Markets that reached the full analysis: 0
-- Model calls spent: 0 (ceiling 8)
-- Markets that reached the model: 0 (ceiling 2)
+- Started: 2026-12-27 01:43 UTC
+- Previous completed run: 2026-12-27 00:17 UTC (85 minutes before this one)
+- Open markets listed: 2092
+- Markets passing the hard filters: 100
+- Market feed health: ok (2092 of 2092 markets well formed)
+- Duplicate markets of the same event: 59
+- Markets screened without a model call: 12
+- Markets that reached the full analysis: 9
+- Model calls spent: 3 (ceiling 8)
+- Markets that reached the model: 2 (ceiling 2)
 - Suggestions: 0
-- Model provider: not used this run
+- Model provider: primary (gpt-6.3-astra) was unavailable (HTTP 503)
 
-Markets passing the filters, by category: Other 21, Geopolitics 12, Crypto 4, Economy & Fed 2, Politics & Elections 2, Sports 1
+Markets passing the filters, by category: Other 21, Geopolitics 11, Crypto 4, Economy & Fed 2, Politics & Elections 2, Sports 1
 
 Where the others went:
 - Rules could not settle the question: 0
 - No usable news: 0
 - News search failed: 0
-- News already priced in: 0
+- News already priced in: 3
 - No article could be read: 0
 - Model had no view: 0
 - Model answer unusable: 0
 - Model confidence too low: 0
-- Model provider could not answer: 0
+- Model provider could not answer: 2
 - No model key configured: 0
 - Stopped by the bot's own record: 0
 - Two estimates disagreed: 0
@@ -49,7 +50,11 @@ Where the others went:
 - Adversary defeated the thesis: 0
 - Edge too small after fees: 0
 
-The model provider was unavailable at the last check, so this run did not search for market news or ask it again: only the arithmetic scan and the company watch ran, and 12 markets were not screened. The next run asks the provider again.
+The model provider was unavailable every time it was asked this run (HTTP 503: 贾维斯维护中，下个月初重新上线，余额和进度全部保留。通知见 t.me/jarvisai_do_group). A 5xx answer means the provider is down or in maintenance and never saw the question, so a run with no suggestions is a broken provider, not a quiet day.
+
+## Closest call this run
+
+Will there be no change in Fed interest rates after the January 2027 meeting? (Economy & Fed) stopped here: the model provider could not answer. That is the furthest any market got this run.
 
 ## Result
 
@@ -57,22 +62,26 @@ Nothing worth taking today.
 
 ## Companies and sectors
 
-(unchanged since 2026-12-26 21:49 UTC, 2 hours ago; the watch refreshes a few times a day, not every run. The NEW marks below are from that check.)
-
-Checked 2026-12-26 21:49 UTC. New since the last check is marked NEW.
+Checked 2026-12-27 01:43 UTC. New since the last check is marked NEW.
 
 This is a news watcher. It reports what happened and what it means for the business. It does not predict share prices and it does not place any order.
 
 ### Autos and energy
 
 **TSLA** Tesla
-- [JPMorgan Cut Its Tesla \(TSLA\) Stake by 8\.9M Shares, or 21% \- FourWeekMBA](https://news.google.com/rss/articles/CBMia0FVX3lxTFBRVTJPTDZUSkh1cm5rQk1CZ29ZczlmZnFtRjhnVGI0bUNHVVJTYmQ5NUx0SDllc3h1eEtZWDVTd2dNczRrRGY5ZjExQTVKSGNzeFRwUWZhRjVyQXFnQkZQU01jMVRMRUdyNzEw?oc=5) - FourWeekMBA (2026\-12\-26); headline only
+- **NEW** [UN Regulation No\. 79 Amendment Clears Path for Tesla Destination Parking in Europe \- BASENOR](https://news.google.com/rss/articles/CBMitwFBVV95cUxPeXQ0WUkxN0FWMzlJWGZZelp3UUJFY1pkdDhQSkY4blNEeGhmNDFFeGRxandqb0JFMkRRNHV6VGZSRmdyMjExX2ZwVGFWck5aVVBXTzFBSFF3QlgxUmN0emxIaHlxQU1GM2F2NTkydWhzUERBdWktTVd4VDdyYjd2cjR1QUxaQWRObDl4V3dYNko0VVh4bkRTYkh4Q21jTm1TcDNic09XWjQyZ3hZUUxkNUF1ZWNLODg?oc=5) - BASENOR (2026\-12\-26); headline only
+
+### Banks
+
+**JPM** JPMorgan Chase
+- **NEW** [JPM Stock Gains 0\.81%; Japan Payments Reach Expands \- JournalArta](https://news.google.com/rss/articles/CBMisAFBVV95cUxOYTNpNWN5dTMtZzY5anRzYVFScjZKallMSElVajh1ZlRydkxRMnVXRnFjQnAyOWkwZGlNNUczaFRMcWktcHR3bzJsRlZkVTRIZVRjanhXNkZDb3g5NTVfT05GQmdiVlRCRkdmZVNwQ0l2RV8xWVBLa0dHeWZUTkpxMWRScWhRbGdDVkZncm1MemNFejhVUy0ybnBoVDZSLTRPYmdzemZNYlV5bnZNZHpKYw?oc=5) - JournalArta (2026\-12\-27); headline only
+- **NEW** [JPMorgan Tops Five Stocks Below 15 Times Earnings \- JournalArta](https://news.google.com/rss/articles/CBMilwFBVV95cUxPOUpfTWdRdVdaUXozMnotSlVCRnFycW05Rmp6dm53dDlIRU4yTGtfdkZ6MDBqcUJjOTF5Z1lITGN2SWI1MWJVUmg0Ul95R2E1UkJLTGJza1dnQzdEbGFPWEVVVzEybExIaVpCZkdaSndIcVd4bkV2QUtuVWJOVTRlWXdFajdISlprY0FaUXdxX25teXJjQ3RF?oc=5) - JournalArta (2026\-12\-27); headline only
 
 ### Consumer hardware
 
 **AAPL** Apple
-- **NEW** [A commentator compared XRP with Apple shares an\.\.\. \- Pluang](https://news.google.com/rss/articles/CBMif0FVX3lxTE1RbjVnNXhoQ3hyRjQ0WlN4UDR0QVNlVzJwNlhUYUYwTW9sQlQ2akZRVkVJamRxaUY5NWJubF9nSXctUzlMa1BDd0JoQnNXRG55UlV5Y0RFU09Nd0FObFlac24xWGFZUU9IR1NrQ3BLdS13cUIwOHltVVRHTkoyNlU?oc=5) - Pluang (2026\-12\-26); headline only
-- **NEW** [CalPERS Added 6\.5M Apple \(AAPL\) Shares, Now $12\.5B Worth \- FourWeekMBA](https://news.google.com/rss/articles/CBMiakFVX3lxTFBEUUc3cUFobEY5dXdUSHFIenRTblk1V0s2RE5rM0VMelJoY2R6bzRiSDljc3NUZU5DcXFIZDZMSWRLVzkxLVIzcFduMWlXYkNrVWdwWER6QjBtSWFlbC1wLWRCTFB0cktoZVE?oc=5) - FourWeekMBA (2026\-12\-26); headline only
+- **NEW** [Nvidia vs\. Apple: How Much Must NVDA Rise to Become the World's Largest Company Again? \- Coinpaper](https://news.google.com/rss/articles/CBMisAFBVV95cUxObkxvX3ZHZzlmdUEtUUE3ZkNKeGlFaVJmT19FdUNoaW4xVDlKclF4UkczTDhFVU5xZlF6SDZVZXlFbE5HelVTNkNJdW9vNXhITV9sUjJQV29GQzRrYmREQXhJTGdpVGV2MVZCdTRwZ3NHc0g3akxOeUdrQW53cHh3MW1HVG9sVU5RXzFlazkyUkplaTZReFpLSC1xOEVMcnI2SkkyVUt4RFN0QWVsbEU5cA?oc=5) - Coinpaper (2026\-12\-26); headline only
+- **NEW** [Apple 5,02 trilyon dolarlık değere ulaştı \- Borsatek](https://news.google.com/rss/articles/CBMidEFVX3lxTE1PWVRCSXRiTVhfT3lPd3c3UDJsdVlXdURPTVBoeTRPMTlNWGlkdnVCa1NNX3BrUGR1VHRKUmdrMnp4SmJuZUw5RzFZblgweXVNdlZlYi1qQ2V3eHRYVGlyOEs1MXhQbldvelI5SnE1NjlZMGFX?oc=5) - Borsatek (2026\-12\-26); headline only
 
 ### Healthcare
 
@@ -86,26 +95,26 @@ This is a news watcher. It reports what happened and what it means for the busin
 - [The article’s author favors Alphabet over Apple for 2027, citing faster growth forecasts and a lower forward valuation\. \- Pluang](https://news.google.com/rss/articles/CBMiggFBVV95cUxOUEZpeU5sVTR6M1hqQnY3US03OUU0N3Z4eWpocjJBYTY1ZUtQYWhkUW9IZzQyQ1JHZXF2NkxfYVhJMW9jMm9LcHV2TXBHdE5qclQ4NHNtSzlIeFhoVWg5MHRHMVU4TjcxRDZTemJ3ajhGVGRuQmdFTVdyRGMzUDdwSHN3?oc=5) - Pluang (2026\-12\-26); headline only
 
 **META** Meta
-- **NEW** [Meta AI White Paper: Why Faster Marketing Output Is Not Enough \- WeRSM](https://wersm.com/meta-ai-marketing-whitepaper-human-expertise/) - WeRSM (2026\-12\-26); article read
-- **NEW** [Dutch court bans Meta smart glasses as privacy concerns grow worldwide \- ktnv\.com](https://www.ktnv.com/videos/news/national-news/dutch-court-bans-meta-smart-glasses-as-privacy-concerns-grow-worldwide) - ktnv\.com (2026\-12\-26); headline only
+- **NEW** [Meta Conference \- Rutland Herald](https://www.rutlandherald.com/ap/national/meta-conference/image_b95a3a84-fcad-5625-87f1-251f01714348.html) - Rutland Herald (2026\-12\-27); headline only
+- **NEW** [Meta Conference \- WV News](https://www.wvnews.com/newsfeed/us/meta-conference/image_7a56d296-4e13-5440-9d38-d3ddc378c264.html) - WV News (2026\-12\-27); article read
 
 ### Retail and cloud
 
 **AMZN** Amazon
-- **NEW** [Should Joint Employer Ruling Require Action From Amazon \(AMZN\) Investors? \- Yahoo Finance](https://news.google.com/rss/articles/CBMiowFBVV95cUxPZGE1RXZ6Q2UxT1NGSDlCamQ4Xy1jMDFYeFlFMXFPU3U4dWxHQWl6STR1bHptQVhkTmlmSzZSNjM0UXdyVEd2RDl5OFFzMTZxYXlZeGlibVB0VkE2YWpzUXl3RzJUQ1ZDazZVbWRrTE5ZMkNTVmMzaDNzaTlxZDVQOFBnU0NTSnhWN3ViSzZRcS1mUktVOGxPQ2hLVWdkNHB2amd3?oc=5) - Yahoo Finance (2026\-12\-26); headline only
+- **NEW** [Mark Cuban’s old baseball card rule meets Amazon stock investors \- TheStreet](https://news.google.com/rss/articles/CBMiqgFBVV95cUxQaTRFV3dKT3hIOWJpdWNtR1MxVUdjTnRMT19HOUZKWVZIWmJjUzdLMXNNRTdYT2c1RGRTLUNVUmZFVTBsS05mYmhXUGZVSWpYVnZ1dHVLalVsc3didlpqeE1obkpVSEZHSGthNms4Qk5UUGNkcWQ3SFhLSXVzMkpRWE1WUmY2OFpNWDVzQVFENVNrRVdheWhERU16Rjd3aDViNU5ZeFFFTDBzQQ?oc=5) - TheStreet (2026\-12\-26); headline only
 
 ### Semiconductors
 
 **NVDA** Nvidia
-- **NEW** [Michael Burry Sold His Nvidia Stake Within a Week, and He’s Building a New Position in This AI Chip Stock Instead \- Yahoo Finance](https://finance.yahoo.com/markets/stocks/articles/michael-burry-sold-nvidia-stake-205002164.html) - Yahoo Finance (2026\-12\-26); article read
-- **NEW** [Jensen Huang Says Nvidia Will Be a Frontier AI Model Company: The 5 Families, Nemotron 4 Gap & NVDA Stakes \- theoptimist\.news](https://theoptimist.news/jensen-huang-nvidia-frontier-ai-model/) - theoptimist\.news (2026\-12\-26); headline only
+- **NEW** [Micron and Nvidia Drive S&P 500 Earnings Growth Forecast for 2027 \- cwibc\.co\.id](https://cwibc.co.id/en/micron-nvidia-drive-2027-earnings) - cwibc\.co\.id (2026\-12\-27); article read
+- **NEW** [Nvidia's HBM demand share to fall as Samsung and SK hynix vie for lead \- Chosunbiz](https://news.google.com/rss/articles/CBMiekFVX3lxTE10THVQRGdkZzU0VThISEI3Wkw3YjFmZTU2RGxMSTk1NTQ2OW5oRzRYR0xXajYwNlJnRklLaDRmV0VZdGxVYmx1eDRlNzV5c1Niei1tMkkyOWUtRC0tZGxFbks5Zl9wZGJoYUFvd0c3TWs5c0dBdDZxVlB30gGOAUFVX3lxTE1wVjlsUlhKcWhNWTQ3V0F4b2RtWHN2NkY3ZVpLQ1JLTVd5QVJRako5WHp5MzBRc2Jib2MxMHJlcG9DTkdrZmlCejdFQlZQaHJaUmptc0hRa0tWbG9CcE5fdEh0Vkg5MFZnQVZKMVZ0U2dCSmV4bDlRYWc2Z01vRFhuWmhwaXdoUDZqOGlJcHc?oc=5) - Chosunbiz (2026\-12\-27); headline only
 
 ### Software
 
 **MSFT** Microsoft
 - [Google vs\. Microsoft vs\. Amazon: Which Stock Could Benefit Most From AI in 2027? \- Coinpaper](https://news.google.com/rss/articles/CBMipwFBVV95cUxNYUNrdTlnbG90cFFjY1R1bExPRUdxYUlEQ1pTNWRtWmM1TGVnSVJwMGYxTWNDNXRuaUlEbk13YnZoeUtIQXkxdTVlVDlMUHpmV21FWTRjQndiSXhEaW5NbWxaQW9VdUlDSE1aZk9LZGF6TUpMdWF6UlNQQjh2SDVjamJ2STZQQm9hNlVDXzFkbzZfTm0taEpHcFhsdkl0S1pBRkVsSDMxbw?oc=5) - Coinpaper (2026\-12\-26); headline only
 
-Company watch: 10 companies, 12 stories, cached from the last check, 0 model calls.
+Company watch: 10 companies, 17 stories, 12 new since the last check, 0 model calls.
 
 ## The ones that were dropped
 
@@ -113,10 +122,10 @@ Nothing has been dropped after a model probability yet, so there is nothing to j
 
 ## Which gates do the work
 
-Removals over the last 47 runs:
+Removals over the last 48 runs:
 
-- News the market has already priced: 235
-- The model provider could not answer: 54
+- News the market has already priced: 238
+- The model provider could not answer: 56
 - Question date contradicts the resolution date: 37
 - Model answer unusable: 30
 - No article could be read: 2
@@ -128,7 +137,7 @@ A gate that never fires is not necessarily a dead gate. It may be the reason a b
 ## Calibration so far
 
 POLYMARKET SUGGESTION BOT -- RECORD
-Generated: 2026-12-27 00:17 UTC
+Generated: 2026-12-27 01:44 UTC
 
 Suggestions made: 0
 Resolved: 0
