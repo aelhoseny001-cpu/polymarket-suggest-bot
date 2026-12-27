@@ -1112,6 +1112,39 @@ one failure mode the bot could not report on itself.
 
 ---
 
+## Round 65 - The one half of the report that works without a model was switched off with it
+
+Round 59 made a run skip the news stage and the model stage when the provider was
+known to be down. Reading tonight's live report showed what that took with it: the
+arithmetic section said "none, after checking **0** two-sided books and 62
+multi-outcome sets". The two-sided pairs were priced from the screened shortlist,
+and a skipped run has no shortlist - so exactly when the model is out, and
+arbitrage is the only thing left that can find something, that half of the scan
+checked nothing at all. The multi-outcome half kept working because it reads the
+raw market list.
+
+**What changed.** A skipped run now fetches the books for the top eight markets by
+volume and prices those pairs: sixteen book calls, no news searches, no model. The
+report says "8 two-sided books" again instead of zero. A market whose book cannot
+be fetched is left out rather than guessed at.
+
+**Also fixed in the same line.** The provider line said "not used this run" on
+those runs, which is true and tells the reader nothing. It now says "not asked this
+run (unavailable at the last check)".
+
+**Why it matters.** The bot has been unable to ask a model for a fortnight, and the
+arbitrage scan is the only part of it that can still produce a finding. Losing half
+of it for the duration of an outage is the worst possible time to lose it.
+
+**Cost.** Five new offline checks (526 total): a skipped run prices the pairs, a
+pair costs exactly two book calls, a market with a broken book is left out, and the
+provider line says what happened in both cases. Verified against a live skipped
+run: 8 two-sided books, 70 multi-outcome sets, "not asked this run".
+
+**Also confirmed this round:** the workflow change from the kritt round works in
+production. The 00:17 UTC run committed state and report normally (f22dfcc) with
+`persist-credentials: false` and the token set only inside the commit step's shell.
+
 ## Round 64 - open·kritt run against the bot: three findings, one fix that mattered, and two of my own findings that were noise
 
 Ahmed sent the tool from the reel and asked for it to be run against the bot. It

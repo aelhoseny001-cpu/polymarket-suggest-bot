@@ -1101,6 +1101,9 @@ def evaluate_recency(state, newest_news_ts, slack_hours=RECENCY_SLACK_HOURS):
 ARB_MIN_GAP = 0.02          # gap in dollars per $1 set, after fees, before anyone acts
 ARB_MIN_SET_SUM = 0.50      # below this the outcome list is incomplete, not cheap
 ARB_MAX_CANDIDATES = 3      # events confirmed with real books per run
+# Pairs priced on a run that skips the model stage. Two book calls each, and it
+# is the only half of the report that can still find something on such a run.
+ARB_DOWN_MODE_PAIRS = 8
 ARB_MAX_SET_MARKETS = 12    # outcomes per event we are willing to price
 # A gap that exists for one share does not exist for a stake. Every leg is
 # priced by walking the book for this much money, and a book that cannot fill
@@ -1302,6 +1305,28 @@ def recheck_arbitrage(item):
         return None
     return {"cost": round(total, 4), "gap": round(1.0 - total, 4),
             "shares": round(shares or 0.0, 2)}
+
+
+def arbitrage_only_contexts(markets, limit=ARB_DOWN_MODE_PAIRS):
+    """Books for a few markets, for the scan that needs no model.
+
+    A run that skips the model stage has no screened contexts, and the two-sided
+    half of the arithmetic scan used to go with them - so exactly when the model
+    is out, and arbitrage is the only thing that can still find something, that
+    half checked nothing. This fetches the books it needs and nothing else.
+    """
+    contexts = []
+    for market in markets[:limit]:
+        try:
+            yes_book = fetch_book(market["yes_token"])
+            no_book = fetch_book(market["no_token"])
+        except Exception as exc:
+            log(f"  arbitrage book fetch failed: {exc.__class__.__name__}")
+            continue
+        if not yes_book or not no_book:
+            continue
+        contexts.append({"market": market, "yes_book": yes_book, "no_book": no_book})
+    return contexts
 
 
 def scan_arbitrage(raw_markets, screened_contexts):
@@ -2667,6 +2692,9 @@ _MODEL_LAST_STATUS = [0]
 _MODEL_REFUSALS = [0]
 _ANSWERED_BY = [""]
 _MODEL_ATTEMPTS = [0]
+# True when this run skipped the model stage because the last one found the
+# provider down. The provider line has to say that, not "not used".
+_PROVIDER_SKIPPED = [False]
 _NO_PROVIDER_LOGGED = [False]
 
 
@@ -2708,6 +2736,11 @@ def model_provider_line():
         return f"primary ({MODEL})"
     if answered == "fallback":
         return f"fallback ({FALLBACK_MODEL}), because the primary refused"
+    if not _MODEL_ATTEMPTS[0] and _PROVIDER_SKIPPED[0]:
+        # The run did not ask because the last one was told the provider is down.
+        # "Not used this run" is true but says nothing, and this line is where a
+        # reader looks to find out why nothing was evaluated.
+        return "not asked this run (unavailable at the last check)"
     if _MODEL_ATTEMPTS[0]:
         # The provider was called and did not answer. Saying "not used" here
         # would be a quiet lie in a line the reader trusts.
@@ -4321,6 +4354,7 @@ def cmd_scan():
     run_started = now_utc()
     _REDIRECT_FAILURES[0] = 0
     _BOOK_LEVEL_DROPS[0] = 0
+    _PROVIDER_SKIPPED[0] = False
     # A stake factor left over from an earlier run in the same process would
     # size this run's suggestions on a record it never read.
     _RECORD_STAKE_FACTOR[0] = 1.0
@@ -4404,6 +4438,7 @@ def cmd_scan():
     # provider is still retried every second run while it is out.
     provider_last = state.get("provider") or {}
     skip_model_stage = bool(provider_last.get("down"))
+    _PROVIDER_SKIPPED[0] = skip_model_stage
 
     skip = _recently_suggested(state)
     eligible = [m for m in markets if m["condition_id"] not in skip]
@@ -4448,9 +4483,13 @@ def cmd_scan():
         counts["screened"] += 1
         shortlist.append(context)
 
+    arbitrage_contexts = shortlist
+    if skip_model_stage:
+        arbitrage_contexts = arbitrage_only_contexts(pool)
+        log(f"priced {len(arbitrage_contexts)} two-sided pair(s) without a model")
     arbitrage, arb_stats = [], {}
     try:
-        arbitrage, arb_stats = scan_arbitrage(raw_markets, shortlist)
+        arbitrage, arb_stats = scan_arbitrage(raw_markets, arbitrage_contexts)
         counts["arbitrage_found"] = len(arbitrage)
         counts["arbitrage_checked"] = arb_stats.get("complements_checked", 0)
         if arbitrage:
@@ -6848,6 +6887,51 @@ def cmd_selftest():
         globals()["API_KEY"] = real_key
         _MODEL_FAIL_STREAK[0] = 0
         _MODEL_LAST_REFUSAL[0] = ""
+
+    # A run that skips the model stage still prices the two-sided pairs: the
+    # arithmetic scan is the only part that can find anything without a model.
+    _real_fetch_book_pairs = globals()["fetch_book"]
+    _pair_calls = {"n": 0}
+
+    def _stub_book(token):
+        _pair_calls["n"] += 1
+        if token == "broken":
+            raise ConnectionError("down")
+        return {"asks": [{"price": "0.40", "size": "1000"}],
+                "bids": [{"price": "0.39", "size": "1000"}]}
+
+    globals()["fetch_book"] = _stub_book
+    try:
+        _pair_markets = [{"yes_token": f"y{i}", "no_token": f"n{i}", "question": f"Q{i}"}
+                         for i in range(12)]
+        _pair_contexts = arbitrage_only_contexts(_pair_markets)
+        check("a skipped run still prices a few two-sided pairs",
+              len(_pair_contexts) == ARB_DOWN_MODE_PAIRS, str(len(_pair_contexts)))
+        check("a pair costs two book calls and no more",
+              _pair_calls["n"] == ARB_DOWN_MODE_PAIRS * 2, str(_pair_calls["n"]))
+        _pair_calls["n"] = 0
+        _broken = [{"yes_token": "broken", "no_token": "n1", "question": "Q"},
+                   {"yes_token": "y1", "no_token": "n1", "question": "Q2"}]
+        _broken_contexts = arbitrage_only_contexts(_broken)
+        check("a market whose book fails is left out, not guessed at",
+              len(_broken_contexts) == 1, str(len(_broken_contexts)))
+    finally:
+        globals()["fetch_book"] = _real_fetch_book_pairs
+
+    # The provider line has to say a skipped run was not asked, and why.
+    _MODEL_ATTEMPTS[0] = 0
+    _PROVIDER_SKIPPED[0] = True
+    check("a skipped run says the provider was not asked, and why",
+          model_provider_line() == "not asked this run (unavailable at the last check)",
+          model_provider_line())
+    _PROVIDER_SKIPPED[0] = False
+    _key_for_line = globals()["API_KEY"]
+    globals()["API_KEY"] = "test-key"
+    try:
+        check("an ordinary run with no calls still says not used",
+              model_provider_line() == "not used this run", model_provider_line())
+    finally:
+        globals()["API_KEY"] = _key_for_line
 
     # A provider known to be down is not asked again on the very next run: that
     # run does the work that needs no model and the one after it asks. The whole
