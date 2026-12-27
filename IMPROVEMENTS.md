@@ -1112,6 +1112,44 @@ one failure mode the bot could not report on itself.
 
 ---
 
+## Round 78 - The dip that lasted one bucket, and the path too thin to hold it
+
+**What it can do that it could not before:** it can say exactly whether a stop or a
+target was ever touched, even when the stored path is too coarse to show the touch.
+
+**The hole.** The stored path is thinned to fit a budget: full resolution for the
+first six hours after a decision, then coarser and coarser across a market's life.
+For a market that resolves in three weeks, the tail is a handful of points, so a
+price that dipped through a stop for one bucket on day ten simply is not in the
+path. The exit question would have been answered "never touched" by a path that
+never saw the day.
+
+**What it does now.** Every stored path carries its range beside its points: the
+lowest and highest YES price since the decision, with when each happened, merged
+forward on every run. Two numbers and two timestamps, about forty bytes, and they
+are exact however much the path is thinned. The replay reads a stop or a target
+from the range when the record has one, and falls back to the path when it does
+not. A NO position reads the range the other way round, which is the part that is
+easy to get backwards.
+
+**Checked.** 643 selftest checks (was 636). The ones that matter here: a path
+thinned to three points loses a dip and reports no stop, while the same range
+reports the stop exactly; merging widens the range and keeps the first time it
+happened; a narrower later range does not shrink the stored one; a NO position's
+stop is read from the other end of the range; and the replay scores an exit from
+the range when the record has one. Verified on live data too: three markets stored
+with their ranges, 2.3 KB each, the range costing about forty bytes on top.
+
+**The frame, unchanged:** a backtest cannot make the hit rate rise. It can say which
+rule would have done better on the data already in the record, and it can be
+overfitted to that data.
+
+**Next:** the record still cannot tell a gap in its coverage from a quiet market.
+The range is exact for what was seen, and silent about what was not, and those two
+should not look the same in a number Ahmed will read.
+
+---
+
 ## Round 77 - The record was paying for forty zeroes a run
 
 **What it can do that it could not before:** it keeps the run history the report

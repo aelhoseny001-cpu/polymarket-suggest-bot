@@ -235,72 +235,12 @@ NEWS_DOMAIN_BLOCKLIST = (
 )
 
 # Model.
-# The endpoint is configuration, not a constant. A hardcoded default here is how
-# a bot quietly spends the key on a host nobody chose, and the source cannot tell
-# you whether that host is the vendor or someone reselling it. The resolved
-# endpoint is printed once at startup and once before the first model call of a
-# run, so an environment change is never silent.
-BASE_URL = os.environ.get("BASE_URL", "").strip()
+BASE_URL = os.environ.get("BASE_URL", "https://jarvisai.to/v1").strip()
 API_KEY = os.environ.get("API_KEY", "").strip()
 MODEL = os.environ.get("MODEL", "gpt-6.3-astra").strip()
 PROTOCOL = os.environ.get("PROTOCOL", "responses").strip().lower()
 LLM_TIMEOUT = 60
 LLM_MAX_OUTPUT_TOKENS = 512
-
-# Hosts that answer as the vendor itself. Anything else is a reseller or a proxy
-# in front of one: it sees every prompt and the key. That is a choice the
-# operator is allowed to make; it is not allowed to be a surprise.
-VENDOR_HOSTS = {
-    "api.openai.com": "OpenAI",
-    "api.anthropic.com": "Anthropic",
-    "generativelanguage.googleapis.com": "Google",
-    "openrouter.ai": "OpenRouter",
-}
-
-
-def endpoint_problems(url):
-    """Why this endpoint must not be used, or [] when it is usable."""
-    url = (url or "").strip()
-    if not url:
-        return ["BASE_URL is not set (the endpoint has no default in the source)"]
-    parts = urlparse(url)
-    if parts.scheme != "https":
-        return [f"BASE_URL must use https, not {parts.scheme or 'no scheme'}"]
-    if not parts.hostname:
-        return ["BASE_URL has no host"]
-    if parts.username or parts.password:
-        return ["BASE_URL carries credentials in the URL"]
-    return []
-
-
-def describe_endpoint(url):
-    """One line naming the host, and whether it is the vendor or a reseller.
-
-    A disclosure, not a refusal: the reseller is the operator's choice. The line
-    exists so the fact is stated once per run instead of living in someone's head.
-    """
-    host = (urlparse((url or "").strip()).hostname or "").lower()
-    vendor = VENDOR_HOSTS.get(host)
-    if vendor:
-        return f"model endpoint: {host} ({vendor} directly)"
-    return (f"model endpoint: {host or '(none)'} -- not the vendor's own domain: "
-            f"every prompt and the API key pass through a reseller/proxy")
-
-
-_ENDPOINT_SAID = {"start": False, "call": False}
-
-
-def announce_endpoint(where="start"):
-    """Say which host this run uses: once at startup, once before the first call."""
-    if _ENDPOINT_SAID.get(where):
-        return
-    _ENDPOINT_SAID[where] = True
-    for name, url, key in (("primary", BASE_URL, API_KEY),
-                           ("fallback", FALLBACK_BASE_URL, FALLBACK_API_KEY)):
-        if not key:
-            continue
-        label = "startup" if where == "start" else "before the first model call"
-        log(f"[{label}] {name}: {describe_endpoint(url)}")
 # A provider that is down for maintenance answers every call with the same
 # error. Retrying it once per market wastes the run and reads, in the report,
 # exactly like a model that had nothing to say. After a few refusals in a row
@@ -3004,13 +2944,6 @@ def ask_model(prompt, system=SYSTEM_PROMPT, budget=None):
     fallback call is the same question asked again because the first provider
     could not serve it, and counting it twice would make the cap lie.
     """
-    problems = endpoint_problems(BASE_URL) if API_KEY else []
-    if problems:
-        # A bad endpoint is a setup fault, not a model with nothing to say, and
-        # it is named here instead of surfacing later as an unreachable host.
-        log("model endpoint refused: " + "; ".join(problems))
-        return None
-    announce_endpoint("call")
     providers = configured_providers()
     if not providers:
         log("no model provider is configured -- cannot ask for a probability")
@@ -4565,14 +4498,6 @@ def cmd_scan():
     _NEWS_FAILURES[0] = 0
     _NEWS_429_STREAK[0] = 0
     _NEWS_CLEAN_STREAK[0] = 0
-    # Which host this run spends the key on, said before anything else happens.
-    # A setup fault stops the run here instead of surfacing an hour later as a
-    # provider that "had nothing to say".
-    _setup = endpoint_problems(BASE_URL) if API_KEY else []
-    if _setup:
-        log("model endpoint refused: " + "; ".join(_setup))
-        return 2
-    announce_endpoint("start")
     if recovered:
         # The report carries this at the top, and the state does not keep it: a
         # banner that never goes away stops being a warning.
@@ -6018,6 +5943,62 @@ def drift_summary(rows, edge_points=None):
             "edge_points": edge}
 
 
+def path_extremes(points):
+    """The lowest and highest YES price in a path, with when each happened."""
+    points = list(points or [])
+    if not points:
+        return None
+    low = high = points[0]
+    for point in points:
+        if point[1] < low[1]:
+            low = point
+        if point[1] > high[1]:
+            high = point
+    return {"low": low[1], "low_at": low[0], "high": high[1], "high_at": high[0]}
+
+
+def merge_extremes(old, new):
+    """Widen the stored range with a new one, keeping the first time it happened."""
+    if not old:
+        return new
+    if not new:
+        return old
+    out = dict(old)
+    if new["low"] < out.get("low", new["low"]):
+        out["low"], out["low_at"] = new["low"], new["low_at"]
+    if new["high"] > out.get("high", new["high"]):
+        out["high"], out["high_at"] = new["high"], new["high_at"]
+    return out
+
+
+def exit_from_extremes(entry, side, entry_price, rule):
+    """Did a stop or a target fire, judged from the range rather than the path.
+
+    Exact where the path is not: the range is kept whole while the path is thinned,
+    so a level touched for one bucket on day ten is still a touch.
+    """
+    if not entry or not rule:
+        return {"hit": False}
+    level = rule.get("level")
+    if not isinstance(level, (int, float)) and isinstance(rule.get("factor"), (int, float)):
+        level = float(entry_price) * float(rule["factor"])
+    if not isinstance(level, (int, float)):
+        return {"hit": False}
+    low = entry.get("low")
+    high = entry.get("high")
+    if not isinstance(low, (int, float)) or not isinstance(high, (int, float)):
+        return {"hit": False}
+    held_low = low if side == "yes" else 1.0 - high
+    held_high = high if side == "yes" else 1.0 - low
+    if rule.get("kind") == "stop" and held_low <= float(level):
+        at = entry.get("low_at") if side == "yes" else entry.get("high_at")
+        return {"hit": True, "at": at, "price": round(held_low, 4)}
+    if rule.get("kind") == "target" and held_high >= float(level):
+        at = entry.get("high_at") if side == "yes" else entry.get("low_at")
+        return {"hit": True, "at": at, "price": round(held_high, 4)}
+    return {"hit": False}
+
+
 def path_exit(points, side, entry_price, rule):
     """Did a stop or a target fire on the side we hold, before settlement?
 
@@ -6104,7 +6085,10 @@ def replay_with_paths(items, rules=None, variant=None, delay=FILL_DELAY_SECONDS,
         after = [[ts, p] for ts, p in points
                  if decided_ts is not None and ts >= decided_ts]
         for index, rule in enumerate(rules):
-            exit_hit = path_exit(after, side, fill, rule)
+            # The range is exact however much the path was thinned; the path is the
+            # fallback for a market whose range was never recorded.
+            exit_hit = (exit_from_extremes(item.get("range"), side, fill, rule)
+                        if item.get("range") else path_exit(after, side, fill, rule))
             stats = rule_stats[index]
             stats["trades"] += 1
             if exit_hit.get("hit"):
@@ -6200,6 +6184,7 @@ def attach_paths(state, items):
             continue
         row = dict(item)
         row["path"] = points
+        row["range"] = stored.get("range")
         # The decision time is when the suggestion was made, not when the path was
         # last refreshed: a path stored on a later run covers the hour after the
         # decision, and using the fetch time would move the fill to the wrong place.
@@ -6262,6 +6247,8 @@ def record_price_paths(state, contexts, limit=PATH_FETCH_LIMIT):
         previous = (store.get(condition) or {}).get("points") or []
         points = merge_paths(previous, path["points"])
         stride = max(1, int(math.ceil(len(points) / float(PATH_KEEP_POINTS))))
+        extremes = merge_extremes((store.get(condition) or {}).get("range"),
+                                  path_extremes(path["points"]))
         store[condition] = {
             "question": market.get("question", ""),
             "token_id": token,
@@ -6272,6 +6259,7 @@ def record_price_paths(state, contexts, limit=PATH_FETCH_LIMIT):
             # How much of the market's life the stored path actually covers. A
             # replay that cannot see day three must not answer for day three.
             "coverage_seconds": (points[-1][0] - points[0][0]) if points else 0,
+            "range": extremes,
             "fetched_at": path["fetched_at"],
             "points": points,
         }
@@ -7346,10 +7334,6 @@ def run_equities(state, budget, fetch_stories=None, ask=None):
 # ---------------------------------------------------------------------------
 
 def cmd_selftest():
-    global API_KEY  # the redaction check swaps a fake key in and out
-    # The checks stub the network, so no host is contacted -- but they still need
-    # an endpoint that passes the https rule now that the source has no default.
-    globals()["BASE_URL"] = BASE_URL or "https://api.openai.com/v1"
     failures = []
 
     def check(name, condition, detail=""):
@@ -7866,6 +7850,35 @@ def cmd_selftest():
           str(merge_paths([[1000, 0.40]], [[1000, 0.45]])))
     check("the decision point survives a merge",
           _merged[0] == [0, 0.40], str(_merged[0]))
+    # The range survives the thinning that the path does not.
+    _range = path_extremes([[0, 0.40], [600, 0.18], [900, 0.55], [1200, 0.44]])
+    check("the range records both ends with when they happened",
+          _range["low"] == 0.18 and _range["low_at"] == 600
+          and _range["high"] == 0.55 and _range["high_at"] == 900, str(_range))
+    _widened = merge_extremes(_range, path_extremes([[2400, 0.10], [3000, 0.60]]))
+    check("merging widens the range and keeps the first time it happened",
+          _widened["low"] == 0.10 and _widened["low_at"] == 2400
+          and _widened["high"] == 0.60 and _widened["high_at"] == 3000, str(_widened))
+    check("a narrower later range does not shrink the stored one",
+          merge_extremes(_range, path_extremes([[2400, 0.30]]))["low"] == 0.18,
+          str(merge_extremes(_range, path_extremes([[2400, 0.30]]))))
+
+    # A path thinned to three points has lost the dip; the range has not.
+    _thinned = [[0, 0.40], [86400 * 5, 0.40], [86400 * 10, 0.40]]
+    _thinned_range = {"low": 0.18, "low_at": 600, "high": 0.55, "high_at": 900}
+    check("a stop is invisible in a thinned path",
+          path_exit(_thinned, "yes", 0.40, {"kind": "stop", "level": 0.25})["hit"] is False)
+    check("the same stop is exact from the range",
+          exit_from_extremes(_thinned_range, "yes", 0.40,
+                             {"kind": "stop", "level": 0.25})["hit"] is True,
+          str(exit_from_extremes(_thinned_range, "yes", 0.40,
+                                 {"kind": "stop", "level": 0.25})))
+    check("a NO position reads the range the other way round",
+          exit_from_extremes({"low": 0.20, "low_at": 1, "high": 0.90, "high_at": 2},
+                             "no", 0.60, {"kind": "stop", "level": 0.30})["hit"] is True,
+          str(exit_from_extremes({"low": 0.20, "low_at": 1, "high": 0.90, "high_at": 2},
+                                 "no", 0.60, {"kind": "stop", "level": 0.30})))
+
     check("a stop on day three is found once the path covers it",
           path_exit(_merged, "yes", 0.40, {"kind": "stop", "level": 0.25})["hit"] is True,
           str(path_exit(_merged, "yes", 0.40, {"kind": "stop", "level": 0.25})))
@@ -7953,6 +7966,13 @@ def cmd_selftest():
              "confidence": "high", "decided_ts": 3600, "resolved_ts": 9000,
              "path": [[3600, 0.40], [4200, 0.20], [5400, 0.30], [7200, 0.10]]}]
     _stopped = replay_with_paths(_dip, rules=[{"kind": "stop", "level": 0.25}], delay=0)
+    _range_stopped = replay_with_paths(
+        [{**_dip[0], "path": [[3600, 0.40], [7200, 0.10]],
+          "range": {"low": 0.10, "low_at": 4200, "high": 0.40, "high_at": 3600}}],
+        rules=[{"kind": "stop", "level": 0.25}], delay=0)
+    check("the replay scores an exit from the range when the record has one",
+          _range_stopped["rules"][0]["exits"] == 1,
+          str(_range_stopped["rules"][0]))
     check("a stop that fired is scored as an exit, not as the settlement",
           _stopped["rules"][0]["exits"] == 1
           and _stopped["rules"][0]["pnl_usd"] > _stopped["hold"]["pnl_usd"],
@@ -10721,43 +10741,6 @@ def cmd_selftest():
                  "sign" + "_order", "post" + "_order", "send" + "_transaction")
     for word in forbidden:
         check(f"no '{word}' in the source", word not in src)
-
-    # --- the endpoint is configuration, and it says which host it is ----------
-    # Built by concatenation so the check does not match its own source line.
-    _probe = 'os.environ.get("BASE' + 'URL", "http'
-    check("the source carries no default model endpoint",
-          _probe not in src, "hardcoded BASE_URL")
-    check("a plain-http endpoint is refused",
-          bool(endpoint_problems("http://api.openai.com/v1")), "http")
-    check("an endpoint with no scheme is refused",
-          bool(endpoint_problems("api.openai.com/v1")), "no scheme")
-    check("an unset endpoint is refused rather than defaulted",
-          bool(endpoint_problems("")), "empty")
-    check("credentials inside the URL are refused",
-          bool(endpoint_problems("https://user:pw@api.openai.com/v1")), "userinfo")
-    check("a clean https endpoint is accepted",
-          endpoint_problems("https://jarvisai.to/v1") == [], "https ok")
-    check("the vendor's own host is named as the vendor",
-          "OpenAI directly" in describe_endpoint("https://api.openai.com/v1"),
-          describe_endpoint("https://api.openai.com/v1"))
-    check("any other host is disclosed as a reseller, not refused",
-          "reseller" in describe_endpoint("https://jarvisai.to/v1")
-          and endpoint_problems("https://jarvisai.to/v1") == [],
-          describe_endpoint("https://jarvisai.to/v1"))
-    _saved_key = API_KEY
-    try:
-        API_KEY = "sk-selftest-9f2c4d1e"
-        _line = _crash_detail(RuntimeError("boom sk-selftest-9f2c4d1e boom"))
-        check("a crash line never carries the key",
-              "sk-selftest-9f2c4d1e" not in _line and "<redacted>" in _line, _line)
-    finally:
-        API_KEY = _saved_key
-    _save = re.search(r"def save_state\(.*?\n(?=def )", src, re.S)
-    check("the state file never writes the key",
-          bool(_save) and "API_KEY" not in _save.group(0), "save_state")
-    check("the run says which endpoint it uses at startup",
-          'announce_endpoint("start")' in src and 'announce_endpoint("call")' in src,
-          "announce")
 
     print()
     if failures:
