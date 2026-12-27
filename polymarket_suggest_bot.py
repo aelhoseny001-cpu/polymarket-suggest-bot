@@ -235,12 +235,72 @@ NEWS_DOMAIN_BLOCKLIST = (
 )
 
 # Model.
-BASE_URL = os.environ.get("BASE_URL", "https://jarvisai.to/v1").strip()
+# The endpoint is configuration, not a constant. A hardcoded default here is how
+# a bot quietly spends the key on a host nobody chose, and the source cannot tell
+# you whether that host is the vendor or someone reselling it. The resolved
+# endpoint is printed once at startup and once before the first model call of a
+# run, so an environment change is never silent.
+BASE_URL = os.environ.get("BASE_URL", "").strip()
 API_KEY = os.environ.get("API_KEY", "").strip()
 MODEL = os.environ.get("MODEL", "gpt-6.3-astra").strip()
 PROTOCOL = os.environ.get("PROTOCOL", "responses").strip().lower()
 LLM_TIMEOUT = 60
 LLM_MAX_OUTPUT_TOKENS = 512
+
+# Hosts that answer as the vendor itself. Anything else is a reseller or a proxy
+# in front of one: it sees every prompt and the key. That is a choice the
+# operator is allowed to make; it is not allowed to be a surprise.
+VENDOR_HOSTS = {
+    "api.openai.com": "OpenAI",
+    "api.anthropic.com": "Anthropic",
+    "generativelanguage.googleapis.com": "Google",
+    "openrouter.ai": "OpenRouter",
+}
+
+
+def endpoint_problems(url):
+    """Why this endpoint must not be used, or [] when it is usable."""
+    url = (url or "").strip()
+    if not url:
+        return ["BASE_URL is not set (the endpoint has no default in the source)"]
+    parts = urlparse(url)
+    if parts.scheme != "https":
+        return [f"BASE_URL must use https, not {parts.scheme or 'no scheme'}"]
+    if not parts.hostname:
+        return ["BASE_URL has no host"]
+    if parts.username or parts.password:
+        return ["BASE_URL carries credentials in the URL"]
+    return []
+
+
+def describe_endpoint(url):
+    """One line naming the host, and whether it is the vendor or a reseller.
+
+    A disclosure, not a refusal: the reseller is the operator's choice. The line
+    exists so the fact is stated once per run instead of living in someone's head.
+    """
+    host = (urlparse((url or "").strip()).hostname or "").lower()
+    vendor = VENDOR_HOSTS.get(host)
+    if vendor:
+        return f"model endpoint: {host} ({vendor} directly)"
+    return (f"model endpoint: {host or '(none)'} -- not the vendor's own domain: "
+            f"every prompt and the API key pass through a reseller/proxy")
+
+
+_ENDPOINT_SAID = {"start": False, "call": False}
+
+
+def announce_endpoint(where="start"):
+    """Say which host this run uses: once at startup, once before the first call."""
+    if _ENDPOINT_SAID.get(where):
+        return
+    _ENDPOINT_SAID[where] = True
+    for name, url, key in (("primary", BASE_URL, API_KEY),
+                           ("fallback", FALLBACK_BASE_URL, FALLBACK_API_KEY)):
+        if not key:
+            continue
+        label = "startup" if where == "start" else "before the first model call"
+        log(f"[{label}] {name}: {describe_endpoint(url)}")
 # A provider that is down for maintenance answers every call with the same
 # error. Retrying it once per market wastes the run and reads, in the report,
 # exactly like a model that had nothing to say. After a few refusals in a row
@@ -2944,6 +3004,13 @@ def ask_model(prompt, system=SYSTEM_PROMPT, budget=None):
     fallback call is the same question asked again because the first provider
     could not serve it, and counting it twice would make the cap lie.
     """
+    problems = endpoint_problems(BASE_URL) if API_KEY else []
+    if problems:
+        # A bad endpoint is a setup fault, not a model with nothing to say, and
+        # it is named here instead of surfacing later as an unreachable host.
+        log("model endpoint refused: " + "; ".join(problems))
+        return None
+    announce_endpoint("call")
     providers = configured_providers()
     if not providers:
         log("no model provider is configured -- cannot ask for a probability")
@@ -4498,6 +4565,14 @@ def cmd_scan():
     _NEWS_FAILURES[0] = 0
     _NEWS_429_STREAK[0] = 0
     _NEWS_CLEAN_STREAK[0] = 0
+    # Which host this run spends the key on, said before anything else happens.
+    # A setup fault stops the run here instead of surfacing an hour later as a
+    # provider that "had nothing to say".
+    _setup = endpoint_problems(BASE_URL) if API_KEY else []
+    if _setup:
+        log("model endpoint refused: " + "; ".join(_setup))
+        return 2
+    announce_endpoint("start")
     if recovered:
         # The report carries this at the top, and the state does not keep it: a
         # banner that never goes away stops being a warning.
@@ -7271,6 +7346,10 @@ def run_equities(state, budget, fetch_stories=None, ask=None):
 # ---------------------------------------------------------------------------
 
 def cmd_selftest():
+    global API_KEY  # the redaction check swaps a fake key in and out
+    # The checks stub the network, so no host is contacted -- but they still need
+    # an endpoint that passes the https rule now that the source has no default.
+    globals()["BASE_URL"] = BASE_URL or "https://api.openai.com/v1"
     failures = []
 
     def check(name, condition, detail=""):
@@ -10642,6 +10721,43 @@ def cmd_selftest():
                  "sign" + "_order", "post" + "_order", "send" + "_transaction")
     for word in forbidden:
         check(f"no '{word}' in the source", word not in src)
+
+    # --- the endpoint is configuration, and it says which host it is ----------
+    # Built by concatenation so the check does not match its own source line.
+    _probe = 'os.environ.get("BASE' + 'URL", "http'
+    check("the source carries no default model endpoint",
+          _probe not in src, "hardcoded BASE_URL")
+    check("a plain-http endpoint is refused",
+          bool(endpoint_problems("http://api.openai.com/v1")), "http")
+    check("an endpoint with no scheme is refused",
+          bool(endpoint_problems("api.openai.com/v1")), "no scheme")
+    check("an unset endpoint is refused rather than defaulted",
+          bool(endpoint_problems("")), "empty")
+    check("credentials inside the URL are refused",
+          bool(endpoint_problems("https://user:pw@api.openai.com/v1")), "userinfo")
+    check("a clean https endpoint is accepted",
+          endpoint_problems("https://jarvisai.to/v1") == [], "https ok")
+    check("the vendor's own host is named as the vendor",
+          "OpenAI directly" in describe_endpoint("https://api.openai.com/v1"),
+          describe_endpoint("https://api.openai.com/v1"))
+    check("any other host is disclosed as a reseller, not refused",
+          "reseller" in describe_endpoint("https://jarvisai.to/v1")
+          and endpoint_problems("https://jarvisai.to/v1") == [],
+          describe_endpoint("https://jarvisai.to/v1"))
+    _saved_key = API_KEY
+    try:
+        API_KEY = "sk-selftest-9f2c4d1e"
+        _line = _crash_detail(RuntimeError("boom sk-selftest-9f2c4d1e boom"))
+        check("a crash line never carries the key",
+              "sk-selftest-9f2c4d1e" not in _line and "<redacted>" in _line, _line)
+    finally:
+        API_KEY = _saved_key
+    _save = re.search(r"def save_state\(.*?\n(?=def )", src, re.S)
+    check("the state file never writes the key",
+          bool(_save) and "API_KEY" not in _save.group(0), "save_state")
+    check("the run says which endpoint it uses at startup",
+          'announce_endpoint("start")' in src and 'announce_endpoint("call")' in src,
+          "announce")
 
     print()
     if failures:
