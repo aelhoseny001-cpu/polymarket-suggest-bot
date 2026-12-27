@@ -153,6 +153,7 @@ PATH_INTERVAL = "1d"            # the window asked of the Data API
 PATH_BUCKET_SECONDS = 300       # seconds per point; recorded with every path
 PATH_KEEP_POINTS = 96           # points kept per market in the record
 PATH_FINE_SECONDS = 6 * 3600    # every point this close to the decision is kept
+PATH_GAP_SECONDS = 2 * 3600     # a hole this wide means the record lost sight of it
 PATH_MAX_MARKETS = 12           # markets kept in the record
 PATH_FETCH_LIMIT = 12           # fetches per run, so a bad day cannot stall the job
 PATH_TIMEOUT = 20
@@ -4638,6 +4639,12 @@ def cmd_scan():
         counts["paths_refused"] = path_report["refused"]
         counts["paths_blocked"] = path_report["blocked"]
         counts["paths_skipped_fresh"] = path_report["skipped_fresh"]
+        _stored_paths = (state.get("price_paths") or {}).values()
+        _gappy = [entry for entry in _stored_paths
+                  if ((entry or {}).get("gaps") or {}).get("count")]
+        counts["paths_with_gaps"] = len(_gappy)
+        counts["paths_gap_largest"] = max(
+            [entry["gaps"]["largest_seconds"] for entry in _gappy] or [0])
         log(f"price paths: {path_report['fetched']} fetched, "
             f"{counts['fill_cost']['n']} usable for the fill-cost number")
     except Exception as exc:
@@ -4877,7 +4884,9 @@ def cmd_scan():
                                           fetched=counts.get("paths_fetched", 0),
                                           markets=counts.get("path_markets", 0),
                                           refused=counts.get("paths_refused", 0),
-                                          blocked=counts.get("paths_blocked", False)),
+                                          blocked=counts.get("paths_blocked", False),
+                                          gaps=counts.get("paths_with_gaps", 0),
+                                          gaps_largest=counts.get("paths_gap_largest", 0)),
     )
     gaps = report_gaps(report, suggestions=report_suggestions,
                        weekly=bool(weekly_section), equity=bool(equity_section),
@@ -5957,6 +5966,25 @@ def path_extremes(points):
     return {"low": low[1], "low_at": low[0], "high": high[1], "high_at": high[0]}
 
 
+def merge_gap_totals(old, hole_seconds, max_step=PATH_GAP_SECONDS):
+    """Add one hole between what the last run saw and what this one saw.
+
+    Measured on the fetches, not on the stored points: the path is thinned to fit
+    the record, and thinning is not the same as losing sight of the market. A run
+    that was skipped for five hours leaves a real hole, and a stop could have fired
+    inside it, so the range is exact about what it saw and the record says what it
+    did not.
+    """
+    totals = dict(old or {"count": 0, "largest_seconds": 0, "total_seconds": 0})
+    if not hole_seconds or hole_seconds <= max_step:
+        return totals
+    totals["count"] = int(totals.get("count") or 0) + 1
+    totals["largest_seconds"] = max(int(totals.get("largest_seconds") or 0),
+                                    int(hole_seconds))
+    totals["total_seconds"] = int(totals.get("total_seconds") or 0) + int(hole_seconds)
+    return totals
+
+
 def merge_extremes(old, new):
     """Widen the stored range with a new one, keeping the first time it happened."""
     if not old:
@@ -5990,13 +6018,16 @@ def exit_from_extremes(entry, side, entry_price, rule):
         return {"hit": False}
     held_low = low if side == "yes" else 1.0 - high
     held_high = high if side == "yes" else 1.0 - low
+    gaps = (entry.get("gaps") or {}).get("count") or 0
     if rule.get("kind") == "stop" and held_low <= float(level):
         at = entry.get("low_at") if side == "yes" else entry.get("high_at")
-        return {"hit": True, "at": at, "price": round(held_low, 4)}
+        return {"hit": True, "at": at, "price": round(held_low, 4), "certain": True}
     if rule.get("kind") == "target" and held_high >= float(level):
         at = entry.get("high_at") if side == "yes" else entry.get("low_at")
-        return {"hit": True, "at": at, "price": round(held_high, 4)}
-    return {"hit": False}
+        return {"hit": True, "at": at, "price": round(held_high, 4), "certain": True}
+    # A miss over a range with holes is not the same answer as a miss over a whole
+    # one: the level could have been touched inside a gap nobody looked at.
+    return {"hit": False, "certain": not gaps, "gaps": gaps}
 
 
 def path_exit(points, side, entry_price, rule):
@@ -6041,7 +6072,7 @@ def replay_with_paths(items, rules=None, variant=None, delay=FILL_DELAY_SECONDS,
     rules = rules or []
     hold = {"trades": 0, "wins": 0, "pnl_usd": 0.0, "briers": []}
     rule_stats = [{"rule": dict(rule), "trades": 0, "wins": 0, "pnl_usd": 0.0,
-                   "exits": 0} for rule in rules]
+                   "exits": 0, "uncertain": 0} for rule in rules]
     late = {"measured": 0, "missing": 0}
     settlements = []
     for item in items or []:
@@ -6087,10 +6118,16 @@ def replay_with_paths(items, rules=None, variant=None, delay=FILL_DELAY_SECONDS,
         for index, rule in enumerate(rules):
             # The range is exact however much the path was thinned; the path is the
             # fallback for a market whose range was never recorded.
-            exit_hit = (exit_from_extremes(item.get("range"), side, fill, rule)
-                        if item.get("range") else path_exit(after, side, fill, rule))
+            if item.get("range"):
+                range_entry = dict(item["range"])
+                range_entry["gaps"] = item.get("range_gaps")
+                exit_hit = exit_from_extremes(range_entry, side, fill, rule)
+            else:
+                exit_hit = path_exit(after, side, fill, rule)
             stats = rule_stats[index]
             stats["trades"] += 1
+            if exit_hit.get("certain") is False:
+                stats["uncertain"] += 1
             if exit_hit.get("hit"):
                 stats["exits"] += 1
                 stats["pnl_usd"] += stake * (exit_hit["price"] / cost - 1.0)
@@ -6185,6 +6222,7 @@ def attach_paths(state, items):
         row = dict(item)
         row["path"] = points
         row["range"] = stored.get("range")
+        row["range_gaps"] = stored.get("gaps")
         # The decision time is when the suggestion was made, not when the path was
         # last refreshed: a path stored on a later run covers the hour after the
         # decision, and using the fetch time would move the fill to the wrong place.
@@ -6249,6 +6287,11 @@ def record_price_paths(state, contexts, limit=PATH_FETCH_LIMIT):
         stride = max(1, int(math.ceil(len(points) / float(PATH_KEEP_POINTS))))
         extremes = merge_extremes((store.get(condition) or {}).get("range"),
                                   path_extremes(path["points"]))
+        previous_seen = (store.get(condition) or {}).get("seen_through")
+        hole = 0
+        if isinstance(previous_seen, (int, float)) and path["points"]:
+            hole = path["points"][0][0] - previous_seen
+        gaps = merge_gap_totals((store.get(condition) or {}).get("gaps"), hole)
         store[condition] = {
             "question": market.get("question", ""),
             "token_id": token,
@@ -6260,6 +6303,8 @@ def record_price_paths(state, contexts, limit=PATH_FETCH_LIMIT):
             # replay that cannot see day three must not answer for day three.
             "coverage_seconds": (points[-1][0] - points[0][0]) if points else 0,
             "range": extremes,
+            "gaps": gaps,
+            "seen_through": path["points"][-1][0],
             "fetched_at": path["fetched_at"],
             "points": points,
         }
@@ -6274,7 +6319,8 @@ def record_price_paths(state, contexts, limit=PATH_FETCH_LIMIT):
             "markets": markets_with_windows}
 
 
-def fill_cost_section(summary, stored=0, fetched=0, markets=0, refused=0, blocked=False):
+def fill_cost_section(summary, stored=0, fetched=0, markets=0, refused=0, blocked=False,
+                      gaps=0, gaps_largest=0):
     """The report block: what one run of delay costs, and what it does not mean."""
     summary = summary or {}
     n = summary.get("n") or 0
@@ -6299,6 +6345,11 @@ def fill_cost_section(summary, stored=0, fetched=0, markets=0, refused=0, blocke
     median = summary.get("median_abs_points")
     at_edge = summary.get("n_at_least_edge") or 0
     share = summary.get("share_at_least_edge")
+    gap_line = ""
+    if gaps:
+        gap_line = (f"- Price paths with a hole in them: {gaps} of {stored} "
+                    f"(largest {gaps_largest / 3600.0:.1f}h) - a stop could have fired "
+                    "inside one")
     lines = [
         "## What one run of delay costs",
         "",
@@ -6318,6 +6369,7 @@ def fill_cost_section(summary, stored=0, fetched=0, markets=0, refused=0, blocke
         f"so far, at full resolution for the first {PATH_FINE_SECONDS // 3600} hours)",
         f"- Paths fetched this run: {fetched}"
         + (f" ({refused} refused, the rest skipped)" if blocked and refused else ""),
+        *([gap_line] if gap_line else []),
         "",
         "A backtest cannot make the hit rate rise. It can say which rule would have "
         "done better on the data already in the record, and it can be overfitted to "
@@ -7970,6 +8022,43 @@ def cmd_selftest():
         [{**_dip[0], "path": [[3600, 0.40], [7200, 0.10]],
           "range": {"low": 0.10, "low_at": 4200, "high": 0.40, "high_at": 3600}}],
         rules=[{"kind": "stop", "level": 0.25}], delay=0)
+    # A hole in the coverage is not the same answer as a whole one, and the hole is
+    # measured on the fetches rather than on the thinned points.
+    check("a run that follows the last one leaves no hole",
+          merge_gap_totals(None, 3600)["count"] == 0,
+          str(merge_gap_totals(None, 3600)))
+    _gap = merge_gap_totals(None, 3600 * 5)
+    check("a five-hour hole is recorded with its width",
+          _gap["count"] == 1 and _gap["largest_seconds"] == 3600 * 5
+          and _gap["total_seconds"] == 3600 * 5, str(_gap))
+    check("a second hole adds to the first",
+          merge_gap_totals(_gap, 3600 * 9)["count"] == 2
+          and merge_gap_totals(_gap, 3600 * 9)["largest_seconds"] == 3600 * 9,
+          str(merge_gap_totals(_gap, 3600 * 9)))
+
+    _whole = {"low": 0.30, "low_at": 1, "high": 0.60, "high_at": 2, "gaps": {"count": 0}}
+    _with_gap = dict(_whole, gaps={"count": 2, "largest_seconds": 18000})
+    check("a stop that fired is certain whatever the holes",
+          exit_from_extremes(_whole, "yes", 0.40, {"kind": "stop", "level": 0.25})["certain"]
+          is True)
+    _miss = exit_from_extremes(_with_gap, "yes", 0.40, {"kind": "stop", "level": 0.10})
+    check("a stop that did not fire over a holed range says it cannot vouch for it",
+          _miss["hit"] is False and _miss["certain"] is False and _miss["gaps"] == 2,
+          str(_miss))
+    _clean_miss = exit_from_extremes(_whole, "yes", 0.40, {"kind": "stop", "level": 0.10})
+    check("a stop that did not fire over a whole range is certain",
+          _clean_miss["hit"] is False and _clean_miss["certain"] is True, str(_clean_miss))
+
+    _uncertain_run = replay_with_paths(
+        [{"model_probability_yes": 0.70, "market_price_yes": 0.40, "outcome_yes": 1,
+          "confidence": "high", "decided_ts": 0, "resolved_ts": 9000,
+          "path": [[0, 0.40], [3600, 0.45]],
+          "range": {"low": 0.30, "low_at": 1, "high": 0.60, "high_at": 2},
+          "range_gaps": {"count": 1, "largest_seconds": 7200}}],
+        rules=[{"kind": "stop", "level": 0.10}], delay=0)
+    check("the replay counts the exits it cannot vouch for",
+          _uncertain_run["rules"][0]["uncertain"] == 1, str(_uncertain_run["rules"][0]))
+
     check("the replay scores an exit from the range when the record has one",
           _range_stopped["rules"][0]["exits"] == 1,
           str(_range_stopped["rules"][0]))
@@ -8168,6 +8257,23 @@ def cmd_selftest():
         check("a second fetch is merged into the stored path, not written over it",
               [point[0] for point in _merged_store.get("points") or []] == [10, 20, 900],
               str(_merged_store.get("points")))
+        # A fetch whose window starts five hours after the last one that was seen
+        # leaves a real hole in the record's sight of the market.
+        globals()["requests"] = _PathRequests({"data": [
+            {"timestamp": 900 + 3600 * 5, "price": 0.55},
+            {"timestamp": 900 + 3600 * 6, "price": 0.60}]})
+        _state_for_paths["price_paths"]["0xabc"]["fetched_at"] = (
+            now_utc() - timedelta(hours=6)).isoformat()
+        record_price_paths(_state_for_paths, _context_for_paths)
+        _holed = (_state_for_paths.get("price_paths") or {}).get("0xabc") or {}
+        check("a run that was skipped leaves a hole in the record",
+              (_holed.get("gaps") or {}).get("count") == 1
+              and (_holed.get("gaps") or {}).get("largest_seconds") == 3600 * 5,
+              str(_holed.get("gaps")))
+        check("a fetch that follows on leaves the coverage whole",
+              (_merged_store.get("gaps") or {}).get("count") == 0,
+              str(_merged_store.get("gaps")))
+        _state_for_paths["price_paths"]["0xabc"] = _merged_store
         check("the stored path says how much of the market's life it covers",
               _merged_store.get("coverage_seconds") == 890
               and _merged_store.get("fine_seconds") == PATH_FINE_SECONDS,
@@ -8213,6 +8319,18 @@ def cmd_selftest():
           and "cannot make the hit rate rise" in _block, _block[:260])
     check("an empty record produces no fill-cost block",
           fill_cost_section({"n": 0}) == "")
+    _gap_block = fill_cost_section({"n": 10, "median_abs_points": 1.0,
+                                    "n_at_least_edge": 1, "share_at_least_edge": 10.0,
+                                    "edge_points": 6}, stored=4, fetched=4, markets=4,
+                                   gaps=2, gaps_largest=7200)
+    check("the report names the paths with a hole in them",
+          "hole in them: 2 of 4" in _gap_block and "largest 2.0h" in _gap_block,
+          _gap_block[:400])
+    check("a record with no holes says nothing about holes",
+          "hole in them" not in fill_cost_section({"n": 10, "median_abs_points": 1.0,
+                                                   "n_at_least_edge": 1,
+                                                   "share_at_least_edge": 10.0,
+                                                   "edge_points": 6}, stored=4))
     _refused_block = fill_cost_section({"n": 0}, refused=3, blocked=True)
     check("a run the price API refused says so instead of staying silent",
           "refused 3 requests" in _refused_block

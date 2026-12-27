@@ -1112,6 +1112,50 @@ one failure mode the bot could not report on itself.
 
 ---
 
+## Round 79 - The range was exact about what it saw and silent about what it did not
+
+**What it can do that it could not before:** it can say where it lost sight of a
+market, and it counts the exits it cannot vouch for instead of reporting them as
+clean misses.
+
+**The hole.** Since round 78 every stored path carries the market's range, and the
+range is exact - for what was seen. What it cannot see is a window nobody looked at.
+GitHub drops scheduled runs under load; measured gaps on this repository have run to
+63 minutes, and a longer outage would leave hours unobserved. A stop could have fired
+inside one, and the ledger would have reported "never touched" with the full
+confidence of an exact number. That is the same defect as a lookup failure written
+down as the market's silence, one layer further in.
+
+**What it does now.** Holes are measured on the fetches, not on the stored points:
+the gap between the last point the previous run saw and the first point this run
+fetched. Thinning a path to fit the record is not the same as going blind, and
+measuring on the stored points would have flagged every thinned stretch as a hole.
+Each path carries the number of holes, the largest and the total. An exit read from a
+range with holes comes back marked uncertain, the replay counts those per rule, and
+the report names how many of the stored paths have a hole and how wide the widest is.
+
+**Verified live.** A simulated skipped window on tonight's shortlist recorded one
+hole of five hours on the stored path, and the report line rendered as "Price paths
+with a hole in them: 1 of 2 (largest 5.0h) - a stop could have fired inside one". A
+normal run leaves the count at zero.
+
+**Checked.** 654 selftest checks (was 643). The new ones pin the distinction: a run
+that follows the last one leaves no hole; a five-hour hole is recorded with its
+width; a second hole adds to the first; a skipped fetch in the record itself leaves
+one hole; a stop that did not fire over a holed range says it cannot vouch for the
+answer while the same miss over a whole range is certain; and the replay counts the
+uncertain exits.
+
+**The frame, unchanged:** a backtest cannot make the hit rate rise. It can say which
+rule would have done better on the data already in the record, and it can be
+overfitted to that data.
+
+**Next:** the range answers "was the level touched" but not "when it came back", so a
+stop and a target that both fired inside the same hole are indistinguishable in the
+record. That is the next thing the exit question will need.
+
+---
+
 ## Round 78 - The dip that lasted one bucket, and the path too thin to hold it
 
 **What it can do that it could not before:** it can say exactly whether a stop or a
