@@ -1112,6 +1112,53 @@ one failure mode the bot could not report on itself.
 
 ---
 
+## Round 69 - The bot's own defect history is now a bench, and the bench found a hole in itself
+
+**What it can do that it could not before:** the five defects this bot actually
+shipped are now seeded defects in a practice range, so each one is a target that a
+scanner or a reviewer has to find, and the bot's own selftest fails if any of them
+comes back.
+
+**The catalog.** Five entries added to the range's CATALOG, all logic defects (no
+pattern scanner can see any of them, which is the point of the logic half):
+
+| Seeded id | The shape it plants | From |
+| --- | --- | --- |
+| `pmb-nan-ask` | a NaN ask passing the "is it cheap" test | round 64 |
+| `pmb-quiet-market` | "nothing worth taking this run" on a run with no model | round 62 |
+| `pmb-half-arb` | the arbitrage scan dropping its two-sided half | round 65 |
+| `pmb-count-inflation` | "102 passed the filters" when 45 events exist | round 63 |
+| `pmb-quiet-without-asking` | "nothing worth taking today" with zero model calls | round 62 |
+
+Each one is real code with a marker line, and the markers are split in the catalog
+source so the range does not match itself when scanned.
+
+**The bench found a hole in the bench.** Scoring the static scanner against the
+seeded copy returned 0 of 8. That reads like every rule is broken; the truth is
+that the scanner skips files over 400,000 bytes and the bot's module is 452,596 -
+so the scanner never opened the file all sixteen defects were planted in. The scan
+now reports the files it skipped and their size, and `range score --from-audit`
+says how many planted defects lived in them: "16 of the planted defects are in
+files the scanner skipped because they are larger than 400000 bytes - this number
+is about the files it did read". A number that cannot say what it measured is the
+same class of defect this bot keeps fixing in its own report.
+
+**Two more fixes to the bench while I was in it.** A marker that already exists in
+the target tree is now skipped instead of planted, because the answer key would
+point at a line nobody planted and a finding there would score as a hit. And the
+catalog's `check-then-act` marker was caught by that rule on this repo, which is
+how the rule got tested.
+
+**The regression net, demonstrated rather than claimed.** Putting one historical
+defect back into a copy of the bot (the NaN ask check, disabled) makes the bot's
+selftest print six named failures and exit 1; the real tree exits 0. So the day one
+of these comes back, CI fails and the failing check names the shape.
+
+**Scores, with what they mean.** A reviewer that knows this bot's history scores
+logic 5/8 and static 0/8 on the seeded copy. The pattern scanner scores static 0/8
+and logic 0/8, with the skip note above explaining the static zero. Neither number
+is a claim about the bot: they are about the tools, on a bench with a date.
+
 ## Round 68 - The bot can now run experiments against its own resolved record instead of tuning by feel
 
 **What it can do that it could not before:** score named rule variants against
