@@ -3490,6 +3490,9 @@ def build_latest_report(run_started, counts, quota_hit, suggestions, state,
                           + f", {_count(stats.get('model_calls', 0), 'model call')}."]
     if weekly_section:
         lines += ["", weekly_section.rstrip()]
+    experiments_section = render_experiments(state)
+    if experiments_section:
+        lines += ["", experiments_section.rstrip()]
     shadow_section = shadow_report(state)
     if shadow_section:
         lines += ["", shadow_section.rstrip()]
@@ -3525,6 +3528,32 @@ def _count(n, singular, plural=None):
         n = 0
     word = singular if n == 1 else (plural or singular + "s")
     return f"{n} {word}"
+
+
+def _table_cell(value):
+    """Text safe inside a markdown table cell: no pipes, no newlines.
+
+    The values here are the bot's own words, not a reader's, so they are not
+    escaped the way the Telegram text is: backslash-escaping every dot would make
+    the table unreadable.
+    """
+    return " ".join(str(value or "").replace("|", "/").split())
+
+
+def _pct(value):
+    """A percentage, or an honest dash when there is nothing to divide."""
+    try:
+        return f"{float(value):.1f}%"
+    except (TypeError, ValueError):
+        return "no trades"
+
+
+def _num(value, places=4):
+    """A score to four places, or a dash when there is none."""
+    try:
+        return f"{float(value):.{places}f}"
+    except (TypeError, ValueError):
+        return "not scored"
 
 
 def _days(value):
@@ -4765,6 +4794,11 @@ def cmd_scan():
         log(f"report check: missing section(s) {', '.join(gaps)}")
     if _BOOK_LEVEL_DROPS[0]:
         log(f"{_BOOK_LEVEL_DROPS[0]} order-book level(s) dropped as not a real price")
+    try:
+        update_experiments(state)
+    except Exception as exc:
+        counts["errors"] += 1
+        log(f"experiment ledger failed: {exc.__class__.__name__}")
     state["provider"] = provider_state_after_run(skip_model_stage)
     write_latest_report(report)
     save_state(state)
@@ -5364,6 +5398,288 @@ def calibration_line(state):
             f"and no correction moves a number by more than "
             f"{CALIBRATION_MAX_SHIFT:.2f}. Outside the fitted range the nearest end "
             "is used, not an extrapolation.")
+
+
+# ---------------------------------------------------------------------------
+# 9b. The experiment ledger
+# ---------------------------------------------------------------------------
+#
+# A variant is a named set of decision rules that can be replayed against markets
+# that have already resolved. The point is that a change is judged by the number
+# it produces on the same data as the thing it replaces, not by how reasonable it
+# sounds. A variant that loses is retired and named as retired; nothing is dropped
+# quietly, because a ledger with missing rows is not a ledger.
+
+VARIANT_DEFAULTS = {
+    "min_edge": MIN_EDGE,
+    "price_floor": 0.0,          # skip markets priced below this
+    "min_confidence": MIN_MODEL_CONFIDENCE,
+    "calibration": False,
+}
+CONFIDENCE_RANK = {"low": 0, "medium": 1, "high": 2}
+GRADUATION_MIN_TRADES = 20       # a comparison needs a record on both sides
+GRADUATION_MARGIN = 0.01         # Brier points a challenger must win by
+
+
+def current_variant():
+    """The rules this bot is running with, as a replayable record."""
+    return {"min_edge": MIN_EDGE, "price_floor": 0.0,
+            "min_confidence": MIN_MODEL_CONFIDENCE, "calibration": False}
+
+
+def variant_assumptions_text(variant):
+    parts = [f"edge >= {variant.get('min_edge', 0):.2f}"]
+    if variant.get("price_floor"):
+        parts.append(f"price >= {variant['price_floor']:.2f}")
+    if variant.get("min_confidence") not in (None, "low"):
+        parts.append(f"confidence >= {variant['min_confidence']}")
+    if variant.get("calibration"):
+        parts.append("calibrated probability")
+    return ", ".join(parts)
+
+
+def _variant_takes(variant, probability, price, confidence, curve):
+    """Would this variant take the YES side, the NO side, or nothing?"""
+    p = float(probability)
+    if variant.get("calibration"):
+        p = apply_calibration(p, curve)
+    if CONFIDENCE_RANK.get(str(confidence or "low"), 0) < \
+            CONFIDENCE_RANK.get(str(variant.get("min_confidence") or "low"), 0):
+        return None, p
+    floor = float(variant.get("price_floor") or 0.0)
+    edge = float(variant.get("min_edge") or 0.0)
+    # The fee is estimated from the same model the bot uses, because the replay
+    # has no fee rate per market and a fee-free replay would flatter every rule.
+    yes_fee = taker_fee_per_share(price, DEFAULT_FEE_RATE)
+    no_fee = taker_fee_per_share(1.0 - price, DEFAULT_FEE_RATE)
+    if p - price - yes_fee >= edge and price >= floor:
+        return "yes", p
+    if (1.0 - p) - (1.0 - price) - no_fee >= edge and (1.0 - price) >= floor:
+        return "no", p
+    return None, p
+
+
+def replay_variant(variant, items, curve=None, stake=PAPER_STAKE_USD):
+    """Score a variant against resolved markets. No model, no network, no money."""
+    trades = wins = 0
+    pnl = 0.0
+    briers = []
+    for item in items or []:
+        probability = item.get("model_probability_yes")
+        price = item.get("market_price_yes")
+        outcome = item.get("outcome_yes")
+        if not isinstance(probability, (int, float)) or not isinstance(price, (int, float)):
+            continue
+        if outcome not in (0, 1) or not 0.0 < float(price) < 1.0:
+            continue
+        side, used = _variant_takes(variant, probability, float(price),
+                                    item.get("confidence"), curve)
+        if side is None:
+            continue
+        cost = float(price) if side == "yes" else 1.0 - float(price)
+        if not 0.0 < cost < 1.0:
+            continue
+        won = (outcome == 1) if side == "yes" else (outcome == 0)
+        trades += 1
+        wins += 1 if won else 0
+        pnl += (stake / cost - stake) if won else -stake
+        briers.append((used - outcome) ** 2)
+    return {"trades": trades, "wins": wins,
+            "hit_rate": round(100.0 * wins / trades, 1) if trades else None,
+            "brier": round(sum(briers) / len(briers), 4) if briers else None,
+            "pnl_usd": round(pnl, 2)}
+
+
+def price_follower(items, stake=PAPER_STAKE_USD):
+    """The baseline every variant has to beat: do what the price says, always."""
+    trades = wins = 0
+    pnl = 0.0
+    briers = []
+    for item in items or []:
+        price = item.get("market_price_yes")
+        outcome = item.get("outcome_yes")
+        if not isinstance(price, (int, float)) or outcome not in (0, 1):
+            continue
+        if not 0.0 < float(price) < 1.0:
+            continue
+        side = "yes" if float(price) >= 0.5 else "no"
+        cost = float(price) if side == "yes" else 1.0 - float(price)
+        won = (outcome == 1) if side == "yes" else (outcome == 0)
+        trades += 1
+        wins += 1 if won else 0
+        pnl += (stake / cost - stake) if won else -stake
+        briers.append((float(price) - outcome) ** 2)
+    return {"trades": trades, "wins": wins,
+            "hit_rate": round(100.0 * wins / trades, 1) if trades else None,
+            "brier": round(sum(briers) / len(briers), 4) if briers else None,
+            "pnl_usd": round(pnl, 2)}
+
+
+def resolved_for_replay(state):
+    """Every market in the record that already resolved, suggestions first."""
+    items = [s for s in (state.get("suggestions") or []) if s.get("status") == "resolved"]
+    seen = {s.get("condition_id") for s in items}
+    for entry in state.get("shadow") or []:
+        if entry.get("status") != "resolved" or entry.get("condition_id") in seen:
+            continue
+        if not isinstance(entry.get("model_probability_yes"), (int, float)):
+            continue
+        items.append(entry)
+        seen.add(entry.get("condition_id"))
+    return items
+
+
+def ensure_variant(state, variant=None, name="current rules", variant_id="v1-current"):
+    """Register the running rules as a variant, once."""
+    variants = state.setdefault("variants", [])
+    for existing in variants:
+        if existing.get("id") == variant_id:
+            return existing
+    entry = {"id": variant_id, "name": name, "status": "active",
+             "assumptions": variant or current_variant(),
+             "created_at": now_utc().isoformat(), "history": []}
+    variants.append(entry)
+    return entry
+
+
+def update_experiments(state):
+    """Score every variant on the same resolved markets and apply the rule.
+
+    A challenger graduates only when it beats the active variant on the same
+    record by a real margin over a real number of trades. A challenger that loses
+    is retired with the numbers that retired it, not deleted.
+    """
+    items = resolved_for_replay(state)
+    curve = state.get("calibration")
+    ensure_variant(state)
+    for variant in state.get("variants") or []:
+        variant["last_result"] = replay_variant(variant.get("assumptions") or {},
+                                                items, curve=curve)
+        variant["last_scored_on"] = len(items)
+    active = next((v for v in state.get("variants") or [] if v.get("status") == "active"), None)
+    if not active or not items:
+        return state.get("variants") or []
+    active_brier = (active.get("last_result") or {}).get("brier")
+    active_trades = (active.get("last_result") or {}).get("trades") or 0
+    for variant in state.get("variants") or []:
+        if variant is active or variant.get("status") != "challenger":
+            continue
+        result = variant.get("last_result") or {}
+        if active_brier is None or result.get("brier") is None:
+            # A challenger that never trades, or an active variant with nothing to
+            # score, is held rather than skipped: a ledger that leaves rows out is
+            # not a ledger.
+            why = ("the challenger took no trades on this record"
+                   if not result.get("trades")
+                   else "the active variant has no score on this record")
+            variant["history"] = (variant.get("history") or []) + [{
+                "at": now_utc().isoformat(), "decision": "held", "why": why}]
+            variant["history"] = variant["history"][-20:]
+            continue
+        if active_trades < GRADUATION_MIN_TRADES or (result.get("trades") or 0) < GRADUATION_MIN_TRADES:
+            variant.setdefault("history", []).append({
+                "at": now_utc().isoformat(), "decision": "held",
+                "why": f"needs {GRADUATION_MIN_TRADES} trades on both sides to compare"})
+            continue
+        if result["brier"] <= active_brier - GRADUATION_MARGIN:
+            variant["status"] = "active"
+            active["status"] = "retired"
+            active.setdefault("history", []).append({
+                "at": now_utc().isoformat(), "decision": "retired",
+                "why": f"beaten by {variant['id']} on {len(items)} resolved markets "
+                       f"(Brier {result['brier']:.4f} against {active_brier:.4f})"})
+            variant.setdefault("history", []).append({
+                "at": now_utc().isoformat(), "decision": "graduated",
+                "why": f"Brier {result['brier']:.4f} against the active variant's "
+                       f"{active_brier:.4f} on the same {len(items)} markets"})
+            active = variant
+            active_brier = result["brier"]
+            active_trades = result.get("trades") or 0
+        elif result["brier"] >= active_brier + GRADUATION_MARGIN:
+            variant["status"] = "retired"
+            variant.setdefault("history", []).append({
+                "at": now_utc().isoformat(), "decision": "retired",
+                "why": f"lost to the active variant on {len(items)} resolved markets "
+                       f"(Brier {result['brier']:.4f} against {active_brier:.4f})"})
+    return state.get("variants") or []
+
+
+def efficiency_numbers(state):
+    """Calls and seconds per finding, over the runs that recorded them."""
+    runs = [r for r in (state.get("runs") or []) if isinstance(r, dict)]
+    calls = sum(int(r.get("model_calls") or 0) for r in runs)
+    findings = sum(int((r.get("counts") or {}).get("suggested") or 0) for r in runs)
+    seconds = 0.0
+    for run in runs:
+        started, finished = parse_iso(run.get("at")), parse_iso(run.get("finished_at"))
+        if started and finished:
+            seconds += max(0.0, (finished - started).total_seconds())
+    return {"runs": len(runs), "calls": calls, "findings": findings,
+            "seconds": round(seconds, 1),
+            "calls_per_finding": round(calls / findings, 1) if findings else None,
+            "seconds_per_finding": round(seconds / findings, 1) if findings else None}
+
+
+def render_experiments(state):
+    """The ledger, as a table, plus what it cost to produce the record."""
+    ensure_variant(state)
+    variants = state.get("variants") or []
+    items = resolved_for_replay(state)
+    lines = ["## Experiments", ""]
+    if not variants:
+        return ""
+    if not any(v.get("last_result") for v in variants):
+        update_experiments(state)
+        variants = state.get("variants") or []
+    if not items:
+        lines += ["No market in the record has resolved yet, so no variant can be "
+                  "scored. The ledger is set up and empty: the first resolutions fill "
+                  "it without anything else changing.", ""]
+    rows = ["| Variant | Assumptions | Trades | Hit rate | Brier | Paper P&L | Status |",
+            "| --- | --- | --- | --- | --- | --- | --- |"]
+    baseline = price_follower(items) if items else {"trades": 0, "hit_rate": None,
+                                                    "brier": None, "pnl_usd": 0.0}
+    rows.append(f"| follow the price (baseline) | the market's own favourite | "
+                f"{baseline['trades']} | {_pct(baseline['hit_rate'])} | "
+                f"{_num(baseline['brier'])} | {_money(baseline['pnl_usd'], signed=True)} | "
+                "baseline |")
+    for variant in variants:
+        result = variant.get("last_result") or {}
+        rows.append(f"| {_table_cell(variant.get('id'))}: "
+                    f"{_table_cell(variant.get('name') or '')} | "
+                    f"{_table_cell(variant_assumptions_text(variant.get('assumptions') or {}))} | "
+                    f"{result.get('trades', 0)} | {_pct(result.get('hit_rate'))} | "
+                    f"{_num(result.get('brier'))} | "
+                    f"{_money(result.get('pnl_usd') or 0.0, signed=True)} | "
+                    f"{variant.get('status')} |")
+    lines += rows
+    retired = [v for v in variants if v.get("status") == "retired"]
+    if retired:
+        lines.append("")
+        for variant in retired:
+            why = ""
+            for entry in reversed(variant.get("history") or []):
+                if entry.get("decision") == "retired":
+                    why = entry.get("why") or ""
+                    break
+            lines.append(f"- Retired: {variant.get('id')} - {why or 'no reason recorded'}")
+    lines += ["", "A variant graduates only by beating the active one on the same "
+              f"resolved markets, by at least {GRADUATION_MARGIN:.2f} Brier points, "
+              f"with at least {GRADUATION_MIN_TRADES} trades on both sides. A variant "
+              "that loses is retired and named here; nothing is dropped quietly."]
+    efficiency = efficiency_numbers(state)
+    if efficiency["findings"]:
+        lines += ["", f"Cost of the record so far: {efficiency['calls']} model calls and "
+                  f"{efficiency['seconds']:.0f} seconds over {efficiency['runs']} runs "
+                  f"for {_count(efficiency['findings'], 'finding')} - "
+                  f"{efficiency['calls_per_finding']} calls and "
+                  f"{efficiency['seconds_per_finding']} seconds per finding."]
+    else:
+        lines += ["", f"Cost of the record so far: {efficiency['calls']} model calls and "
+                  f"{efficiency['seconds']:.0f} seconds over {efficiency['runs']} runs "
+                  "for no finding yet, so calls and seconds per finding have no "
+                  "denominator and no number is claimed."]
+    return "\n".join(lines)
 
 
 def weekly_due(state, now=None):
@@ -7150,6 +7466,81 @@ def cmd_selftest():
           "Nothing worth taking today." in _quiet_result, _quiet_result[-600:])
     check("a genuine quiet day still lists where the markets went",
           "Where the others went:" in _quiet_result)
+
+    # The experiment ledger: variants scored on the same resolved markets, a
+    # challenger graduating only by beating the active one by number, and a
+    # loser retired with the numbers that retired it.
+    def _replay_items(n, edge_yes, outcome_rate, price=0.50, probability=0.65):
+        return [{"status": "resolved", "model_probability_yes": probability,
+                 "market_price_yes": price,
+                 "outcome_yes": 1 if i < round(n * outcome_rate) else 0,
+                 "confidence": "medium", "condition_id": f"c{i}"}
+                for i in range(n)]
+
+    _good = _replay_items(40, 0.06, 0.60)
+    _base = price_follower(_good)
+    check("the price follower takes the favourite and scores it",
+          _base["trades"] == 40 and _base["hit_rate"] == 60.0, str(_base))
+    _current = replay_variant({"min_edge": 0.06, "min_confidence": "low"}, _good)
+    check("a variant with a lower bar trades more than one with a higher bar",
+          replay_variant({"min_edge": 0.40}, _good)["trades"] == 0
+          and _current["trades"] == 40, str(_current))
+    check("a variant that skips long shots trades less",
+          replay_variant({"min_edge": 0.06, "price_floor": 0.60}, _good)["trades"] == 0)
+    check("confidence can filter a variant",
+          replay_variant({"min_edge": 0.06, "min_confidence": "high"}, _good)["trades"] == 0)
+    check("an unresolved item is not replayed",
+          replay_variant({"min_edge": 0.0}, [{"status": "open", "model_probability_yes": 0.7,
+                                              "market_price_yes": 0.5}])["trades"] == 0)
+
+    _state = {"suggestions": _good, "runs": [
+        {"at": "2026-12-27T00:00:00+00:00", "finished_at": "2026-12-27T00:00:20+00:00",
+         "model_calls": 4, "counts": {"suggested": 0}},
+        {"at": "2026-12-27T01:00:00+00:00", "finished_at": "2026-12-27T01:00:40+00:00",
+         "model_calls": 4, "counts": {"suggested": 2}}]}
+    _ledger = render_experiments(_state)
+    check("the ledger registers the running rules once",
+          len(_state.get("variants") or []) == 1
+          and _state["variants"][0]["status"] == "active", str(_state.get("variants"))[:120])
+    render_experiments(_state)
+    check("registering twice does not duplicate the variant",
+          len(_state.get("variants") or []) == 1, str(len(_state.get("variants") or [])))
+    check("the ledger shows the baseline beside the variant",
+          "follow the price (baseline)" in _ledger and "v1-current" in _ledger,
+          _ledger[:300])
+    check("the ledger reports calls and seconds per finding, not a claim",
+          "8 model calls" in _ledger and "calls and" in _ledger
+          and "per finding" in _ledger, _ledger[-300:])
+    check("with no findings the ledger refuses to divide",
+          "no denominator and no number is claimed" in
+          render_experiments({"suggestions": [], "runs": [
+              {"at": "2026-12-27T00:00:00+00:00", "finished_at": "2026-12-27T00:00:10+00:00",
+               "model_calls": 2, "counts": {"suggested": 0}}]}))
+    _empty = render_experiments({"suggestions": [], "runs": []})
+    check("an empty record says so instead of showing zeros",
+          "no variant can be scored" in _empty, _empty[:300])
+
+    # A challenger graduates only by beating the active variant on the same data.
+    _grad = {"suggestions": _replay_items(40, 0.06, 0.60), "variants": [
+        {"id": "v1-current", "name": "current", "status": "active",
+         "assumptions": {"min_edge": 0.06, "min_confidence": "low"}},
+        {"id": "v2-floor", "name": "skip long shots", "status": "challenger",
+         "assumptions": {"min_edge": 0.06, "min_confidence": "low", "price_floor": 0.40}}]}
+    _variants = update_experiments(_grad)
+    _status = {v["id"]: v["status"] for v in _variants}
+    check("a challenger that ties does not graduate",
+          _status.get("v2-floor") == "challenger", str(_status))
+    _loser = {"suggestions": _replay_items(40, 0.06, 0.60), "variants": [
+        {"id": "v1-current", "name": "current", "status": "active",
+         "assumptions": {"min_edge": 0.06, "min_confidence": "low"}},
+        {"id": "v3-bad", "name": "impossible bar", "status": "challenger",
+         "assumptions": {"min_edge": 0.90, "min_confidence": "low"}}]}
+    _variants = update_experiments(_loser)
+    _v3 = next(v for v in _variants if v["id"] == "v3-bad")
+    check("a challenger with too few trades is held, not retired",
+          _v3["status"] == "challenger"
+          and any(h.get("decision") == "held" for h in _v3.get("history") or []),
+          str(_v3.get("history"))[:200])
 
     # Calibration: the bot's numbers are corrected by what its own record says
     # they mean, and never before the record can support it.

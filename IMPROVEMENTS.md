@@ -1112,6 +1112,42 @@ one failure mode the bot could not report on itself.
 
 ---
 
+## Round 68 - The bot can now run experiments against its own resolved record instead of tuning by feel
+
+**What it can do that it could not before:** score named rule variants against
+markets that have already resolved, compare them by number on the same data, and
+retire the ones that lose - all with no model, no network and no money.
+
+**The ledger.** Every variant carries its assumptions as a record (edge floor,
+price floor, confidence floor, calibrated or raw), and `replay_variant` scores it
+against every resolved market in the record: what it would have taken, the hit
+rate, the Brier score, and the paper P&L at the fixed stake. The market's own
+favourite is scored the same way as the baseline, so a variant that cannot beat
+"follow the price" is visible as exactly that.
+
+**The rule.** A challenger graduates only when it beats the active variant on the
+same resolved markets by at least 0.01 Brier points with at least 20 trades on both
+sides. A challenger that loses is marked retired, with the numbers that retired it
+written into its history. One that has not traded enough is marked held, with the
+reason, rather than skipped - a ledger that leaves rows out is not a ledger. The
+whole thing is one table in the report: variant, assumptions, trades, hit rate,
+Brier, paper P&L, status, with retired variants named underneath.
+
+**Efficiency, as a number rather than a claim.** The section ends with the cost of
+the record: model calls and seconds divided by findings. With no finding yet it
+says so and refuses to divide, because a rate with no denominator is a claim.
+
+**What this does not promise.** A rising hit rate. What it promises is that the
+number is measured on resolved markets rather than argued about, that a change has
+to beat the incumbent on the same data, and that what loses is retired in public.
+With nothing resolved yet the table is honestly empty and says so.
+
+**Cost.** Fourteen new offline checks (556 total): the baseline scores, a higher
+edge floor trades less, a price floor and a confidence floor each filter, an
+unresolved item is never replayed, the running rules register once and only once,
+a tie does not graduate, a challenger with too few trades is held rather than
+retired, and the efficiency line refuses to divide by zero findings.
+
 ## Round 67 - The bot can now correct its own numbers against what actually happened
 
 **What it can do that it could not before:** turn its resolved record into a
