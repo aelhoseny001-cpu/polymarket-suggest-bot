@@ -6,134 +6,18 @@
     {
       "at": "2026-12-25T05:38:01.806968+00:00",
       "finished_at": "2026-12-25T05:39:03.924129+00:00",
-      "counts": {
-        "markets_found": 122,
-        "candidates": 12,
-        "screened": 4,
-        "shortlisted": 4,
-        "no_news": 0,
-        "already_priced": 7,
-        "no_book": 0,
-        "wide_spread": 0,
-        "duplicate_markets_dropped": 70,
-        "rules_too_short": 0,
-        "rules_vague": 0,
-        "deadline_mismatch": 1,
-        "rules_unclear": 0,
-        "book_error": 0,
-        "no_article_text": 0,
-        "no_view": 0,
-        "estimates_disagree": 0,
-        "no_edge_reason": 0,
-        "low_confidence": 0,
-        "bad_answer": 2,
-        "no_fill": 0,
-        "edge_too_small": 0,
-        "defeated_by_adversary": 0,
-        "suggested": 0,
-        "errors": 0,
-        "feed_problems": 0,
-        "markets_listed": 2088,
-        "by_category": {
-          "Other": 27,
-          "Geopolitics": 8,
-          "Crypto": 6,
-          "Politics & Elections": 4,
-          "Economy & Fed": 3,
-          "Companies & Earnings": 1,
-          "Culture": 1,
-          "Science & Weather": 1,
-          "Sports": 1
-        },
-        "arbitrage_found": 0,
-        "arbitrage_checked": 4
-      },
-      "coverage": {
-        "pages": 21,
-        "markets_listed": 2088,
-        "truncated": false,
-        "page_size": 100,
-        "max_pages": 40,
-        "tags": []
-      },
-      "arbitrage": {
-        "complements_checked": 4,
-        "set_candidates": 83,
-        "sets_confirmed": 0,
-        "found": 0
-      },
       "model_calls": 5,
-      "quota_hit": false
+      "budget_hit": null,
+      "compacted": true,
+      "counts": {}
     },
     {
       "at": "2026-12-25T07:48:17.439749+00:00",
       "finished_at": "2026-12-25T07:48:54.736241+00:00",
-      "counts": {
-        "markets_found": 110,
-        "candidates": 12,
-        "screened": 5,
-        "shortlisted": 5,
-        "no_news": 0,
-        "news_fetch_failed": 0,
-        "already_priced": 6,
-        "no_book": 0,
-        "wide_spread": 0,
-        "duplicate_markets_dropped": 62,
-        "rules_too_short": 0,
-        "rules_vague": 0,
-        "deadline_mismatch": 1,
-        "rules_unclear": 0,
-        "book_error": 0,
-        "no_article_text": 0,
-        "no_view": 0,
-        "bad_answer": 1,
-        "low_confidence": 0,
-        "model_unavailable": 1,
-        "estimates_disagree": 0,
-        "no_edge_reason": 0,
-        "no_fill": 0,
-        "edge_too_small": 0,
-        "defeated_by_adversary": 0,
-        "suggested": 0,
-        "errors": 0,
-        "feed_problems": 0,
-        "markets_listed": 2093,
-        "by_category": {
-          "Other": 24,
-          "Geopolitics": 8,
-          "Crypto": 6,
-          "Politics & Elections": 4,
-          "Economy & Fed": 2,
-          "Companies & Earnings": 2,
-          "Science & Weather": 1,
-          "Sports": 1
-        },
-        "arbitrage_found": 0,
-        "arbitrage_checked": 5,
-        "markets_analysed": 2
-      },
-      "coverage": {
-        "pages": 21,
-        "markets_listed": 2093,
-        "truncated": false,
-        "page_size": 100,
-        "max_pages": 40,
-        "tags": []
-      },
-      "arbitrage": {
-        "complements_checked": 5,
-        "set_candidates": 94,
-        "sets_confirmed": 0,
-        "rechecked": 0,
-        "recheck_dropped": 0,
-        "found": 0
-      },
       "model_calls": 3,
-      "scan_calls": 3,
-      "equity_calls": 0,
-      "markets_analysed": 2,
       "budget_hit": false,
-      "quota_hit": false
+      "compacted": true,
+      "counts": {}
     },
     {
       "at": "2026-12-25T07:53:16.054719+00:00",
@@ -143,30 +27,11 @@
         "candidates": 12,
         "screened": 5,
         "shortlisted": 5,
-        "no_news": 0,
-        "news_fetch_failed": 0,
         "already_priced": 6,
-        "no_book": 0,
-        "wide_spread": 0,
         "duplicate_markets_dropped": 64,
-        "rules_too_short": 0,
-        "rules_vague": 0,
         "deadline_mismatch": 1,
-        "rules_unclear": 0,
-        "book_error": 0,
-        "no_article_text": 0,
-        "no_view": 0,
         "bad_answer": 1,
-        "low_confidence": 0,
         "model_unavailable": 1,
-        "estimates_disagree": 0,
-        "no_edge_reason": 0,
-        "no_fill": 0,
-        "edge_too_small": 0,
-        "defeated_by_adversary": 0,
-        "suggested": 0,
-        "errors": 0,
-        "feed_problems": 0,
         "markets_listed": 2097,
         "by_category": {
           "Other": 25,
@@ -179,7 +44,6 @@
           "Science & Weather": 1,
           "Sports": 1
         },
-        "arbitrage_found": 0,
         "arbitrage_checked": 5,
         "markets_analysed": 2
       },
@@ -214,30 +78,11 @@
         "candidates": 12,
         "screened": 6,
         "shortlisted": 6,
-        "no_news": 0,
-        "news_fetch_failed": 0,
         "already_priced": 5,
-        "no_book": 0,
-        "wide_spread": 0,
         "duplicate_markets_dropped": 52,
-        "rules_too_short": 0,
-        "rules_vague": 0,
         "deadline_mismatch": 1,
-        "rules_unclear": 0,
-        "book_error": 0,
-        "no_article_text": 0,
-        "no_view": 0,
         "bad_answer": 1,
-        "low_confidence": 0,
         "model_unavailable": 1,
-        "estimates_disagree": 0,
-        "no_edge_reason": 0,
-        "no_fill": 0,
-        "edge_too_small": 0,
-        "defeated_by_adversary": 0,
-        "suggested": 0,
-        "errors": 0,
-        "feed_problems": 0,
         "markets_listed": 2097,
         "by_category": {
           "Other": 26,
@@ -249,7 +94,6 @@
           "Science & Weather": 1,
           "Sports": 1
         },
-        "arbitrage_found": 0,
         "arbitrage_checked": 6,
         "markets_analysed": 2
       },
@@ -284,30 +128,11 @@
         "candidates": 12,
         "screened": 5,
         "shortlisted": 5,
-        "no_news": 0,
-        "news_fetch_failed": 0,
         "already_priced": 5,
-        "no_book": 0,
-        "wide_spread": 0,
         "duplicate_markets_dropped": 66,
-        "rules_too_short": 0,
-        "rules_vague": 0,
         "deadline_mismatch": 2,
-        "rules_unclear": 0,
-        "book_error": 0,
-        "no_article_text": 0,
-        "no_view": 0,
         "bad_answer": 1,
-        "low_confidence": 0,
         "model_unavailable": 1,
-        "estimates_disagree": 0,
-        "no_edge_reason": 0,
-        "no_fill": 0,
-        "edge_too_small": 0,
-        "defeated_by_adversary": 0,
-        "suggested": 0,
-        "errors": 0,
-        "feed_problems": 0,
         "markets_listed": 2087,
         "by_category": {
           "Other": 26,
@@ -320,7 +145,6 @@
           "Science & Weather": 1,
           "Sports": 1
         },
-        "arbitrage_found": 0,
         "arbitrage_checked": 5,
         "markets_analysed": 2
       },
@@ -355,30 +179,11 @@
         "candidates": 12,
         "screened": 5,
         "shortlisted": 5,
-        "no_news": 0,
-        "news_fetch_failed": 0,
         "already_priced": 5,
-        "no_book": 0,
-        "wide_spread": 0,
         "duplicate_markets_dropped": 64,
-        "rules_too_short": 0,
-        "rules_vague": 0,
         "deadline_mismatch": 2,
-        "rules_unclear": 0,
-        "book_error": 0,
-        "no_article_text": 0,
-        "no_view": 0,
         "bad_answer": 1,
-        "low_confidence": 0,
         "model_unavailable": 1,
-        "estimates_disagree": 0,
-        "no_edge_reason": 0,
-        "no_fill": 0,
-        "edge_too_small": 0,
-        "defeated_by_adversary": 0,
-        "suggested": 0,
-        "errors": 0,
-        "feed_problems": 0,
         "markets_listed": 2091,
         "by_category": {
           "Other": 27,
@@ -391,7 +196,6 @@
           "Science & Weather": 1,
           "Sports": 1
         },
-        "arbitrage_found": 0,
         "arbitrage_checked": 5,
         "markets_analysed": 2
       },
@@ -426,30 +230,11 @@
         "candidates": 12,
         "screened": 5,
         "shortlisted": 5,
-        "no_news": 0,
-        "news_fetch_failed": 0,
         "already_priced": 5,
-        "no_book": 0,
-        "wide_spread": 0,
         "duplicate_markets_dropped": 64,
-        "rules_too_short": 0,
-        "rules_vague": 0,
         "deadline_mismatch": 2,
-        "rules_unclear": 0,
-        "book_error": 0,
-        "no_article_text": 0,
-        "no_view": 0,
         "bad_answer": 1,
-        "low_confidence": 0,
         "model_unavailable": 1,
-        "estimates_disagree": 0,
-        "no_edge_reason": 0,
-        "no_fill": 0,
-        "edge_too_small": 0,
-        "defeated_by_adversary": 0,
-        "suggested": 0,
-        "errors": 0,
-        "feed_problems": 0,
         "markets_listed": 2094,
         "by_category": {
           "Other": 27,
@@ -462,7 +247,6 @@
           "Science & Weather": 1,
           "Sports": 1
         },
-        "arbitrage_found": 0,
         "arbitrage_checked": 5,
         "markets_analysed": 2
       },
@@ -497,30 +281,11 @@
         "candidates": 12,
         "screened": 5,
         "shortlisted": 5,
-        "no_news": 0,
-        "news_fetch_failed": 0,
         "already_priced": 6,
-        "no_book": 0,
-        "wide_spread": 0,
         "duplicate_markets_dropped": 64,
-        "rules_too_short": 0,
-        "rules_vague": 0,
         "deadline_mismatch": 1,
-        "rules_unclear": 0,
-        "book_error": 0,
-        "no_article_text": 0,
-        "no_view": 0,
         "bad_answer": 1,
-        "low_confidence": 0,
         "model_unavailable": 1,
-        "estimates_disagree": 0,
-        "no_edge_reason": 0,
-        "no_fill": 0,
-        "edge_too_small": 0,
-        "defeated_by_adversary": 0,
-        "suggested": 0,
-        "errors": 0,
-        "feed_problems": 0,
         "markets_listed": 2092,
         "by_category": {
           "Other": 25,
@@ -533,7 +298,6 @@
           "Science & Weather": 1,
           "Sports": 1
         },
-        "arbitrage_found": 0,
         "arbitrage_checked": 5,
         "markets_analysed": 2
       },
@@ -568,30 +332,11 @@
         "candidates": 12,
         "screened": 4,
         "shortlisted": 4,
-        "no_news": 0,
-        "news_fetch_failed": 0,
         "already_priced": 7,
-        "no_book": 0,
-        "wide_spread": 0,
         "duplicate_markets_dropped": 65,
-        "rules_too_short": 0,
-        "rules_vague": 0,
         "deadline_mismatch": 1,
-        "rules_unclear": 0,
-        "book_error": 0,
-        "no_article_text": 0,
-        "no_view": 0,
         "bad_answer": 1,
-        "low_confidence": 0,
         "model_unavailable": 1,
-        "estimates_disagree": 0,
-        "no_edge_reason": 0,
-        "no_fill": 0,
-        "edge_too_small": 0,
-        "defeated_by_adversary": 0,
-        "suggested": 0,
-        "errors": 0,
-        "feed_problems": 0,
         "markets_listed": 2094,
         "by_category": {
           "Other": 26,
@@ -603,7 +348,6 @@
           "Science & Weather": 1,
           "Sports": 1
         },
-        "arbitrage_found": 0,
         "arbitrage_checked": 4,
         "benchmark_added": 2,
         "markets_analysed": 2
@@ -639,30 +383,11 @@
         "candidates": 12,
         "screened": 6,
         "shortlisted": 6,
-        "no_news": 0,
-        "news_fetch_failed": 0,
         "already_priced": 5,
-        "no_book": 0,
-        "wide_spread": 0,
         "duplicate_markets_dropped": 64,
-        "rules_too_short": 0,
-        "rules_vague": 0,
         "deadline_mismatch": 1,
-        "rules_unclear": 0,
-        "book_error": 0,
-        "no_article_text": 0,
-        "no_view": 0,
         "bad_answer": 1,
-        "low_confidence": 0,
         "model_unavailable": 1,
-        "estimates_disagree": 0,
-        "no_edge_reason": 0,
-        "no_fill": 0,
-        "edge_too_small": 0,
-        "defeated_by_adversary": 0,
-        "suggested": 0,
-        "errors": 0,
-        "feed_problems": 0,
         "markets_listed": 2092,
         "by_category": {
           "Other": 22,
@@ -673,9 +398,7 @@
           "Companies & Earnings": 1,
           "Science & Weather": 1
         },
-        "arbitrage_found": 0,
         "arbitrage_checked": 6,
-        "benchmark_added": 0,
         "markets_analysed": 2
       },
       "coverage": {
@@ -709,30 +432,10 @@
         "candidates": 12,
         "screened": 7,
         "shortlisted": 7,
-        "no_news": 0,
-        "news_fetch_failed": 0,
         "already_priced": 5,
-        "no_book": 0,
-        "wide_spread": 0,
         "duplicate_markets_dropped": 61,
-        "rules_too_short": 0,
-        "rules_vague": 0,
-        "deadline_mismatch": 0,
-        "rules_unclear": 0,
-        "book_error": 0,
-        "no_article_text": 0,
-        "no_view": 0,
         "bad_answer": 1,
-        "low_confidence": 0,
         "model_unavailable": 1,
-        "estimates_disagree": 0,
-        "no_edge_reason": 0,
-        "no_fill": 0,
-        "edge_too_small": 0,
-        "defeated_by_adversary": 0,
-        "suggested": 0,
-        "errors": 0,
-        "feed_problems": 0,
         "markets_listed": 2097,
         "by_category": {
           "Other": 22,
@@ -744,9 +447,7 @@
           "Culture": 1,
           "Science & Weather": 1
         },
-        "arbitrage_found": 0,
         "arbitrage_checked": 7,
-        "benchmark_added": 0,
         "markets_analysed": 2
       },
       "coverage": {
@@ -780,30 +481,11 @@
         "candidates": 12,
         "screened": 4,
         "shortlisted": 4,
-        "no_news": 0,
-        "news_fetch_failed": 0,
         "already_priced": 7,
-        "no_book": 0,
-        "wide_spread": 0,
         "duplicate_markets_dropped": 61,
-        "rules_too_short": 0,
-        "rules_vague": 0,
         "deadline_mismatch": 1,
-        "rules_unclear": 0,
-        "book_error": 0,
-        "no_article_text": 0,
-        "no_view": 0,
         "bad_answer": 1,
-        "low_confidence": 0,
         "model_unavailable": 1,
-        "estimates_disagree": 0,
-        "no_edge_reason": 0,
-        "no_fill": 0,
-        "edge_too_small": 0,
-        "defeated_by_adversary": 0,
-        "suggested": 0,
-        "errors": 0,
-        "feed_problems": 0,
         "markets_listed": 2085,
         "by_category": {
           "Other": 23,
@@ -814,7 +496,6 @@
           "Companies & Earnings": 1,
           "Science & Weather": 1
         },
-        "arbitrage_found": 0,
         "arbitrage_checked": 4,
         "benchmark_added": 1,
         "markets_analysed": 2
@@ -850,30 +531,11 @@
         "candidates": 12,
         "screened": 5,
         "shortlisted": 5,
-        "no_news": 0,
-        "news_fetch_failed": 0,
         "already_priced": 6,
-        "no_book": 0,
-        "wide_spread": 0,
         "duplicate_markets_dropped": 61,
-        "rules_too_short": 0,
-        "rules_vague": 0,
         "deadline_mismatch": 1,
-        "rules_unclear": 0,
-        "book_error": 0,
-        "no_article_text": 0,
-        "no_view": 0,
         "bad_answer": 1,
-        "low_confidence": 0,
         "model_unavailable": 1,
-        "estimates_disagree": 0,
-        "no_edge_reason": 0,
-        "no_fill": 0,
-        "edge_too_small": 0,
-        "defeated_by_adversary": 0,
-        "suggested": 0,
-        "errors": 0,
-        "feed_problems": 0,
         "markets_listed": 2093,
         "by_category": {
           "Other": 18,
@@ -884,9 +546,7 @@
           "Companies & Earnings": 1,
           "Science & Weather": 1
         },
-        "arbitrage_found": 0,
         "arbitrage_checked": 5,
-        "benchmark_added": 0,
         "markets_analysed": 2
       },
       "coverage": {
@@ -920,30 +580,11 @@
         "candidates": 12,
         "screened": 5,
         "shortlisted": 5,
-        "no_news": 0,
-        "news_fetch_failed": 0,
         "already_priced": 6,
-        "no_book": 0,
-        "wide_spread": 0,
         "duplicate_markets_dropped": 65,
-        "rules_too_short": 0,
-        "rules_vague": 0,
         "deadline_mismatch": 1,
-        "rules_unclear": 0,
-        "book_error": 0,
-        "no_article_text": 0,
-        "no_view": 0,
         "bad_answer": 1,
-        "low_confidence": 0,
         "model_unavailable": 1,
-        "estimates_disagree": 0,
-        "no_edge_reason": 0,
-        "no_fill": 0,
-        "edge_too_small": 0,
-        "defeated_by_adversary": 0,
-        "suggested": 0,
-        "errors": 0,
-        "feed_problems": 0,
         "markets_listed": 2086,
         "by_category": {
           "Other": 18,
@@ -955,9 +596,7 @@
           "Culture": 1,
           "Science & Weather": 1
         },
-        "arbitrage_found": 0,
         "arbitrage_checked": 5,
-        "benchmark_added": 0,
         "markets_analysed": 2
       },
       "coverage": {
@@ -991,30 +630,11 @@
         "candidates": 12,
         "screened": 5,
         "shortlisted": 5,
-        "no_news": 0,
-        "news_fetch_failed": 0,
         "already_priced": 6,
-        "no_book": 0,
-        "wide_spread": 0,
         "duplicate_markets_dropped": 62,
-        "rules_too_short": 0,
-        "rules_vague": 0,
         "deadline_mismatch": 1,
-        "rules_unclear": 0,
-        "book_error": 0,
-        "no_article_text": 0,
-        "no_view": 0,
         "bad_answer": 1,
-        "low_confidence": 0,
         "model_unavailable": 1,
-        "estimates_disagree": 0,
-        "no_edge_reason": 0,
-        "no_fill": 0,
-        "edge_too_small": 0,
-        "defeated_by_adversary": 0,
-        "suggested": 0,
-        "errors": 0,
-        "feed_problems": 0,
         "markets_listed": 2094,
         "by_category": {
           "Other": 17,
@@ -1025,9 +645,7 @@
           "Companies & Earnings": 1,
           "Science & Weather": 1
         },
-        "arbitrage_found": 0,
         "arbitrage_checked": 5,
-        "benchmark_added": 0,
         "markets_analysed": 2
       },
       "coverage": {
@@ -1061,30 +679,11 @@
         "candidates": 12,
         "screened": 3,
         "shortlisted": 3,
-        "no_news": 0,
-        "news_fetch_failed": 0,
         "already_priced": 7,
-        "no_book": 0,
-        "wide_spread": 0,
         "duplicate_markets_dropped": 60,
-        "rules_too_short": 0,
-        "rules_vague": 0,
         "deadline_mismatch": 2,
-        "rules_unclear": 0,
-        "book_error": 0,
-        "no_article_text": 0,
-        "no_view": 0,
         "bad_answer": 1,
-        "low_confidence": 0,
         "model_unavailable": 1,
-        "estimates_disagree": 0,
-        "no_edge_reason": 0,
-        "no_fill": 0,
-        "edge_too_small": 0,
-        "defeated_by_adversary": 0,
-        "suggested": 0,
-        "errors": 0,
-        "feed_problems": 0,
         "markets_listed": 2076,
         "by_category": {
           "Other": 16,
@@ -1095,9 +694,7 @@
           "Companies & Earnings": 1,
           "Science & Weather": 1
         },
-        "arbitrage_found": 0,
         "arbitrage_checked": 3,
-        "benchmark_added": 0,
         "markets_analysed": 2
       },
       "coverage": {
@@ -1131,30 +728,11 @@
         "candidates": 12,
         "screened": 4,
         "shortlisted": 4,
-        "no_news": 0,
-        "news_fetch_failed": 0,
         "already_priced": 7,
-        "no_book": 0,
-        "wide_spread": 0,
         "duplicate_markets_dropped": 55,
-        "rules_too_short": 0,
-        "rules_vague": 0,
         "deadline_mismatch": 1,
-        "rules_unclear": 0,
-        "book_error": 0,
-        "no_article_text": 0,
-        "no_view": 0,
         "bad_answer": 1,
-        "low_confidence": 0,
         "model_unavailable": 1,
-        "estimates_disagree": 0,
-        "no_edge_reason": 0,
-        "no_fill": 0,
-        "edge_too_small": 0,
-        "defeated_by_adversary": 0,
-        "suggested": 0,
-        "errors": 0,
-        "feed_problems": 0,
         "markets_listed": 2091,
         "by_category": {
           "Other": 16,
@@ -1165,9 +743,7 @@
           "Companies & Earnings": 1,
           "Science & Weather": 1
         },
-        "arbitrage_found": 0,
         "arbitrage_checked": 4,
-        "benchmark_added": 0,
         "markets_analysed": 2
       },
       "coverage": {
@@ -1201,30 +777,11 @@
         "candidates": 12,
         "screened": 5,
         "shortlisted": 5,
-        "no_news": 0,
-        "news_fetch_failed": 0,
         "already_priced": 6,
-        "no_book": 0,
-        "wide_spread": 0,
         "duplicate_markets_dropped": 60,
-        "rules_too_short": 0,
-        "rules_vague": 0,
         "deadline_mismatch": 1,
-        "rules_unclear": 0,
-        "book_error": 0,
-        "no_article_text": 0,
-        "no_view": 0,
         "bad_answer": 1,
-        "low_confidence": 0,
         "model_unavailable": 1,
-        "estimates_disagree": 0,
-        "no_edge_reason": 0,
-        "no_fill": 0,
-        "edge_too_small": 0,
-        "defeated_by_adversary": 0,
-        "suggested": 0,
-        "errors": 0,
-        "feed_problems": 0,
         "markets_listed": 2093,
         "by_category": {
           "Other": 19,
@@ -1234,9 +791,7 @@
           "Politics & Elections": 3,
           "Companies & Earnings": 1
         },
-        "arbitrage_found": 0,
         "arbitrage_checked": 5,
-        "benchmark_added": 0,
         "markets_analysed": 2
       },
       "coverage": {
@@ -1270,30 +825,11 @@
         "candidates": 12,
         "screened": 3,
         "shortlisted": 3,
-        "no_news": 0,
-        "news_fetch_failed": 0,
         "already_priced": 8,
-        "no_book": 0,
-        "wide_spread": 0,
         "duplicate_markets_dropped": 61,
-        "rules_too_short": 0,
-        "rules_vague": 0,
         "deadline_mismatch": 1,
-        "rules_unclear": 0,
-        "book_error": 0,
-        "no_article_text": 0,
-        "no_view": 0,
         "bad_answer": 1,
-        "low_confidence": 0,
         "model_unavailable": 1,
-        "estimates_disagree": 0,
-        "no_edge_reason": 0,
-        "no_fill": 0,
-        "edge_too_small": 0,
-        "defeated_by_adversary": 0,
-        "suggested": 0,
-        "errors": 0,
-        "feed_problems": 0,
         "markets_listed": 2093,
         "by_category": {
           "Other": 22,
@@ -1304,7 +840,6 @@
           "Companies & Earnings": 1,
           "Culture": 1
         },
-        "arbitrage_found": 0,
         "arbitrage_checked": 3,
         "benchmark_added": 1,
         "markets_analysed": 2
@@ -1340,30 +875,11 @@
         "candidates": 12,
         "screened": 4,
         "shortlisted": 4,
-        "no_news": 0,
-        "news_fetch_failed": 0,
         "already_priced": 7,
-        "no_book": 0,
-        "wide_spread": 0,
         "duplicate_markets_dropped": 63,
-        "rules_too_short": 0,
-        "rules_vague": 0,
         "deadline_mismatch": 1,
-        "rules_unclear": 0,
-        "book_error": 0,
-        "no_article_text": 0,
-        "no_view": 0,
         "bad_answer": 1,
-        "low_confidence": 0,
         "model_unavailable": 1,
-        "estimates_disagree": 0,
-        "no_edge_reason": 0,
-        "no_fill": 0,
-        "edge_too_small": 0,
-        "defeated_by_adversary": 0,
-        "suggested": 0,
-        "errors": 0,
-        "feed_problems": 0,
         "markets_listed": 2080,
         "by_category": {
           "Other": 20,
@@ -1375,9 +891,7 @@
           "Culture": 1,
           "Science & Weather": 1
         },
-        "arbitrage_found": 0,
         "arbitrage_checked": 4,
-        "benchmark_added": 0,
         "markets_analysed": 2
       },
       "coverage": {
@@ -1411,30 +925,11 @@
         "candidates": 12,
         "screened": 4,
         "shortlisted": 4,
-        "no_news": 0,
-        "news_fetch_failed": 0,
         "already_priced": 7,
-        "no_book": 0,
-        "wide_spread": 0,
         "duplicate_markets_dropped": 58,
-        "rules_too_short": 0,
-        "rules_vague": 0,
         "deadline_mismatch": 1,
-        "rules_unclear": 0,
-        "book_error": 0,
-        "no_article_text": 0,
-        "no_view": 0,
         "bad_answer": 1,
-        "low_confidence": 0,
         "model_unavailable": 1,
-        "estimates_disagree": 0,
-        "no_edge_reason": 0,
-        "no_fill": 0,
-        "edge_too_small": 0,
-        "defeated_by_adversary": 0,
-        "suggested": 0,
-        "errors": 0,
-        "feed_problems": 0,
         "markets_listed": 2067,
         "by_category": {
           "Other": 17,
@@ -1446,9 +941,7 @@
           "Culture": 1,
           "Science & Weather": 1
         },
-        "arbitrage_found": 0,
         "arbitrage_checked": 4,
-        "benchmark_added": 0,
         "markets_analysed": 2
       },
       "coverage": {
@@ -1482,30 +975,11 @@
         "candidates": 12,
         "screened": 5,
         "shortlisted": 5,
-        "no_news": 0,
-        "news_fetch_failed": 0,
         "already_priced": 6,
-        "no_book": 0,
-        "wide_spread": 0,
         "duplicate_markets_dropped": 57,
-        "rules_too_short": 0,
-        "rules_vague": 0,
         "deadline_mismatch": 1,
-        "rules_unclear": 0,
-        "book_error": 0,
-        "no_article_text": 0,
-        "no_view": 0,
         "bad_answer": 1,
-        "low_confidence": 0,
         "model_unavailable": 1,
-        "estimates_disagree": 0,
-        "no_edge_reason": 0,
-        "no_fill": 0,
-        "edge_too_small": 0,
-        "defeated_by_adversary": 0,
-        "suggested": 0,
-        "errors": 0,
-        "feed_problems": 0,
         "markets_listed": 2096,
         "by_category": {
           "Other": 18,
@@ -1516,9 +990,7 @@
           "Companies & Earnings": 2,
           "Culture": 1
         },
-        "arbitrage_found": 0,
         "arbitrage_checked": 5,
-        "benchmark_added": 0,
         "markets_analysed": 2
       },
       "coverage": {
@@ -1552,30 +1024,11 @@
         "candidates": 12,
         "screened": 3,
         "shortlisted": 3,
-        "no_news": 0,
-        "news_fetch_failed": 0,
         "already_priced": 8,
-        "no_book": 0,
-        "wide_spread": 0,
         "duplicate_markets_dropped": 63,
-        "rules_too_short": 0,
-        "rules_vague": 0,
         "deadline_mismatch": 1,
-        "rules_unclear": 0,
-        "book_error": 0,
-        "no_article_text": 0,
-        "no_view": 0,
         "bad_answer": 1,
-        "low_confidence": 0,
         "model_unavailable": 1,
-        "estimates_disagree": 0,
-        "no_edge_reason": 0,
-        "no_fill": 0,
-        "edge_too_small": 0,
-        "defeated_by_adversary": 0,
-        "suggested": 0,
-        "errors": 0,
-        "feed_problems": 0,
         "markets_listed": 2095,
         "by_category": {
           "Other": 20,
@@ -1587,9 +1040,7 @@
           "Culture": 1,
           "Science & Weather": 1
         },
-        "arbitrage_found": 0,
         "arbitrage_checked": 3,
-        "benchmark_added": 0,
         "markets_analysed": 2
       },
       "coverage": {
@@ -1623,30 +1074,11 @@
         "candidates": 12,
         "screened": 4,
         "shortlisted": 4,
-        "no_news": 0,
-        "news_fetch_failed": 0,
         "already_priced": 7,
-        "no_book": 0,
-        "wide_spread": 0,
         "duplicate_markets_dropped": 64,
-        "rules_too_short": 0,
-        "rules_vague": 0,
         "deadline_mismatch": 1,
-        "rules_unclear": 0,
-        "book_error": 0,
-        "no_article_text": 0,
-        "no_view": 0,
         "bad_answer": 1,
-        "low_confidence": 0,
         "model_unavailable": 1,
-        "estimates_disagree": 0,
-        "no_edge_reason": 0,
-        "no_fill": 0,
-        "edge_too_small": 0,
-        "defeated_by_adversary": 0,
-        "suggested": 0,
-        "errors": 0,
-        "feed_problems": 0,
         "markets_listed": 2092,
         "by_category": {
           "Other": 19,
@@ -1658,9 +1090,7 @@
           "Culture": 1,
           "Science & Weather": 1
         },
-        "arbitrage_found": 0,
         "arbitrage_checked": 4,
-        "benchmark_added": 0,
         "markets_analysed": 2
       },
       "coverage": {
@@ -1694,30 +1124,11 @@
         "candidates": 12,
         "screened": 5,
         "shortlisted": 5,
-        "no_news": 0,
-        "news_fetch_failed": 0,
         "already_priced": 6,
-        "no_book": 0,
-        "wide_spread": 0,
         "duplicate_markets_dropped": 65,
-        "rules_too_short": 0,
-        "rules_vague": 0,
         "deadline_mismatch": 1,
-        "rules_unclear": 0,
-        "book_error": 0,
-        "no_article_text": 0,
-        "no_view": 0,
         "bad_answer": 1,
-        "low_confidence": 0,
         "model_unavailable": 1,
-        "estimates_disagree": 0,
-        "no_edge_reason": 0,
-        "no_fill": 0,
-        "edge_too_small": 0,
-        "defeated_by_adversary": 0,
-        "suggested": 0,
-        "errors": 0,
-        "feed_problems": 0,
         "markets_listed": 2078,
         "by_category": {
           "Other": 20,
@@ -1729,7 +1140,6 @@
           "Culture": 1,
           "Science & Weather": 1
         },
-        "arbitrage_found": 0,
         "arbitrage_checked": 5,
         "benchmark_added": 1,
         "markets_analysed": 2
@@ -1765,30 +1175,12 @@
         "candidates": 12,
         "screened": 4,
         "shortlisted": 4,
-        "no_news": 0,
-        "news_fetch_failed": 0,
         "already_priced": 7,
-        "no_book": 0,
-        "wide_spread": 0,
         "duplicate_markets_dropped": 63,
-        "rules_too_short": 0,
-        "rules_vague": 0,
         "deadline_mismatch": 1,
-        "rules_unclear": 0,
-        "book_error": 0,
         "no_article_text": 1,
-        "no_view": 0,
         "bad_answer": 1,
-        "low_confidence": 0,
         "model_unavailable": 1,
-        "estimates_disagree": 0,
-        "no_edge_reason": 0,
-        "no_fill": 0,
-        "edge_too_small": 0,
-        "defeated_by_adversary": 0,
-        "suggested": 0,
-        "errors": 0,
-        "feed_problems": 0,
         "markets_listed": 2086,
         "by_category": {
           "Other": 21,
@@ -1800,9 +1192,7 @@
           "Culture": 1,
           "Science & Weather": 1
         },
-        "arbitrage_found": 0,
         "arbitrage_checked": 4,
-        "benchmark_added": 0,
         "markets_analysed": 2
       },
       "coverage": {
@@ -1836,30 +1226,11 @@
         "candidates": 12,
         "screened": 6,
         "shortlisted": 6,
-        "no_news": 0,
-        "news_fetch_failed": 0,
         "already_priced": 6,
-        "no_book": 0,
-        "wide_spread": 0,
         "duplicate_markets_dropped": 61,
-        "rules_too_short": 0,
-        "rules_vague": 0,
-        "deadline_mismatch": 0,
-        "rules_unclear": 0,
-        "book_error": 0,
         "no_article_text": 1,
-        "no_view": 0,
         "bad_answer": 1,
-        "low_confidence": 0,
         "model_unavailable": 1,
-        "estimates_disagree": 0,
-        "no_edge_reason": 0,
-        "no_fill": 0,
-        "edge_too_small": 0,
-        "defeated_by_adversary": 0,
-        "suggested": 0,
-        "errors": 0,
-        "feed_problems": 0,
         "markets_listed": 2095,
         "by_category": {
           "Other": 20,
@@ -1872,9 +1243,7 @@
           "Sports": 1,
           "Science & Weather": 1
         },
-        "arbitrage_found": 0,
         "arbitrage_checked": 6,
-        "benchmark_added": 0,
         "markets_analysed": 2
       },
       "coverage": {
@@ -1908,30 +1277,10 @@
         "candidates": 12,
         "screened": 4,
         "shortlisted": 4,
-        "no_news": 0,
-        "news_fetch_failed": 0,
         "already_priced": 8,
-        "no_book": 0,
-        "wide_spread": 0,
         "duplicate_markets_dropped": 63,
-        "rules_too_short": 0,
-        "rules_vague": 0,
-        "deadline_mismatch": 0,
-        "rules_unclear": 0,
-        "book_error": 0,
-        "no_article_text": 0,
-        "no_view": 0,
         "bad_answer": 1,
-        "low_confidence": 0,
         "model_unavailable": 1,
-        "estimates_disagree": 0,
-        "no_edge_reason": 0,
-        "no_fill": 0,
-        "edge_too_small": 0,
-        "defeated_by_adversary": 0,
-        "suggested": 0,
-        "errors": 0,
-        "feed_problems": 0,
         "markets_listed": 2084,
         "by_category": {
           "Other": 20,
@@ -1944,9 +1293,7 @@
           "Culture": 1,
           "Science & Weather": 1
         },
-        "arbitrage_found": 0,
         "arbitrage_checked": 4,
-        "benchmark_added": 0,
         "markets_analysed": 2
       },
       "coverage": {
@@ -1980,30 +1327,11 @@
         "candidates": 12,
         "screened": 7,
         "shortlisted": 7,
-        "no_news": 0,
-        "news_fetch_failed": 0,
         "already_priced": 4,
-        "no_book": 0,
-        "wide_spread": 0,
         "duplicate_markets_dropped": 61,
-        "rules_too_short": 0,
-        "rules_vague": 0,
         "deadline_mismatch": 1,
-        "rules_unclear": 0,
-        "book_error": 0,
-        "no_article_text": 0,
-        "no_view": 0,
         "bad_answer": 1,
-        "low_confidence": 0,
         "model_unavailable": 1,
-        "estimates_disagree": 0,
-        "no_edge_reason": 0,
-        "no_fill": 0,
-        "edge_too_small": 0,
-        "defeated_by_adversary": 0,
-        "suggested": 0,
-        "errors": 0,
-        "feed_problems": 0,
         "markets_listed": 2093,
         "by_category": {
           "Other": 20,
@@ -2016,7 +1344,6 @@
           "Culture": 1,
           "Science & Weather": 1
         },
-        "arbitrage_found": 0,
         "arbitrage_checked": 7,
         "benchmark_added": 1,
         "markets_analysed": 2
@@ -2052,30 +1379,10 @@
         "candidates": 12,
         "screened": 5,
         "shortlisted": 5,
-        "no_news": 0,
-        "news_fetch_failed": 0,
         "already_priced": 6,
-        "no_book": 0,
-        "wide_spread": 0,
         "duplicate_markets_dropped": 59,
-        "rules_too_short": 0,
-        "rules_vague": 0,
         "deadline_mismatch": 1,
-        "rules_unclear": 0,
-        "book_error": 0,
-        "no_article_text": 0,
-        "no_view": 0,
-        "bad_answer": 0,
-        "low_confidence": 0,
         "model_unavailable": 2,
-        "estimates_disagree": 0,
-        "no_edge_reason": 0,
-        "no_fill": 0,
-        "edge_too_small": 0,
-        "defeated_by_adversary": 0,
-        "suggested": 0,
-        "errors": 0,
-        "feed_problems": 0,
         "markets_listed": 2092,
         "by_category": {
           "Other": 17,
@@ -2088,7 +1395,6 @@
           "Culture": 1,
           "Science & Weather": 1
         },
-        "arbitrage_found": 0,
         "arbitrage_checked": 5,
         "benchmark_added": 1,
         "markets_analysed": 2
@@ -2124,30 +1430,9 @@
         "candidates": 12,
         "screened": 5,
         "shortlisted": 5,
-        "no_news": 0,
-        "news_fetch_failed": 0,
         "already_priced": 7,
-        "no_book": 0,
-        "wide_spread": 0,
         "duplicate_markets_dropped": 61,
-        "rules_too_short": 0,
-        "rules_vague": 0,
-        "deadline_mismatch": 0,
-        "rules_unclear": 0,
-        "book_error": 0,
-        "no_article_text": 0,
-        "no_view": 0,
-        "bad_answer": 0,
-        "low_confidence": 0,
         "model_unavailable": 2,
-        "estimates_disagree": 0,
-        "no_edge_reason": 0,
-        "no_fill": 0,
-        "edge_too_small": 0,
-        "defeated_by_adversary": 0,
-        "suggested": 0,
-        "errors": 0,
-        "feed_problems": 0,
         "markets_listed": 2095,
         "by_category": {
           "Other": 22,
@@ -2160,9 +1445,7 @@
           "Culture": 1,
           "Science & Weather": 1
         },
-        "arbitrage_found": 0,
         "arbitrage_checked": 5,
-        "benchmark_added": 0,
         "markets_analysed": 2
       },
       "coverage": {
@@ -2196,30 +1479,10 @@
         "candidates": 12,
         "screened": 7,
         "shortlisted": 7,
-        "no_news": 0,
-        "news_fetch_failed": 0,
         "already_priced": 4,
-        "no_book": 0,
-        "wide_spread": 0,
         "duplicate_markets_dropped": 58,
-        "rules_too_short": 0,
-        "rules_vague": 0,
         "deadline_mismatch": 1,
-        "rules_unclear": 0,
-        "book_error": 0,
-        "no_article_text": 0,
-        "no_view": 0,
-        "bad_answer": 0,
-        "low_confidence": 0,
         "model_unavailable": 2,
-        "estimates_disagree": 0,
-        "no_edge_reason": 0,
-        "no_fill": 0,
-        "edge_too_small": 0,
-        "defeated_by_adversary": 0,
-        "suggested": 0,
-        "errors": 0,
-        "feed_problems": 0,
         "markets_listed": 2091,
         "by_category": {
           "Other": 22,
@@ -2232,9 +1495,7 @@
           "Culture": 1,
           "Science & Weather": 1
         },
-        "arbitrage_found": 0,
         "arbitrage_checked": 7,
-        "benchmark_added": 0,
         "markets_analysed": 2
       },
       "coverage": {
@@ -2268,30 +1529,10 @@
         "candidates": 12,
         "screened": 5,
         "shortlisted": 5,
-        "no_news": 0,
-        "news_fetch_failed": 0,
         "already_priced": 6,
-        "no_book": 0,
-        "wide_spread": 0,
         "duplicate_markets_dropped": 70,
-        "rules_too_short": 0,
-        "rules_vague": 0,
         "deadline_mismatch": 1,
-        "rules_unclear": 0,
-        "book_error": 0,
-        "no_article_text": 0,
-        "no_view": 0,
-        "bad_answer": 0,
-        "low_confidence": 0,
         "model_unavailable": 2,
-        "estimates_disagree": 0,
-        "no_edge_reason": 0,
-        "no_fill": 0,
-        "edge_too_small": 0,
-        "defeated_by_adversary": 0,
-        "suggested": 0,
-        "errors": 0,
-        "feed_problems": 0,
         "markets_listed": 2098,
         "by_category": {
           "Other": 26,
@@ -2304,9 +1545,7 @@
           "Culture": 1,
           "Science & Weather": 1
         },
-        "arbitrage_found": 0,
         "arbitrage_checked": 5,
-        "benchmark_added": 0,
         "markets_analysed": 2
       },
       "coverage": {
@@ -2340,30 +1579,10 @@
         "candidates": 12,
         "screened": 6,
         "shortlisted": 6,
-        "no_news": 0,
-        "news_fetch_failed": 0,
         "already_priced": 5,
-        "no_book": 0,
-        "wide_spread": 0,
         "duplicate_markets_dropped": 61,
-        "rules_too_short": 0,
-        "rules_vague": 0,
         "deadline_mismatch": 1,
-        "rules_unclear": 0,
-        "book_error": 0,
-        "no_article_text": 0,
-        "no_view": 0,
-        "bad_answer": 0,
-        "low_confidence": 0,
         "model_unavailable": 2,
-        "estimates_disagree": 0,
-        "no_edge_reason": 0,
-        "no_fill": 0,
-        "edge_too_small": 0,
-        "defeated_by_adversary": 0,
-        "suggested": 0,
-        "errors": 0,
-        "feed_problems": 0,
         "markets_listed": 2092,
         "by_category": {
           "Other": 25,
@@ -2375,7 +1594,6 @@
           "Culture": 1,
           "Science & Weather": 1
         },
-        "arbitrage_found": 0,
         "arbitrage_checked": 6,
         "benchmark_added": 1,
         "markets_analysed": 2
@@ -2411,30 +1629,10 @@
         "candidates": 12,
         "screened": 8,
         "shortlisted": 8,
-        "no_news": 0,
-        "news_fetch_failed": 0,
         "already_priced": 3,
-        "no_book": 0,
-        "wide_spread": 0,
         "duplicate_markets_dropped": 70,
-        "rules_too_short": 0,
-        "rules_vague": 0,
         "deadline_mismatch": 1,
-        "rules_unclear": 0,
-        "book_error": 0,
-        "no_article_text": 0,
-        "no_view": 0,
-        "bad_answer": 0,
-        "low_confidence": 0,
         "model_unavailable": 2,
-        "estimates_disagree": 0,
-        "no_edge_reason": 0,
-        "no_fill": 0,
-        "edge_too_small": 0,
-        "defeated_by_adversary": 0,
-        "suggested": 0,
-        "errors": 0,
-        "feed_problems": 0,
         "markets_listed": 2095,
         "by_category": {
           "Other": 25,
@@ -2445,9 +1643,7 @@
           "Sports": 1,
           "Science & Weather": 1
         },
-        "arbitrage_found": 0,
         "arbitrage_checked": 8,
-        "benchmark_added": 0,
         "markets_analysed": 2
       },
       "coverage": {
@@ -2481,30 +1677,10 @@
         "candidates": 12,
         "screened": 7,
         "shortlisted": 7,
-        "no_news": 0,
-        "news_fetch_failed": 0,
         "already_priced": 4,
-        "no_book": 0,
-        "wide_spread": 0,
         "duplicate_markets_dropped": 66,
-        "rules_too_short": 0,
-        "rules_vague": 0,
         "deadline_mismatch": 1,
-        "rules_unclear": 0,
-        "book_error": 0,
-        "no_article_text": 0,
-        "no_view": 0,
-        "bad_answer": 0,
-        "low_confidence": 0,
         "model_unavailable": 2,
-        "estimates_disagree": 0,
-        "no_edge_reason": 0,
-        "no_fill": 0,
-        "edge_too_small": 0,
-        "defeated_by_adversary": 0,
-        "suggested": 0,
-        "errors": 0,
-        "feed_problems": 0,
         "markets_listed": 2073,
         "by_category": {
           "Other": 25,
@@ -2515,9 +1691,7 @@
           "Culture": 1,
           "Sports": 1
         },
-        "arbitrage_found": 0,
         "arbitrage_checked": 7,
-        "benchmark_added": 0,
         "markets_analysed": 2
       },
       "coverage": {
@@ -2551,30 +1725,9 @@
         "candidates": 12,
         "screened": 8,
         "shortlisted": 8,
-        "no_news": 0,
-        "news_fetch_failed": 0,
         "already_priced": 4,
-        "no_book": 0,
-        "wide_spread": 0,
         "duplicate_markets_dropped": 62,
-        "rules_too_short": 0,
-        "rules_vague": 0,
-        "deadline_mismatch": 0,
-        "rules_unclear": 0,
-        "book_error": 0,
-        "no_article_text": 0,
-        "no_view": 0,
-        "bad_answer": 0,
-        "low_confidence": 0,
         "model_unavailable": 2,
-        "estimates_disagree": 0,
-        "no_edge_reason": 0,
-        "no_fill": 0,
-        "edge_too_small": 0,
-        "defeated_by_adversary": 0,
-        "suggested": 0,
-        "errors": 0,
-        "feed_problems": 0,
         "markets_listed": 2075,
         "by_category": {
           "Other": 24,
@@ -2584,9 +1737,7 @@
           "Economy & Fed": 2,
           "Sports": 1
         },
-        "arbitrage_found": 0,
         "arbitrage_checked": 8,
-        "benchmark_added": 0,
         "markets_analysed": 2
       },
       "coverage": {
@@ -2620,30 +1771,9 @@
         "candidates": 12,
         "screened": 8,
         "shortlisted": 8,
-        "no_news": 0,
-        "news_fetch_failed": 0,
         "already_priced": 4,
-        "no_book": 0,
-        "wide_spread": 0,
         "duplicate_markets_dropped": 62,
-        "rules_too_short": 0,
-        "rules_vague": 0,
-        "deadline_mismatch": 0,
-        "rules_unclear": 0,
-        "book_error": 0,
-        "no_article_text": 0,
-        "no_view": 0,
-        "bad_answer": 0,
-        "low_confidence": 0,
         "model_unavailable": 2,
-        "estimates_disagree": 0,
-        "no_edge_reason": 0,
-        "no_fill": 0,
-        "edge_too_small": 0,
-        "defeated_by_adversary": 0,
-        "suggested": 0,
-        "errors": 0,
-        "feed_problems": 0,
         "markets_listed": 2074,
         "by_category": {
           "Other": 21,
@@ -2653,9 +1783,7 @@
           "Economy & Fed": 2,
           "Sports": 1
         },
-        "arbitrage_found": 0,
         "arbitrage_checked": 8,
-        "benchmark_added": 0,
         "markets_analysed": 2
       },
       "coverage": {
@@ -2687,32 +1815,7 @@
       "counts": {
         "markets_found": 97,
         "candidates": 12,
-        "screened": 0,
-        "shortlisted": 0,
-        "no_news": 0,
-        "news_fetch_failed": 0,
-        "already_priced": 0,
-        "no_book": 0,
-        "wide_spread": 0,
         "duplicate_markets_dropped": 56,
-        "rules_too_short": 0,
-        "rules_vague": 0,
-        "deadline_mismatch": 0,
-        "rules_unclear": 0,
-        "book_error": 0,
-        "no_article_text": 0,
-        "no_view": 0,
-        "bad_answer": 0,
-        "low_confidence": 0,
-        "model_unavailable": 0,
-        "estimates_disagree": 0,
-        "no_edge_reason": 0,
-        "no_fill": 0,
-        "edge_too_small": 0,
-        "defeated_by_adversary": 0,
-        "suggested": 0,
-        "errors": 0,
-        "feed_problems": 0,
         "markets_listed": 1945,
         "by_category": {
           "Other": 21,
@@ -2721,11 +1824,7 @@
           "Politics & Elections": 4,
           "Economy & Fed": 2
         },
-        "screening_skipped": 12,
-        "arbitrage_found": 0,
-        "arbitrage_checked": 0,
-        "benchmark_added": 0,
-        "markets_analysed": 0
+        "screening_skipped": 12
       },
       "coverage": {
         "pages": 21,
@@ -2758,30 +1857,10 @@
         "candidates": 12,
         "screened": 9,
         "shortlisted": 9,
-        "no_news": 0,
-        "news_fetch_failed": 0,
         "already_priced": 2,
-        "no_book": 0,
-        "wide_spread": 0,
         "duplicate_markets_dropped": 59,
-        "rules_too_short": 0,
-        "rules_vague": 0,
         "deadline_mismatch": 1,
-        "rules_unclear": 0,
-        "book_error": 0,
-        "no_article_text": 0,
-        "no_view": 0,
-        "bad_answer": 0,
-        "low_confidence": 0,
         "model_unavailable": 2,
-        "estimates_disagree": 0,
-        "no_edge_reason": 0,
-        "no_fill": 0,
-        "edge_too_small": 0,
-        "defeated_by_adversary": 0,
-        "suggested": 0,
-        "errors": 0,
-        "feed_problems": 0,
         "markets_listed": 2084,
         "by_category": {
           "Other": 21,
@@ -2791,9 +1870,7 @@
           "Economy & Fed": 2,
           "Sports": 1
         },
-        "arbitrage_found": 0,
         "arbitrage_checked": 9,
-        "benchmark_added": 0,
         "markets_analysed": 2
       },
       "coverage": {
@@ -2824,33 +1901,7 @@
       "finished_at": "2026-12-26T19:06:23.549885+00:00",
       "counts": {
         "markets_found": 105,
-        "candidates": 0,
-        "screened": 0,
-        "shortlisted": 0,
-        "no_news": 0,
-        "news_fetch_failed": 0,
-        "already_priced": 0,
-        "no_book": 0,
-        "wide_spread": 0,
         "duplicate_markets_dropped": 58,
-        "rules_too_short": 0,
-        "rules_vague": 0,
-        "deadline_mismatch": 0,
-        "rules_unclear": 0,
-        "book_error": 0,
-        "no_article_text": 0,
-        "no_view": 0,
-        "bad_answer": 0,
-        "low_confidence": 0,
-        "model_unavailable": 0,
-        "estimates_disagree": 0,
-        "no_edge_reason": 0,
-        "no_fill": 0,
-        "edge_too_small": 0,
-        "defeated_by_adversary": 0,
-        "suggested": 0,
-        "errors": 0,
-        "feed_problems": 0,
         "markets_listed": 2082,
         "by_category": {
           "Other": 23,
@@ -2860,11 +1911,7 @@
           "Economy & Fed": 2,
           "Sports": 1
         },
-        "screening_skipped": 12,
-        "arbitrage_found": 0,
-        "arbitrage_checked": 0,
-        "benchmark_added": 0,
-        "markets_analysed": 0
+        "screening_skipped": 12
       },
       "coverage": {
         "pages": 21,
@@ -2897,30 +1944,9 @@
         "candidates": 12,
         "screened": 10,
         "shortlisted": 10,
-        "no_news": 0,
-        "news_fetch_failed": 0,
         "already_priced": 2,
-        "no_book": 0,
-        "wide_spread": 0,
         "duplicate_markets_dropped": 57,
-        "rules_too_short": 0,
-        "rules_vague": 0,
-        "deadline_mismatch": 0,
-        "rules_unclear": 0,
-        "book_error": 0,
-        "no_article_text": 0,
-        "no_view": 0,
-        "bad_answer": 0,
-        "low_confidence": 0,
         "model_unavailable": 2,
-        "estimates_disagree": 0,
-        "no_edge_reason": 0,
-        "no_fill": 0,
-        "edge_too_small": 0,
-        "defeated_by_adversary": 0,
-        "suggested": 0,
-        "errors": 0,
-        "feed_problems": 0,
         "markets_listed": 2078,
         "by_category": {
           "Other": 21,
@@ -2931,9 +1957,7 @@
           "Companies & Earnings": 1,
           "Sports": 1
         },
-        "arbitrage_found": 0,
         "arbitrage_checked": 10,
-        "benchmark_added": 0,
         "markets_analysed": 2
       },
       "coverage": {
@@ -2964,33 +1988,7 @@
       "finished_at": "2026-12-26T20:51:21.185884+00:00",
       "counts": {
         "markets_found": 112,
-        "candidates": 0,
-        "screened": 0,
-        "shortlisted": 0,
-        "no_news": 0,
-        "news_fetch_failed": 0,
-        "already_priced": 0,
-        "no_book": 0,
-        "wide_spread": 0,
         "duplicate_markets_dropped": 66,
-        "rules_too_short": 0,
-        "rules_vague": 0,
-        "deadline_mismatch": 0,
-        "rules_unclear": 0,
-        "book_error": 0,
-        "no_article_text": 0,
-        "no_view": 0,
-        "bad_answer": 0,
-        "low_confidence": 0,
-        "model_unavailable": 0,
-        "estimates_disagree": 0,
-        "no_edge_reason": 0,
-        "no_fill": 0,
-        "edge_too_small": 0,
-        "defeated_by_adversary": 0,
-        "suggested": 0,
-        "errors": 0,
-        "feed_problems": 0,
         "markets_listed": 2094,
         "by_category": {
           "Other": 22,
@@ -3000,11 +1998,7 @@
           "Economy & Fed": 2,
           "Sports": 2
         },
-        "screening_skipped": 12,
-        "arbitrage_found": 0,
-        "arbitrage_checked": 0,
-        "benchmark_added": 0,
-        "markets_analysed": 0
+        "screening_skipped": 12
       },
       "coverage": {
         "pages": 21,
@@ -3037,30 +2031,9 @@
         "candidates": 12,
         "screened": 8,
         "shortlisted": 8,
-        "no_news": 0,
-        "news_fetch_failed": 0,
         "already_priced": 4,
-        "no_book": 0,
-        "wide_spread": 0,
         "duplicate_markets_dropped": 65,
-        "rules_too_short": 0,
-        "rules_vague": 0,
-        "deadline_mismatch": 0,
-        "rules_unclear": 0,
-        "book_error": 0,
-        "no_article_text": 0,
-        "no_view": 0,
-        "bad_answer": 0,
-        "low_confidence": 0,
         "model_unavailable": 2,
-        "estimates_disagree": 0,
-        "no_edge_reason": 0,
-        "no_fill": 0,
-        "edge_too_small": 0,
-        "defeated_by_adversary": 0,
-        "suggested": 0,
-        "errors": 0,
-        "feed_problems": 0,
         "markets_listed": 2096,
         "by_category": {
           "Other": 25,
@@ -3070,9 +2043,7 @@
           "Economy & Fed": 2,
           "Sports": 1
         },
-        "arbitrage_found": 0,
         "arbitrage_checked": 8,
-        "benchmark_added": 0,
         "markets_analysed": 2
       },
       "coverage": {
@@ -3103,33 +2074,7 @@
       "finished_at": "2026-12-26T22:48:26.291805+00:00",
       "counts": {
         "markets_found": 108,
-        "candidates": 0,
-        "screened": 0,
-        "shortlisted": 0,
-        "no_news": 0,
-        "news_fetch_failed": 0,
-        "already_priced": 0,
-        "no_book": 0,
-        "wide_spread": 0,
         "duplicate_markets_dropped": 62,
-        "rules_too_short": 0,
-        "rules_vague": 0,
-        "deadline_mismatch": 0,
-        "rules_unclear": 0,
-        "book_error": 0,
-        "no_article_text": 0,
-        "no_view": 0,
-        "bad_answer": 0,
-        "low_confidence": 0,
-        "model_unavailable": 0,
-        "estimates_disagree": 0,
-        "no_edge_reason": 0,
-        "no_fill": 0,
-        "edge_too_small": 0,
-        "defeated_by_adversary": 0,
-        "suggested": 0,
-        "errors": 0,
-        "feed_problems": 0,
         "markets_listed": 2078,
         "by_category": {
           "Other": 22,
@@ -3139,11 +2084,7 @@
           "Economy & Fed": 2,
           "Sports": 2
         },
-        "screening_skipped": 12,
-        "arbitrage_found": 0,
-        "arbitrage_checked": 0,
-        "benchmark_added": 0,
-        "markets_analysed": 0
+        "screening_skipped": 12
       },
       "coverage": {
         "pages": 21,
@@ -3176,30 +2117,9 @@
         "candidates": 12,
         "screened": 9,
         "shortlisted": 9,
-        "no_news": 0,
-        "news_fetch_failed": 0,
         "already_priced": 3,
-        "no_book": 0,
-        "wide_spread": 0,
         "duplicate_markets_dropped": 65,
-        "rules_too_short": 0,
-        "rules_vague": 0,
-        "deadline_mismatch": 0,
-        "rules_unclear": 0,
-        "book_error": 0,
-        "no_article_text": 0,
-        "no_view": 0,
-        "bad_answer": 0,
-        "low_confidence": 0,
         "model_unavailable": 2,
-        "estimates_disagree": 0,
-        "no_edge_reason": 0,
-        "no_fill": 0,
-        "edge_too_small": 0,
-        "defeated_by_adversary": 0,
-        "suggested": 0,
-        "errors": 0,
-        "feed_problems": 0,
         "markets_listed": 2079,
         "by_category": {
           "Other": 20,
@@ -3209,9 +2129,7 @@
           "Economy & Fed": 2,
           "Sports": 1
         },
-        "arbitrage_found": 0,
         "arbitrage_checked": 9,
-        "benchmark_added": 0,
         "markets_analysed": 2
       },
       "coverage": {
@@ -3242,33 +2160,7 @@
       "finished_at": "2026-12-27T00:17:35.016818+00:00",
       "counts": {
         "markets_found": 107,
-        "candidates": 0,
-        "screened": 0,
-        "shortlisted": 0,
-        "no_news": 0,
-        "news_fetch_failed": 0,
-        "already_priced": 0,
-        "no_book": 0,
-        "wide_spread": 0,
         "duplicate_markets_dropped": 65,
-        "rules_too_short": 0,
-        "rules_vague": 0,
-        "deadline_mismatch": 0,
-        "rules_unclear": 0,
-        "book_error": 0,
-        "no_article_text": 0,
-        "no_view": 0,
-        "bad_answer": 0,
-        "low_confidence": 0,
-        "model_unavailable": 0,
-        "estimates_disagree": 0,
-        "no_edge_reason": 0,
-        "no_fill": 0,
-        "edge_too_small": 0,
-        "defeated_by_adversary": 0,
-        "suggested": 0,
-        "errors": 0,
-        "feed_problems": 0,
         "distinct_markets": 42,
         "markets_listed": 2079,
         "by_category": {
@@ -3279,11 +2171,7 @@
           "Politics & Elections": 2,
           "Sports": 1
         },
-        "screening_skipped": 12,
-        "arbitrage_found": 0,
-        "arbitrage_checked": 0,
-        "benchmark_added": 0,
-        "markets_analysed": 0
+        "screening_skipped": 12
       },
       "coverage": {
         "pages": 21,
@@ -3316,30 +2204,9 @@
         "candidates": 12,
         "screened": 9,
         "shortlisted": 9,
-        "no_news": 0,
-        "news_fetch_failed": 0,
         "already_priced": 3,
-        "no_book": 0,
-        "wide_spread": 0,
         "duplicate_markets_dropped": 59,
-        "rules_too_short": 0,
-        "rules_vague": 0,
-        "deadline_mismatch": 0,
-        "rules_unclear": 0,
-        "book_error": 0,
-        "no_article_text": 0,
-        "no_view": 0,
-        "bad_answer": 0,
-        "low_confidence": 0,
         "model_unavailable": 2,
-        "estimates_disagree": 0,
-        "no_edge_reason": 0,
-        "no_fill": 0,
-        "edge_too_small": 0,
-        "defeated_by_adversary": 0,
-        "suggested": 0,
-        "errors": 0,
-        "feed_problems": 0,
         "distinct_markets": 41,
         "markets_listed": 2092,
         "by_category": {
@@ -3350,7 +2217,6 @@
           "Politics & Elections": 2,
           "Sports": 1
         },
-        "arbitrage_found": 0,
         "arbitrage_checked": 9,
         "benchmark_added": 1,
         "markets_analysed": 2
@@ -3383,33 +2249,7 @@
       "finished_at": "2026-12-27T02:30:51.808975+00:00",
       "counts": {
         "markets_found": 107,
-        "candidates": 0,
-        "screened": 0,
-        "shortlisted": 0,
-        "no_news": 0,
-        "news_fetch_failed": 0,
-        "already_priced": 0,
-        "no_book": 0,
-        "wide_spread": 0,
         "duplicate_markets_dropped": 62,
-        "rules_too_short": 0,
-        "rules_vague": 0,
-        "deadline_mismatch": 0,
-        "rules_unclear": 0,
-        "book_error": 0,
-        "no_article_text": 0,
-        "no_view": 0,
-        "bad_answer": 0,
-        "low_confidence": 0,
-        "model_unavailable": 0,
-        "estimates_disagree": 0,
-        "no_edge_reason": 0,
-        "no_fill": 0,
-        "edge_too_small": 0,
-        "defeated_by_adversary": 0,
-        "suggested": 0,
-        "errors": 0,
-        "feed_problems": 0,
         "distinct_markets": 45,
         "markets_listed": 2081,
         "by_category": {
@@ -3421,10 +2261,7 @@
           "Sports": 1
         },
         "screening_skipped": 12,
-        "arbitrage_found": 0,
-        "arbitrage_checked": 8,
-        "benchmark_added": 0,
-        "markets_analysed": 0
+        "arbitrage_checked": 8
       },
       "coverage": {
         "pages": 21,
@@ -3457,30 +2294,9 @@
         "candidates": 12,
         "screened": 9,
         "shortlisted": 9,
-        "no_news": 0,
-        "news_fetch_failed": 0,
         "already_priced": 3,
-        "no_book": 0,
-        "wide_spread": 0,
         "duplicate_markets_dropped": 60,
-        "rules_too_short": 0,
-        "rules_vague": 0,
-        "deadline_mismatch": 0,
-        "rules_unclear": 0,
-        "book_error": 0,
-        "no_article_text": 0,
-        "no_view": 0,
-        "bad_answer": 0,
-        "low_confidence": 0,
         "model_unavailable": 2,
-        "estimates_disagree": 0,
-        "no_edge_reason": 0,
-        "no_fill": 0,
-        "edge_too_small": 0,
-        "defeated_by_adversary": 0,
-        "suggested": 0,
-        "errors": 0,
-        "feed_problems": 0,
         "distinct_markets": 45,
         "markets_listed": 2083,
         "by_category": {
@@ -3491,9 +2307,7 @@
           "Politics & Elections": 2,
           "Sports": 1
         },
-        "arbitrage_found": 0,
         "arbitrage_checked": 9,
-        "benchmark_added": 0,
         "markets_analysed": 2
       },
       "coverage": {
@@ -3524,33 +2338,7 @@
       "finished_at": "2026-12-27T04:33:58.073637+00:00",
       "counts": {
         "markets_found": 99,
-        "candidates": 0,
-        "screened": 0,
-        "shortlisted": 0,
-        "no_news": 0,
-        "news_fetch_failed": 0,
-        "already_priced": 0,
-        "no_book": 0,
-        "wide_spread": 0,
         "duplicate_markets_dropped": 55,
-        "rules_too_short": 0,
-        "rules_vague": 0,
-        "deadline_mismatch": 0,
-        "rules_unclear": 0,
-        "book_error": 0,
-        "no_article_text": 0,
-        "no_view": 0,
-        "bad_answer": 0,
-        "low_confidence": 0,
-        "model_unavailable": 0,
-        "estimates_disagree": 0,
-        "no_edge_reason": 0,
-        "no_fill": 0,
-        "edge_too_small": 0,
-        "defeated_by_adversary": 0,
-        "suggested": 0,
-        "errors": 0,
-        "feed_problems": 0,
         "distinct_markets": 44,
         "markets_listed": 2092,
         "by_category": {
@@ -3562,10 +2350,7 @@
           "Sports": 1
         },
         "screening_skipped": 12,
-        "arbitrage_found": 0,
-        "arbitrage_checked": 8,
-        "benchmark_added": 0,
-        "markets_analysed": 0
+        "arbitrage_checked": 8
       },
       "coverage": {
         "pages": 21,
@@ -3598,30 +2383,9 @@
         "candidates": 12,
         "screened": 10,
         "shortlisted": 10,
-        "no_news": 0,
-        "news_fetch_failed": 0,
         "already_priced": 2,
-        "no_book": 0,
-        "wide_spread": 0,
         "duplicate_markets_dropped": 52,
-        "rules_too_short": 0,
-        "rules_vague": 0,
-        "deadline_mismatch": 0,
-        "rules_unclear": 0,
-        "book_error": 0,
-        "no_article_text": 0,
-        "no_view": 0,
-        "bad_answer": 0,
-        "low_confidence": 0,
         "model_unavailable": 2,
-        "estimates_disagree": 0,
-        "no_edge_reason": 0,
-        "no_fill": 0,
-        "edge_too_small": 0,
-        "defeated_by_adversary": 0,
-        "suggested": 0,
-        "errors": 0,
-        "feed_problems": 0,
         "distinct_markets": 45,
         "markets_listed": 2090,
         "by_category": {
@@ -3633,7 +2397,6 @@
           "Sports": 1,
           "Politics & Elections": 1
         },
-        "arbitrage_found": 0,
         "arbitrage_checked": 10,
         "paths_fetched": 9,
         "paths_stored": 9,
@@ -3645,7 +2408,6 @@
           "edge_points": 6
         },
         "path_markets": 9,
-        "benchmark_added": 0,
         "markets_analysed": 2
       },
       "coverage": {
@@ -3676,33 +2438,7 @@
       "finished_at": "2026-12-27T06:22:31.379339+00:00",
       "counts": {
         "markets_found": 100,
-        "candidates": 0,
-        "screened": 0,
-        "shortlisted": 0,
-        "no_news": 0,
-        "news_fetch_failed": 0,
-        "already_priced": 0,
-        "no_book": 0,
-        "wide_spread": 0,
         "duplicate_markets_dropped": 54,
-        "rules_too_short": 0,
-        "rules_vague": 0,
-        "deadline_mismatch": 0,
-        "rules_unclear": 0,
-        "book_error": 0,
-        "no_article_text": 0,
-        "no_view": 0,
-        "bad_answer": 0,
-        "low_confidence": 0,
-        "model_unavailable": 0,
-        "estimates_disagree": 0,
-        "no_edge_reason": 0,
-        "no_fill": 0,
-        "edge_too_small": 0,
-        "defeated_by_adversary": 0,
-        "suggested": 0,
-        "errors": 0,
-        "feed_problems": 0,
         "distinct_markets": 46,
         "markets_listed": 2090,
         "by_category": {
@@ -3714,7 +2450,6 @@
           "Politics & Elections": 1
         },
         "screening_skipped": 12,
-        "arbitrage_found": 0,
         "arbitrage_checked": 8,
         "paths_fetched": 11,
         "paths_stored": 12,
@@ -3725,9 +2460,7 @@
           "share_at_least_edge": 3.4,
           "edge_points": 6
         },
-        "path_markets": 11,
-        "benchmark_added": 0,
-        "markets_analysed": 0
+        "path_markets": 11
       },
       "coverage": {
         "pages": 21,
@@ -3760,30 +2493,9 @@
         "candidates": 12,
         "screened": 9,
         "shortlisted": 9,
-        "no_news": 0,
-        "news_fetch_failed": 0,
         "already_priced": 3,
-        "no_book": 0,
-        "wide_spread": 0,
         "duplicate_markets_dropped": 58,
-        "rules_too_short": 0,
-        "rules_vague": 0,
-        "deadline_mismatch": 0,
-        "rules_unclear": 0,
-        "book_error": 0,
-        "no_article_text": 0,
-        "no_view": 0,
-        "bad_answer": 0,
-        "low_confidence": 0,
         "model_unavailable": 2,
-        "estimates_disagree": 0,
-        "no_edge_reason": 0,
-        "no_fill": 0,
-        "edge_too_small": 0,
-        "defeated_by_adversary": 0,
-        "suggested": 0,
-        "errors": 0,
-        "feed_problems": 0,
         "distinct_markets": 44,
         "markets_listed": 2064,
         "by_category": {
@@ -3794,7 +2506,6 @@
           "Culture": 1,
           "Politics & Elections": 1
         },
-        "arbitrage_found": 0,
         "arbitrage_checked": 9,
         "paths_fetched": 8,
         "paths_stored": 12,
@@ -3806,7 +2517,6 @@
           "edge_points": 6
         },
         "path_markets": 8,
-        "benchmark_added": 0,
         "markets_analysed": 2
       },
       "coverage": {
@@ -3837,33 +2547,7 @@
       "finished_at": "2026-12-27T08:28:23.111248+00:00",
       "counts": {
         "markets_found": 100,
-        "candidates": 0,
-        "screened": 0,
-        "shortlisted": 0,
-        "no_news": 0,
-        "news_fetch_failed": 0,
-        "already_priced": 0,
-        "no_book": 0,
-        "wide_spread": 0,
         "duplicate_markets_dropped": 54,
-        "rules_too_short": 0,
-        "rules_vague": 0,
-        "deadline_mismatch": 0,
-        "rules_unclear": 0,
-        "book_error": 0,
-        "no_article_text": 0,
-        "no_view": 0,
-        "bad_answer": 0,
-        "low_confidence": 0,
-        "model_unavailable": 0,
-        "estimates_disagree": 0,
-        "no_edge_reason": 0,
-        "no_fill": 0,
-        "edge_too_small": 0,
-        "defeated_by_adversary": 0,
-        "suggested": 0,
-        "errors": 0,
-        "feed_problems": 0,
         "distinct_markets": 46,
         "markets_listed": 2073,
         "by_category": {
@@ -3874,7 +2558,6 @@
           "Politics & Elections": 1
         },
         "screening_skipped": 12,
-        "arbitrage_found": 0,
         "arbitrage_checked": 8,
         "paths_fetched": 12,
         "paths_stored": 12,
@@ -3885,9 +2568,7 @@
           "share_at_least_edge": 2.5,
           "edge_points": 6
         },
-        "path_markets": 11,
-        "benchmark_added": 0,
-        "markets_analysed": 0
+        "path_markets": 11
       },
       "coverage": {
         "pages": 21,
@@ -3920,30 +2601,9 @@
         "candidates": 12,
         "screened": 8,
         "shortlisted": 8,
-        "no_news": 0,
-        "news_fetch_failed": 0,
         "already_priced": 4,
-        "no_book": 0,
-        "wide_spread": 0,
         "duplicate_markets_dropped": 51,
-        "rules_too_short": 0,
-        "rules_vague": 0,
-        "deadline_mismatch": 0,
-        "rules_unclear": 0,
-        "book_error": 0,
-        "no_article_text": 0,
-        "no_view": 0,
-        "bad_answer": 0,
-        "low_confidence": 0,
         "model_unavailable": 2,
-        "estimates_disagree": 0,
-        "no_edge_reason": 0,
-        "no_fill": 0,
-        "edge_too_small": 0,
-        "defeated_by_adversary": 0,
-        "suggested": 0,
-        "errors": 0,
-        "feed_problems": 0,
         "distinct_markets": 46,
         "markets_listed": 2083,
         "by_category": {
@@ -3952,7 +2612,6 @@
           "Crypto": 5,
           "Economy & Fed": 3
         },
-        "arbitrage_found": 0,
         "arbitrage_checked": 8,
         "paths_fetched": 8,
         "paths_stored": 12,
@@ -3964,7 +2623,6 @@
           "edge_points": 6
         },
         "path_markets": 8,
-        "benchmark_added": 0,
         "markets_analysed": 2
       },
       "coverage": {
@@ -3995,33 +2653,7 @@
       "finished_at": "2026-12-27T10:19:50.025281+00:00",
       "counts": {
         "markets_found": 96,
-        "candidates": 0,
-        "screened": 0,
-        "shortlisted": 0,
-        "no_news": 0,
-        "news_fetch_failed": 0,
-        "already_priced": 0,
-        "no_book": 0,
-        "wide_spread": 0,
         "duplicate_markets_dropped": 50,
-        "rules_too_short": 0,
-        "rules_vague": 0,
-        "deadline_mismatch": 0,
-        "rules_unclear": 0,
-        "book_error": 0,
-        "no_article_text": 0,
-        "no_view": 0,
-        "bad_answer": 0,
-        "low_confidence": 0,
-        "model_unavailable": 0,
-        "estimates_disagree": 0,
-        "no_edge_reason": 0,
-        "no_fill": 0,
-        "edge_too_small": 0,
-        "defeated_by_adversary": 0,
-        "suggested": 0,
-        "errors": 0,
-        "feed_problems": 0,
         "distinct_markets": 46,
         "markets_listed": 2093,
         "by_category": {
@@ -4032,7 +2664,6 @@
           "Politics & Elections": 1
         },
         "screening_skipped": 12,
-        "arbitrage_found": 0,
         "arbitrage_checked": 8,
         "paths_fetched": 12,
         "paths_stored": 12,
@@ -4043,9 +2674,7 @@
           "share_at_least_edge": 3.2,
           "edge_points": 6
         },
-        "path_markets": 12,
-        "benchmark_added": 0,
-        "markets_analysed": 0
+        "path_markets": 12
       },
       "coverage": {
         "pages": 21,
@@ -4078,30 +2707,9 @@
         "candidates": 12,
         "screened": 7,
         "shortlisted": 7,
-        "no_news": 0,
-        "news_fetch_failed": 0,
         "already_priced": 5,
-        "no_book": 0,
-        "wide_spread": 0,
         "duplicate_markets_dropped": 54,
-        "rules_too_short": 0,
-        "rules_vague": 0,
-        "deadline_mismatch": 0,
-        "rules_unclear": 0,
-        "book_error": 0,
-        "no_article_text": 0,
-        "no_view": 0,
-        "bad_answer": 0,
-        "low_confidence": 0,
         "model_unavailable": 2,
-        "estimates_disagree": 0,
-        "no_edge_reason": 0,
-        "no_fill": 0,
-        "edge_too_small": 0,
-        "defeated_by_adversary": 0,
-        "suggested": 0,
-        "errors": 0,
-        "feed_problems": 0,
         "distinct_markets": 45,
         "markets_listed": 2082,
         "by_category": {
@@ -4111,7 +2719,6 @@
           "Economy & Fed": 2,
           "Politics & Elections": 2
         },
-        "arbitrage_found": 0,
         "arbitrage_checked": 7,
         "paths_fetched": 7,
         "paths_stored": 12,
@@ -4123,10 +2730,7 @@
           "edge_points": 6
         },
         "path_markets": 7,
-        "paths_refused": 0,
         "paths_blocked": false,
-        "paths_skipped_fresh": 0,
-        "benchmark_added": 0,
         "markets_analysed": 2
       },
       "coverage": {
@@ -4157,33 +2761,7 @@
       "finished_at": "2026-12-27T12:18:11.043586+00:00",
       "counts": {
         "markets_found": 95,
-        "candidates": 0,
-        "screened": 0,
-        "shortlisted": 0,
-        "no_news": 0,
-        "news_fetch_failed": 0,
-        "already_priced": 0,
-        "no_book": 0,
-        "wide_spread": 0,
         "duplicate_markets_dropped": 52,
-        "rules_too_short": 0,
-        "rules_vague": 0,
-        "deadline_mismatch": 0,
-        "rules_unclear": 0,
-        "book_error": 0,
-        "no_article_text": 0,
-        "no_view": 0,
-        "bad_answer": 0,
-        "low_confidence": 0,
-        "model_unavailable": 0,
-        "estimates_disagree": 0,
-        "no_edge_reason": 0,
-        "no_fill": 0,
-        "edge_too_small": 0,
-        "defeated_by_adversary": 0,
-        "suggested": 0,
-        "errors": 0,
-        "feed_problems": 0,
         "distinct_markets": 43,
         "markets_listed": 2087,
         "by_category": {
@@ -4194,7 +2772,6 @@
           "Politics & Elections": 1
         },
         "screening_skipped": 12,
-        "arbitrage_found": 0,
         "arbitrage_checked": 8,
         "paths_fetched": 12,
         "paths_stored": 12,
@@ -4206,11 +2783,7 @@
           "edge_points": 6
         },
         "path_markets": 12,
-        "paths_refused": 0,
-        "paths_blocked": false,
-        "paths_skipped_fresh": 0,
-        "benchmark_added": 0,
-        "markets_analysed": 0
+        "paths_blocked": false
       },
       "coverage": {
         "pages": 21,
@@ -4243,30 +2816,9 @@
         "candidates": 12,
         "screened": 8,
         "shortlisted": 8,
-        "no_news": 0,
-        "news_fetch_failed": 0,
         "already_priced": 4,
-        "no_book": 0,
-        "wide_spread": 0,
         "duplicate_markets_dropped": 49,
-        "rules_too_short": 0,
-        "rules_vague": 0,
-        "deadline_mismatch": 0,
-        "rules_unclear": 0,
-        "book_error": 0,
-        "no_article_text": 0,
-        "no_view": 0,
-        "bad_answer": 0,
-        "low_confidence": 0,
         "model_unavailable": 2,
-        "estimates_disagree": 0,
-        "no_edge_reason": 0,
-        "no_fill": 0,
-        "edge_too_small": 0,
-        "defeated_by_adversary": 0,
-        "suggested": 0,
-        "errors": 0,
-        "feed_problems": 0,
         "distinct_markets": 42,
         "markets_listed": 2044,
         "by_category": {
@@ -4276,7 +2828,6 @@
           "Economy & Fed": 2,
           "Culture": 1
         },
-        "arbitrage_found": 0,
         "arbitrage_checked": 8,
         "paths_fetched": 8,
         "paths_stored": 12,
@@ -4288,10 +2839,7 @@
           "edge_points": 6
         },
         "path_markets": 8,
-        "paths_refused": 0,
         "paths_blocked": false,
-        "paths_skipped_fresh": 0,
-        "benchmark_added": 0,
         "markets_analysed": 2
       },
       "coverage": {
@@ -4322,33 +2870,7 @@
       "finished_at": "2026-12-27T14:19:31.766402+00:00",
       "counts": {
         "markets_found": 98,
-        "candidates": 0,
-        "screened": 0,
-        "shortlisted": 0,
-        "no_news": 0,
-        "news_fetch_failed": 0,
-        "already_priced": 0,
-        "no_book": 0,
-        "wide_spread": 0,
         "duplicate_markets_dropped": 55,
-        "rules_too_short": 0,
-        "rules_vague": 0,
-        "deadline_mismatch": 0,
-        "rules_unclear": 0,
-        "book_error": 0,
-        "no_article_text": 0,
-        "no_view": 0,
-        "bad_answer": 0,
-        "low_confidence": 0,
-        "model_unavailable": 0,
-        "estimates_disagree": 0,
-        "no_edge_reason": 0,
-        "no_fill": 0,
-        "edge_too_small": 0,
-        "defeated_by_adversary": 0,
-        "suggested": 0,
-        "errors": 0,
-        "feed_problems": 0,
         "distinct_markets": 43,
         "markets_listed": 2085,
         "by_category": {
@@ -4358,7 +2880,6 @@
           "Economy & Fed": 2
         },
         "screening_skipped": 12,
-        "arbitrage_found": 0,
         "arbitrage_checked": 8,
         "paths_fetched": 12,
         "paths_stored": 12,
@@ -4370,11 +2891,7 @@
           "edge_points": 6
         },
         "path_markets": 12,
-        "paths_refused": 0,
-        "paths_blocked": false,
-        "paths_skipped_fresh": 0,
-        "benchmark_added": 0,
-        "markets_analysed": 0
+        "paths_blocked": false
       },
       "coverage": {
         "pages": 21,
@@ -4396,6 +2913,62 @@
       "scan_calls": 0,
       "equity_calls": 0,
       "markets_analysed": 0,
+      "budget_hit": false,
+      "quota_hit": false
+    },
+    {
+      "at": "2026-12-27T15:16:12.881622+00:00",
+      "finished_at": "2026-12-27T15:16:48.035200+00:00",
+      "counts": {
+        "markets_found": 95,
+        "candidates": 12,
+        "screened": 8,
+        "shortlisted": 8,
+        "already_priced": 4,
+        "duplicate_markets_dropped": 52,
+        "model_unavailable": 2,
+        "distinct_markets": 43,
+        "markets_listed": 2085,
+        "by_category": {
+          "Other": 26,
+          "Geopolitics": 10,
+          "Crypto": 5,
+          "Economy & Fed": 2
+        },
+        "arbitrage_checked": 8,
+        "paths_fetched": 8,
+        "paths_stored": 12,
+        "fill_cost": {
+          "n": 2014,
+          "median_abs_points": 0.4,
+          "n_at_least_edge": 17,
+          "share_at_least_edge": 0.8,
+          "edge_points": 6
+        },
+        "path_markets": 8,
+        "paths_blocked": false,
+        "markets_analysed": 2
+      },
+      "coverage": {
+        "pages": 21,
+        "markets_listed": 2085,
+        "truncated": false,
+        "page_size": 100,
+        "max_pages": 40,
+        "tags": []
+      },
+      "arbitrage": {
+        "complements_checked": 8,
+        "set_candidates": 68,
+        "sets_confirmed": 0,
+        "rechecked": 0,
+        "recheck_dropped": 0,
+        "found": 0
+      },
+      "model_calls": 3,
+      "scan_calls": 3,
+      "equity_calls": 0,
+      "markets_analysed": 2,
       "budget_hit": false,
       "quota_hit": false
     }
@@ -4678,9 +3251,9 @@
     }
   ],
   "provider": {
-    "down": false,
-    "status": 0,
-    "checked_at": "2026-12-27T14:19:31.766816+00:00"
+    "down": true,
+    "status": 503,
+    "checked_at": "2026-12-27T15:16:48.036164+00:00"
   },
   "variants": [
     {
@@ -4706,6 +3279,3082 @@
     }
   ],
   "price_paths": {
+    "0x5da16404d8febe518d5387f7a3f2b07e69ae28e0f0d5d322c319625c937ec855": {
+      "question": "Will the ECB increase the deposit facility rate by 25 bps at the February meeting?",
+      "token_id": "2002853368391949309102818808641502029059661188983718468018547035136023290672",
+      "interval": "1d",
+      "bucket_seconds": 300,
+      "kept_seconds": 600,
+      "fine_seconds": 21600,
+      "coverage_seconds": 110789,
+      "fetched_at": "2026-12-27T15:16:37.579187+00:00",
+      "points": [
+        [
+          1798273800,
+          0.042
+        ],
+        [
+          1798278300,
+          0.0425
+        ],
+        [
+          1798280400,
+          0.042
+        ],
+        [
+          1798281600,
+          0.042
+        ],
+        [
+          1798282800,
+          0.042
+        ],
+        [
+          1798284000,
+          0.042
+        ],
+        [
+          1798284600,
+          0.042
+        ],
+        [
+          1798285200,
+          0.042
+        ],
+        [
+          1798285800,
+          0.042
+        ],
+        [
+          1798286400,
+          0.042
+        ],
+        [
+          1798287000,
+          0.043
+        ],
+        [
+          1798287600,
+          0.042
+        ],
+        [
+          1798287900,
+          0.042
+        ],
+        [
+          1798288200,
+          0.042
+        ],
+        [
+          1798288500,
+          0.042
+        ],
+        [
+          1798288800,
+          0.042
+        ],
+        [
+          1798289100,
+          0.042
+        ],
+        [
+          1798289400,
+          0.042
+        ],
+        [
+          1798289700,
+          0.042
+        ],
+        [
+          1798290000,
+          0.042
+        ],
+        [
+          1798290300,
+          0.042
+        ],
+        [
+          1798290600,
+          0.042
+        ],
+        [
+          1798290900,
+          0.042
+        ],
+        [
+          1798291200,
+          0.042
+        ],
+        [
+          1798291500,
+          0.042
+        ],
+        [
+          1798291800,
+          0.042
+        ],
+        [
+          1798292100,
+          0.042
+        ],
+        [
+          1798292400,
+          0.042
+        ],
+        [
+          1798292700,
+          0.042
+        ],
+        [
+          1798293000,
+          0.042
+        ],
+        [
+          1798293300,
+          0.042
+        ],
+        [
+          1798293600,
+          0.042
+        ],
+        [
+          1798293900,
+          0.042
+        ],
+        [
+          1798294200,
+          0.042
+        ],
+        [
+          1798294500,
+          0.042
+        ],
+        [
+          1798294800,
+          0.042
+        ],
+        [
+          1798295100,
+          0.042
+        ],
+        [
+          1798295400,
+          0.042
+        ],
+        [
+          1798295700,
+          0.042
+        ],
+        [
+          1798299300,
+          0.042
+        ],
+        [
+          1798300800,
+          0.0415
+        ],
+        [
+          1798302300,
+          0.0415
+        ],
+        [
+          1798303800,
+          0.0415
+        ],
+        [
+          1798305300,
+          0.0415
+        ],
+        [
+          1798306800,
+          0.0415
+        ],
+        [
+          1798308300,
+          0.0415
+        ],
+        [
+          1798309800,
+          0.0415
+        ],
+        [
+          1798311300,
+          0.043
+        ],
+        [
+          1798312800,
+          0.0425
+        ],
+        [
+          1798314300,
+          0.0425
+        ],
+        [
+          1798315800,
+          0.042
+        ],
+        [
+          1798317300,
+          0.042
+        ],
+        [
+          1798318800,
+          0.042
+        ],
+        [
+          1798320300,
+          0.042
+        ],
+        [
+          1798321800,
+          0.0425
+        ],
+        [
+          1798323300,
+          0.042
+        ],
+        [
+          1798324800,
+          0.048
+        ],
+        [
+          1798326300,
+          0.045
+        ],
+        [
+          1798327800,
+          0.045
+        ],
+        [
+          1798329300,
+          0.045
+        ],
+        [
+          1798330800,
+          0.045
+        ],
+        [
+          1798332300,
+          0.045
+        ],
+        [
+          1798333800,
+          0.045
+        ],
+        [
+          1798335300,
+          0.045
+        ],
+        [
+          1798336800,
+          0.045
+        ],
+        [
+          1798338300,
+          0.0505
+        ],
+        [
+          1798339800,
+          0.0535
+        ],
+        [
+          1798341300,
+          0.0535
+        ],
+        [
+          1798342800,
+          0.0535
+        ],
+        [
+          1798344300,
+          0.0535
+        ],
+        [
+          1798345800,
+          0.0535
+        ],
+        [
+          1798347300,
+          0.0535
+        ],
+        [
+          1798348800,
+          0.0535
+        ],
+        [
+          1798350300,
+          0.0535
+        ],
+        [
+          1798351800,
+          0.051
+        ],
+        [
+          1798353300,
+          0.0535
+        ],
+        [
+          1798354800,
+          0.055
+        ],
+        [
+          1798356300,
+          0.0885
+        ],
+        [
+          1798357800,
+          0.0875
+        ],
+        [
+          1798359300,
+          0.082
+        ],
+        [
+          1798360800,
+          0.0765
+        ],
+        [
+          1798362300,
+          0.0765
+        ],
+        [
+          1798363800,
+          0.0825
+        ],
+        [
+          1798365300,
+          0.0815
+        ],
+        [
+          1798366800,
+          0.0815
+        ],
+        [
+          1798368300,
+          0.0825
+        ],
+        [
+          1798369800,
+          0.0815
+        ],
+        [
+          1798371000,
+          0.0815
+        ],
+        [
+          1798372500,
+          0.089
+        ],
+        [
+          1798374000,
+          0.086
+        ],
+        [
+          1798375500,
+          0.085
+        ],
+        [
+          1798377000,
+          0.0805
+        ],
+        [
+          1798378500,
+          0.0805
+        ],
+        [
+          1798380000,
+          0.0805
+        ],
+        [
+          1798381200,
+          0.0785
+        ],
+        [
+          1798382700,
+          0.0755
+        ],
+        [
+          1798384589,
+          0.0755
+        ]
+      ]
+    },
+    "0x01ad9fe61285395d559a77b38ebd7054ef000000000000000000000000000000": {
+      "question": "Will the price of Bitcoin be above $52,000 on December 28?",
+      "token_id": "759080971197226479583522133053495331309874477530519025159464903002587922432",
+      "interval": "1d",
+      "bucket_seconds": 300,
+      "kept_seconds": 300,
+      "fine_seconds": 21600,
+      "coverage_seconds": 110790,
+      "fetched_at": "2026-12-27T15:16:37.058406+00:00",
+      "points": [
+        [
+          1798273800,
+          0.0925
+        ],
+        [
+          1798277400,
+          0.091
+        ],
+        [
+          1798280400,
+          0.0805
+        ],
+        [
+          1798281600,
+          0.088
+        ],
+        [
+          1798282800,
+          0.1185
+        ],
+        [
+          1798284000,
+          0.105
+        ],
+        [
+          1798284600,
+          0.0995
+        ],
+        [
+          1798285200,
+          0.0945
+        ],
+        [
+          1798285800,
+          0.096
+        ],
+        [
+          1798286400,
+          0.092
+        ],
+        [
+          1798287000,
+          0.0935
+        ],
+        [
+          1798287300,
+          0.0885
+        ],
+        [
+          1798287600,
+          0.0895
+        ],
+        [
+          1798287900,
+          0.091
+        ],
+        [
+          1798288200,
+          0.091
+        ],
+        [
+          1798288500,
+          0.0935
+        ],
+        [
+          1798288800,
+          0.089
+        ],
+        [
+          1798289100,
+          0.088
+        ],
+        [
+          1798289400,
+          0.088
+        ],
+        [
+          1798289700,
+          0.089
+        ],
+        [
+          1798290000,
+          0.088
+        ],
+        [
+          1798290300,
+          0.094
+        ],
+        [
+          1798290600,
+          0.096
+        ],
+        [
+          1798290900,
+          0.1055
+        ],
+        [
+          1798291200,
+          0.1045
+        ],
+        [
+          1798291500,
+          0.104
+        ],
+        [
+          1798291800,
+          0.0985
+        ],
+        [
+          1798292100,
+          0.103
+        ],
+        [
+          1798292400,
+          0.1035
+        ],
+        [
+          1798292700,
+          0.0955
+        ],
+        [
+          1798293000,
+          0.099
+        ],
+        [
+          1798293300,
+          0.098
+        ],
+        [
+          1798293600,
+          0.1045
+        ],
+        [
+          1798293900,
+          0.114
+        ],
+        [
+          1798294200,
+          0.105
+        ],
+        [
+          1798294500,
+          0.1045
+        ],
+        [
+          1798294800,
+          0.099
+        ],
+        [
+          1798295100,
+          0.0975
+        ],
+        [
+          1798295400,
+          0.0965
+        ],
+        [
+          1798295700,
+          0.0965
+        ],
+        [
+          1798299600,
+          0.091
+        ],
+        [
+          1798301400,
+          0.0915
+        ],
+        [
+          1798303200,
+          0.089
+        ],
+        [
+          1798305000,
+          0.0925
+        ],
+        [
+          1798306800,
+          0.091
+        ],
+        [
+          1798308600,
+          0.1135
+        ],
+        [
+          1798310400,
+          0.116
+        ],
+        [
+          1798312200,
+          0.1095
+        ],
+        [
+          1798314000,
+          0.1095
+        ],
+        [
+          1798315800,
+          0.094
+        ],
+        [
+          1798317600,
+          0.0995
+        ],
+        [
+          1798319400,
+          0.0925
+        ],
+        [
+          1798321200,
+          0.0795
+        ],
+        [
+          1798323000,
+          0.0825
+        ],
+        [
+          1798324800,
+          0.074
+        ],
+        [
+          1798326600,
+          0.08
+        ],
+        [
+          1798328400,
+          0.079
+        ],
+        [
+          1798330200,
+          0.0835
+        ],
+        [
+          1798332000,
+          0.082
+        ],
+        [
+          1798333800,
+          0.0805
+        ],
+        [
+          1798335600,
+          0.0795
+        ],
+        [
+          1798337400,
+          0.0795
+        ],
+        [
+          1798339200,
+          0.0795
+        ],
+        [
+          1798341000,
+          0.0855
+        ],
+        [
+          1798342800,
+          0.089
+        ],
+        [
+          1798344600,
+          0.095
+        ],
+        [
+          1798346400,
+          0.085
+        ],
+        [
+          1798348200,
+          0.084
+        ],
+        [
+          1798350000,
+          0.083
+        ],
+        [
+          1798351800,
+          0.0815
+        ],
+        [
+          1798353600,
+          0.087
+        ],
+        [
+          1798355400,
+          0.0895
+        ],
+        [
+          1798357200,
+          0.1015
+        ],
+        [
+          1798359000,
+          0.105
+        ],
+        [
+          1798360800,
+          0.118
+        ],
+        [
+          1798362600,
+          0.1185
+        ],
+        [
+          1798364400,
+          0.1135
+        ],
+        [
+          1798366200,
+          0.1065
+        ],
+        [
+          1798368000,
+          0.1055
+        ],
+        [
+          1798369800,
+          0.113
+        ],
+        [
+          1798371300,
+          0.111
+        ],
+        [
+          1798373100,
+          0.1225
+        ],
+        [
+          1798374900,
+          0.0965
+        ],
+        [
+          1798376700,
+          0.1085
+        ],
+        [
+          1798378500,
+          0.0905
+        ],
+        [
+          1798380300,
+          0.1055
+        ],
+        [
+          1798381800,
+          0.1135
+        ],
+        [
+          1798383600,
+          0.11
+        ],
+        [
+          1798384590,
+          0.107
+        ]
+      ]
+    },
+    "0x01aaf5f68c7d1793e7cdf45ce315851d49000000000000000000000000000000": {
+      "question": "Israel x Iran ceasefire continues through January 31, 2027?",
+      "token_id": "754374424392616270594892668883244087444001169638084084792576752757770289152",
+      "interval": "1d",
+      "bucket_seconds": 300,
+      "kept_seconds": 300,
+      "fine_seconds": 21600,
+      "coverage_seconds": 100290,
+      "fetched_at": "2026-12-27T15:16:36.568309+00:00",
+      "points": [
+        [
+          1798284300,
+          0.815
+        ],
+        [
+          1798286700,
+          0.815
+        ],
+        [
+          1798288200,
+          0.815
+        ],
+        [
+          1798289400,
+          0.815
+        ],
+        [
+          1798290600,
+          0.815
+        ],
+        [
+          1798291800,
+          0.815
+        ],
+        [
+          1798292400,
+          0.815
+        ],
+        [
+          1798293000,
+          0.815
+        ],
+        [
+          1798293600,
+          0.815
+        ],
+        [
+          1798294200,
+          0.815
+        ],
+        [
+          1798294800,
+          0.815
+        ],
+        [
+          1798295100,
+          0.815
+        ],
+        [
+          1798295400,
+          0.815
+        ],
+        [
+          1798295700,
+          0.815
+        ],
+        [
+          1798296000,
+          0.815
+        ],
+        [
+          1798296300,
+          0.815
+        ],
+        [
+          1798296600,
+          0.815
+        ],
+        [
+          1798296900,
+          0.815
+        ],
+        [
+          1798297200,
+          0.815
+        ],
+        [
+          1798297500,
+          0.815
+        ],
+        [
+          1798297800,
+          0.815
+        ],
+        [
+          1798298100,
+          0.815
+        ],
+        [
+          1798298400,
+          0.815
+        ],
+        [
+          1798298700,
+          0.815
+        ],
+        [
+          1798299000,
+          0.815
+        ],
+        [
+          1798299300,
+          0.815
+        ],
+        [
+          1798299600,
+          0.815
+        ],
+        [
+          1798299900,
+          0.815
+        ],
+        [
+          1798300200,
+          0.815
+        ],
+        [
+          1798300500,
+          0.815
+        ],
+        [
+          1798300800,
+          0.815
+        ],
+        [
+          1798301100,
+          0.835
+        ],
+        [
+          1798301400,
+          0.835
+        ],
+        [
+          1798301700,
+          0.835
+        ],
+        [
+          1798302000,
+          0.835
+        ],
+        [
+          1798302300,
+          0.835
+        ],
+        [
+          1798302600,
+          0.835
+        ],
+        [
+          1798302900,
+          0.835
+        ],
+        [
+          1798303200,
+          0.835
+        ],
+        [
+          1798303500,
+          0.835
+        ],
+        [
+          1798303800,
+          0.835
+        ],
+        [
+          1798304100,
+          0.835
+        ],
+        [
+          1798304400,
+          0.835
+        ],
+        [
+          1798304700,
+          0.835
+        ],
+        [
+          1798305000,
+          0.835
+        ],
+        [
+          1798305300,
+          0.835
+        ],
+        [
+          1798305600,
+          0.835
+        ],
+        [
+          1798305900,
+          0.835
+        ],
+        [
+          1798306200,
+          0.835
+        ],
+        [
+          1798308000,
+          0.835
+        ],
+        [
+          1798309800,
+          0.835
+        ],
+        [
+          1798311600,
+          0.835
+        ],
+        [
+          1798313400,
+          0.835
+        ],
+        [
+          1798315200,
+          0.815
+        ],
+        [
+          1798317000,
+          0.755
+        ],
+        [
+          1798318800,
+          0.735
+        ],
+        [
+          1798320600,
+          0.715
+        ],
+        [
+          1798322400,
+          0.76
+        ],
+        [
+          1798324200,
+          0.79
+        ],
+        [
+          1798326000,
+          0.785
+        ],
+        [
+          1798327800,
+          0.775
+        ],
+        [
+          1798329600,
+          0.76
+        ],
+        [
+          1798331400,
+          0.77
+        ],
+        [
+          1798333200,
+          0.775
+        ],
+        [
+          1798335000,
+          0.78
+        ],
+        [
+          1798336800,
+          0.775
+        ],
+        [
+          1798338600,
+          0.775
+        ],
+        [
+          1798340400,
+          0.77
+        ],
+        [
+          1798342200,
+          0.77
+        ],
+        [
+          1798344000,
+          0.785
+        ],
+        [
+          1798345800,
+          0.77
+        ],
+        [
+          1798347600,
+          0.77
+        ],
+        [
+          1798349400,
+          0.775
+        ],
+        [
+          1798351200,
+          0.8
+        ],
+        [
+          1798353000,
+          0.805
+        ],
+        [
+          1798354800,
+          0.805
+        ],
+        [
+          1798356600,
+          0.805
+        ],
+        [
+          1798358400,
+          0.805
+        ],
+        [
+          1798360200,
+          0.805
+        ],
+        [
+          1798362000,
+          0.815
+        ],
+        [
+          1798363800,
+          0.82
+        ],
+        [
+          1798365600,
+          0.825
+        ],
+        [
+          1798367400,
+          0.81
+        ],
+        [
+          1798369200,
+          0.805
+        ],
+        [
+          1798371000,
+          0.805
+        ],
+        [
+          1798372800,
+          0.81
+        ],
+        [
+          1798374600,
+          0.81
+        ],
+        [
+          1798376400,
+          0.81
+        ],
+        [
+          1798378049,
+          0.81
+        ],
+        [
+          1798379700,
+          0.81
+        ],
+        [
+          1798381200,
+          0.805
+        ],
+        [
+          1798383000,
+          0.805
+        ],
+        [
+          1798384590,
+          0.805
+        ]
+      ]
+    },
+    "0x115374e9cb26f7c375f35cdfec08167024dbfc5a20f339806d81236ed25ab781": {
+      "question": "Miguel Díaz-Canel out as leader of Cuba by December 31?",
+      "token_id": "19521088970261367195201520366397988280996640521852307176239892442414361500298",
+      "interval": "1d",
+      "bucket_seconds": 300,
+      "kept_seconds": 300,
+      "fine_seconds": 21600,
+      "coverage_seconds": 96989,
+      "fetched_at": "2026-12-27T15:16:35.906639+00:00",
+      "points": [
+        [
+          1798287600,
+          0.1135
+        ],
+        [
+          1798290000,
+          0.113
+        ],
+        [
+          1798292100,
+          0.1135
+        ],
+        [
+          1798293300,
+          0.115
+        ],
+        [
+          1798294500,
+          0.114
+        ],
+        [
+          1798295100,
+          0.113
+        ],
+        [
+          1798295700,
+          0.1105
+        ],
+        [
+          1798296300,
+          0.1075
+        ],
+        [
+          1798296900,
+          0.105
+        ],
+        [
+          1798297500,
+          0.102
+        ],
+        [
+          1798298100,
+          0.1015
+        ],
+        [
+          1798298400,
+          0.1065
+        ],
+        [
+          1798298700,
+          0.1045
+        ],
+        [
+          1798299000,
+          0.102
+        ],
+        [
+          1798299300,
+          0.102
+        ],
+        [
+          1798299600,
+          0.102
+        ],
+        [
+          1798299900,
+          0.102
+        ],
+        [
+          1798300200,
+          0.102
+        ],
+        [
+          1798300500,
+          0.102
+        ],
+        [
+          1798300800,
+          0.102
+        ],
+        [
+          1798301100,
+          0.1015
+        ],
+        [
+          1798301400,
+          0.1015
+        ],
+        [
+          1798301700,
+          0.1015
+        ],
+        [
+          1798302000,
+          0.1015
+        ],
+        [
+          1798302300,
+          0.1015
+        ],
+        [
+          1798302600,
+          0.1015
+        ],
+        [
+          1798302900,
+          0.101
+        ],
+        [
+          1798303200,
+          0.1045
+        ],
+        [
+          1798303500,
+          0.099
+        ],
+        [
+          1798303800,
+          0.0995
+        ],
+        [
+          1798304100,
+          0.0995
+        ],
+        [
+          1798304400,
+          0.0995
+        ],
+        [
+          1798304700,
+          0.1
+        ],
+        [
+          1798305000,
+          0.1
+        ],
+        [
+          1798305300,
+          0.1005
+        ],
+        [
+          1798305600,
+          0.1005
+        ],
+        [
+          1798305900,
+          0.1005
+        ],
+        [
+          1798306200,
+          0.1105
+        ],
+        [
+          1798306500,
+          0.111
+        ],
+        [
+          1798306800,
+          0.1115
+        ],
+        [
+          1798307100,
+          0.111
+        ],
+        [
+          1798307400,
+          0.111
+        ],
+        [
+          1798307700,
+          0.111
+        ],
+        [
+          1798308000,
+          0.1115
+        ],
+        [
+          1798308300,
+          0.1115
+        ],
+        [
+          1798308600,
+          0.1165
+        ],
+        [
+          1798308900,
+          0.1165
+        ],
+        [
+          1798309200,
+          0.1165
+        ],
+        [
+          1798309500,
+          0.1165
+        ],
+        [
+          1798311300,
+          0.122
+        ],
+        [
+          1798313100,
+          0.0955
+        ],
+        [
+          1798314900,
+          0.0935
+        ],
+        [
+          1798316700,
+          0.094
+        ],
+        [
+          1798318500,
+          0.0945
+        ],
+        [
+          1798320300,
+          0.094
+        ],
+        [
+          1798322100,
+          0.093
+        ],
+        [
+          1798323900,
+          0.094
+        ],
+        [
+          1798325700,
+          0.095
+        ],
+        [
+          1798327500,
+          0.0945
+        ],
+        [
+          1798329300,
+          0.095
+        ],
+        [
+          1798331100,
+          0.0945
+        ],
+        [
+          1798332900,
+          0.092
+        ],
+        [
+          1798334700,
+          0.0885
+        ],
+        [
+          1798336500,
+          0.083
+        ],
+        [
+          1798338300,
+          0.082
+        ],
+        [
+          1798340100,
+          0.082
+        ],
+        [
+          1798341900,
+          0.081
+        ],
+        [
+          1798343700,
+          0.0805
+        ],
+        [
+          1798345500,
+          0.0805
+        ],
+        [
+          1798347300,
+          0.0805
+        ],
+        [
+          1798349100,
+          0.076
+        ],
+        [
+          1798350900,
+          0.0775
+        ],
+        [
+          1798352700,
+          0.078
+        ],
+        [
+          1798354500,
+          0.0775
+        ],
+        [
+          1798356300,
+          0.077
+        ],
+        [
+          1798358100,
+          0.077
+        ],
+        [
+          1798359900,
+          0.0765
+        ],
+        [
+          1798361700,
+          0.0565
+        ],
+        [
+          1798363500,
+          0.0495
+        ],
+        [
+          1798365300,
+          0.054
+        ],
+        [
+          1798367100,
+          0.0475
+        ],
+        [
+          1798368900,
+          0.0485
+        ],
+        [
+          1798370700,
+          0.048
+        ],
+        [
+          1798372500,
+          0.0255
+        ],
+        [
+          1798374300,
+          0.061
+        ],
+        [
+          1798376100,
+          0.063
+        ],
+        [
+          1798377900,
+          0.06
+        ],
+        [
+          1798379700,
+          0.0545
+        ],
+        [
+          1798381200,
+          0.0535
+        ],
+        [
+          1798383000,
+          0.0545
+        ],
+        [
+          1798384589,
+          0.0535
+        ]
+      ]
+    },
+    "0x3de0f3d7d7efb40cde68e814d40a0b232832083653c8e78260eb999baa967de0": {
+      "question": "US strike on Cuba by December 31?",
+      "token_id": "91347242536105459969213788769929618447748782724898414007495579710952664644740",
+      "interval": "1d",
+      "bucket_seconds": 300,
+      "kept_seconds": 600,
+      "fine_seconds": 21600,
+      "coverage_seconds": 110744,
+      "fetched_at": "2026-12-27T15:16:35.406152+00:00",
+      "points": [
+        [
+          1798273800,
+          0.1655
+        ],
+        [
+          1798278300,
+          0.138
+        ],
+        [
+          1798280400,
+          0.154
+        ],
+        [
+          1798281600,
+          0.148
+        ],
+        [
+          1798282800,
+          0.144
+        ],
+        [
+          1798284000,
+          0.1715
+        ],
+        [
+          1798284600,
+          0.1715
+        ],
+        [
+          1798285200,
+          0.1685
+        ],
+        [
+          1798285800,
+          0.173
+        ],
+        [
+          1798286400,
+          0.1715
+        ],
+        [
+          1798287000,
+          0.173
+        ],
+        [
+          1798287600,
+          0.168
+        ],
+        [
+          1798287900,
+          0.1695
+        ],
+        [
+          1798288200,
+          0.17
+        ],
+        [
+          1798288500,
+          0.172
+        ],
+        [
+          1798288800,
+          0.172
+        ],
+        [
+          1798289100,
+          0.1765
+        ],
+        [
+          1798289400,
+          0.178
+        ],
+        [
+          1798289700,
+          0.175
+        ],
+        [
+          1798290000,
+          0.413
+        ],
+        [
+          1798290300,
+          0.2525
+        ],
+        [
+          1798290600,
+          0.241
+        ],
+        [
+          1798290900,
+          0.232
+        ],
+        [
+          1798291200,
+          0.202
+        ],
+        [
+          1798291500,
+          0.2065
+        ],
+        [
+          1798291800,
+          0.2025
+        ],
+        [
+          1798292100,
+          0.1965
+        ],
+        [
+          1798292400,
+          0.1965
+        ],
+        [
+          1798292700,
+          0.196
+        ],
+        [
+          1798293000,
+          0.195
+        ],
+        [
+          1798293300,
+          0.1885
+        ],
+        [
+          1798293600,
+          0.1905
+        ],
+        [
+          1798293900,
+          0.1905
+        ],
+        [
+          1798294200,
+          0.1965
+        ],
+        [
+          1798294500,
+          0.1965
+        ],
+        [
+          1798294800,
+          0.1975
+        ],
+        [
+          1798295100,
+          0.1985
+        ],
+        [
+          1798295400,
+          0.197
+        ],
+        [
+          1798295700,
+          0.1955
+        ],
+        [
+          1798299300,
+          0.2025
+        ],
+        [
+          1798300800,
+          0.185
+        ],
+        [
+          1798302300,
+          0.178
+        ],
+        [
+          1798303800,
+          0.1775
+        ],
+        [
+          1798305300,
+          0.177
+        ],
+        [
+          1798306800,
+          0.1765
+        ],
+        [
+          1798308300,
+          0.175
+        ],
+        [
+          1798309800,
+          0.176
+        ],
+        [
+          1798311300,
+          0.1775
+        ],
+        [
+          1798312800,
+          0.182
+        ],
+        [
+          1798314300,
+          0.185
+        ],
+        [
+          1798315800,
+          0.182
+        ],
+        [
+          1798317300,
+          0.182
+        ],
+        [
+          1798318800,
+          0.181
+        ],
+        [
+          1798320300,
+          0.18
+        ],
+        [
+          1798321800,
+          0.1795
+        ],
+        [
+          1798323300,
+          0.182
+        ],
+        [
+          1798324800,
+          0.1815
+        ],
+        [
+          1798326300,
+          0.1855
+        ],
+        [
+          1798327800,
+          0.181
+        ],
+        [
+          1798329300,
+          0.15
+        ],
+        [
+          1798330800,
+          0.1595
+        ],
+        [
+          1798332300,
+          0.1595
+        ],
+        [
+          1798333800,
+          0.1605
+        ],
+        [
+          1798335300,
+          0.161
+        ],
+        [
+          1798336800,
+          0.145
+        ],
+        [
+          1798338300,
+          0.1375
+        ],
+        [
+          1798339800,
+          0.1585
+        ],
+        [
+          1798341300,
+          0.157
+        ],
+        [
+          1798342800,
+          0.1605
+        ],
+        [
+          1798344300,
+          0.155
+        ],
+        [
+          1798345800,
+          0.148
+        ],
+        [
+          1798347300,
+          0.1535
+        ],
+        [
+          1798348800,
+          0.155
+        ],
+        [
+          1798350300,
+          0.1535
+        ],
+        [
+          1798351800,
+          0.1535
+        ],
+        [
+          1798353300,
+          0.1535
+        ],
+        [
+          1798354800,
+          0.1515
+        ],
+        [
+          1798356300,
+          0.1505
+        ],
+        [
+          1798357800,
+          0.13
+        ],
+        [
+          1798359300,
+          0.1305
+        ],
+        [
+          1798360800,
+          0.13
+        ],
+        [
+          1798362300,
+          0.1235
+        ],
+        [
+          1798363800,
+          0.1225
+        ],
+        [
+          1798365300,
+          0.1205
+        ],
+        [
+          1798366800,
+          0.1245
+        ],
+        [
+          1798368300,
+          0.1135
+        ],
+        [
+          1798369800,
+          0.116
+        ],
+        [
+          1798371300,
+          0.1065
+        ],
+        [
+          1798372800,
+          0.1265
+        ],
+        [
+          1798374300,
+          0.1175
+        ],
+        [
+          1798375800,
+          0.1215
+        ],
+        [
+          1798377300,
+          0.1235
+        ],
+        [
+          1798378800,
+          0.12
+        ],
+        [
+          1798380300,
+          0.1195
+        ],
+        [
+          1798381500,
+          0.1165
+        ],
+        [
+          1798383000,
+          0.116
+        ],
+        [
+          1798384544,
+          0.1075
+        ]
+      ]
+    },
+    "0x80ebf0a88a44bf737d4047b3accd7108285c69b84257e5c684bdc4c715c81139": {
+      "question": "Will the U.S. invade Cuba in 2026?",
+      "token_id": "1291454874125024564913411658636854434792972068510027777552181749936579562639",
+      "interval": "1d",
+      "bucket_seconds": 300,
+      "kept_seconds": 300,
+      "fine_seconds": 21600,
+      "coverage_seconds": 86097,
+      "fetched_at": "2026-12-27T15:16:35.052597+00:00",
+      "points": [
+        [
+          1798298400,
+          0.0915
+        ],
+        [
+          1798299000,
+          0.088
+        ],
+        [
+          1798299600,
+          0.092
+        ],
+        [
+          1798300200,
+          0.0815
+        ],
+        [
+          1798300800,
+          0.0815
+        ],
+        [
+          1798301400,
+          0.09
+        ],
+        [
+          1798302000,
+          0.0885
+        ],
+        [
+          1798302600,
+          0.087
+        ],
+        [
+          1798303200,
+          0.0895
+        ],
+        [
+          1798303800,
+          0.0885
+        ],
+        [
+          1798304400,
+          0.084
+        ],
+        [
+          1798305000,
+          0.0685
+        ],
+        [
+          1798305600,
+          0.066
+        ],
+        [
+          1798306200,
+          0.0655
+        ],
+        [
+          1798306800,
+          0.0675
+        ],
+        [
+          1798307400,
+          0.066
+        ],
+        [
+          1798308000,
+          0.0665
+        ],
+        [
+          1798308600,
+          0.067
+        ],
+        [
+          1798309200,
+          0.0665
+        ],
+        [
+          1798309800,
+          0.0665
+        ],
+        [
+          1798310400,
+          0.0665
+        ],
+        [
+          1798311000,
+          0.065
+        ],
+        [
+          1798311600,
+          0.066
+        ],
+        [
+          1798312200,
+          0.066
+        ],
+        [
+          1798312800,
+          0.066
+        ],
+        [
+          1798313400,
+          0.069
+        ],
+        [
+          1798314000,
+          0.0665
+        ],
+        [
+          1798314600,
+          0.0665
+        ],
+        [
+          1798315200,
+          0.065
+        ],
+        [
+          1798315800,
+          0.082
+        ],
+        [
+          1798316400,
+          0.077
+        ],
+        [
+          1798317000,
+          0.083
+        ],
+        [
+          1798317600,
+          0.0805
+        ],
+        [
+          1798318200,
+          0.078
+        ],
+        [
+          1798318800,
+          0.078
+        ],
+        [
+          1798319400,
+          0.08
+        ],
+        [
+          1798320000,
+          0.089
+        ],
+        [
+          1798320300,
+          0.087
+        ],
+        [
+          1798321500,
+          0.086
+        ],
+        [
+          1798322700,
+          0.0845
+        ],
+        [
+          1798323900,
+          0.083
+        ],
+        [
+          1798325100,
+          0.083
+        ],
+        [
+          1798326300,
+          0.0625
+        ],
+        [
+          1798327500,
+          0.071
+        ],
+        [
+          1798328700,
+          0.07
+        ],
+        [
+          1798329900,
+          0.066
+        ],
+        [
+          1798331100,
+          0.0675
+        ],
+        [
+          1798332300,
+          0.067
+        ],
+        [
+          1798333500,
+          0.061
+        ],
+        [
+          1798334700,
+          0.0465
+        ],
+        [
+          1798335900,
+          0.051
+        ],
+        [
+          1798337100,
+          0.057
+        ],
+        [
+          1798338300,
+          0.058
+        ],
+        [
+          1798339500,
+          0.0565
+        ],
+        [
+          1798340700,
+          0.0555
+        ],
+        [
+          1798341900,
+          0.0535
+        ],
+        [
+          1798343100,
+          0.0675
+        ],
+        [
+          1798344300,
+          0.0675
+        ],
+        [
+          1798345500,
+          0.0635
+        ],
+        [
+          1798346700,
+          0.0595
+        ],
+        [
+          1798347900,
+          0.066
+        ],
+        [
+          1798349100,
+          0.066
+        ],
+        [
+          1798350300,
+          0.0615
+        ],
+        [
+          1798351500,
+          0.0615
+        ],
+        [
+          1798352700,
+          0.0575
+        ],
+        [
+          1798353900,
+          0.054
+        ],
+        [
+          1798355100,
+          0.056
+        ],
+        [
+          1798356300,
+          0.0595
+        ],
+        [
+          1798357500,
+          0.0595
+        ],
+        [
+          1798358700,
+          0.0555
+        ],
+        [
+          1798359900,
+          0.0605
+        ],
+        [
+          1798361100,
+          0.051
+        ],
+        [
+          1798362300,
+          0.056
+        ],
+        [
+          1798363500,
+          0.055
+        ],
+        [
+          1798364700,
+          0.053
+        ],
+        [
+          1798365900,
+          0.052
+        ],
+        [
+          1798367100,
+          0.0495
+        ],
+        [
+          1798368300,
+          0.044
+        ],
+        [
+          1798369500,
+          0.0445
+        ],
+        [
+          1798370700,
+          0.046
+        ],
+        [
+          1798371900,
+          0.0475
+        ],
+        [
+          1798373100,
+          0.0475
+        ],
+        [
+          1798374300,
+          0.0565
+        ],
+        [
+          1798375500,
+          0.0565
+        ],
+        [
+          1798376700,
+          0.055
+        ],
+        [
+          1798377900,
+          0.0535
+        ],
+        [
+          1798379100,
+          0.0465
+        ],
+        [
+          1798380300,
+          0.05
+        ],
+        [
+          1798381500,
+          0.0485
+        ],
+        [
+          1798382700,
+          0.0495
+        ],
+        [
+          1798384497,
+          0.0495
+        ]
+      ]
+    },
+    "0x1c4c6a698f0591ddf0c96e1beb56f8c75112ef849331bf3b0388f14830a7421d": {
+      "question": "Israel x Iran ceasefire continues through December 31?",
+      "token_id": "34732988886981510167874389845708832808627284379840131351229635795767825787404",
+      "interval": "1d",
+      "bucket_seconds": 300,
+      "kept_seconds": 300,
+      "fine_seconds": 21600,
+      "coverage_seconds": 111089,
+      "fetched_at": "2026-12-27T15:16:34.397815+00:00",
+      "points": [
+        [
+          1798273500,
+          0.945
+        ],
+        [
+          1798277100,
+          0.945
+        ],
+        [
+          1798278300,
+          0.945
+        ],
+        [
+          1798279500,
+          0.945
+        ],
+        [
+          1798280400,
+          0.945
+        ],
+        [
+          1798281000,
+          0.945
+        ],
+        [
+          1798281600,
+          0.945
+        ],
+        [
+          1798282200,
+          0.945
+        ],
+        [
+          1798282800,
+          0.945
+        ],
+        [
+          1798283400,
+          0.945
+        ],
+        [
+          1798284000,
+          0.945
+        ],
+        [
+          1798284300,
+          0.945
+        ],
+        [
+          1798284600,
+          0.945
+        ],
+        [
+          1798284900,
+          0.945
+        ],
+        [
+          1798285200,
+          0.945
+        ],
+        [
+          1798285500,
+          0.945
+        ],
+        [
+          1798285800,
+          0.945
+        ],
+        [
+          1798286100,
+          0.945
+        ],
+        [
+          1798286400,
+          0.945
+        ],
+        [
+          1798286700,
+          0.945
+        ],
+        [
+          1798287000,
+          0.945
+        ],
+        [
+          1798287300,
+          0.945
+        ],
+        [
+          1798287600,
+          0.945
+        ],
+        [
+          1798287900,
+          0.945
+        ],
+        [
+          1798288200,
+          0.945
+        ],
+        [
+          1798288500,
+          0.945
+        ],
+        [
+          1798288800,
+          0.945
+        ],
+        [
+          1798289100,
+          0.945
+        ],
+        [
+          1798289400,
+          0.945
+        ],
+        [
+          1798289700,
+          0.945
+        ],
+        [
+          1798290000,
+          0.945
+        ],
+        [
+          1798290300,
+          0.945
+        ],
+        [
+          1798290600,
+          0.945
+        ],
+        [
+          1798290900,
+          0.945
+        ],
+        [
+          1798291200,
+          0.945
+        ],
+        [
+          1798291500,
+          0.945
+        ],
+        [
+          1798291800,
+          0.945
+        ],
+        [
+          1798292100,
+          0.945
+        ],
+        [
+          1798292400,
+          0.945
+        ],
+        [
+          1798292700,
+          0.945
+        ],
+        [
+          1798293000,
+          0.945
+        ],
+        [
+          1798293300,
+          0.945
+        ],
+        [
+          1798293600,
+          0.945
+        ],
+        [
+          1798293900,
+          0.945
+        ],
+        [
+          1798294200,
+          0.945
+        ],
+        [
+          1798294500,
+          0.945
+        ],
+        [
+          1798294800,
+          0.945
+        ],
+        [
+          1798298100,
+          0.95
+        ],
+        [
+          1798299900,
+          0.955
+        ],
+        [
+          1798301700,
+          0.955
+        ],
+        [
+          1798303500,
+          0.955
+        ],
+        [
+          1798305300,
+          0.955
+        ],
+        [
+          1798307100,
+          0.955
+        ],
+        [
+          1798308900,
+          0.955
+        ],
+        [
+          1798310700,
+          0.955
+        ],
+        [
+          1798312500,
+          0.955
+        ],
+        [
+          1798314300,
+          0.925
+        ],
+        [
+          1798316100,
+          0.915
+        ],
+        [
+          1798317900,
+          0.915
+        ],
+        [
+          1798319700,
+          0.905
+        ],
+        [
+          1798321500,
+          0.92
+        ],
+        [
+          1798323300,
+          0.915
+        ],
+        [
+          1798325100,
+          0.915
+        ],
+        [
+          1798326900,
+          0.925
+        ],
+        [
+          1798328700,
+          0.925
+        ],
+        [
+          1798330500,
+          0.925
+        ],
+        [
+          1798332300,
+          0.925
+        ],
+        [
+          1798334100,
+          0.925
+        ],
+        [
+          1798335900,
+          0.925
+        ],
+        [
+          1798337700,
+          0.925
+        ],
+        [
+          1798339500,
+          0.925
+        ],
+        [
+          1798341300,
+          0.925
+        ],
+        [
+          1798343100,
+          0.925
+        ],
+        [
+          1798344900,
+          0.925
+        ],
+        [
+          1798346700,
+          0.915
+        ],
+        [
+          1798348500,
+          0.915
+        ],
+        [
+          1798350300,
+          0.92
+        ],
+        [
+          1798352100,
+          0.925
+        ],
+        [
+          1798353900,
+          0.945
+        ],
+        [
+          1798355700,
+          0.925
+        ],
+        [
+          1798357500,
+          0.925
+        ],
+        [
+          1798359300,
+          0.945
+        ],
+        [
+          1798361100,
+          0.945
+        ],
+        [
+          1798362900,
+          0.945
+        ],
+        [
+          1798364700,
+          0.945
+        ],
+        [
+          1798366500,
+          0.945
+        ],
+        [
+          1798368300,
+          0.945
+        ],
+        [
+          1798370100,
+          0.945
+        ],
+        [
+          1798371900,
+          0.945
+        ],
+        [
+          1798373700,
+          0.95
+        ],
+        [
+          1798375500,
+          0.95
+        ],
+        [
+          1798377300,
+          0.95
+        ],
+        [
+          1798379100,
+          0.95
+        ],
+        [
+          1798380900,
+          0.95
+        ],
+        [
+          1798382400,
+          0.945
+        ],
+        [
+          1798384589,
+          0.945
+        ]
+      ]
+    },
+    "0x50642b28be893e8752649e9ae6d687558fc5dcfeeecd10713cf59ef6ea0edce4": {
+      "question": "Will the Fed increase interest rates by 25 bps after the January 2027 meeting?",
+      "token_id": "58421987972100586826330616250690474504359298033602990223828098109695719571344",
+      "interval": "1d",
+      "bucket_seconds": 300,
+      "kept_seconds": 300,
+      "fine_seconds": 21600,
+      "coverage_seconds": 25469,
+      "fetched_at": "2026-12-27T15:16:34.333631+00:00",
+      "points": [
+        [
+          1798359000,
+          0.895
+        ],
+        [
+          1798359300,
+          0.895
+        ],
+        [
+          1798359600,
+          0.895
+        ],
+        [
+          1798359900,
+          0.895
+        ],
+        [
+          1798360049,
+          0.895
+        ],
+        [
+          1798360200,
+          0.895
+        ],
+        [
+          1798360500,
+          0.895
+        ],
+        [
+          1798360800,
+          0.895
+        ],
+        [
+          1798361100,
+          0.895
+        ],
+        [
+          1798361400,
+          0.895
+        ],
+        [
+          1798361700,
+          0.895
+        ],
+        [
+          1798362000,
+          0.895
+        ],
+        [
+          1798362300,
+          0.895
+        ],
+        [
+          1798362600,
+          0.895
+        ],
+        [
+          1798362900,
+          0.895
+        ],
+        [
+          1798363200,
+          0.895
+        ],
+        [
+          1798363229,
+          0.895
+        ],
+        [
+          1798363500,
+          0.895
+        ],
+        [
+          1798363800,
+          0.895
+        ],
+        [
+          1798364100,
+          0.895
+        ],
+        [
+          1798364400,
+          0.895
+        ],
+        [
+          1798364700,
+          0.895
+        ],
+        [
+          1798365000,
+          0.895
+        ],
+        [
+          1798365300,
+          0.895
+        ],
+        [
+          1798365600,
+          0.895
+        ],
+        [
+          1798365900,
+          0.895
+        ],
+        [
+          1798366200,
+          0.895
+        ],
+        [
+          1798366500,
+          0.895
+        ],
+        [
+          1798366589,
+          0.895
+        ],
+        [
+          1798366800,
+          0.895
+        ],
+        [
+          1798367100,
+          0.895
+        ],
+        [
+          1798367400,
+          0.895
+        ],
+        [
+          1798367700,
+          0.895
+        ],
+        [
+          1798368000,
+          0.895
+        ],
+        [
+          1798368300,
+          0.895
+        ],
+        [
+          1798368600,
+          0.895
+        ],
+        [
+          1798368900,
+          0.895
+        ],
+        [
+          1798369200,
+          0.895
+        ],
+        [
+          1798369500,
+          0.895
+        ],
+        [
+          1798369800,
+          0.895
+        ],
+        [
+          1798370100,
+          0.895
+        ],
+        [
+          1798370400,
+          0.895
+        ],
+        [
+          1798370609,
+          0.895
+        ],
+        [
+          1798370700,
+          0.895
+        ],
+        [
+          1798371000,
+          0.895
+        ],
+        [
+          1798371300,
+          0.895
+        ],
+        [
+          1798371600,
+          0.895
+        ],
+        [
+          1798371900,
+          0.895
+        ],
+        [
+          1798372200,
+          0.895
+        ],
+        [
+          1798372500,
+          0.895
+        ],
+        [
+          1798372800,
+          0.895
+        ],
+        [
+          1798373100,
+          0.895
+        ],
+        [
+          1798373400,
+          0.895
+        ],
+        [
+          1798373700,
+          0.895
+        ],
+        [
+          1798373849,
+          0.895
+        ],
+        [
+          1798374000,
+          0.895
+        ],
+        [
+          1798374300,
+          0.895
+        ],
+        [
+          1798374600,
+          0.895
+        ],
+        [
+          1798374900,
+          0.895
+        ],
+        [
+          1798375200,
+          0.895
+        ],
+        [
+          1798375500,
+          0.895
+        ],
+        [
+          1798375800,
+          0.895
+        ],
+        [
+          1798376100,
+          0.895
+        ],
+        [
+          1798376400,
+          0.895
+        ],
+        [
+          1798376700,
+          0.895
+        ],
+        [
+          1798377000,
+          0.895
+        ],
+        [
+          1798377300,
+          0.9
+        ],
+        [
+          1798377600,
+          0.905
+        ],
+        [
+          1798377900,
+          0.905
+        ],
+        [
+          1798378200,
+          0.905
+        ],
+        [
+          1798378349,
+          0.905
+        ],
+        [
+          1798378500,
+          0.905
+        ],
+        [
+          1798378800,
+          0.905
+        ],
+        [
+          1798379100,
+          0.905
+        ],
+        [
+          1798379400,
+          0.905
+        ],
+        [
+          1798379700,
+          0.905
+        ],
+        [
+          1798380000,
+          0.905
+        ],
+        [
+          1798380300,
+          0.905
+        ],
+        [
+          1798380600,
+          0.905
+        ],
+        [
+          1798380900,
+          0.905
+        ],
+        [
+          1798381109,
+          0.905
+        ],
+        [
+          1798381200,
+          0.905
+        ],
+        [
+          1798381500,
+          0.905
+        ],
+        [
+          1798381800,
+          0.905
+        ],
+        [
+          1798382100,
+          0.905
+        ],
+        [
+          1798382400,
+          0.905
+        ],
+        [
+          1798382700,
+          0.905
+        ],
+        [
+          1798383000,
+          0.905
+        ],
+        [
+          1798383300,
+          0.905
+        ],
+        [
+          1798383600,
+          0.905
+        ],
+        [
+          1798384469,
+          0.905
+        ]
+      ]
+    },
     "0x2babfad04bfc361eb85f62620b5cab6ffc8a0164e5a2b1ded9338d2ad156460f": {
       "question": "US x Iran effective ceasefire continues through December 31, 2026?",
       "token_id": "41627069532765024932397929593787104643607643990909943637518160293545488558553",
@@ -5463,802 +7112,6 @@
         [
           1798381170,
           0.115
-        ]
-      ]
-    },
-    "0x5da16404d8febe518d5387f7a3f2b07e69ae28e0f0d5d322c319625c937ec855": {
-      "question": "Will the ECB increase the deposit facility rate by 25 bps at the February meeting?",
-      "token_id": "2002853368391949309102818808641502029059661188983718468018547035136023290672",
-      "interval": "1d",
-      "bucket_seconds": 300,
-      "kept_seconds": 300,
-      "fine_seconds": 21600,
-      "coverage_seconds": 107369,
-      "fetched_at": "2026-12-27T14:19:30.354103+00:00",
-      "points": [
-        [
-          1798273800,
-          0.042
-        ],
-        [
-          1798278300,
-          0.0425
-        ],
-        [
-          1798280400,
-          0.042
-        ],
-        [
-          1798281600,
-          0.042
-        ],
-        [
-          1798282800,
-          0.042
-        ],
-        [
-          1798284000,
-          0.042
-        ],
-        [
-          1798284600,
-          0.042
-        ],
-        [
-          1798285200,
-          0.042
-        ],
-        [
-          1798285800,
-          0.042
-        ],
-        [
-          1798286400,
-          0.042
-        ],
-        [
-          1798287000,
-          0.043
-        ],
-        [
-          1798287600,
-          0.042
-        ],
-        [
-          1798287900,
-          0.042
-        ],
-        [
-          1798288200,
-          0.042
-        ],
-        [
-          1798288500,
-          0.042
-        ],
-        [
-          1798288800,
-          0.042
-        ],
-        [
-          1798289100,
-          0.042
-        ],
-        [
-          1798289400,
-          0.042
-        ],
-        [
-          1798289700,
-          0.042
-        ],
-        [
-          1798290000,
-          0.042
-        ],
-        [
-          1798290300,
-          0.042
-        ],
-        [
-          1798290600,
-          0.042
-        ],
-        [
-          1798290900,
-          0.042
-        ],
-        [
-          1798291200,
-          0.042
-        ],
-        [
-          1798291500,
-          0.042
-        ],
-        [
-          1798291800,
-          0.042
-        ],
-        [
-          1798292100,
-          0.042
-        ],
-        [
-          1798292400,
-          0.042
-        ],
-        [
-          1798292700,
-          0.042
-        ],
-        [
-          1798293000,
-          0.042
-        ],
-        [
-          1798293300,
-          0.042
-        ],
-        [
-          1798293600,
-          0.042
-        ],
-        [
-          1798293900,
-          0.042
-        ],
-        [
-          1798294200,
-          0.042
-        ],
-        [
-          1798294500,
-          0.042
-        ],
-        [
-          1798294800,
-          0.042
-        ],
-        [
-          1798295100,
-          0.042
-        ],
-        [
-          1798295400,
-          0.042
-        ],
-        [
-          1798295700,
-          0.042
-        ],
-        [
-          1798297200,
-          0.041
-        ],
-        [
-          1798298700,
-          0.041
-        ],
-        [
-          1798300200,
-          0.0415
-        ],
-        [
-          1798301700,
-          0.0415
-        ],
-        [
-          1798303200,
-          0.0415
-        ],
-        [
-          1798304700,
-          0.0415
-        ],
-        [
-          1798306200,
-          0.0415
-        ],
-        [
-          1798307700,
-          0.0415
-        ],
-        [
-          1798309200,
-          0.0415
-        ],
-        [
-          1798310700,
-          0.0415
-        ],
-        [
-          1798312200,
-          0.0425
-        ],
-        [
-          1798313700,
-          0.0425
-        ],
-        [
-          1798315200,
-          0.0425
-        ],
-        [
-          1798316700,
-          0.0425
-        ],
-        [
-          1798318200,
-          0.042
-        ],
-        [
-          1798319700,
-          0.042
-        ],
-        [
-          1798321200,
-          0.042
-        ],
-        [
-          1798322700,
-          0.042
-        ],
-        [
-          1798324200,
-          0.0485
-        ],
-        [
-          1798325700,
-          0.048
-        ],
-        [
-          1798327200,
-          0.045
-        ],
-        [
-          1798328700,
-          0.045
-        ],
-        [
-          1798330200,
-          0.045
-        ],
-        [
-          1798331700,
-          0.045
-        ],
-        [
-          1798333200,
-          0.045
-        ],
-        [
-          1798334700,
-          0.045
-        ],
-        [
-          1798336200,
-          0.045
-        ],
-        [
-          1798337700,
-          0.045
-        ],
-        [
-          1798339200,
-          0.0515
-        ],
-        [
-          1798340700,
-          0.0535
-        ],
-        [
-          1798342200,
-          0.0535
-        ],
-        [
-          1798343700,
-          0.0535
-        ],
-        [
-          1798345200,
-          0.0535
-        ],
-        [
-          1798346700,
-          0.0535
-        ],
-        [
-          1798348200,
-          0.0535
-        ],
-        [
-          1798349700,
-          0.0535
-        ],
-        [
-          1798351200,
-          0.049
-        ],
-        [
-          1798352700,
-          0.0535
-        ],
-        [
-          1798354200,
-          0.0555
-        ],
-        [
-          1798355700,
-          0.087
-        ],
-        [
-          1798357200,
-          0.09
-        ],
-        [
-          1798358700,
-          0.0805
-        ],
-        [
-          1798360200,
-          0.0775
-        ],
-        [
-          1798361700,
-          0.0775
-        ],
-        [
-          1798363200,
-          0.077
-        ],
-        [
-          1798364700,
-          0.0815
-        ],
-        [
-          1798366200,
-          0.0825
-        ],
-        [
-          1798367700,
-          0.082
-        ],
-        [
-          1798369200,
-          0.081
-        ],
-        [
-          1798370608,
-          0.081
-        ],
-        [
-          1798371900,
-          0.089
-        ],
-        [
-          1798373400,
-          0.087
-        ],
-        [
-          1798374900,
-          0.0875
-        ],
-        [
-          1798376400,
-          0.085
-        ],
-        [
-          1798377900,
-          0.0805
-        ],
-        [
-          1798379100,
-          0.0805
-        ],
-        [
-          1798381169,
-          0.0785
-        ]
-      ]
-    },
-    "0x01ad9fe61285395d559a77b38ebd7054ef000000000000000000000000000000": {
-      "question": "Will the price of Bitcoin be above $52,000 on December 28?",
-      "token_id": "759080971197226479583522133053495331309874477530519025159464903002587922432",
-      "interval": "1d",
-      "bucket_seconds": 300,
-      "kept_seconds": 600,
-      "fine_seconds": 21600,
-      "coverage_seconds": 107128,
-      "fetched_at": "2026-12-27T14:19:29.674863+00:00",
-      "points": [
-        [
-          1798273800,
-          0.0925
-        ],
-        [
-          1798277400,
-          0.091
-        ],
-        [
-          1798280400,
-          0.0805
-        ],
-        [
-          1798281600,
-          0.088
-        ],
-        [
-          1798282800,
-          0.1185
-        ],
-        [
-          1798284000,
-          0.105
-        ],
-        [
-          1798284600,
-          0.0995
-        ],
-        [
-          1798285200,
-          0.0945
-        ],
-        [
-          1798285800,
-          0.096
-        ],
-        [
-          1798286400,
-          0.092
-        ],
-        [
-          1798287000,
-          0.0935
-        ],
-        [
-          1798287300,
-          0.0885
-        ],
-        [
-          1798287600,
-          0.0895
-        ],
-        [
-          1798287900,
-          0.091
-        ],
-        [
-          1798288200,
-          0.091
-        ],
-        [
-          1798288500,
-          0.0935
-        ],
-        [
-          1798288800,
-          0.089
-        ],
-        [
-          1798289100,
-          0.088
-        ],
-        [
-          1798289400,
-          0.088
-        ],
-        [
-          1798289700,
-          0.089
-        ],
-        [
-          1798290000,
-          0.088
-        ],
-        [
-          1798290300,
-          0.094
-        ],
-        [
-          1798290600,
-          0.096
-        ],
-        [
-          1798290900,
-          0.1055
-        ],
-        [
-          1798291200,
-          0.1045
-        ],
-        [
-          1798291500,
-          0.104
-        ],
-        [
-          1798291800,
-          0.0985
-        ],
-        [
-          1798292100,
-          0.103
-        ],
-        [
-          1798292400,
-          0.1035
-        ],
-        [
-          1798292700,
-          0.0955
-        ],
-        [
-          1798293000,
-          0.099
-        ],
-        [
-          1798293300,
-          0.098
-        ],
-        [
-          1798293600,
-          0.1045
-        ],
-        [
-          1798293900,
-          0.114
-        ],
-        [
-          1798294200,
-          0.105
-        ],
-        [
-          1798294500,
-          0.1045
-        ],
-        [
-          1798294800,
-          0.099
-        ],
-        [
-          1798295100,
-          0.0975
-        ],
-        [
-          1798295400,
-          0.0965
-        ],
-        [
-          1798295700,
-          0.0965
-        ],
-        [
-          1798297200,
-          0.0895
-        ],
-        [
-          1798298700,
-          0.0965
-        ],
-        [
-          1798300200,
-          0.091
-        ],
-        [
-          1798301700,
-          0.087
-        ],
-        [
-          1798303200,
-          0.089
-        ],
-        [
-          1798304700,
-          0.0905
-        ],
-        [
-          1798306200,
-          0.0925
-        ],
-        [
-          1798307700,
-          0.087
-        ],
-        [
-          1798309200,
-          0.112
-        ],
-        [
-          1798310700,
-          0.1165
-        ],
-        [
-          1798312200,
-          0.1095
-        ],
-        [
-          1798313700,
-          0.1095
-        ],
-        [
-          1798315200,
-          0.103
-        ],
-        [
-          1798316700,
-          0.092
-        ],
-        [
-          1798318200,
-          0.098
-        ],
-        [
-          1798319700,
-          0.0935
-        ],
-        [
-          1798321200,
-          0.0795
-        ],
-        [
-          1798322700,
-          0.0855
-        ],
-        [
-          1798324200,
-          0.073
-        ],
-        [
-          1798325700,
-          0.0755
-        ],
-        [
-          1798327200,
-          0.079
-        ],
-        [
-          1798328700,
-          0.0785
-        ],
-        [
-          1798330200,
-          0.0835
-        ],
-        [
-          1798331700,
-          0.0845
-        ],
-        [
-          1798333200,
-          0.081
-        ],
-        [
-          1798334700,
-          0.0815
-        ],
-        [
-          1798336200,
-          0.0795
-        ],
-        [
-          1798337700,
-          0.081
-        ],
-        [
-          1798339200,
-          0.0795
-        ],
-        [
-          1798340700,
-          0.0855
-        ],
-        [
-          1798342200,
-          0.0845
-        ],
-        [
-          1798343700,
-          0.0865
-        ],
-        [
-          1798345200,
-          0.093
-        ],
-        [
-          1798346700,
-          0.0855
-        ],
-        [
-          1798348200,
-          0.084
-        ],
-        [
-          1798349700,
-          0.0825
-        ],
-        [
-          1798351200,
-          0.082
-        ],
-        [
-          1798352700,
-          0.082
-        ],
-        [
-          1798354200,
-          0.0865
-        ],
-        [
-          1798355700,
-          0.102
-        ],
-        [
-          1798357200,
-          0.1015
-        ],
-        [
-          1798358700,
-          0.103
-        ],
-        [
-          1798360200,
-          0.1165
-        ],
-        [
-          1798361700,
-          0.1265
-        ],
-        [
-          1798363200,
-          0.1235
-        ],
-        [
-          1798364700,
-          0.115
-        ],
-        [
-          1798366200,
-          0.1065
-        ],
-        [
-          1798367700,
-          0.112
-        ],
-        [
-          1798369200,
-          0.1025
-        ],
-        [
-          1798370613,
-          0.107
-        ],
-        [
-          1798371900,
-          0.111
-        ],
-        [
-          1798373400,
-          0.1255
-        ],
-        [
-          1798374900,
-          0.0965
-        ],
-        [
-          1798376400,
-          0.107
-        ],
-        [
-          1798377900,
-          0.1135
-        ],
-        [
-          1798379100,
-          0.089
-        ],
-        [
-          1798380928,
-          0.118
         ]
       ]
     },
@@ -7039,2246 +7892,6 @@
         [
           1798381080,
           0.0915
-        ]
-      ]
-    },
-    "0x01aaf5f68c7d1793e7cdf45ce315851d49000000000000000000000000000000": {
-      "question": "Israel x Iran ceasefire continues through January 31, 2027?",
-      "token_id": "754374424392616270594892668883244087444001169638084084792576752757770289152",
-      "interval": "1d",
-      "bucket_seconds": 300,
-      "kept_seconds": 300,
-      "fine_seconds": 21600,
-      "coverage_seconds": 96809,
-      "fetched_at": "2026-12-27T14:19:28.233503+00:00",
-      "points": [
-        [
-          1798284300,
-          0.815
-        ],
-        [
-          1798286700,
-          0.815
-        ],
-        [
-          1798288200,
-          0.815
-        ],
-        [
-          1798289400,
-          0.815
-        ],
-        [
-          1798290600,
-          0.815
-        ],
-        [
-          1798291800,
-          0.815
-        ],
-        [
-          1798292400,
-          0.815
-        ],
-        [
-          1798293000,
-          0.815
-        ],
-        [
-          1798293600,
-          0.815
-        ],
-        [
-          1798294200,
-          0.815
-        ],
-        [
-          1798294800,
-          0.815
-        ],
-        [
-          1798295100,
-          0.815
-        ],
-        [
-          1798295400,
-          0.815
-        ],
-        [
-          1798295700,
-          0.815
-        ],
-        [
-          1798296000,
-          0.815
-        ],
-        [
-          1798296300,
-          0.815
-        ],
-        [
-          1798296600,
-          0.815
-        ],
-        [
-          1798296900,
-          0.815
-        ],
-        [
-          1798297200,
-          0.815
-        ],
-        [
-          1798297500,
-          0.815
-        ],
-        [
-          1798297800,
-          0.815
-        ],
-        [
-          1798298100,
-          0.815
-        ],
-        [
-          1798298400,
-          0.815
-        ],
-        [
-          1798298700,
-          0.815
-        ],
-        [
-          1798299000,
-          0.815
-        ],
-        [
-          1798299300,
-          0.815
-        ],
-        [
-          1798299600,
-          0.815
-        ],
-        [
-          1798299900,
-          0.815
-        ],
-        [
-          1798300200,
-          0.815
-        ],
-        [
-          1798300500,
-          0.815
-        ],
-        [
-          1798300800,
-          0.815
-        ],
-        [
-          1798301100,
-          0.835
-        ],
-        [
-          1798301400,
-          0.835
-        ],
-        [
-          1798301700,
-          0.835
-        ],
-        [
-          1798302000,
-          0.835
-        ],
-        [
-          1798302300,
-          0.835
-        ],
-        [
-          1798302600,
-          0.835
-        ],
-        [
-          1798302900,
-          0.835
-        ],
-        [
-          1798303200,
-          0.835
-        ],
-        [
-          1798303500,
-          0.835
-        ],
-        [
-          1798303800,
-          0.835
-        ],
-        [
-          1798304100,
-          0.835
-        ],
-        [
-          1798304400,
-          0.835
-        ],
-        [
-          1798304700,
-          0.835
-        ],
-        [
-          1798305000,
-          0.835
-        ],
-        [
-          1798305300,
-          0.835
-        ],
-        [
-          1798305600,
-          0.835
-        ],
-        [
-          1798305900,
-          0.835
-        ],
-        [
-          1798306200,
-          0.835
-        ],
-        [
-          1798308000,
-          0.835
-        ],
-        [
-          1798309800,
-          0.835
-        ],
-        [
-          1798311600,
-          0.835
-        ],
-        [
-          1798313400,
-          0.835
-        ],
-        [
-          1798315200,
-          0.815
-        ],
-        [
-          1798317000,
-          0.755
-        ],
-        [
-          1798318800,
-          0.735
-        ],
-        [
-          1798320600,
-          0.715
-        ],
-        [
-          1798322400,
-          0.76
-        ],
-        [
-          1798324200,
-          0.79
-        ],
-        [
-          1798326000,
-          0.785
-        ],
-        [
-          1798327800,
-          0.775
-        ],
-        [
-          1798329600,
-          0.76
-        ],
-        [
-          1798331400,
-          0.77
-        ],
-        [
-          1798333200,
-          0.775
-        ],
-        [
-          1798335000,
-          0.78
-        ],
-        [
-          1798336800,
-          0.775
-        ],
-        [
-          1798338600,
-          0.775
-        ],
-        [
-          1798340400,
-          0.77
-        ],
-        [
-          1798342200,
-          0.77
-        ],
-        [
-          1798344000,
-          0.785
-        ],
-        [
-          1798345800,
-          0.77
-        ],
-        [
-          1798347600,
-          0.77
-        ],
-        [
-          1798349400,
-          0.775
-        ],
-        [
-          1798351200,
-          0.8
-        ],
-        [
-          1798353000,
-          0.805
-        ],
-        [
-          1798354800,
-          0.805
-        ],
-        [
-          1798356600,
-          0.805
-        ],
-        [
-          1798358400,
-          0.805
-        ],
-        [
-          1798360200,
-          0.805
-        ],
-        [
-          1798362000,
-          0.815
-        ],
-        [
-          1798363800,
-          0.82
-        ],
-        [
-          1798365600,
-          0.825
-        ],
-        [
-          1798367400,
-          0.81
-        ],
-        [
-          1798369200,
-          0.805
-        ],
-        [
-          1798371000,
-          0.805
-        ],
-        [
-          1798372800,
-          0.81
-        ],
-        [
-          1798374600,
-          0.81
-        ],
-        [
-          1798376400,
-          0.81
-        ],
-        [
-          1798378049,
-          0.81
-        ],
-        [
-          1798379700,
-          0.81
-        ],
-        [
-          1798381109,
-          0.805
-        ]
-      ]
-    },
-    "0x0695207408de90e810b4fcf691fecaf894e2dadbfed6454d5ce517d0cb6e185b": {
-      "question": "Will 4 Jensen Huang affairs be reported by December 31?",
-      "token_id": "17145772970155534292361119294361327854815463253910054833411588868182255113499",
-      "interval": "1d",
-      "bucket_seconds": 300,
-      "kept_seconds": 300,
-      "fine_seconds": 21600,
-      "coverage_seconds": 86309,
-      "fetched_at": "2026-12-27T14:19:27.731795+00:00",
-      "points": [
-        [
-          1798294800,
-          0.675
-        ],
-        [
-          1798295400,
-          0.675
-        ],
-        [
-          1798296000,
-          0.665
-        ],
-        [
-          1798296600,
-          0.67
-        ],
-        [
-          1798297200,
-          0.67
-        ],
-        [
-          1798297800,
-          0.67
-        ],
-        [
-          1798298400,
-          0.68
-        ],
-        [
-          1798299000,
-          0.685
-        ],
-        [
-          1798299600,
-          0.685
-        ],
-        [
-          1798300200,
-          0.685
-        ],
-        [
-          1798300800,
-          0.685
-        ],
-        [
-          1798301400,
-          0.685
-        ],
-        [
-          1798302000,
-          0.685
-        ],
-        [
-          1798302600,
-          0.685
-        ],
-        [
-          1798303200,
-          0.685
-        ],
-        [
-          1798303800,
-          0.685
-        ],
-        [
-          1798304400,
-          0.685
-        ],
-        [
-          1798305000,
-          0.685
-        ],
-        [
-          1798305600,
-          0.685
-        ],
-        [
-          1798306200,
-          0.685
-        ],
-        [
-          1798306800,
-          0.685
-        ],
-        [
-          1798307400,
-          0.685
-        ],
-        [
-          1798308000,
-          0.685
-        ],
-        [
-          1798308600,
-          0.68
-        ],
-        [
-          1798309200,
-          0.68
-        ],
-        [
-          1798309800,
-          0.675
-        ],
-        [
-          1798310400,
-          0.685
-        ],
-        [
-          1798311000,
-          0.685
-        ],
-        [
-          1798311600,
-          0.69
-        ],
-        [
-          1798312200,
-          0.69
-        ],
-        [
-          1798312800,
-          0.69
-        ],
-        [
-          1798313400,
-          0.69
-        ],
-        [
-          1798314000,
-          0.69
-        ],
-        [
-          1798314600,
-          0.675
-        ],
-        [
-          1798315200,
-          0.69
-        ],
-        [
-          1798315800,
-          0.695
-        ],
-        [
-          1798316400,
-          0.68
-        ],
-        [
-          1798316700,
-          0.68
-        ],
-        [
-          1798317900,
-          0.675
-        ],
-        [
-          1798319100,
-          0.69
-        ],
-        [
-          1798320300,
-          0.69
-        ],
-        [
-          1798321500,
-          0.69
-        ],
-        [
-          1798322700,
-          0.69
-        ],
-        [
-          1798323900,
-          0.69
-        ],
-        [
-          1798325100,
-          0.695
-        ],
-        [
-          1798326300,
-          0.695
-        ],
-        [
-          1798327500,
-          0.695
-        ],
-        [
-          1798328700,
-          0.695
-        ],
-        [
-          1798329900,
-          0.695
-        ],
-        [
-          1798331100,
-          0.695
-        ],
-        [
-          1798332300,
-          0.7
-        ],
-        [
-          1798333500,
-          0.705
-        ],
-        [
-          1798334700,
-          0.705
-        ],
-        [
-          1798335900,
-          0.705
-        ],
-        [
-          1798337100,
-          0.705
-        ],
-        [
-          1798338300,
-          0.695
-        ],
-        [
-          1798339500,
-          0.705
-        ],
-        [
-          1798340700,
-          0.705
-        ],
-        [
-          1798341900,
-          0.705
-        ],
-        [
-          1798343100,
-          0.67
-        ],
-        [
-          1798344300,
-          0.675
-        ],
-        [
-          1798345500,
-          0.675
-        ],
-        [
-          1798346700,
-          0.675
-        ],
-        [
-          1798347900,
-          0.68
-        ],
-        [
-          1798349100,
-          0.68
-        ],
-        [
-          1798350300,
-          0.685
-        ],
-        [
-          1798351500,
-          0.715
-        ],
-        [
-          1798352700,
-          0.715
-        ],
-        [
-          1798353900,
-          0.715
-        ],
-        [
-          1798355100,
-          0.715
-        ],
-        [
-          1798356300,
-          0.715
-        ],
-        [
-          1798357500,
-          0.715
-        ],
-        [
-          1798358700,
-          0.715
-        ],
-        [
-          1798359900,
-          0.715
-        ],
-        [
-          1798361100,
-          0.725
-        ],
-        [
-          1798362300,
-          0.735
-        ],
-        [
-          1798363500,
-          0.735
-        ],
-        [
-          1798364700,
-          0.705
-        ],
-        [
-          1798365900,
-          0.705
-        ],
-        [
-          1798367100,
-          0.71
-        ],
-        [
-          1798368300,
-          0.725
-        ],
-        [
-          1798369500,
-          0.71
-        ],
-        [
-          1798370700,
-          0.715
-        ],
-        [
-          1798371900,
-          0.715
-        ],
-        [
-          1798373100,
-          0.715
-        ],
-        [
-          1798374300,
-          0.72
-        ],
-        [
-          1798375500,
-          0.725
-        ],
-        [
-          1798376700,
-          0.725
-        ],
-        [
-          1798377900,
-          0.725
-        ],
-        [
-          1798379100,
-          0.725
-        ],
-        [
-          1798380300,
-          0.715
-        ],
-        [
-          1798381109,
-          0.715
-        ]
-      ]
-    },
-    "0x115374e9cb26f7c375f35cdfec08167024dbfc5a20f339806d81236ed25ab781": {
-      "question": "Miguel Díaz-Canel out as leader of Cuba by December 31?",
-      "token_id": "19521088970261367195201520366397988280996640521852307176239892442414361500298",
-      "interval": "1d",
-      "bucket_seconds": 300,
-      "kept_seconds": 300,
-      "fine_seconds": 21600,
-      "coverage_seconds": 93509,
-      "fetched_at": "2026-12-27T14:19:27.242599+00:00",
-      "points": [
-        [
-          1798287600,
-          0.1135
-        ],
-        [
-          1798290000,
-          0.113
-        ],
-        [
-          1798292100,
-          0.1135
-        ],
-        [
-          1798293300,
-          0.115
-        ],
-        [
-          1798294500,
-          0.114
-        ],
-        [
-          1798295100,
-          0.113
-        ],
-        [
-          1798295700,
-          0.1105
-        ],
-        [
-          1798296300,
-          0.1075
-        ],
-        [
-          1798296900,
-          0.105
-        ],
-        [
-          1798297500,
-          0.102
-        ],
-        [
-          1798298100,
-          0.1015
-        ],
-        [
-          1798298700,
-          0.1045
-        ],
-        [
-          1798299300,
-          0.102
-        ],
-        [
-          1798299900,
-          0.102
-        ],
-        [
-          1798300500,
-          0.102
-        ],
-        [
-          1798301100,
-          0.1015
-        ],
-        [
-          1798301700,
-          0.1015
-        ],
-        [
-          1798302300,
-          0.1015
-        ],
-        [
-          1798302900,
-          0.101
-        ],
-        [
-          1798303500,
-          0.099
-        ],
-        [
-          1798304100,
-          0.0995
-        ],
-        [
-          1798304700,
-          0.1
-        ],
-        [
-          1798305300,
-          0.1005
-        ],
-        [
-          1798305900,
-          0.1005
-        ],
-        [
-          1798306500,
-          0.111
-        ],
-        [
-          1798307100,
-          0.111
-        ],
-        [
-          1798307700,
-          0.111
-        ],
-        [
-          1798308300,
-          0.1115
-        ],
-        [
-          1798308900,
-          0.1165
-        ],
-        [
-          1798309500,
-          0.1165
-        ],
-        [
-          1798310700,
-          0.124
-        ],
-        [
-          1798311900,
-          0.1185
-        ],
-        [
-          1798313100,
-          0.0955
-        ],
-        [
-          1798314300,
-          0.0935
-        ],
-        [
-          1798315500,
-          0.0945
-        ],
-        [
-          1798316700,
-          0.094
-        ],
-        [
-          1798317900,
-          0.095
-        ],
-        [
-          1798319100,
-          0.0935
-        ],
-        [
-          1798320300,
-          0.094
-        ],
-        [
-          1798321500,
-          0.0935
-        ],
-        [
-          1798322700,
-          0.0965
-        ],
-        [
-          1798323900,
-          0.094
-        ],
-        [
-          1798325100,
-          0.094
-        ],
-        [
-          1798326300,
-          0.0945
-        ],
-        [
-          1798327500,
-          0.0945
-        ],
-        [
-          1798328700,
-          0.0965
-        ],
-        [
-          1798329900,
-          0.0965
-        ],
-        [
-          1798331100,
-          0.0945
-        ],
-        [
-          1798332300,
-          0.092
-        ],
-        [
-          1798333500,
-          0.0875
-        ],
-        [
-          1798334700,
-          0.0885
-        ],
-        [
-          1798335900,
-          0.083
-        ],
-        [
-          1798337100,
-          0.082
-        ],
-        [
-          1798338300,
-          0.082
-        ],
-        [
-          1798339500,
-          0.082
-        ],
-        [
-          1798340700,
-          0.082
-        ],
-        [
-          1798341900,
-          0.081
-        ],
-        [
-          1798343100,
-          0.08
-        ],
-        [
-          1798344300,
-          0.0805
-        ],
-        [
-          1798345500,
-          0.0805
-        ],
-        [
-          1798346700,
-          0.0805
-        ],
-        [
-          1798347900,
-          0.0805
-        ],
-        [
-          1798349100,
-          0.076
-        ],
-        [
-          1798350300,
-          0.076
-        ],
-        [
-          1798351500,
-          0.0775
-        ],
-        [
-          1798352700,
-          0.078
-        ],
-        [
-          1798353900,
-          0.0775
-        ],
-        [
-          1798355100,
-          0.077
-        ],
-        [
-          1798356300,
-          0.077
-        ],
-        [
-          1798357500,
-          0.077
-        ],
-        [
-          1798358700,
-          0.077
-        ],
-        [
-          1798359900,
-          0.0765
-        ],
-        [
-          1798361100,
-          0.0565
-        ],
-        [
-          1798362300,
-          0.0565
-        ],
-        [
-          1798363500,
-          0.0495
-        ],
-        [
-          1798364700,
-          0.054
-        ],
-        [
-          1798365900,
-          0.0475
-        ],
-        [
-          1798367100,
-          0.0475
-        ],
-        [
-          1798368300,
-          0.048
-        ],
-        [
-          1798369500,
-          0.048
-        ],
-        [
-          1798370700,
-          0.048
-        ],
-        [
-          1798371900,
-          0.0245
-        ],
-        [
-          1798373100,
-          0.0455
-        ],
-        [
-          1798374300,
-          0.061
-        ],
-        [
-          1798375500,
-          0.063
-        ],
-        [
-          1798376700,
-          0.061
-        ],
-        [
-          1798377900,
-          0.06
-        ],
-        [
-          1798378800,
-          0.0575
-        ],
-        [
-          1798380000,
-          0.0545
-        ],
-        [
-          1798381109,
-          0.0535
-        ]
-      ]
-    },
-    "0x1c4c6a698f0591ddf0c96e1beb56f8c75112ef849331bf3b0388f14830a7421d": {
-      "question": "Israel x Iran ceasefire continues through December 31?",
-      "token_id": "34732988886981510167874389845708832808627284379840131351229635795767825787404",
-      "interval": "1d",
-      "bucket_seconds": 300,
-      "kept_seconds": 300,
-      "fine_seconds": 21600,
-      "coverage_seconds": 107609,
-      "fetched_at": "2026-12-27T14:19:26.738249+00:00",
-      "points": [
-        [
-          1798273500,
-          0.945
-        ],
-        [
-          1798277100,
-          0.945
-        ],
-        [
-          1798278300,
-          0.945
-        ],
-        [
-          1798279500,
-          0.945
-        ],
-        [
-          1798280400,
-          0.945
-        ],
-        [
-          1798281000,
-          0.945
-        ],
-        [
-          1798281600,
-          0.945
-        ],
-        [
-          1798282200,
-          0.945
-        ],
-        [
-          1798282800,
-          0.945
-        ],
-        [
-          1798283400,
-          0.945
-        ],
-        [
-          1798284000,
-          0.945
-        ],
-        [
-          1798284300,
-          0.945
-        ],
-        [
-          1798284600,
-          0.945
-        ],
-        [
-          1798284900,
-          0.945
-        ],
-        [
-          1798285200,
-          0.945
-        ],
-        [
-          1798285500,
-          0.945
-        ],
-        [
-          1798285800,
-          0.945
-        ],
-        [
-          1798286100,
-          0.945
-        ],
-        [
-          1798286400,
-          0.945
-        ],
-        [
-          1798286700,
-          0.945
-        ],
-        [
-          1798287000,
-          0.945
-        ],
-        [
-          1798287300,
-          0.945
-        ],
-        [
-          1798287600,
-          0.945
-        ],
-        [
-          1798287900,
-          0.945
-        ],
-        [
-          1798288200,
-          0.945
-        ],
-        [
-          1798288500,
-          0.945
-        ],
-        [
-          1798288800,
-          0.945
-        ],
-        [
-          1798289100,
-          0.945
-        ],
-        [
-          1798289400,
-          0.945
-        ],
-        [
-          1798289700,
-          0.945
-        ],
-        [
-          1798290000,
-          0.945
-        ],
-        [
-          1798290300,
-          0.945
-        ],
-        [
-          1798290600,
-          0.945
-        ],
-        [
-          1798290900,
-          0.945
-        ],
-        [
-          1798291200,
-          0.945
-        ],
-        [
-          1798291500,
-          0.945
-        ],
-        [
-          1798291800,
-          0.945
-        ],
-        [
-          1798292100,
-          0.945
-        ],
-        [
-          1798292400,
-          0.945
-        ],
-        [
-          1798292700,
-          0.945
-        ],
-        [
-          1798293000,
-          0.945
-        ],
-        [
-          1798293300,
-          0.945
-        ],
-        [
-          1798293600,
-          0.945
-        ],
-        [
-          1798293900,
-          0.945
-        ],
-        [
-          1798294200,
-          0.945
-        ],
-        [
-          1798294500,
-          0.945
-        ],
-        [
-          1798294800,
-          0.945
-        ],
-        [
-          1798298100,
-          0.95
-        ],
-        [
-          1798299900,
-          0.955
-        ],
-        [
-          1798301700,
-          0.955
-        ],
-        [
-          1798303500,
-          0.955
-        ],
-        [
-          1798305300,
-          0.955
-        ],
-        [
-          1798307100,
-          0.955
-        ],
-        [
-          1798308900,
-          0.955
-        ],
-        [
-          1798310700,
-          0.955
-        ],
-        [
-          1798312500,
-          0.955
-        ],
-        [
-          1798314300,
-          0.925
-        ],
-        [
-          1798316100,
-          0.915
-        ],
-        [
-          1798317900,
-          0.915
-        ],
-        [
-          1798319700,
-          0.905
-        ],
-        [
-          1798321500,
-          0.92
-        ],
-        [
-          1798323300,
-          0.915
-        ],
-        [
-          1798325100,
-          0.915
-        ],
-        [
-          1798326900,
-          0.925
-        ],
-        [
-          1798328700,
-          0.925
-        ],
-        [
-          1798330500,
-          0.925
-        ],
-        [
-          1798332300,
-          0.925
-        ],
-        [
-          1798334100,
-          0.925
-        ],
-        [
-          1798335900,
-          0.925
-        ],
-        [
-          1798337700,
-          0.925
-        ],
-        [
-          1798339500,
-          0.925
-        ],
-        [
-          1798341300,
-          0.925
-        ],
-        [
-          1798343100,
-          0.925
-        ],
-        [
-          1798344900,
-          0.925
-        ],
-        [
-          1798346700,
-          0.915
-        ],
-        [
-          1798348500,
-          0.915
-        ],
-        [
-          1798350300,
-          0.92
-        ],
-        [
-          1798352100,
-          0.925
-        ],
-        [
-          1798353900,
-          0.945
-        ],
-        [
-          1798355700,
-          0.925
-        ],
-        [
-          1798357500,
-          0.925
-        ],
-        [
-          1798359300,
-          0.945
-        ],
-        [
-          1798361100,
-          0.945
-        ],
-        [
-          1798362900,
-          0.945
-        ],
-        [
-          1798364700,
-          0.945
-        ],
-        [
-          1798366500,
-          0.945
-        ],
-        [
-          1798368300,
-          0.945
-        ],
-        [
-          1798370100,
-          0.945
-        ],
-        [
-          1798371900,
-          0.945
-        ],
-        [
-          1798373700,
-          0.95
-        ],
-        [
-          1798375500,
-          0.95
-        ],
-        [
-          1798377300,
-          0.95
-        ],
-        [
-          1798378800,
-          0.955
-        ],
-        [
-          1798381109,
-          0.95
-        ]
-      ]
-    },
-    "0x50642b28be893e8752649e9ae6d687558fc5dcfeeecd10713cf59ef6ea0edce4": {
-      "question": "Will the Fed increase interest rates by 25 bps after the January 2027 meeting?",
-      "token_id": "58421987972100586826330616250690474504359298033602990223828098109695719571344",
-      "interval": "1d",
-      "bucket_seconds": 300,
-      "kept_seconds": 300,
-      "fine_seconds": 21600,
-      "coverage_seconds": 22109,
-      "fetched_at": "2026-12-27T14:19:26.249148+00:00",
-      "points": [
-        [
-          1798359000,
-          0.895
-        ],
-        [
-          1798359300,
-          0.895
-        ],
-        [
-          1798359600,
-          0.895
-        ],
-        [
-          1798359900,
-          0.895
-        ],
-        [
-          1798360049,
-          0.895
-        ],
-        [
-          1798360200,
-          0.895
-        ],
-        [
-          1798360500,
-          0.895
-        ],
-        [
-          1798360800,
-          0.895
-        ],
-        [
-          1798361100,
-          0.895
-        ],
-        [
-          1798361400,
-          0.895
-        ],
-        [
-          1798361700,
-          0.895
-        ],
-        [
-          1798362000,
-          0.895
-        ],
-        [
-          1798362300,
-          0.895
-        ],
-        [
-          1798362600,
-          0.895
-        ],
-        [
-          1798362900,
-          0.895
-        ],
-        [
-          1798363200,
-          0.895
-        ],
-        [
-          1798363229,
-          0.895
-        ],
-        [
-          1798363500,
-          0.895
-        ],
-        [
-          1798363800,
-          0.895
-        ],
-        [
-          1798364100,
-          0.895
-        ],
-        [
-          1798364400,
-          0.895
-        ],
-        [
-          1798364700,
-          0.895
-        ],
-        [
-          1798365000,
-          0.895
-        ],
-        [
-          1798365300,
-          0.895
-        ],
-        [
-          1798365600,
-          0.895
-        ],
-        [
-          1798365900,
-          0.895
-        ],
-        [
-          1798366200,
-          0.895
-        ],
-        [
-          1798366500,
-          0.895
-        ],
-        [
-          1798366589,
-          0.895
-        ],
-        [
-          1798366800,
-          0.895
-        ],
-        [
-          1798367100,
-          0.895
-        ],
-        [
-          1798367400,
-          0.895
-        ],
-        [
-          1798367700,
-          0.895
-        ],
-        [
-          1798368000,
-          0.895
-        ],
-        [
-          1798368300,
-          0.895
-        ],
-        [
-          1798368600,
-          0.895
-        ],
-        [
-          1798368900,
-          0.895
-        ],
-        [
-          1798369200,
-          0.895
-        ],
-        [
-          1798369500,
-          0.895
-        ],
-        [
-          1798369800,
-          0.895
-        ],
-        [
-          1798370100,
-          0.895
-        ],
-        [
-          1798370400,
-          0.895
-        ],
-        [
-          1798370609,
-          0.895
-        ],
-        [
-          1798370700,
-          0.895
-        ],
-        [
-          1798371000,
-          0.895
-        ],
-        [
-          1798371300,
-          0.895
-        ],
-        [
-          1798371600,
-          0.895
-        ],
-        [
-          1798371900,
-          0.895
-        ],
-        [
-          1798372200,
-          0.895
-        ],
-        [
-          1798372500,
-          0.895
-        ],
-        [
-          1798372800,
-          0.895
-        ],
-        [
-          1798373100,
-          0.895
-        ],
-        [
-          1798373400,
-          0.895
-        ],
-        [
-          1798373700,
-          0.895
-        ],
-        [
-          1798373849,
-          0.895
-        ],
-        [
-          1798374000,
-          0.895
-        ],
-        [
-          1798374300,
-          0.895
-        ],
-        [
-          1798374600,
-          0.895
-        ],
-        [
-          1798374900,
-          0.895
-        ],
-        [
-          1798375200,
-          0.895
-        ],
-        [
-          1798375500,
-          0.895
-        ],
-        [
-          1798375800,
-          0.895
-        ],
-        [
-          1798376100,
-          0.895
-        ],
-        [
-          1798376400,
-          0.895
-        ],
-        [
-          1798376700,
-          0.895
-        ],
-        [
-          1798377000,
-          0.895
-        ],
-        [
-          1798377300,
-          0.9
-        ],
-        [
-          1798377600,
-          0.905
-        ],
-        [
-          1798377900,
-          0.905
-        ],
-        [
-          1798378200,
-          0.905
-        ],
-        [
-          1798378349,
-          0.905
-        ],
-        [
-          1798378500,
-          0.905
-        ],
-        [
-          1798378800,
-          0.905
-        ],
-        [
-          1798379100,
-          0.905
-        ],
-        [
-          1798379400,
-          0.905
-        ],
-        [
-          1798379700,
-          0.905
-        ],
-        [
-          1798380000,
-          0.905
-        ],
-        [
-          1798380300,
-          0.905
-        ],
-        [
-          1798381109,
-          0.905
-        ]
-      ]
-    },
-    "0x3de0f3d7d7efb40cde68e814d40a0b232832083653c8e78260eb999baa967de0": {
-      "question": "US strike on Cuba by December 31?",
-      "token_id": "91347242536105459969213788769929618447748782724898414007495579710952664644740",
-      "interval": "1d",
-      "bucket_seconds": 300,
-      "kept_seconds": 300,
-      "fine_seconds": 21600,
-      "coverage_seconds": 107256,
-      "fetched_at": "2026-12-27T14:19:25.961874+00:00",
-      "points": [
-        [
-          1798273800,
-          0.1655
-        ],
-        [
-          1798278300,
-          0.138
-        ],
-        [
-          1798280400,
-          0.154
-        ],
-        [
-          1798281600,
-          0.148
-        ],
-        [
-          1798282800,
-          0.144
-        ],
-        [
-          1798284000,
-          0.1715
-        ],
-        [
-          1798284600,
-          0.1715
-        ],
-        [
-          1798285200,
-          0.1685
-        ],
-        [
-          1798285800,
-          0.173
-        ],
-        [
-          1798286400,
-          0.1715
-        ],
-        [
-          1798287000,
-          0.173
-        ],
-        [
-          1798287600,
-          0.168
-        ],
-        [
-          1798287900,
-          0.1695
-        ],
-        [
-          1798288200,
-          0.17
-        ],
-        [
-          1798288500,
-          0.172
-        ],
-        [
-          1798288800,
-          0.172
-        ],
-        [
-          1798289100,
-          0.1765
-        ],
-        [
-          1798289400,
-          0.178
-        ],
-        [
-          1798289700,
-          0.175
-        ],
-        [
-          1798290000,
-          0.413
-        ],
-        [
-          1798290300,
-          0.2525
-        ],
-        [
-          1798290600,
-          0.241
-        ],
-        [
-          1798290900,
-          0.232
-        ],
-        [
-          1798291200,
-          0.202
-        ],
-        [
-          1798291500,
-          0.2065
-        ],
-        [
-          1798291800,
-          0.2025
-        ],
-        [
-          1798292100,
-          0.1965
-        ],
-        [
-          1798292400,
-          0.1965
-        ],
-        [
-          1798292700,
-          0.196
-        ],
-        [
-          1798293000,
-          0.195
-        ],
-        [
-          1798293300,
-          0.1885
-        ],
-        [
-          1798293600,
-          0.1905
-        ],
-        [
-          1798293900,
-          0.1905
-        ],
-        [
-          1798294200,
-          0.1965
-        ],
-        [
-          1798294500,
-          0.1965
-        ],
-        [
-          1798294800,
-          0.1975
-        ],
-        [
-          1798295100,
-          0.1985
-        ],
-        [
-          1798295400,
-          0.197
-        ],
-        [
-          1798295700,
-          0.1955
-        ],
-        [
-          1798297200,
-          0.2015
-        ],
-        [
-          1798298700,
-          0.2055
-        ],
-        [
-          1798300200,
-          0.211
-        ],
-        [
-          1798301700,
-          0.178
-        ],
-        [
-          1798303200,
-          0.177
-        ],
-        [
-          1798304700,
-          0.1775
-        ],
-        [
-          1798306200,
-          0.1755
-        ],
-        [
-          1798307700,
-          0.1755
-        ],
-        [
-          1798309200,
-          0.1755
-        ],
-        [
-          1798310700,
-          0.1785
-        ],
-        [
-          1798312200,
-          0.1775
-        ],
-        [
-          1798313700,
-          0.187
-        ],
-        [
-          1798315200,
-          0.1835
-        ],
-        [
-          1798316700,
-          0.182
-        ],
-        [
-          1798318200,
-          0.1815
-        ],
-        [
-          1798319700,
-          0.1795
-        ],
-        [
-          1798321200,
-          0.18
-        ],
-        [
-          1798322700,
-          0.1795
-        ],
-        [
-          1798324200,
-          0.1805
-        ],
-        [
-          1798325700,
-          0.1825
-        ],
-        [
-          1798327200,
-          0.182
-        ],
-        [
-          1798328700,
-          0.179
-        ],
-        [
-          1798330200,
-          0.1605
-        ],
-        [
-          1798331700,
-          0.1585
-        ],
-        [
-          1798333200,
-          0.158
-        ],
-        [
-          1798334700,
-          0.1645
-        ],
-        [
-          1798336200,
-          0.1445
-        ],
-        [
-          1798337700,
-          0.145
-        ],
-        [
-          1798339200,
-          0.142
-        ],
-        [
-          1798340700,
-          0.161
-        ],
-        [
-          1798342200,
-          0.1595
-        ],
-        [
-          1798343700,
-          0.1565
-        ],
-        [
-          1798345200,
-          0.15
-        ],
-        [
-          1798346700,
-          0.1505
-        ],
-        [
-          1798348200,
-          0.155
-        ],
-        [
-          1798349700,
-          0.1525
-        ],
-        [
-          1798351200,
-          0.1535
-        ],
-        [
-          1798352700,
-          0.1535
-        ],
-        [
-          1798354200,
-          0.153
-        ],
-        [
-          1798355700,
-          0.152
-        ],
-        [
-          1798357200,
-          0.1315
-        ],
-        [
-          1798358700,
-          0.1315
-        ],
-        [
-          1798360200,
-          0.13
-        ],
-        [
-          1798361700,
-          0.13
-        ],
-        [
-          1798363200,
-          0.1205
-        ],
-        [
-          1798364700,
-          0.123
-        ],
-        [
-          1798366200,
-          0.1245
-        ],
-        [
-          1798367700,
-          0.1195
-        ],
-        [
-          1798369200,
-          0.116
-        ],
-        [
-          1798370700,
-          0.1045
-        ],
-        [
-          1798372200,
-          0.113
-        ],
-        [
-          1798373700,
-          0.116
-        ],
-        [
-          1798375200,
-          0.1215
-        ],
-        [
-          1798376700,
-          0.122
-        ],
-        [
-          1798378200,
-          0.12
-        ],
-        [
-          1798379400,
-          0.119
-        ],
-        [
-          1798381056,
-          0.117
         ]
       ]
     }
