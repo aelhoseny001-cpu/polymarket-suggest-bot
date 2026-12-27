@@ -21,6 +21,11 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+        with:
+          # No token in .git/config. The install step below runs code from PyPI,
+          # and a token left in the checkout would let that code push to this
+          # repository. The commit step is given the token for its own shell only.
+          persist-credentials: false
 
       - uses: actions/setup-python@v5
         with:
@@ -69,7 +74,12 @@ jobs:
         # Runs even when an earlier step failed, so a crash still commits the
         # note the bot writes at the top of reports/latest.md.
         if: always()
+        env:
+          # The token is scoped to this step's shell, and the remote URL that
+          # carries it is set here rather than by checkout.
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          git remote set-url origin "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
           if [ -s state.json ] || [ -s reports/latest.md ]; then
             git config user.name "suggestion-bot"
             git config user.email "actions@users.noreply.github.com"
