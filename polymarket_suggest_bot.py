@@ -5825,7 +5825,7 @@ def replay_with_paths(items, rules=None, variant=None, delay=FILL_DELAY_SECONDS,
         hold["wins"] += 1 if won else 0
         hold["pnl_usd"] += pnl
         hold["briers"].append((used - outcome) ** 2)
-        settlements.append({"at": item.get("resolved_ts") or item.get("decided_ts") or 0,
+        settlements.append({"at": resolved_epoch(item) or decided_ts or 0,
                             "pnl_usd": pnl})
         # The path after the fill is what a stop or a target would have seen.
         after = [[ts, p] for ts, p in points
@@ -5886,9 +5886,8 @@ def split_by_resolution(items, share=0.5):
     markets that would have chosen it. The split is by resolution date because
     that is the order the record actually happened in.
     """
-    rows = [item for item in items or []
-            if isinstance(item.get("resolved_ts"), (int, float))]
-    rows.sort(key=lambda item: item["resolved_ts"])
+    rows = [item for item in items or [] if resolved_epoch(item) is not None]
+    rows.sort(key=lambda item: resolved_epoch(item))
     if len(rows) < 4:
         return rows, []
     cut = int(round(len(rows) * share))
@@ -5897,13 +5896,24 @@ def split_by_resolution(items, share=0.5):
 
 
 def _iso_epoch(value):
-    """An ISO timestamp from the record as epoch seconds, or None."""
-    if not value:
-        return None
-    try:
-        return datetime.fromisoformat(str(value).replace("Z", "+00:00")).timestamp()
-    except (TypeError, ValueError):
-        return None
+    """A timestamp from the record as epoch seconds, or None.
+
+    Accepts the ISO strings the record actually stores and a numeric epoch, so a
+    caller that already holds seconds does not have to convert them.
+    """
+    if isinstance(value, (int, float)):
+        return float(value)
+    parsed = parse_iso(value)
+    return parsed.timestamp() if parsed else None
+
+
+def resolved_epoch(item):
+    """When this entry resolved, in epoch seconds, from the fields the record has."""
+    for key in ("resolved_at", "resolved_ts", "settled_at"):
+        epoch = _iso_epoch((item or {}).get(key))
+        if epoch is not None:
+            return epoch
+    return None
 
 
 def attach_paths(state, items):
@@ -5926,6 +5936,27 @@ def attach_paths(state, items):
                              or _iso_epoch(stored.get("fetched_at")))
         out.append(row)
     return out
+
+
+def prune_price_paths(state, keep=PATH_MAX_MARKETS):
+    """Drop paths by recency, but never one whose market is still on the record.
+
+    A market the bot suggested on is exactly the market whose path the ledger will
+    need when it resolves, and it can take weeks to resolve. Evicting by fetch time
+    alone would have thrown away every path worth keeping first.
+    """
+    store = state.get("price_paths") or {}
+    if len(store) <= keep:
+        return store
+    held = {entry.get("condition_id") for entry in (state.get("suggestions") or [])
+            if entry.get("status") in (None, "open")}
+    kept = {key: value for key, value in store.items() if key in held}
+    rest = sorted(((key, value) for key, value in store.items() if key not in held),
+                  key=lambda kv: (kv[1] or {}).get("fetched_at") or "", reverse=True)
+    for key, value in rest[:max(0, keep - len(kept))]:
+        kept[key] = value
+    state["price_paths"] = kept
+    return kept
 
 
 def record_price_paths(state, contexts, limit=PATH_FETCH_LIMIT):
@@ -5963,12 +5994,9 @@ def record_price_paths(state, contexts, limit=PATH_FETCH_LIMIT):
         if windows:
             markets_with_windows += 1
             rows.extend(windows)
-    if len(store) > PATH_MAX_MARKETS:
-        newest = sorted(store.items(),
-                        key=lambda kv: (kv[1] or {}).get("fetched_at") or "",
-                        reverse=True)[:PATH_MAX_MARKETS]
-        state["price_paths"] = dict(newest)
-    return {"rows": rows, "fetched": fetched, "stored": len(store),
+    prune_price_paths(state)
+    return {"rows": rows, "fetched": fetched,
+            "stored": len(state.get("price_paths") or {}),
             "markets": markets_with_windows}
 
 
@@ -7612,7 +7640,7 @@ def cmd_selftest():
                                       "model_probability_yes": 0.7, "market_price_yes": 0.40,
                                       "outcome_yes": 1, "confidence": "high",
                                       "created_at": "2026-12-26T23:00:00+00:00",
-                                      "resolved_ts": 1000}],
+                                      "resolved_at": "2026-12-27T00:30:00+00:00"}],
                      "runs": []}
     update_experiments(_ledger_state)
     _pr = _ledger_state.get("path_replay") or {}
@@ -7630,13 +7658,39 @@ def cmd_selftest():
           _curve["max_drawdown_usd"] == 30.0 and _curve["max_drawdown_pct"] == 27.3,
           f"{_curve['max_drawdown_usd']} / {_curve['max_drawdown_pct']}")
 
-    _few = split_by_resolution([{"resolved_ts": t} for t in (1, 2, 3)])
+    def _resolved_on(day):
+        return {"resolved_at": f"2026-12-{day:02d}T00:00:00+00:00"}
+
+    _few = split_by_resolution([_resolved_on(d) for d in (1, 2, 3)])
     check("a record too small to split is not split",
           len(_few[0]) == 3 and _few[1] == [], str(_few))
-    _many = split_by_resolution([{"resolved_ts": t} for t in (5, 1, 4, 2, 3, 6)])
+    _many = split_by_resolution([_resolved_on(d) for d in (5, 1, 4, 2, 3, 6)])
     check("the split is by resolution date, earliest first",
-          [row["resolved_ts"] for row in _many[0]] == [1, 2, 3]
-          and [row["resolved_ts"] for row in _many[1]] == [4, 5, 6], str(_many))
+          [_resolved_on(d)["resolved_at"] for d in (1, 2, 3)]
+          == [row["resolved_at"] for row in _many[0]]
+          and [_resolved_on(d)["resolved_at"] for d in (4, 5, 6)]
+          == [row["resolved_at"] for row in _many[1]], str(_many))
+    check("the record's own resolution field is what the split reads",
+          resolved_epoch(_resolved_on(9)) == _iso_epoch("2026-12-09T00:00:00+00:00"),
+          str(resolved_epoch(_resolved_on(9))))
+    check("an entry with no resolution time is left out of the split",
+          len(split_by_resolution([{"status": "open"}] * 5)[0]) == 0)
+    check("a numeric epoch is still accepted",
+          resolved_epoch({"resolved_ts": 1700000000}) == 1700000000.0)
+
+    # A path for a market the bot acted on must survive eviction pressure.
+    _prune_state = {"suggestions": [{"condition_id": "0xopen", "status": "open"}],
+                    "price_paths": {"0xopen": {"fetched_at": "2026-12-01T00:00:00+00:00",
+                                               "points": [[0, 0.5]]}}}
+    for i in range(20):
+        _prune_state["price_paths"][f"0xnew{i}"] = {
+            "fetched_at": f"2026-12-{10 + (i % 9):02d}T00:0{i % 9}:00+00:00",
+            "points": [[0, 0.5]]}
+    prune_price_paths(_prune_state, keep=5)
+    check("a suggested market's path is not evicted",
+          "0xopen" in _prune_state["price_paths"], str(sorted(_prune_state["price_paths"])))
+    check("pruning still keeps the record bounded",
+          len(_prune_state["price_paths"]) == 5, str(len(_prune_state["price_paths"])))
 
     # The fetch itself: a real-shaped payload, a refusal, an empty answer, and what
     # gets stored next to the points.

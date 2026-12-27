@@ -1112,6 +1112,55 @@ one failure mode the bot could not report on itself.
 
 ---
 
+## Round 72 - The split that never split, and the paths that would have been thrown away
+
+**What it can do that it could not before:** the out-of-sample split and the
+in-sample/out-of-sample comparison now work on the record this bot actually writes,
+and a price path for a market the bot acted on is no longer the first thing evicted
+from the record.
+
+**The defect, found by reading the record instead of my own fixtures.** Round 71
+built the split and the equity curve against a numeric field, `resolved_ts`. The
+record writes `resolved_at`, an ISO string - `RESOLVED_KEEP_FIELDS` has carried it
+for months. So on real data `split_by_resolution` matched nothing, the split never
+split, `out_of_sample` was always empty, and the equity curve sorted every
+settlement to time zero. The selftest passed because its fixtures used the same
+field my code expected: a fixture that agrees with the mistake it was written to
+catch.
+
+Now one reader, `resolved_epoch`, takes `resolved_at`, and a numeric epoch if a
+caller already holds one, and both the split and the settlements go through it. The
+fixtures were rewritten to the record's own shape, and three checks pin the seam: a
+record with `resolved_at` splits by date, an entry with no resolution time is left
+out rather than sorted as zero, and a numeric epoch still works.
+
+**The second defect.** Paths were pruned by fetch time alone, to twelve markets.
+A market the bot suggests on can take weeks to resolve, and during those weeks
+every run would have refreshed a newer market and pushed the one that mattered out
+of the record. The ledger would then have nothing to score on exactly the markets
+it was built for. Pruning now keeps every market with an open suggestion and fills
+the rest of the budget with the newest paths; the record stays bounded, and the
+paths worth keeping survive.
+
+**Checked.** 606 selftest checks (was 601). Beyond the seam checks above, a path for
+an open suggestion survives eviction pressure while the record still stays inside
+its cap. Run against a record shaped like the real one - two resolved suggestions
+with `created_at`, `resolved_at` and stored paths - the ledger now reports two
+trades, a stop that exited one of them for a better result than holding, an equity
+curve with a 20-dollar drawdown from the 100-dollar paper bankroll, and `null` for
+out-of-sample because two markets are too few to split.
+
+**The frame, unchanged:** a backtest cannot make the hit rate rise. It can say which
+rule would have done better on the data already in the record, and it can be
+overfitted to that data.
+
+**Next:** the same seam exists one level up - the drift number is measured on
+history, not on the suggestions the bot made. Once a suggestion resolves with a
+stored path, the report should show the drift it actually paid, next to the drift
+the market usually shows.
+
+---
+
 ## Round 71 - One run of delay costs 0.6 points, and the record can now say so
 
 **What it can do that it could not before:** it can measure what its own cadence
