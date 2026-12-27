@@ -2713,6 +2713,11 @@ def _failure_phrase(status, plural=False):
     return "refused every call"
 
 
+def model_never_answered():
+    """True when this run could not get a model answer at all."""
+    return bool(_MODEL_ATTEMPTS[0] and not _ANSWERED_BY[0] and model_unavailable())
+
+
 def provider_state_after_run(skipped):
     """What to remember about the provider for the next run.
 
@@ -3390,8 +3395,8 @@ def build_latest_report(run_started, counts, quota_hit, suggestions, state,
         "Markets passing the filters, by category: "
         + (", ".join(f"{name} {count}" for name, count
                      in list((counts.get('by_category') or {}).items())[:8]) or "none"),
-        "",
-        "Where the others went:",
+    ]
+    gate_lines = [
         f"- Rules could not settle the question: "
         f"{counts.get('rules_too_short', 0) + counts.get('rules_vague', 0) + counts.get('deadline_mismatch', 0)}",
         f"- No usable news: {counts.get('no_news', 0)}",
@@ -3410,6 +3415,12 @@ def build_latest_report(run_started, counts, quota_hit, suggestions, state,
         f"- Adversary defeated the thesis: {counts.get('defeated_by_adversary', 0)}",
         f"- Edge too small after fees: {counts.get('edge_too_small', 0)}",
     ]
+    if counts.get("screening_skipped") and not counts.get("screened", 0):
+        # Sixteen zeros on a run that screened nothing is noise, not a record of
+        # where anything went.
+        lines += ["", "No market was screened this run, so no gate fired."]
+    else:
+        lines += ["", "Where the others went:", *gate_lines]
     if _GDELT_ANSWERED[0]:
         lines += ["", f"Google News refused searches this run, so "
                       f"{_GDELT_ANSWERED[0]} search(es) were answered by the fallback "
@@ -3455,6 +3466,13 @@ def build_latest_report(run_started, counts, quota_hit, suggestions, state,
             lines += [f"### {_markdown_escape(category)}", ""]
             for suggestion in grouped[category]:
                 lines.append(format_suggestion_markdown(suggestion, heading="####"))
+    elif counts.get("screening_skipped") and not counts.get("screened", 0):
+        lines += ["", "## Result", "", "Nothing to report: this run screened no market, "
+                  "because the model provider was unavailable at the last check. The "
+                  "arithmetic scan above is the part that ran."]
+    elif not api_key_missing and model_never_answered():
+        lines += ["", "## Result", "", "Nothing to report: no market could be evaluated, "
+                  "because the model provider did not answer. That is not a quiet market."]
     elif not api_key_missing and counts.get("markets_found", 0) > 0:
         lines += ["", "## Result", "", "Nothing worth taking today."]
     if equity_section:
@@ -6971,6 +6989,41 @@ def cmd_selftest():
     check("a skipped run does not claim it screened markets",
           "Markets screened without a model call: 0" in _skipped_report,
           _skipped_report[:900])
+    check("a skipped run does not print sixteen gates that never ran",
+          "No market was screened this run, so no gate fired." in _skipped_report
+          and "Where the others went:" not in _skipped_report,
+          _skipped_report[:1200])
+    check("a skipped run's result line says why there is nothing",
+          "Nothing to report: this run screened no market" in _skipped_report
+          and "Nothing worth taking today." not in _skipped_report,
+          _skipped_report[-900:])
+
+    # A run where the provider refused every call must not read as a quiet day
+    # in the result section either.
+    _ANSWERED_BY[0] = ""
+    _MODEL_ATTEMPTS[0] = 3
+    _MODEL_FAIL_STREAK[0] = MODEL_BLOCK_AFTER
+    _MODEL_LAST_STATUS[0] = 503
+    _failed_report = build_latest_report(
+        now_utc(), {"markets_listed": 2092, "markets_found": 114, "candidates": 12,
+                    "screened": 9, "shortlisted": 6}, False, [], {},
+        feed_health={"listed": 2092, "well_formed": 2092, "problems": []})
+    check("a run whose provider refused does not report a quiet day",
+          "That is not a quiet market" in _failed_report
+          and "Nothing worth taking today." not in _failed_report,
+          _failed_report[-900:])
+    _ANSWERED_BY[0] = ""
+    _MODEL_ATTEMPTS[0] = 0
+    _MODEL_FAIL_STREAK[0] = 0
+    _MODEL_LAST_STATUS[0] = 0
+    _quiet_result = build_latest_report(
+        now_utc(), {"markets_listed": 2092, "markets_found": 114, "candidates": 12,
+                    "screened": 9, "shortlisted": 6}, False, [], {},
+        feed_health={"listed": 2092, "well_formed": 2092, "problems": []})
+    check("a genuine quiet day still says so in the result section",
+          "Nothing worth taking today." in _quiet_result, _quiet_result[-600:])
+    check("a genuine quiet day still lists where the markets went",
+          "Where the others went:" in _quiet_result)
 
     # An order book is a feed, and a feed can send a number that is not a price.
     # Every comparison against a NaN is false, so a NaN ask used to pass the edge

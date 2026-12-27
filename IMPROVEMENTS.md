@@ -1112,6 +1112,37 @@ one failure mode the bot could not report on itself.
 
 ---
 
+## Round 66 - The last two places still called a run with no model a quiet day
+
+The headline was fixed in round 62. Two sections under it were still saying the
+same wrong thing, and tonight's live run shows both:
+
+    Where the others went:
+    - Rules could not settle the question: 0
+    ... sixteen lines, every one of them zero ...
+    ## Result
+    Nothing worth taking today.
+
+On a run that screened no market, sixteen zeros are not a record of where anything
+went, and "nothing worth taking today" is a verdict on markets nobody looked at.
+
+**What changed.** A run that screened nothing now says so in one line and leaves
+the gate list out. The result section follows the reason: "Nothing to report: this
+run screened no market, because the model provider was unavailable at the last
+check. The arithmetic scan above is the part that ran", or, for a run whose
+provider refused every call, "no market could be evaluated, because the model
+provider did not answer. That is not a quiet market." A genuine quiet day keeps
+both sections exactly as they were, because on that day the markets really were
+looked at.
+
+**Why it matters.** The bot is running these skipped runs every other hour until
+the provider returns, so this is most of what Ahmed sees right now.
+
+**Cost.** Five new offline checks (531 total): a skipped run has no gate wall and
+says why its result is empty, a refused run says it is not a quiet market, and a
+real quiet day keeps both the gate list and its verdict. Verified against a live
+skipped run.
+
 ## Round 65 - The one half of the report that works without a model was switched off with it
 
 Round 59 made a run skip the news stage and the model stage when the provider was
