@@ -1112,6 +1112,75 @@ one failure mode the bot could not report on itself.
 
 ---
 
+## Round 70 - The scanner that read 6% of the code, and the article that was called "read"
+
+**What it can do that it could not before:** the security scan of this repo now
+reads the whole module instead of skipping it, and a news page that is cut at the
+download cap is no longer reported as an article that was read.
+
+**The skip.** The scanner had a 400,000-byte file cap. This repo's module is
+452,596 bytes, so every scan of this tree quietly read `requirements.txt`,
+`state.json` and the workflow, and never opened the file that holds all the code.
+The deeper audit tool had the same cap: on this tree it audited 3 files and 581
+lines out of 10,020 - about 6% of the code, with no line in its output saying so.
+
+Both now read files line by line, with no size cap on reading. A file is skipped
+only for a reason the report can name: binary, unreadable, or larger than 64 MB
+(no source file is). A line longer than 4,000 characters is scanned in overlapping
+windows rather than cut, so a match late in a minified line is still found. The
+result line now says what it read and what it skipped:
+
+```
+الماسح قرا 3 ملف · 467 كيلوبايت · 10093 سطر · اتخطى 0
+```
+
+**Before and after on the bench** (16 planted defects: 8 static, 8 logic):
+
+| Run | Static | Logic | Total |
+| --- | --- | --- | --- |
+| Scanner, before the fix | 0/8 | 0/8 | 0/16 |
+| Scanner, after the fix | **8/8** | 0/8 | **8/16** |
+| A reviewer's findings, for comparison | 0/8 | 5/8 | 5/16 |
+
+The 8/16 is the honest number: this scanner finds pattern defects and no logic
+defects, which is what it is for. The 0/8 was never about the rules - the file
+they were planted in was never read.
+
+**The same defect in the bot's own report.** While checking whether this class
+existed in the bot, it did: an article page over 900 KB was cut mid-download and
+still went into the report as `article read`, with no sign that the text was the
+beginning of the piece. A fact past the cut then reads as a fact the piece does
+not have. Now the cut is recorded, the prompt tells the model its text is only the
+beginning of the page, the count of partial reads appears in the gates line, and
+the source line says `read, partial`:
+
+```
+1. Council vote set for Thursday - A, 2026-12-20 (read)
+2. Count tightens - B, 2026-12-21 (read, partial)
+3. Analysis - C, 2026-12-22 (headline only)
+```
+
+**Checked offline.** 564 selftest checks (8 new): a page over the cap is marked
+partial, a page under it is not, the prompt carries the cut note, the gates line
+counts partial reads, and the suggestion carries the flag. The scanner has its own
+8 checks: a 464 KB file with a defect near its end is read to the last line, a
+match across a 64 KB read boundary is found, a binary file is reported as binary,
+and a file the process may not open is reported as a permission failure. Against
+the old reader those 8 checks fail 8 times, so the fix cannot quietly regress.
+
+**What this does not claim.** The scanner's 8/8 is a bench score against planted
+defects, not evidence that this repo is secure or that the hit rate of anything is
+rising. The bot's change does not make it read more of an article: the model still
+gets 1,400 characters per source. It makes the report stop saying "read" about a
+page it only partly downloaded.
+
+**Next:** run the reviewer half of the bench against the seeded copy with the
+scanner's static findings as a starting point, and see whether a reviewer that
+starts from 8 real hits finds more of the 8 logic defects than one starting cold
+(5 of 8).
+
+---
+
 ## Round 69 - The bot's own defect history is now a bench, and the bench found a hole in itself
 
 **What it can do that it could not before:** the five defects this bot actually

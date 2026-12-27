@@ -2061,6 +2061,8 @@ def fetch_article(item):
         "text": "",
         "chars": 0,
         "parsed": False,
+        "truncated": False,
+        "bytes": 0,
         "reason": "unresolved",
     }
     url = resolve_publisher_url(item.get("link", ""))
@@ -2090,7 +2092,12 @@ def fetch_article(item):
         for chunk in resp.iter_content(65536):
             raw += chunk
             if len(raw) >= ARTICLE_MAX_BYTES:
+                # The page is bigger than the cap, so what follows is the beginning
+                # of the article and not the article. Recorded, because a sentence
+                # that fell past the cut is not a fact the piece is missing.
+                result["truncated"] = True
                 break
+        result["bytes"] = len(raw)
         resp.close()
     except requests.RequestException as exc:
         result["reason"] = exc.__class__.__name__
@@ -2235,6 +2242,7 @@ def gather_evidence(news):
         "articles_tried": len(to_fetch),
         "stories_not_fetched": len(headline_only),
         "articles_parsed": len(parsed),
+        "articles_partial": len([item for item in parsed if item.get("truncated")]),
         "sources_parsed": [item["domain"] for item in parsed],
         "unparsed": [
             {"source": item["domain"] or item["publisher"], "reason": item["reason"]}
@@ -2256,8 +2264,13 @@ def evidence_block(evidence):
             if remaining < 200:
                 break
             body = item["text"][:remaining]
-            used += len(body)
-            lines.append(f"{header}\nTitle: {item['title']}\nText: {body}")
+            partial = ""
+            if item.get("truncated"):
+                partial = (f"\nNote: the page was larger than the download cap "
+                           f"({(item.get('bytes') or 0) // 1024} KB); the text below is "
+                           f"only its beginning.")
+            used += len(body) + len(partial)
+            lines.append(f"{header}\nTitle: {item['title']}{partial}\nText: {body}")
         else:
             lines.append(f"{header}\nTitle: {item['title']}\n"
                          f"Text: (could not be read -- headline only)")
@@ -3102,6 +3115,7 @@ def _suggestion_sources(suggestion):
             "link": item.get("url") or item.get("link") or "",
             "domain": item.get("domain") or "",
             "parsed": bool(item.get("parsed")),
+            "truncated": bool(item.get("truncated")),
             "chars": item.get("chars") or 0,
         })
     return out
@@ -3127,9 +3141,12 @@ def _gates_block(suggestion):
     stats = suggestion.get("evidence_stats") or {}
     lines = ["**Gates it passed:**"]
     if stats:
+        partial = stats.get("articles_partial") or 0
         lines.append(f"- Articles: {stats.get('articles_parsed', 0)} of "
-                     f"{stats.get('articles_tried', 0)} read, "
-                     f"{stats.get('duplicates_dropped', 0)} duplicate stories dropped")
+                     f"{stats.get('articles_tried', 0)} read"
+                     + (f" ({partial} only partly: the page was over the size cap)"
+                        if partial else "")
+                     + f", {stats.get('duplicates_dropped', 0)} duplicate stories dropped")
     lines.append(f"- Recency: {_markdown_escape(_recency_line(suggestion))}")
     lines.append(f"- How it settles: {_markdown_escape(_resolution_line(suggestion))}")
     if estimates:
@@ -3251,7 +3268,8 @@ def format_suggestion_markdown(suggestion, heading="###"):
         publisher = _markdown_escape(item["publisher"] or item["domain"] or "unknown")
         date = _markdown_escape(str(item["published_at"] or "")[:10])
         link = _safe_markdown_url(item["link"])
-        read_state = "article read" if item["parsed"] else "headline only"
+        read_state = ("article read, partial" if item.get("truncated")
+                      else "article read") if item["parsed"] else "headline only"
         if link:
             lines.append(f"- [{title}]({link}) - {publisher} ({date}); {read_state}")
         else:
@@ -3603,7 +3621,8 @@ def format_suggestion(market, side, evaluation, model, sources, stake, side_prob
     ]
     for idx, item in enumerate(shown, start=1):
         stamp = str(item.get("published_at") or "")[:10]
-        read_state = "read" if item.get("parsed") else "headline only"
+        read_state = ("read, partial" if item.get("truncated")
+                      else "read") if item.get("parsed") else "headline only"
         lines.append(f"{idx}. {item['title']} - {item['publisher']}, {stamp} ({read_state})")
         lines.append(f"   {item['link']}")
     lines += [
@@ -4027,6 +4046,9 @@ def full_analysis(context, budget):
     log(f"  evidence: {evidence_stats['stories_found']} stories, "
         f"{evidence_stats['duplicates_dropped']} duplicates dropped, "
         f"{evidence_stats['articles_parsed']}/{evidence_stats['articles_tried']} articles read"
+        + (f" ({evidence_stats['articles_partial']} of them only partly, over the "
+           f"{ARTICLE_MAX_BYTES // 1024} KB page cap)"
+           if evidence_stats.get("articles_partial") else "")
         + (f" ({', '.join(evidence_stats['sources_parsed'])})"
            if evidence_stats["sources_parsed"] else ""))
     if REQUIRE_ARTICLE_TEXT and evidence_stats["articles_parsed"] == 0:
@@ -4141,14 +4163,21 @@ def full_analysis(context, budget):
             {"title": item["title"], "publisher": item["publisher"],
              "published_at": item["published_at"], "link": item["link"],
              "url": item["url"], "domain": item["domain"],
-             "parsed": item["parsed"], "chars": item["chars"]}
+             "parsed": item["parsed"], "chars": item["chars"],
+             "truncated": bool(item.get("truncated"))}
             for item in evidence
         ],
         "used_sources": estimates["used_sources"],
         "evidence_stats": {
-            key: evidence_stats[key] for key in
-            ("stories_found", "duplicates_dropped", "articles_tried",
-             "articles_parsed", "sources_parsed")
+            # Written out one by one rather than picked from the gatherer's dict, so
+            # a caller that builds stats itself (a test, an older path) cannot make
+            # the run fail on a key it never had.
+            "stories_found": evidence_stats.get("stories_found", 0),
+            "duplicates_dropped": evidence_stats.get("duplicates_dropped", 0),
+            "articles_tried": evidence_stats.get("articles_tried", 0),
+            "articles_parsed": evidence_stats.get("articles_parsed", 0),
+            "articles_partial": evidence_stats.get("articles_partial", 0),
+            "sources_parsed": evidence_stats.get("sources_parsed", []),
         },
         "recency": {
             "gate": context["recency"]["gate"],
@@ -6345,7 +6374,8 @@ def render_equity_section(items, notes, generated_at, cached=False,
                 publisher = _markdown_escape(story.get("publisher") or "")
                 link = _safe_markdown_url(story.get("url") or story.get("link"))
                 flag = "**NEW** " if story.get("is_new") else ""
-                read_state = "article read" if story.get("parsed") else "headline only"
+                read_state = ("article read, partial" if story.get("truncated")
+                              else "article read") if story.get("parsed") else "headline only"
                 if link:
                     lines.append(f"- {flag}[{title}]({link}) - {publisher} ({stamp}); {read_state}")
                 else:
@@ -6480,6 +6510,7 @@ def run_equities(state, budget, fetch_stories=None, ask=None):
         story["text"] = article.get("text") or ""
         story["url"] = article.get("url")
         story["parsed"] = article.get("parsed", False)
+        story["truncated"] = article.get("truncated", False)
         read += 1
 
     notes = {}
@@ -6912,6 +6943,88 @@ def cmd_selftest():
           "-$20.00" in calibration_report(_loss_state)
           and "$-" not in calibration_report(_loss_state),
           [ln for ln in calibration_report(_loss_state).splitlines() if "P&L" in ln])
+    # A page cut at the download cap is not the whole article, and the run has to
+    # say so. Before this, a 900 KB page was trimmed mid-body and still reported as
+    # "article read", so a sentence that fell past the cut read as a fact the piece
+    # never had.
+    real_requests_for_cap = globals()["requests"]
+
+    class _CapResp:
+        def __init__(self, body):
+            self.body = body
+            self.encoding = "utf-8"
+            self.headers = {"Content-Type": "text/html; charset=utf-8"}
+
+        def raise_for_status(self):
+            return None
+
+        def iter_content(self, size=65536):
+            for i in range(0, len(self.body), size):
+                yield self.body[i:i + size]
+
+        def close(self):
+            return None
+
+    class _CapRequests:
+        HTTPError = real_requests_for_cap.HTTPError
+        RequestException = real_requests_for_cap.RequestException
+
+        def __init__(self, body):
+            self.body = body
+
+        def get(self, url=None, *args, **kwargs):
+            return _CapResp(self.body)
+
+    def _page(paragraphs):
+        # Paragraphs differ by number: the extractor drops a repeated block, so an
+        # identical paragraph repeated 6000 times comes back as one line.
+        body = "".join(
+            f"<p>Paragraph {i}: the council voted on the measure and the count is what "
+            f"decides the market, so the number in this sentence matters more than the "
+            f"rest of the page.</p>" for i in range(paragraphs))
+        return ("<html><head><title>A vote</title></head><body>"
+                + body + "</body></html>").encode("utf-8")
+
+    item = {"title": "A vote", "publisher": "Example", "published_at": "2026-12-20T00:00:00Z",
+            "published_ts": 1.0, "link": "https://example.com/vote"}
+    try:
+        big_body = _page(6000)
+        globals()["requests"] = _CapRequests(big_body)
+        cut = fetch_article(dict(item))
+        check("a page over the cap is marked partial", cut["truncated"] is True,
+              f"{cut.get('bytes')} bytes, chars {cut.get('chars')}")
+        check("the partial read records how much it downloaded",
+              cut["bytes"] >= ARTICLE_MAX_BYTES and cut["bytes"] <= len(big_body),
+              str(cut.get("bytes")))
+        check("a partial page still yields text", cut["parsed"] and cut["chars"] > 0,
+              str(cut.get("chars")))
+
+        small_body = _page(40)
+        globals()["requests"] = _CapRequests(small_body)
+        whole = fetch_article(dict(item))
+        check("a page under the cap is not called partial", whole["truncated"] is False,
+              str(whole.get("truncated")))
+    finally:
+        globals()["requests"] = real_requests_for_cap
+
+    block_text = evidence_block([cut])
+    check("the prompt says the page was cut",
+          "download cap" in block_text and "only its beginning" in block_text,
+          block_text[-200:])
+    whole_text = evidence_block([whole])
+    check("a whole page gets no cut note", "download cap" not in whole_text)
+
+    carried = _suggestion_sources({"headlines": [dict(cut, url="https://example.com/vote")]})
+    check("the suggestion carries the partial flag", carried[0]["truncated"] is True,
+          str(carried[0]))
+    gates = _gates_block({"evidence_stats": {"articles_parsed": 2, "articles_tried": 2,
+                                             "articles_partial": 1,
+                                             "duplicates_dropped": 0},
+                          "estimates": {}, "adversary": {}})
+    gates_text = "\n".join(gates) if isinstance(gates, list) else gates
+    check("the gates line says one read was partial", "only partly" in gates_text,
+          gates_text[:200])
+
     # A failed news search is not an empty day.
     real_requests = globals()["requests"]
     real_news_sleep = globals()["NEWS_SLEEP_SECONDS"]
