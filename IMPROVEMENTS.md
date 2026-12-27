@@ -1112,6 +1112,46 @@ one failure mode the bot could not report on itself.
 
 ---
 
+## Round 75 - Twelve calls an hour to a free API, and a refusal nobody could see
+
+**What it can do that it could not before:** it can say when its own data source
+refused it, instead of showing a run with no paths as if there had been nothing to
+measure.
+
+**The gap.** The run asks a free public price API for twelve markets' histories every
+hour - about 290 requests a day - with nothing between them, no brake when it says
+no, and no line in the report when it does. A 429 streak would have produced a run
+that looked exactly like a quiet one: no fill-cost section, no explanation. This bot
+already learned that lesson with the news search, where three refusals stop the
+reader for the run; the price layer had no such rule.
+
+**What it does now.** Half a second between calls, so twelve fetches are spaced and
+not a burst. Three consecutive refusals stop the run from asking again, and the
+report says how many paths that cost. A path fetched in the last twenty minutes is
+not fetched again: a retry, a manual dispatch or two runs landing close together
+were paying twice for the same window. And when nothing could be measured because
+the API refused, the report carries that as its own line rather than falling silent.
+
+**Verified on live data.** Four markets fetched in 1.7 seconds with the spacing, 839
+hour-long windows with a median move of 0.3 points, 2 KB of stored path per market.
+A second call seconds later fetched zero and skipped all four as fresh, which is the
+waste this closes.
+
+**Checked.** 624 selftest checks (was 620). The new ones pin the brake and the
+bookkeeping: a path fetched minutes ago is not fetched again; a second fetch merges
+into the store; three refusals stop the run and the next call is not even attempted;
+a refused run reports the refusals and the paths it did not get; and a run with
+nothing to say still says nothing.
+
+**The frame, unchanged:** a backtest cannot make the hit rate rise. It can say which
+rule would have done better on the data already in the record, and it can be
+overfitted to that data.
+
+**Next:** the same question one level down - whether the market feed and the news
+search have refusals that never reach the report the way this one did.
+
+---
+
 ## Round 74 - The stop that fired on day three, and the path that only kept one day
 
 **What it can do that it could not before:** a price path now covers the market's

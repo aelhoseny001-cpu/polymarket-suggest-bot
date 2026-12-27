@@ -153,6 +153,9 @@ PATH_FINE_SECONDS = 6 * 3600    # every point this close to the decision is kept
 PATH_MAX_MARKETS = 12           # markets kept in the record
 PATH_FETCH_LIMIT = 12           # fetches per run, so a bad day cannot stall the job
 PATH_TIMEOUT = 20
+PATH_MIN_GAP_SECONDS = 0.5      # between calls, so twelve fetches are not a burst
+PATH_BLOCK_AFTER = 3            # consecutive refusals before the run stops asking
+PATH_REFRESH_MINUTES = 20       # a path fetched this recently is not fetched again
 FILL_DELAY_SECONDS = 3600       # one run: the bot's next chance to act on a decision
 PATH_RULES = ({"kind": "stop", "factor": 0.5},      # sell at half of what was paid
               {"kind": "target", "factor": 1.5})    # sell at one and a half times
@@ -4612,6 +4615,9 @@ def cmd_scan():
         counts["paths_stored"] = path_report["stored"]
         counts["fill_cost"] = drift_summary(path_report["rows"])
         counts["path_markets"] = path_report["markets"]
+        counts["paths_refused"] = path_report["refused"]
+        counts["paths_blocked"] = path_report["blocked"]
+        counts["paths_skipped_fresh"] = path_report["skipped_fresh"]
         log(f"price paths: {path_report['fetched']} fetched, "
             f"{counts['fill_cost']['n']} usable for the fill-cost number")
     except Exception as exc:
@@ -4849,7 +4855,9 @@ def cmd_scan():
         fill_cost_block=fill_cost_section(counts.get("fill_cost"),
                                           stored=counts.get("paths_stored", 0),
                                           fetched=counts.get("paths_fetched", 0),
-                                          markets=counts.get("path_markets", 0)),
+                                          markets=counts.get("path_markets", 0),
+                                          refused=counts.get("paths_refused", 0),
+                                          blocked=counts.get("paths_blocked", False)),
     )
     gaps = report_gaps(report, suggestions=report_suggestions,
                        weekly=bool(weekly_section), equity=bool(equity_section),
@@ -5640,6 +5648,25 @@ def _path_points(payload):
     return out
 
 
+_PATH_CALLS = [0]
+_PATH_FAIL_STREAK = [0]
+_PATH_LAST_CALL = [0.0]
+_PATH_REFUSED = [0]
+
+
+def price_path_blocked():
+    """True once the price API has refused this run enough times to stop asking."""
+    return _PATH_FAIL_STREAK[0] >= PATH_BLOCK_AFTER
+
+
+def _throttle_price_path():
+    """Space out price-history calls. A burst is what gets a free API to refuse."""
+    wait = PATH_MIN_GAP_SECONDS - (time.time() - _PATH_LAST_CALL[0])
+    if wait > 0:
+        time.sleep(wait)
+    _PATH_LAST_CALL[0] = time.time()
+
+
 def fetch_price_path(token_id, interval=PATH_INTERVAL,
                      bucket_seconds=PATH_BUCKET_SECONDS, timeout=PATH_TIMEOUT):
     """One token's price history. Never raises, and says why when it fails.
@@ -5654,6 +5681,13 @@ def fetch_price_path(token_id, interval=PATH_INTERVAL,
     if not token_id:
         result["reason"] = "no token id"
         return result
+    if price_path_blocked():
+        # Refused this many times already this run: asking again is how a free API
+        # turns into a blocked one.
+        result["reason"] = "not asked after refusals"
+        return result
+    _throttle_price_path()
+    _PATH_CALLS[0] += 1
     try:
         resp = requests.get(
             PRICE_HISTORY_URL,
@@ -5665,8 +5699,15 @@ def fetch_price_path(token_id, interval=PATH_INTERVAL,
         resp.raise_for_status()
         payload = resp.json()
     except Exception as exc:
+        _PATH_FAIL_STREAK[0] += 1
+        if exc.__class__.__name__ in ("HTTPError", "ConnectionError", "Timeout"):
+            _PATH_REFUSED[0] += 1
         result["reason"] = exc.__class__.__name__
+        if price_path_blocked():
+            log(f"price history blocked: the API refused the last {PATH_BLOCK_AFTER} "
+                "requests; the rest of this run's paths are skipped")
         return result
+    _PATH_FAIL_STREAK[0] = 0
     points = _path_points(payload)
     if not points:
         result["reason"] = "empty"
@@ -6010,12 +6051,18 @@ def record_price_paths(state, contexts, limit=PATH_FETCH_LIMIT):
     store = state.setdefault("price_paths", {})
     rows = []
     fetched = 0
+    skipped_fresh = 0
     markets_with_windows = 0
+    fresh_after = now_utc() - timedelta(minutes=PATH_REFRESH_MINUTES)
     for context in (contexts or [])[:limit]:
         market = _market_of(context)
         token = market.get("yes_token")
         condition = market.get("condition_id")
         if not token or not condition:
+            continue
+        last = parse_iso((store.get(condition) or {}).get("fetched_at"))
+        if last is not None and last >= fresh_after:
+            skipped_fresh += 1
             continue
         path = fetch_price_path(token)
         if path["reason"] != "ok":
@@ -6043,17 +6090,32 @@ def record_price_paths(state, contexts, limit=PATH_FETCH_LIMIT):
             markets_with_windows += 1
             rows.extend(windows)
     prune_price_paths(state)
-    return {"rows": rows, "fetched": fetched,
+    return {"rows": rows, "fetched": fetched, "skipped_fresh": skipped_fresh,
+            "refused": _PATH_REFUSED[0], "blocked": price_path_blocked(),
             "stored": len(state.get("price_paths") or {}),
             "markets": markets_with_windows}
 
 
-def fill_cost_section(summary, stored=0, fetched=0, markets=0):
+def fill_cost_section(summary, stored=0, fetched=0, markets=0, refused=0, blocked=False):
     """The report block: what one run of delay costs, and what it does not mean."""
     summary = summary or {}
     n = summary.get("n") or 0
     if not n:
-        return ""
+        # No paths and no refusals is a quiet run with nothing to say. No paths
+        # because the API refused them is a fact about the run, and silence would
+        # read as the same thing.
+        if not refused:
+            return ""
+        return "\n".join([
+            "## What one run of delay costs",
+            "",
+            f"Nothing to measure this run: the price API refused {_count(refused, 'request')}"
+            + (" and the rest were skipped rather than asked again." if blocked else "."),
+            "",
+            "A backtest cannot make the hit rate rise. It can say which rule would have "
+            "done better on the data already in the record, and it can be overfitted to "
+            "that data.",
+        ])
     markets = markets or summary.get("markets") or 0
     edge = summary.get("edge_points") or round(MIN_EDGE * 100)
     median = summary.get("median_abs_points")
@@ -6076,7 +6138,8 @@ def fill_cost_section(summary, stored=0, fetched=0, markets=0):
         f"- Price paths stored: {stored} (asked as interval={PATH_INTERVAL} at "
         f"{PATH_BUCKET_SECONDS}s, merged run over run so each covers the market's life "
         f"so far, at full resolution for the first {PATH_FINE_SECONDS // 3600} hours)",
-        f"- Paths fetched this run: {fetched}",
+        f"- Paths fetched this run: {fetched}"
+        + (f" ({refused} refused, the rest skipped)" if blocked and refused else ""),
         "",
         "A backtest cannot make the hit rate rise. It can say which rule would have "
         "done better on the data already in the record, and it can be overfitted to "
@@ -7827,12 +7890,20 @@ def cmd_selftest():
         globals()["requests"] = _PathRequests({"data": []})
         _empty = fetch_price_path("token-3")
         check("an empty path says empty", _empty["reason"] == "empty", str(_empty))
+        _real_gap = globals()["PATH_MIN_GAP_SECONDS"]
+        globals()["PATH_MIN_GAP_SECONDS"] = 0.0
         globals()["requests"] = _PathRequests({"data": [{"timestamp": 10, "price": 0.5},
                                                         {"timestamp": 20, "price": 0.7}]})
         _state_for_paths = {}
         _context_for_paths = [{"market": {
             "condition_id": "0xabc", "yes_token": "t1", "question": "Q?"}}]
         record_price_paths(_state_for_paths, _context_for_paths)
+        _again = record_price_paths(_state_for_paths, _context_for_paths)
+        check("a path fetched minutes ago is not fetched again",
+              _again["fetched"] == 0 and _again["skipped_fresh"] == 1, str(_again))
+        # Backdate it, and the next fetch merges into what is already stored.
+        _state_for_paths["price_paths"]["0xabc"]["fetched_at"] = (
+            now_utc() - timedelta(hours=1)).isoformat()
         globals()["requests"] = _PathRequests({"data": [{"timestamp": 20, "price": 0.6},
                                                         {"timestamp": 900, "price": 0.8}]})
         record_price_paths(_state_for_paths, _context_for_paths)
@@ -7844,6 +7915,27 @@ def cmd_selftest():
               _merged_store.get("coverage_seconds") == 890
               and _merged_store.get("fine_seconds") == PATH_FINE_SECONDS,
               str({k: _merged_store.get(k) for k in ("coverage_seconds", "fine_seconds")}))
+
+        # A free API that keeps refusing is left alone for the rest of the run, and
+        # the report can say how many paths that cost.
+        _PATH_FAIL_STREAK[0] = 0
+        _PATH_REFUSED[0] = 0
+        refuser = _PathRequests({}, status=429)
+        globals()["requests"] = refuser
+        for _ in range(PATH_BLOCK_AFTER):
+            fetch_price_path("token-refused")
+        _calls_at_block = len(refuser.calls)
+        check("the price API is left alone after repeated refusals",
+              price_path_blocked()
+              and fetch_price_path("token-refused")["reason"] == "not asked after refusals"
+              and len(refuser.calls) == _calls_at_block, str(len(refuser.calls)))
+        _blocked_report = record_price_paths({}, _context_for_paths)
+        check("a run that was refused says so instead of reporting zero paths",
+              _blocked_report["blocked"] is True and _blocked_report["refused"] >= PATH_BLOCK_AFTER,
+              str(_blocked_report))
+        _PATH_FAIL_STREAK[0] = 0
+        _PATH_REFUSED[0] = 0
+        globals()["PATH_MIN_GAP_SECONDS"] = _real_gap
         _stored = (_state_for_paths.get("price_paths") or {}).get("0xabc") or {}
         check("a stored path carries what resolution it is",
               _stored.get("interval") == PATH_INTERVAL
@@ -7864,6 +7956,10 @@ def cmd_selftest():
           and "cannot make the hit rate rise" in _block, _block[:260])
     check("an empty record produces no fill-cost block",
           fill_cost_section({"n": 0}) == "")
+    _refused_block = fill_cost_section({"n": 0}, refused=3, blocked=True)
+    check("a run the price API refused says so instead of staying silent",
+          "refused 3 requests" in _refused_block
+          and "cannot make the hit rate rise" in _refused_block, _refused_block[:200])
 
     # A failed news search is not an empty day.
     real_requests = globals()["requests"]
