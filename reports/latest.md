@@ -1,23 +1,22 @@
 # Polymarket suggestions
 
-Updated: 2026-12-27 16:52 UTC
+Updated: 2026-12-27 17:47 UTC
 
 Paper only. No order was placed.
 
 **Nothing to take this run, and the model was never asked.** Nothing was evaluated with a model, so this is a broken run, not a quiet market: the counts below say where everything stopped.
-- Arithmetic mispricings: none, after checking 7 two-sided books and 77 multi-outcome sets.
-- Markets: 2,090 open markets listed, 103 passed the hard filters (47 distinct events after collapsing 56 duplicate markets of the same event), 7 reached the full analysis.
-- Companies: 10 watched, 12 stories, 9 new since the last check.
-- Closest call: Will the Fed increase interest rates by 25 bps after the January 2027 meeting? (stopped because the model provider could not answer).
+- Arithmetic mispricings: none, after checking 8 two-sided books and 66 multi-outcome sets.
+- Markets: 2,090 open markets listed, 98 passed the hard filters (53 distinct events after collapsing 45 duplicate markets of the same event), 0 reached the full analysis.
+- Companies: 10 watched, 12 stories, unchanged since the last check.
 
 ## What one run of delay costs
 
-The bot decides at one price and could only act at another: it runs about once an hour. Across 7 markets it looked at, and 1,761 hour-long windows in their price paths, the YES price moved a median of 0.3 points in an hour, and moved at least the 6 points it needs as a minimum edge in 0 of 1,761 (0.0%).
+The bot decides at one price and could only act at another: it runs about once an hour. Across 12 markets it looked at, and 3,154 hour-long windows in their price paths, the YES price moved a median of 0.5 points in an hour, and moved at least the 6 points it needs as a minimum edge in 70 of 3,154 (2.2%).
 
 That drift is not a loss - it moves both ways - but it is the error the replay's "fill at the decision price" assumption introduces, and it is the size of the mistake when the edge is thin.
 
 - Price paths stored: 12 (asked as interval=1d at 300s, merged run over run so each covers the market's life so far, at full resolution for the first 6 hours)
-- Paths fetched this run: 7
+- Paths fetched this run: 12
 
 A backtest cannot make the hit rate rise. It can say which rule would have done better on the data already in the record, and it can be overfitted to that data.
 
@@ -25,53 +24,35 @@ A backtest cannot make the hit rate rise. It can say which rule would have done 
 
 These need no view about the future. If a set of outcomes that must pay exactly $1 can be bought for less than $1 after fees, the profit is arithmetic. It is still paper only: nothing is bought here.
 
-None found this run. Checked 7 two-sided books and 77 multi-outcome sets, and priced 0 of them at the real asks.
+None found this run. Checked 8 two-sided books and 66 multi-outcome sets, and priced 0 of them at the real asks.
 
 ## This run
-- Started: 2026-12-27 16:52 UTC
-- Previous completed run: 2026-12-27 15:54 UTC (57 minutes before this one)
+- Started: 2026-12-27 17:47 UTC
+- Previous completed run: 2026-12-27 16:52 UTC (54 minutes before this one)
 - Open markets listed: 2090
-- Markets passing the hard filters: 103
+- Markets passing the hard filters: 98
 - Market feed health: ok (2090 of 2090 markets well formed)
-- Duplicate markets of the same event: 56
-- Markets screened without a model call: 12
-- Markets that reached the full analysis: 7
-- Model calls spent: 3 (ceiling 8)
-- Markets that reached the model: 2 (ceiling 2)
+- Duplicate markets of the same event: 45
+- Markets screened without a model call: 0
+- Markets that reached the full analysis: 0
+- Model calls spent: 0 (ceiling 8)
+- Markets that reached the model: 0 (ceiling 2)
 - Suggestions: 0
-- Model provider: primary (gpt-6.3-astra) was unavailable (HTTP 503)
+- Model provider: not asked this run (unavailable at the last check)
 
-Markets passing the filters, by category: Other 30, Geopolitics 10, Crypto 5, Economy & Fed 2
+Markets passing the filters, by category: Other 35, Geopolitics 10, Crypto 5, Economy & Fed 2, Culture 1
 
-Where the others went:
-- Rules could not settle the question: 0
-- No usable news: 0
-- News search failed: 0
-- News already priced in: 5
-- No article could be read: 0
-- Model had no view: 0
-- Model answer unusable: 0
-- Model confidence too low: 0
-- Model provider could not answer: 2
-- No model key configured: 0
-- Stopped by the bot's own record: 0
-- Two estimates disagreed: 0
-- Rules could not be read with confidence: 0
-- No reason the market was wrong: 0
-- Adversary defeated the thesis: 0
-- Edge too small after fees: 0
+No market was screened this run, so no gate fired.
 
-The model provider was unavailable every time it was asked this run (HTTP 503: 贾维斯维护中，下个月初重新上线，余额和进度全部保留。通知见 t.me/jarvisai_do_group). A 5xx answer means the provider is down or in maintenance and never saw the question, so a run with no suggestions is a broken provider, not a quiet day.
-
-## Closest call this run
-
-Will the Fed increase interest rates by 25 bps after the January 2027 meeting? (Economy & Fed) stopped here: the model provider could not answer. That is the furthest any market got this run.
+The model provider was unavailable at the last check, so this run did not search for market news or ask it again: only the arithmetic scan and the company watch ran, and 12 markets were not screened. The next run asks the provider again.
 
 ## Result
 
-Nothing to report: no market could be evaluated, because the model provider did not answer. That is not a quiet market.
+Nothing to report: this run screened no market, because the model provider was unavailable at the last check. The arithmetic scan above is the part that ran.
 
 ## Companies and sectors
+
+(unchanged since 2026-12-27 16:52 UTC, 54 minutes ago; the watch refreshes a few times a day, not every run. The NEW marks below are from that check.)
 
 Checked 2026-12-27 16:52 UTC. New since the last check is marked NEW.
 
@@ -118,7 +99,7 @@ This is a news watcher. It reports what happened and what it means for the busin
 **MSFT** Microsoft
 - **NEW** [Microsoft, Nvidia And 4 Giants Earn $470 Billion More \- Trefis](https://news.google.com/rss/articles/CBMisgFBVV95cUxPckpIMlhXekxhdzNqSXMyV0Q0TW13eTNBYlRjVm93dnVmcWhXNXMyeU9ZZnBBU3BXYjFJNzM5ZjBJaDBWQlpiY1NUTmR0dnlfWUNIYUxMVDRlUzNvMWIxaGZhTlVPWmFwdHl5M0VlTWgyZGlQTGtkX19zM3FuX1N5SVpFVVRYZTFadVBqTG5RSC1IWWhXdTZkSFk1S2luWVNiUHFCaHZGYlo1RHFDOFoyRWtn?oc=5) - Trefis (2026\-12\-27); headline only
 
-Company watch: 10 companies, 12 stories, 9 new since the last check, 0 model calls.
+Company watch: 10 companies, 12 stories, cached from the last check, 0 model calls.
 
 ## Experiments
 
@@ -131,7 +112,7 @@ No market in the record has resolved yet, so no variant can be scored. The ledge
 
 A variant graduates only by beating the active one on the same resolved markets, by at least 0.01 Brier points, with at least 20 trades on both sides. A variant that loses is retired and named here; nothing is dropped quietly.
 
-Cost of the record so far: 155 model calls and 2150 seconds over 64 runs for no finding yet, so calls and seconds per finding have no denominator and no number is claimed.
+Cost of the record so far: 155 model calls and 2163 seconds over 65 runs for no finding yet, so calls and seconds per finding have no denominator and no number is claimed.
 
 ## The ones that were dropped
 
@@ -141,10 +122,10 @@ Nothing has been dropped after a model probability yet, so there is nothing to j
 
 Removals over the last 48 runs:
 
-- News the market has already priced: 174
-- The model provider could not answer: 57
-- Question date contradicts the resolution date: 18
-- Model answer unusable: 13
+- News the market has already priced: 167
+- The model provider could not answer: 56
+- Question date contradicts the resolution date: 17
+- Model answer unusable: 12
 - No article could be read: 2
 
 Gates that have not fired yet: Order book could not be read; Adversary defeated the thesis; Edge too small after fees; Two estimates disagreed; Model confidence too low; No model key was configured; and 11 more.
@@ -154,7 +135,7 @@ A gate that never fires is not necessarily a dead gate. It may be the reason a b
 ## Calibration so far
 
 POLYMARKET SUGGESTION BOT -- RECORD
-Generated: 2026-12-27 16:52 UTC
+Generated: 2026-12-27 17:47 UTC
 
 Suggestions made: 0
 Resolved: 0
