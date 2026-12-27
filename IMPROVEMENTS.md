@@ -1112,6 +1112,50 @@ one failure mode the bot could not report on itself.
 
 ---
 
+## Round 76 - A network failure was being written down as "the market never reported"
+
+**What it can do that it could not before:** it tells its own blind spot apart from
+the market's silence. A lookup that failed and a market that has not settled yet
+both come back as nothing, and the record was treating them as the same fact.
+
+**The defect.** `fetch_market_by_condition` returns `None` on a network error and
+`None` again when the market is simply not closed. Seven days later,
+`mark_unresolved` wrote the entry down as "no outcome available 7 days after the
+resolution date" - a claim about the market, produced by a week of failed lookups.
+The same conflation sat in the dropped-candidate resolver, which feeds the replay
+ledger, and in the benchmark that records the market's own price. So the record
+could have said the market was silent when in truth the bot could not see it.
+
+**What it does now.** A failed lookup is remembered against that market's condition
+id and stamped on the entry: `lookup_failures`, `last_lookup_error`,
+`last_lookup_at`. An entry that ends up unresolved carries that in its reason, so a
+reader can tell "the market never reported" from "we asked 4 times and the lookup
+failed, last HTTPError". The resolve step logs how many lookups failed and says
+those entries stay open and are retried next run. Both resolver loops also survive a
+lookup that raises instead of returning nothing, and keep scoring the rest of the
+markets rather than dying on the first one. The new fields survive the record's
+pruning, so the reason is not lost on the way out.
+
+**Checked.** 629 selftest checks (was 624). The new ones pin the distinction: a
+failed lookup leaves the entry open instead of resolving it, the failure is written
+on the entry with its error name, an unresolved entry says its lookups had been
+failing, an entry whose lookups never failed does not blame one, and a benchmark
+lookup that failed is counted rather than silently skipped.
+
+**No live effect yet**, because there are still no suggestions to resolve. It is the
+difference between a record that is honest about its own gaps and one that quietly
+attributes them to the market - which matters exactly when the record starts to
+carry the numbers Ahmed will judge the bot by.
+
+**The frame, unchanged:** a backtest cannot make the hit rate rise. It can say which
+rule would have done better on the data already in the record, and it can be
+overfitted to that data.
+
+**Next:** the same audit on the write side - what the record does when a save fails
+halfway, which today is nothing at all.
+
+---
+
 ## Round 75 - Twelve calls an hour to a free API, and a refusal nobody could see
 
 **What it can do that it could not before:** it can say when its own data source

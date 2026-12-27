@@ -4278,9 +4278,17 @@ def resolve_shadow(state):
         by_condition.setdefault(item["condition_id"], []).append(item)
     resolved = 0
     for condition_id, items in by_condition.items():
-        raw = fetch_market_by_condition(condition_id)
+        try:
+            raw = fetch_market_by_condition(condition_id)
+        except Exception as exc:
+            _LOOKUP_FAILURES[condition_id] = exc.__class__.__name__
+            for item in items:
+                stamp_lookup_failure(item, condition_id)
+            continue
         outcome_yes = outcome_from_market(raw)
         if outcome_yes is None:
+            for item in items:
+                stamp_lookup_failure(item, condition_id)
             continue
         for item in items:
             item["status"] = "resolved"
@@ -4416,14 +4424,23 @@ def resolve_benchmark(state, fetch=None, now=None):
     for entry in open_items:
         by_condition.setdefault(entry["condition_id"], []).append(entry)
     resolved = 0
+    failed = 0
     for condition_id, items in by_condition.items():
         try:
             raw = fetch(condition_id)
         except Exception as exc:
             log(f"benchmark lookup failed: {exc.__class__.__name__}")
+            for entry in items:
+                entry["lookup_failures"] = int(entry.get("lookup_failures") or 0) + 1
+                entry["last_lookup_error"] = exc.__class__.__name__
+            failed += 1
             continue
         outcome_yes = outcome_from_market(raw)
         if outcome_yes is None:
+            if lookup_failed(condition_id):
+                for entry in items:
+                    stamp_lookup_failure(entry, condition_id)
+                failed += 1
             continue
         for entry in items:
             price = entry.get("market_yes_price")
@@ -4435,7 +4452,7 @@ def resolve_benchmark(state, fetch=None, now=None):
             entry["resolved_at"] = now.isoformat()
             prune_resolved(entry)
             resolved += 1
-    return resolved, stale
+    return resolved, stale, failed
 
 
 def benchmark_summary(state):
@@ -5107,6 +5124,29 @@ def metaculus_line(comparison):
 # 7. Resolution and scoring -- this is the part that tells him if it works
 # ---------------------------------------------------------------------------
 
+# A lookup that failed and a market that has not settled yet both come back as
+# nothing. They mean opposite things: one is the bot's blind spot, the other is the
+# market's silence. This keeps the difference, so a week of network failures cannot
+# be written down as "the market never reported an outcome".
+_LOOKUP_FAILURES = {}
+
+
+def lookup_failed(condition_id):
+    """The error name of this market's last failed lookup, or None."""
+    return _LOOKUP_FAILURES.get(condition_id)
+
+
+def stamp_lookup_failure(item, condition_id):
+    """Record on the entry that the lookup failed, not that the market was silent."""
+    error = _LOOKUP_FAILURES.get(condition_id)
+    if not error:
+        return False
+    item["lookup_failures"] = int(item.get("lookup_failures") or 0) + 1
+    item["last_lookup_error"] = error
+    item["last_lookup_at"] = now_utc().isoformat()
+    return True
+
+
 def fetch_market_by_condition(condition_id):
     try:
         batch = get_json(f"{GAMMA}/markets",
@@ -5114,7 +5154,9 @@ def fetch_market_by_condition(condition_id):
                          host="gamma-api.polymarket.com")
     except Exception as exc:
         log(f"resolution lookup failed for {condition_id[:10]}: {exc.__class__.__name__}")
+        _LOOKUP_FAILURES[condition_id] = exc.__class__.__name__
         return None
+    _LOOKUP_FAILURES.pop(condition_id, None)
     for raw in batch or []:
         if raw.get("conditionId") == condition_id:
             return raw
@@ -5143,6 +5185,7 @@ RESOLVED_KEEP_FIELDS = (
     "end_date", "market_price_yes", "model_probability_yes", "side_probability",
     "confidence", "net_edge", "stake_usd", "fee_usd", "status", "outcome_yes",
     "brier", "market_brier", "pnl_usd", "won", "resolved_at", "dropped_by",
+    "lookup_failures", "last_lookup_error", "last_lookup_at",
     "unresolved_reason", "rules_fingerprint", "rules_changed",
 )
 
@@ -5180,8 +5223,11 @@ def mark_unresolved(items, now=None, grace_days=UNRESOLVED_GRACE_DAYS):
         if (now - end).days < grace_days:
             continue
         item["status"] = "unresolved"
+        failures = int(item.get("lookup_failures") or 0)
         item["unresolved_reason"] = (
-            f"no outcome available {grace_days} days after the resolution date")
+            f"no outcome available {grace_days} days after the resolution date"
+            + (f"; the lookup failed {failures} time(s), last {item.get('last_lookup_error')}"
+               if failures else ""))
         item["resolved_at"] = now.isoformat()
         prune_resolved(item)
         marked += 1
@@ -5190,10 +5236,11 @@ def mark_unresolved(items, now=None, grace_days=UNRESOLVED_GRACE_DAYS):
 
 def cmd_resolve():
     state = load_state()
-    bench_resolved, bench_stale = resolve_benchmark(state)
+    bench_resolved, bench_stale, bench_failed = resolve_benchmark(state)
     if bench_resolved or bench_stale:
         log(f"benchmark: scored {bench_resolved} market price(s), "
-            f"{bench_stale} marked unresolved")
+            f"{bench_stale} marked unresolved"
+            + (f", {bench_failed} lookup(s) failed and stay open" if bench_failed else ""))
     stale = mark_unresolved(state["suggestions"])
     stale_shadow = mark_unresolved(state.get("shadow") or [])
     if stale or stale_shadow:
@@ -5207,10 +5254,21 @@ def cmd_resolve():
     for item in open_items:
         by_condition.setdefault(item["condition_id"], []).append(item)
     resolved = 0
+    lookup_failures = 0
     for condition_id, items in by_condition.items():
-        raw = fetch_market_by_condition(condition_id)
+        try:
+            raw = fetch_market_by_condition(condition_id)
+        except Exception as exc:
+            _LOOKUP_FAILURES[condition_id] = exc.__class__.__name__
+            for item in items:
+                stamp_lookup_failure(item, condition_id)
+                lookup_failures += 1
+            continue
         outcome_yes = outcome_from_market(raw)
         if outcome_yes is None:
+            for item in items:
+                if stamp_lookup_failure(item, condition_id):
+                    lookup_failures += 1
             continue
         current = rules_fingerprint((raw or {}).get("description"),
                                     (raw or {}).get("resolutionSource"))
@@ -5248,6 +5306,9 @@ def cmd_resolve():
         log("calibration left as it was: this run did not change the resolved record")
     save_state(state)
     log(f"resolved {resolved} suggestion(s) and {shadow_resolved} dropped candidate(s)")
+    if lookup_failures:
+        log(f"{lookup_failures} market lookup(s) failed this run: those entries stay "
+            "open and are retried next run, and the record says the lookup failed")
     return 0
 
 
@@ -7810,6 +7871,49 @@ def cmd_selftest():
         return {"resolved_at": f"2026-12-{day:02d}T00:00:00+00:00"}
 
     _few = split_by_resolution([_resolved_on(d) for d in (1, 2, 3)])
+    # A lookup that failed is not a market that stayed silent.
+    def _boom(condition_id):
+        raise RuntimeError("lookup down")
+
+    _shadow_state = {"shadow": [{"condition_id": "0xfail", "status": "open",
+                                 "model_probability_yes": 0.6, "market_price_yes": 0.5,
+                                 "end_date": "2026-12-20T00:00:00+00:00"}]}
+    _real_lookup = globals()["fetch_market_by_condition"]
+    globals()["fetch_market_by_condition"] = _boom
+    try:
+        _LOOKUP_FAILURES.clear()
+        resolve_shadow(_shadow_state)
+    finally:
+        globals()["fetch_market_by_condition"] = _real_lookup
+    _entry = _shadow_state["shadow"][0]
+    check("a failed lookup leaves the entry open instead of resolving it",
+          _entry.get("status") == "open", str(_entry.get("status")))
+    check("a failed lookup is written on the entry, with its error",
+          _entry.get("lookup_failures") == 1
+          and _entry.get("last_lookup_error") == "RuntimeError", str(_entry))
+
+    _stale_entry = {"status": "open", "end_date": "2026-12-01T00:00:00+00:00",
+                    "lookup_failures": 3, "last_lookup_error": "HTTPError"}
+    mark_unresolved([_stale_entry], now=now_utc())
+    check("an unresolved entry says whether its lookups had been failing",
+          "lookup failed 3 time(s)" in (_stale_entry.get("unresolved_reason") or ""),
+          str(_stale_entry.get("unresolved_reason")))
+    _quiet_entry = {"status": "open", "end_date": "2026-12-01T00:00:00+00:00"}
+    mark_unresolved([_quiet_entry], now=now_utc())
+    check("an entry whose lookups never failed does not blame a failure",
+          "lookup failed" not in (_quiet_entry.get("unresolved_reason") or ""),
+          str(_quiet_entry.get("unresolved_reason")))
+
+    _bench_fail_state = {"benchmark": [{"condition_id": "0xfail", "status": "open",
+                                        "market_yes_price": 0.5,
+                                        "at": now_utc().isoformat()}]}
+    _LOOKUP_FAILURES.clear()
+    _bench_counts = resolve_benchmark(_bench_fail_state, fetch=_boom)
+    check("a benchmark lookup that failed is counted, not silently skipped",
+          _bench_counts[2] == 1 and _bench_fail_state["benchmark"][0]["status"] == "open",
+          str(_bench_counts))
+    _LOOKUP_FAILURES.clear()
+
     check("a record too small to split is not split",
           len(_few[0]) == 3 and _few[1] == [], str(_few))
     _many = split_by_resolution([_resolved_on(d) for d in (5, 1, 4, 2, 3, 6)])
@@ -9534,7 +9638,7 @@ def cmd_selftest():
           len([e for e in bench_state["benchmark"] if e["condition_id"].startswith("0xold")]) == 0,
           str([e["condition_id"] for e in bench_state["benchmark"]]))
 
-    resolved_count, _stale = resolve_benchmark(
+    resolved_count, _stale, _failed = resolve_benchmark(
         bench_state, fetch=lambda cid: {"closed": True, "outcomePrices": '["1", "0"]'})
     check("a settled market scores the price it showed",
           resolved_count >= 1
@@ -9543,7 +9647,7 @@ def cmd_selftest():
           and any(abs(e.get("brier", -1) - 0.16) < 1e-9 for e in bench_state["benchmark"]
                   if e.get("condition_id") == "0xb"),
           str([e.get("brier") for e in bench_state["benchmark"]]))
-    unresolved_count, _stale2 = resolve_benchmark(
+    unresolved_count, _stale2, _failed2 = resolve_benchmark(
         {"benchmark": [{"condition_id": "0xz", "question": "Q?", "market_yes_price": 0.5,
                         "end_date": (now_utc() - timedelta(days=UNRESOLVED_GRACE_DAYS + 2)).isoformat(),
                         "at": now_utc().isoformat(), "status": "open"}]},
