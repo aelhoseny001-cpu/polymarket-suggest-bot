@@ -3104,6 +3104,27 @@ gates it passed, and links the market page.
 **Cost.** Eight new offline checks (388 total), each one pinned to the exact
 string a person reads rather than to the formatter's behaviour.
 
+## Round 48 - Nine levels deep to read two lists
+
+**Problem.** The Responses stream reader had one block nested nine levels deep:
+inside the event loop, inside the completion branch, two list walks and three
+isinstance checks, all to pull the text parts out of a finished payload. It was
+the deepest code in the file, and it was unreadable for the sake of four lines
+of shape checking.
+
+**What changed.** `response_output_text(response_data)` returns the text parts
+of a payload in order and nothing for any other shape. The loop calls it. The
+behaviour is the same: text parts only, `output_text` type only, non-dict items
+skipped. The stream reader is six levels deep now, from nine.
+
+**Why it matters now.** Sixth split. Two new checks cover the path this block
+owns: a provider that sends no deltas and only the finished payload still
+yields its text, and a payload with no text parts yields nothing. Before this
+round the existing stream test only exercised the delta path, so this code had
+no test of its own.
+
+**Cost.** Two new offline checks. The selftest is green.
+
 ## Round 47 - The company watch gathers in one place
 
 **Problem.** `run_equities` did three things in one body: decide whether the

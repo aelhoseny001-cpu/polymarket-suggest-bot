@@ -3207,6 +3207,27 @@ def _chat_completion_text(payload):
     return None
 
 
+def response_output_text(response_data):
+    """Every output_text part of a Responses API payload, in order.
+
+    Split out of _responses_stream_text, which was nine levels deep to read two
+    nested lists. This is the only thing that block knew: what the shape looks
+    like and which parts carry text. Anything else returns an empty list.
+    """
+    parts = []
+    if not isinstance(response_data, dict):
+        return parts
+    for item in response_data.get("output", []):
+        if not isinstance(item, dict):
+            continue
+        for part in item.get("content", []):
+            if (isinstance(part, dict)
+                    and part.get("type") == "output_text"
+                    and isinstance(part.get("text"), str)):
+                parts.append(part["text"])
+    return parts
+
+
 def _responses_stream_text(resp):
     """Collect Responses API SSE text, accepting only a completed response."""
     deltas = []
@@ -3242,15 +3263,8 @@ def _responses_stream_text(resp):
         elif event_type == "response.completed":
             completed = True
             response_data = event.get("response")
-            if not final_text and not deltas and isinstance(response_data, dict):
-                for item in response_data.get("output", []):
-                    if not isinstance(item, dict):
-                        continue
-                    for part in item.get("content", []):
-                        if (isinstance(part, dict)
-                                and part.get("type") == "output_text"
-                                and isinstance(part.get("text"), str)):
-                            deltas.append(part["text"])
+            if not final_text and not deltas:
+                deltas += response_output_text(response_data)
         elif event_type in ("error", "response.failed", "response.incomplete") or event.get("error"):
             failed = True
     if not completed or failed:
@@ -8550,6 +8564,18 @@ def cmd_selftest():
         {"type": "response.incomplete"},
     ])
     check("incomplete Responses stream is rejected", _responses_stream_text(incomplete) is None)
+    # A provider that sends no deltas and only the finished payload must still
+    # produce the text: that path is response_output_text, split out of the loop.
+    completed_only = FakeResponseStream([
+        {"type": "response.completed", "response": {"output": [
+            {"content": [{"type": "output_text", "text": "{\"ok\":"},
+                         {"type": "tool_use", "text": "ignored"}]},
+            {"content": [{"type": "output_text", "text": "true}"}]}]}},
+    ])
+    check("finished payload alone still yields its text",
+          _responses_stream_text(completed_only) == '{"ok":true}')
+    check("a payload with no output_text parts yields nothing",
+          response_output_text({"output": [{"content": [{"type": "tool_use", "text": "x"}]}]}) == [])
     chat_payload = {"choices": [{"message": {"content": '{"ok":true}'}}]}
     check("Chat Completions text extracts", _chat_completion_text(chat_payload) == '{"ok":true}')
 
