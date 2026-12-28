@@ -1112,6 +1112,62 @@ one failure mode the bot could not report on itself.
 
 ---
 
+## Round 84 - Three ways in, closed, with the proofs to show it
+
+**What it can do that it could not before:** it cannot be made to read from the
+runner's own loopback interface or its cloud metadata service, and a web page's
+instructions to the model are quoted inside a boundary and tagged where the model
+reads them.
+
+**The three, each proven before it was fixed.** The proofs are scripts that load the
+module and try the attack; they print VULNERABLE or FIXED and nothing else.
+
+| Attack | Before | After |
+| --- | --- | --- |
+| `ssrf-dns`: a public-looking name that resolves to loopback | the bot read 791 characters served from 127.0.0.1 | refused before the fetch |
+| `ssrf-redirect`: a checked URL that redirects to the metadata address | the bot followed it and kept the text | each hop checked, refused at the second |
+| `prompt-boundary`: a source that says "ignore the above rules" | pasted into the prompt bare | quoted between BEGIN/END markers, tagged `[FLAGGED]`, and the system guard names the boundary |
+
+**What changed.** The host check judged the hostname and never resolved it, so
+`localtest.me` - a public name that answers with 127.0.0.1 - passed. It now resolves
+the name and judges every address it answers with, and a name that will not resolve is
+left to the fetch, which fails on its own; that keeps the offline selftest offline.
+The article fetch checked the URL and then let `requests` follow redirects anywhere;
+it now fetches with `allow_redirects=False` and follows `Location` by hand for at most
+three hops, checking each one. Sources are quoted inside `<<<SOURCE n BEGIN>>>` and
+`<<<SOURCE n END>>>`, and a source matching the "addressed to the model" pattern is
+tagged `[FLAGGED]` and logged. The company-watch digest gets the same treatment.
+
+**The two open items.** The JSON reads had no ceiling, so a hostile or broken API
+could stream until the runner ran out of memory: they now stop at 8 MB, which is four
+times the whole market feed. The Telegram token needed nothing: the send path logs
+only the exception's type, and the crash path already redacts the token - so there is
+no place it reaches a log, and adding a scrub for a string that is never printed would
+have been noise. That is the one item from the review I am deliberately leaving as it
+is.
+
+**One honest limit.** The DNS fix resolves the name, judges the answer, and then lets
+the fetch resolve it again: a name whose answer changes between those two lookups
+(DNS rebinding) can still win. Closing that needs the connection pinned to the address
+that was checked, which `requests` does not offer without a custom adapter. The
+comment in the code says so, and the record says so here.
+
+**Checked.** 688 selftest checks (was 678). The ten new ones pin each fix, because a
+security fix that is not pinned is a fix the next round can undo: a name answering
+with loopback is refused and never reaches the fetcher, a name answering with a public
+address is allowed, a name that will not resolve is left to the fetch, a redirect to a
+non-public address is refused and the fetch never follows blindly, a source sits
+between its markers, a source addressed to the model is flagged, ordinary reporting is
+not, the guard names the boundary, and a JSON body past the ceiling is refused instead
+of buffered.
+
+**Applied cleanly.** The patch was cut against an older file and the tree has moved a
+long way since; it went on with no conflict and nothing of the newer work was touched.
+The live market read was re-run through the capped path afterwards - 2,048 markets in
+21 pages - to confirm the change did not break the feed.
+
+---
+
 ## Round 83 - Same forty markets, opposite sides: 7.5% against 92.5%
 
 **What it can do that it could not before:** the replay can test more than one entry
