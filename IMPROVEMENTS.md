@@ -3127,13 +3127,18 @@ runs 96 times, and it will commit every time, because `state.json` always
 changes - each run appends its own entry to `runs` and rewrites the counts. So
 this experiment trades 48 commits a day for about 96, roughly 2,900 a month.
 Bytes are not the problem: git stores deltas and the state file is 177 KB now,
-and Actions minutes are free on a public repo. The problem is that the history
-becomes a machine log that nobody can read, and that a year of it is 35,000
-commits. If that turns out to be a real cost, the fix is to stop rewriting the
-whole record every run: keep a single append-only line per run in one file that
-is committed each time, and commit `state.json` itself on a slower cadence. I
-am not doing that in this round - it changes the record's shape, and the
-schedule experiment should be measured before anything else moves.
+and Actions minutes are free on a public repo. The history becomes a machine log
+that nobody reads, and a year of it is 35,000 commits, which is the whole cost.
+
+**Decision: leave it.** The obvious fix - commit the state less often, or move
+the run record to an append-only file - was considered and rejected. `state.json`
+is not only a log: it is the memory the next run reads, and both the Santiment
+cache and the run history live in it. Committing it less often means a fresh run
+can read stale state, and that is a worse failure than a busy history: a stale
+cache spends a second API call the same day, and a stale run record corrupts the
+cadence measurement this report now depends on. A noisy history of a 177 KB file
+on a public repo costs nothing; a run that decides on yesterday's memory costs
+real money and wrong numbers. So the only thing that changed here is the cron.
 
 ## Round 50 - Half the scheduled runs never happen, and the report was quiet about it
 
