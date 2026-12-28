@@ -5083,10 +5083,14 @@ def benchmark_summary(state):
             "That is the number a forecast has to beat.")
 
 
-def cmd_scan():
-    state = load_state()
-    recovered = state.pop("recovered_from", None)
-    run_started = now_utc()
+def reset_run_globals(state):
+    """Zero every run-scoped counter before a run starts.
+
+    These are module-level cells rather than locals, so a second run in the
+    same process would otherwise size its suggestions, its provider memory and
+    its news streak on numbers an earlier run produced. Split out of cmd_scan
+    so the spine reads as stages; the body is unchanged.
+    """
     _REDIRECT_FAILURES[0] = 0
     _BOOK_LEVEL_DROPS[0] = 0
     _PROVIDER_SKIPPED[0] = False
@@ -5109,6 +5113,12 @@ def cmd_scan():
     _NEWS_FAILURES[0] = 0
     _NEWS_429_STREAK[0] = 0
     _NEWS_CLEAN_STREAK[0] = 0
+
+def cmd_scan():
+    state = load_state()
+    recovered = state.pop("recovered_from", None)
+    run_started = now_utc()
+    reset_run_globals(state)
     if recovered:
         # The report carries this at the top, and the state does not keep it: a
         # banner that never goes away stops being a warning.

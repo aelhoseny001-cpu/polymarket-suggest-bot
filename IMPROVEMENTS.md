@@ -3104,6 +3104,29 @@ gates it passed, and links the market page.
 **Cost.** Eight new offline checks (388 total), each one pinned to the exact
 string a person reads rather than to the formatter's behaviour.
 
+## Round 43 - The run's spine was one 508-line function
+
+**Problem.** `cmd_scan` held the whole run in one body: the counter reset, the
+market fetch, the measured-data refresh, the provider memory, the free screen,
+the price move, the baseline, the stake record and the paid stage. Every fix to
+any of them landed inside the same function, and the function was long enough
+that a reader could not tell which stage a line belonged to.
+
+**What changed.** The first stage is its own function now: `reset_run_globals`
+zeroes every run-scoped module cell (redirect failures, book drops, the provider
+skip flag, the calibration and Santiment records, the stake factor, the crowd
+failures, the model streak and refusal counters, the news streaks). `cmd_scan`
+calls it and then reads as stages. The moved lines are byte-identical to what
+was there before - I checked the two blocks against each other, not by eye.
+
+**Why it matters now.** Ahmed asked for the long functions to be split one at a
+time, starting here, so a regression can only come from the split just made.
+This is the first, and the smallest risk: a block with no return value and no
+new state.
+
+**Cost.** Nothing new: the same lines, moved. The selftest is green (all checks
+passed) and the run behaves the same. `cmd_scan` is 487 lines instead of 508.
+
 ## Round 42 - "The provider refused" was also the message for "we never called it"
 
 **Problem.** I tried to run the whole suggestion path against a local stub
