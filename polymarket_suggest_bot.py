@@ -6582,6 +6582,11 @@ GATE_LABELS = {
     "suggested": "Reached the report",
 }
 
+# A run that could not ask the model removed no candidate: nothing was judged.
+# These belong beside the gate table, not inside it - counted with the gates they
+# made a provider outage look like the busiest filter in the pipeline.
+OPERATIONAL_COUNTERS = ("model_unavailable", "model_not_configured")
+
 
 def compact_run(run):
     """One run row without the counts that are zero.
@@ -6640,13 +6645,31 @@ def gate_totals(state, runs=GATE_HISTORY_RUNS):
     window = (state.get("runs") or [])[-runs:]
     for run in window:
         for key, value in (run.get("counts") or {}).items():
-            if key not in GATE_LABELS:
+            if key not in GATE_LABELS or key in OPERATIONAL_COUNTERS:
                 continue
             try:
                 totals[key] = totals.get(key, 0) + int(value or 0)
             except (TypeError, ValueError):  # silence-ok: a counter that is not an integer is not a counter
                 continue
     return totals, len(window)
+
+
+def operational_totals(state, runs=GATE_HISTORY_RUNS):
+    """How often a run could not ask the model at all, over the same window.
+
+    Separate from the gates on purpose: a gate removes a candidate it judged,
+    and a provider that would not answer judged nothing. Adding the two makes a
+    broken provider look like the filter that does the most work.
+    """
+    totals = {}
+    for run in (state.get("runs") or [])[-runs:]:
+        for key in OPERATIONAL_COUNTERS:
+            value = (run.get("counts") or {}).get(key)
+            try:
+                totals[key] = totals.get(key, 0) + int(value or 0)
+            except (TypeError, ValueError):  # silence-ok: not a counter
+                continue
+    return totals
 
 
 def render_gate_history(state, runs=GATE_HISTORY_RUNS):
@@ -6662,7 +6685,7 @@ def render_gate_history(state, runs=GATE_HISTORY_RUNS):
     ordered = sorted(((key, count) for key, count in totals.items()
                       if count and key != "suggested"), key=lambda pair: -pair[1])
     quiet = sorted(key for key in GATE_LABELS
-                   if not totals.get(key) and key != "suggested")
+                   if not totals.get(key) and key not in ("suggested",) + OPERATIONAL_COUNTERS)
     lines = ["## Which gates do the work", "",
              f"Removals over the last {window} runs:", ""]
     if ordered:
@@ -6672,6 +6695,14 @@ def render_gate_history(state, runs=GATE_HISTORY_RUNS):
         lines.append("- Nothing was removed, which would be odd. Check the log.")
     if totals.get("suggested"):
         lines.append(f"- Suggestions made: {totals['suggested']}")
+    operational = operational_totals(state, runs)
+    if any(operational.values()):
+        named = ", ".join(f"{GATE_LABELS[key].lower()} {count}"
+                          for key, count in sorted(operational.items(), key=lambda kv: -kv[1])
+                          if count)
+        lines += ["", f"Not gates: {named}. Those are runs that could not ask the "
+                  "model, so no candidate was judged - they are left out of the "
+                  "counts above rather than counted as filters."]
     if quiet:
         shown = quiet[:6]
         more = len(quiet) - len(shown)
@@ -11889,6 +11920,28 @@ def cmd_selftest():
           "not necessarily a dead gate" in text)
     check("one run is not enough for a history",
           render_gate_history({"runs": [{"counts": {"no_news": 2}}]}) == "")
+    # A run that could not ask the model removed no candidate. Counted with the
+    # gates it made a provider outage look like the busiest filter in the pipeline.
+    _outage = {"runs": [{"counts": {"already_priced": 6, "model_unavailable": 12}},
+                        {"counts": {"already_priced": 3, "model_unavailable": 9}}]}
+    check("a provider outage is not counted as a gate",
+          "model_unavailable" not in gate_totals(_outage)[0], str(gate_totals(_outage)[0]))
+    check("the outage is counted on its own",
+          operational_totals(_outage).get("model_unavailable") == 21,
+          str(operational_totals(_outage)))
+    _outage_text = render_gate_history(_outage)
+    check("the table says the outage is not a gate",
+          "Not gates:" in _outage_text and "could not answer 21" in _outage_text,
+          _outage_text[:400])
+    check("the removals table still counts only the real gate",
+          "already priced: 9" in _outage_text, _outage_text[:400])
+    check("an outage is not listed as a gate that never fired",
+          "have not fired yet" not in _outage_text.split("Not gates:")[1].split("\n")[0]
+          if "Not gates:" in _outage_text else True, _outage_text[:400])
+    check("a window with no outage says nothing about one",
+          "Not gates:" not in render_gate_history(
+              {"runs": [{"counts": {"no_news": 1}}, {"counts": {"no_news": 2}}]}), "")
+
 
     # Arithmetic mispricings: the only suggestions with no opinion in them.
     cheap_pair = binary_complement_gap(

@@ -3687,6 +3687,40 @@ near an hour under a fifteen-minute cron, the loss is a share of the slots
 offered rather than a fixed delay, and the cron goes back to thirty with the
 report saying why.
 
+## Round 57 - A provider outage was counted as the busiest filter
+
+**What was wrong.** The report's "Which gates do the work" table said, this week:
+"News the market has already priced: 78 / The model provider could not answer: 40
+/ Question date contradicts the resolution date: 1". The middle line is not a
+gate. A gate removes a candidate it judged; a provider that would not answer
+judged nothing, and the run simply failed. Counting the two together did three
+kinds of damage: it inflated the removals by a third, it put a permanent second
+place in a table meant to show which filters earn their keep, and it invited the
+reader to conclude that 40 markets were rejected for want of a model answer when
+the truth was that the bot was down. The same totals fed the weekly line "Where
+candidates went over the last N runs", so the error repeated there.
+
+**What changed.** The two operational counters - the provider could not answer,
+and no key was configured - are now counted separately and named below the table:
+"Not gates: the model provider could not answer 36. Those are runs that could not
+ask the model, so no candidate was judged - they are left out of the counts above
+rather than counted as filters." They are also no longer offered in the "gates
+that have not fired yet" list, where calling an outage a quiet gate was the same
+confusion in the other direction. On the live record the table now reads 74
+removals and 36 outages, where it used to read 78 and 40 as if they were the same
+kind of number.
+
+**What it can do now that it could not before.** It can tell a filter that is
+working from a run that never happened, in the one table Ahmed reads to judge
+whether the gates are too tight.
+
+**Checks.** Six new: the outage is not in the gate totals, it is counted on its
+own, the table names it as not a gate, the removals still count only the real
+gate, an outage is not listed as a gate that never fired, and a window with no
+outage says nothing. 808 total, green.
+
+**Next.** Judge the cron experiment at 15:10.
+
 ## Next
 
 - **Calibrate the model's own probabilities.** Once enough suggestions have
