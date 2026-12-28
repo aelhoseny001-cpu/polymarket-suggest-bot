@@ -8318,28 +8318,14 @@ def cached_equity_section(section, checked_at, now):
     return note + "\n\n" + section
 
 
-def run_equities(state, budget, fetch_stories=None, ask=None):
-    """Refresh the company watch, at most every EQUITY_MIN_INTERVAL_HOURS.
+def collect_equity_items(fetch_stories):
+    """Fetch the watched companies' news and tag each story with its company.
 
-    Returns (section_markdown, stats). The section is cached between refreshes
-    so a thirty-minute schedule does not hammer Google or the model.
+    Split out of run_equities so the refresh reads as stages: this one only
+    gathers. A company whose fetch raises is recorded and the others still run;
+    price commentary and pieces that never name the company are dropped here.
+    Returns (items, failures, fetched).
     """
-    fetch_stories = fetch_stories or fetch_stories_for
-    ask = ask or ask_model
-    calls_before = budget.used if budget else 0
-    equities = state.setdefault("equities", {})
-    equities.setdefault("seen", [])
-    equities.setdefault("last_run", None)
-    now = now_utc()
-
-    last_run = parse_iso(equities.get("last_run"))
-    if (last_run and equities.get("last_section")
-            and (now - last_run).total_seconds() < EQUITY_MIN_INTERVAL_HOURS * 3600):
-        return (cached_equity_section(equities["last_section"], last_run, now),
-                {"cached": True, "companies": len(EQUITY_WATCHLIST),
-                 "stories": equities.get("last_story_count", 0),
-                 "model_calls": 0})
-
     items = []
     failures = []
     fetched = 0
@@ -8364,6 +8350,32 @@ def run_equities(state, budget, fetch_stories=None, ask=None):
             story.update({"ticker": ticker, "company": company, "sector": sector})
             items.append(story)
 
+    return items, failures, fetched
+
+
+def run_equities(state, budget, fetch_stories=None, ask=None):
+    """Refresh the company watch, at most every EQUITY_MIN_INTERVAL_HOURS.
+
+    Returns (section_markdown, stats). The section is cached between refreshes
+    so a thirty-minute schedule does not hammer Google or the model.
+    """
+    fetch_stories = fetch_stories or fetch_stories_for
+    ask = ask or ask_model
+    calls_before = budget.used if budget else 0
+    equities = state.setdefault("equities", {})
+    equities.setdefault("seen", [])
+    equities.setdefault("last_run", None)
+    now = now_utc()
+
+    last_run = parse_iso(equities.get("last_run"))
+    if (last_run and equities.get("last_section")
+            and (now - last_run).total_seconds() < EQUITY_MIN_INTERVAL_HOURS * 3600):
+        return (cached_equity_section(equities["last_section"], last_run, now),
+                {"cached": True, "companies": len(EQUITY_WATCHLIST),
+                 "stories": equities.get("last_story_count", 0),
+                 "model_calls": 0})
+
+    items, failures, fetched = collect_equity_items(fetch_stories)
     if failures and not fetched:
         # Every company failed. Rendering the empty section here would read as
         # "no news about your companies today", and it would then be cached for

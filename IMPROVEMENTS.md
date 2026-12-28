@@ -3104,6 +3104,28 @@ gates it passed, and links the market page.
 **Cost.** Eight new offline checks (388 total), each one pinned to the exact
 string a person reads rather than to the formatter's behaviour.
 
+## Round 47 - The company watch gathers in one place
+
+**Problem.** `run_equities` did three things in one body: decide whether the
+cache is still warm, gather the news for every watched company, and then turn
+what it gathered into a section. The gathering was the longest part and it sat
+between the cache check and the failure handling, so the failure rule ("all
+companies failed is a broken fetch, not a quiet day") was far from the loop that
+produces the failures.
+
+**What changed.** `collect_equity_items(fetch_stories)` returns
+`(items, failures, fetched)`. It keeps the same behaviour line for line: a
+company whose fetch raises is recorded and the rest still run, price commentary
+is dropped, stories that never name the company are dropped, and each surviving
+story is tagged with its ticker, company and sector. The 24 moved lines are
+byte-identical to the block they came from.
+
+**Why it matters now.** Fifth split, pushed alone with the selftest green. The
+failure rule now reads next to the call it belongs to, and `run_equities` is 114
+lines, from 137.
+
+**Cost.** Nothing new. The selftest is green.
+
 ## Round 46 - The Suggestions section is its own writer
 
 **Problem.** `build_latest_report` is a long run of sections appended one after
