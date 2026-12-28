@@ -1112,6 +1112,29 @@ one failure mode the bot could not report on itself.
 
 ---
 
+## Round 91 - The attack reads the same numbers as the thesis
+
+**What it can do that it could not before:** the objection stage (bull/bear or the
+single adversary, whichever is configured) is now written against the same
+measured market data the thesis was built on, instead of against the reporting
+alone.
+
+**Problem.** The estimator reads the Santiment block; the adversary did not.
+On a market that names a crypto asset, an objection could then be built on a
+different picture of the price from the one the thesis used - attacking a number
+that was never used, or missing the one that was. A check that argues against a
+different set of facts is not a check, it is a second opinion.
+
+**What changed.** `adversary_data_block()` builds the same block, with the same
+numbering after the sources, and both objection paths pass it into
+`build_adversary_prompt()`. A market that names no asset still gets no block, so
+nothing is added for decoration.
+
+Tests: the adversary prompt carries the measured data when the market names an
+asset, and carries none when it does not. 758 offline checks.
+
+---
+
 ## Round 90 - A cache keyed by whatever the feed says, and a report line that blamed the wrong thing
 
 **What it can do that it could not before:** the DNS cache has a ceiling, so a run

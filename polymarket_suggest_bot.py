@@ -2995,7 +2995,8 @@ def run_bull_bear(market, evidence, side, price, probability, market_price_yes,
     stage is that the reasoning can be checked.
     """
     prompt = build_adversary_prompt(market, evidence, side, price, probability,
-                                    market_price_yes, why_wrong)
+                                    market_price_yes, why_wrong,
+                                    data_block=adversary_data_block(market, evidence))
     answer = ask_model(prompt, system=BULL_BEAR_PROMPT, budget=budget)
     parsed = parse_bull_bear(answer)
     if parsed is None:
@@ -4504,10 +4505,20 @@ def run_estimates(context, budget):
     return estimates, "agreed"
 
 
+def adversary_data_block(market, evidence):
+    """The measured data the thesis was built on, for the attack to see too.
+
+    The estimates read the Santiment block; an objection written without it could
+    argue against a number the thesis never used, or miss the one it did. The same
+    block goes to both, and it is empty when the market names no asset.
+    """
+    return santiment_block(market, _SANTIMENT[0], index=len(evidence) + 1)[0]
+
+
 def build_adversary_prompt(market, evidence, side, price, probability,
-                           market_price_yes, why_wrong):
+                           market_price_yes, why_wrong, data_block=""):
     rules = market["description"][:1200] if market["description"] else "(no resolution rules published)"
-    return "\n".join([
+    lines = [
         market_fence(market, rules),
         f"Resolves: {market['end_date'][:10]} ({market['days_to_resolution']} days from now)",
         f"Market's own YES price: {market_price_yes:.2f}",
@@ -4516,10 +4527,11 @@ def build_adversary_prompt(market, evidence, side, price, probability,
         f"because the probability of YES is {probability:.2f}.",
         f"Why the market is claimed to be wrong: {why_wrong or '(no reason given)'}",
         "",
-        "The same reporting the thesis rests on:",
-        "",
-        evidence_block(evidence),
-    ])
+    ]
+    if data_block:
+        lines += ["Measured market data (a data feed, not reporting):", "", data_block, ""]
+    lines += ["The same reporting the thesis rests on:", "", evidence_block(evidence)]
+    return "\n".join(lines)
 
 
 def run_adversary(market, evidence, side, price, probability, market_price_yes,
@@ -4531,7 +4543,8 @@ def run_adversary(market, evidence, side, price, probability, market_price_yes,
     objection.
     """
     prompt = build_adversary_prompt(market, evidence, side, price, probability,
-                                    market_price_yes, why_wrong)
+                                    market_price_yes, why_wrong,
+                                    data_block=adversary_data_block(market, evidence))
     verdict = parse_adversary(ask_model(prompt, system=ADVERSARY_PROMPT, budget=budget))
     if verdict is None:
         log("  adversary: no usable verdict, recorded as not run")
@@ -12430,6 +12443,30 @@ def cmd_selftest():
     finally:
         globals()["configured_providers"] = _real_providers
         globals()["_provider_request"] = _real_request
+
+    # The attack sees the same measured data the thesis was built on.
+    _saved_sant = _SANTIMENT[0]
+    try:
+        _SANTIMENT[0] = {"fetched_at": "2026-12-28T04:00:00+00:00",
+                         "assets": {"bitcoin": {"price_usd": {"value": 48000.0,
+                                                              "as_of": "2026-12-28"}}}}
+        _adv_market = {"question": "Will Bitcoin hit $100,000?",
+                       "description": "Resolves by the Coinbase close.",
+                       "end_date": "2026-12-31T00:00:00Z", "days_to_resolution": 3}
+        _adv_prompt = build_adversary_prompt(
+            _adv_market, [], "yes", 0.4, 0.6, 0.45, "",
+            data_block=adversary_data_block(_adv_market, []))
+        check("the adversary prompt carries the same measured data",
+              "Santiment" in _adv_prompt and "$48,000" in _adv_prompt, _adv_prompt[:400])
+        _adv_quiet = build_adversary_prompt(
+            {"question": "Will the bill pass?", "description": "Rules.",
+             "end_date": "2026-12-31T00:00:00Z", "days_to_resolution": 3},
+            [], "yes", 0.4, 0.6, 0.45, "",
+            data_block=adversary_data_block({"question": "Will the bill pass?"}, []))
+        check("a market with no asset gets no data block in the attack",
+              "Santiment" not in _adv_quiet)
+    finally:
+        _SANTIMENT[0] = _saved_sant
 
     # The DNS cache is keyed by hostnames from outside text, so it has a ceiling.
     _dns_saved = dict(_DNS_CACHE)
