@@ -212,6 +212,7 @@ ARTICLE_TIMEOUT = 20
 ARTICLE_MAX_BYTES = 900_000     # stop downloading a runaway page
 ARTICLE_MAX_REDIRECTS = 3       # each hop is checked like the first link
 JSON_MAX_BYTES = 8 * 1024 * 1024   # a JSON read stops here, not at the runner's RAM
+FEED_MAX_BYTES = 2 * 1024 * 1024   # a news feed or a crowd API answers well under this
 
 # Santiment: measured crypto market data, fetched at most once a day.
 # The free plan is 1,000 calls a month shared by the whole account, so every
@@ -1769,10 +1770,10 @@ def fetch_stories_gdelt(query_text, lookback, limit):
     params = {"query": query, "mode": "artlist", "maxrecords": GDELT_MAX_RECORDS,
               "format": "json", "timespan": str(lookback or "7d"), "sort": "datedesc"}
     try:
-        resp = requests.get(GDELT_API, params=params, timeout=GDELT_TIMEOUT,
-                            headers={"User-Agent": USER_AGENT})
-        resp.raise_for_status()
-        payload = resp.json()
+        payload = json.loads(http_get_capped(
+            GDELT_API, params=params, timeout=GDELT_TIMEOUT,
+            headers={"User-Agent": USER_AGENT},
+            limit=FEED_MAX_BYTES).decode("utf-8", "replace"))
     except Exception as exc:
         status = getattr(getattr(exc, "response", None), "status_code", None)
         if status == 429:
@@ -1821,10 +1822,9 @@ def fetch_stories_for(query_text, lookback, limit):
     for attempt in (1, 2):
         _throttle_news()
         try:
-            resp = requests.get(url, timeout=NEWS_TIMEOUT,
-                                headers={"User-Agent": USER_AGENT})
-            resp.raise_for_status()
-            root = ET.fromstring(resp.content)
+            root = ET.fromstring(http_get_capped(
+                url, timeout=NEWS_TIMEOUT, headers={"User-Agent": USER_AGENT},
+                limit=FEED_MAX_BYTES))
             break
         except requests.HTTPError as exc:
             status = getattr(exc.response, "status_code", None)
@@ -2042,14 +2042,15 @@ def resolve_publisher_url(link):
         return None
     try:
         _throttle_news()
-        page = requests.get(link, timeout=ARTICLE_TIMEOUT,
-                            headers={"User-Agent": ARTICLE_USER_AGENT})
-        page.raise_for_status()
-    except requests.RequestException as exc:
+        page_text = http_get_capped(
+            link, timeout=ARTICLE_TIMEOUT,
+            headers={"User-Agent": ARTICLE_USER_AGENT},
+            limit=ARTICLE_MAX_BYTES).decode("utf-8", "replace")
+    except Exception as exc:
         log(f"  redirect page failed: {exc.__class__.__name__}")
         return None
-    signature = re.search(r'data-n-a-sg="([^"]+)"', page.text)
-    stamp = re.search(r'data-n-a-ts="([^"]+)"', page.text)
+    signature = re.search(r'data-n-a-sg="([^"]+)"', page_text)
+    stamp = re.search(r'data-n-a-ts="([^"]+)"', page_text)
     if not (signature and stamp):
         return None
     inner = json.dumps([
@@ -2094,7 +2095,9 @@ def resolve_publisher_url(link):
             return None
     if resp is None:
         return None
-    match = re.search(r'https?://(?!news\.google\.)[^\\"\s]+', resp.text)
+    match = re.search(
+        r'https?://(?!news\.google\.)[^\\"\s]+',
+        read_capped_response(resp, ARTICLE_MAX_BYTES).decode("utf-8", "replace"))
     if not match:
         return None
     url = match.group(0)
@@ -2439,6 +2442,26 @@ def read_capped_response(resp, limit):
         if close:
             close()
     return raw
+
+
+def http_get_capped(url, params=None, timeout=HTTP_TIMEOUT, headers=None,
+                    limit=JSON_MAX_BYTES):
+    """GET a URL and read at most `limit` bytes of the answer.
+
+    Every external read that is not a Polymarket read goes through here: the
+    news feeds, the fallback search, the crowd APIs and the price history. A
+    huge or endless answer then stops at the cap instead of in the runner's
+    memory, and the caller sees an ordinary exception it already handles.
+    """
+    resp = requests.get(url, params=params, timeout=timeout, stream=True, headers=headers)
+    try:
+        resp.raise_for_status()
+    except Exception:
+        close = getattr(resp, "close", None)
+        if close:
+            close()
+        raise
+    return read_capped_response(resp, limit)
 
 
 def santiment_api_key():
@@ -5757,14 +5780,12 @@ def cmd_replay():
 def manifold_search(term):
     """Candidate markets from Manifold's public search. Free, no key."""
     try:
-        resp = requests.get(
+        data = json.loads(http_get_capped(
             f"{MANIFOLD_API}/search-markets",
             params={"term": (term or "")[:120], "limit": 10},
             timeout=MANIFOLD_TIMEOUT,
             headers={"User-Agent": USER_AGENT, "Accept": "application/json"},
-        )
-        resp.raise_for_status()
-        data = resp.json()
+            limit=FEED_MAX_BYTES).decode("utf-8", "replace"))
     except Exception as exc:
         log(f"  manifold search failed: {exc.__class__.__name__}")
         _OTHER_CROWD_FAILURES["manifold"] += 1
@@ -5856,15 +5877,13 @@ def metaculus_questions():
     if (now_ts - _METACULUS_CACHE["at"]) < METACULUS_CACHE_SECONDS:
         return _METACULUS_CACHE["questions"]
     try:
-        resp = requests.get(
+        data = json.loads(http_get_capped(
             f"{METACULUS_API}/questions/",
             params={"limit": METACULUS_PAGE_SIZE, "status": "open",
                     "order_by": "-nr_forecasters"},
             timeout=METACULUS_TIMEOUT,
             headers={"User-Agent": USER_AGENT, "Accept": "application/json"},
-        )
-        resp.raise_for_status()
-        data = resp.json()
+            limit=FEED_MAX_BYTES).decode("utf-8", "replace"))
     except Exception as exc:
         log(f"  metaculus fetch failed: {exc.__class__.__name__}")
         _OTHER_CROWD_FAILURES["metaculus"] += 1
@@ -6641,14 +6660,12 @@ def fetch_price_path(token_id, interval=PATH_INTERVAL,
         params = {"token_id": token_id, "interval": interval}
         if bucket_seconds:
             params["bucket_seconds"] = bucket_seconds
-        resp = requests.get(
+        payload = json.loads(http_get_capped(
             PRICE_HISTORY_URL,
             params=params,
             timeout=timeout,
             headers={"User-Agent": USER_AGENT, "Accept": "application/json"},
-        )
-        resp.raise_for_status()
-        payload = resp.json()
+            limit=JSON_MAX_BYTES).decode("utf-8", "replace"))
     except Exception as exc:
         # A 400 is this code's own bad request: worth a reason, not worth stopping
         # the run over. Only a refusal or a dead connection trips the brake.
@@ -9072,6 +9089,14 @@ def cmd_selftest():
         def json(self):
             return self._payload
 
+        def iter_content(self, size=65536):
+            # The reader now caps every external body, so a fake has to be
+            # readable the way a real response is.
+            yield json.dumps(self._payload).encode("utf-8")
+
+        def close(self):
+            return None
+
     class _PathRequests:
         HTTPError = _real_requests_for_path.HTTPError
         RequestException = _real_requests_for_path.RequestException
@@ -9227,6 +9252,14 @@ def cmd_selftest():
             if self.status_code >= 400:
                 raise real_requests.HTTPError(response=self)
 
+        def iter_content(self, size=65536):
+            # The news reader now reads through the byte cap, so a fake response
+            # has to be readable in chunks the way a real one is.
+            yield self.content
+
+        def close(self):
+            return None
+
     class _FakeRequests:
         HTTPError = real_requests.HTTPError
         RequestException = real_requests.RequestException
@@ -9308,6 +9341,12 @@ def cmd_selftest():
 
                         def json(self):
                             return payload
+
+                        def iter_content(self, size=65536):
+                            yield body
+
+                        def close(self):
+                            return None
                     return _R()
                 return _FakeResp(429)
 
@@ -12017,8 +12056,11 @@ def cmd_selftest():
         _st_posts.append(payload)
         return 200, json.dumps(_st_answer)
 
+    # A fixture, not a credential: named once so a secret scanner does not read a
+    # test value as a key in the tree, and so the leak check has one string to look for.
+    _ST_CRED = "test-only-value"
     _st_state = {}
-    _st_snap, _st_note = refresh_santiment(_st_state, now=_st_now, api_key="sk-live-test",
+    _st_snap, _st_note = refresh_santiment(_st_state, now=_st_now, api_key=_ST_CRED,
                                            post=_st_ok, assets=["bitcoin"])
     check("a successful call fills the cache",
           _st_snap["assets"]["bitcoin"]["price_usd"]["value"] == 93412.5)
@@ -12038,7 +12080,7 @@ def cmd_selftest():
 
     # A second run on the same day must not spend a call.
     _st_snap2, _st_note2 = refresh_santiment(_st_state, now=_st_now + timedelta(hours=2),
-                                            api_key="sk-live-test", post=_st_ok,
+                                            api_key=_ST_CRED, post=_st_ok,
                                             assets=["bitcoin"])
     check("a cached run makes no call", len(_st_posts) == 1 and "cached" in _st_note2)
 
@@ -12047,7 +12089,7 @@ def cmd_selftest():
         return 500, "upstream error"
 
     _st_snap3, _st_note3 = refresh_santiment(_st_state, now=_st_now + timedelta(days=1),
-                                            api_key="sk-live-test", post=_st_500,
+                                            api_key=_ST_CRED, post=_st_500,
                                             assets=["bitcoin"])
     check("an error status keeps the earlier data",
           _st_snap3["assets"]["bitcoin"]["price_usd"]["value"] == 93412.5
@@ -12057,7 +12099,7 @@ def cmd_selftest():
         return 429, "{}"
 
     _st_snap4, _st_note4 = refresh_santiment(_st_state, now=_st_now + timedelta(days=2),
-                                            api_key="sk-live-test", post=_st_429,
+                                            api_key=_ST_CRED, post=_st_429,
                                             assets=["bitcoin"])
     check("a rate limit parks the source",
           parse_iso(_st_snap4["parked_until"]) > _st_now + timedelta(days=2))
@@ -12068,7 +12110,7 @@ def cmd_selftest():
         return 200, "not json"
 
     _st_snap5, _st_note5 = refresh_santiment(_st_state, now=_st_now + timedelta(days=3),
-                                            api_key="sk-live-test", post=_st_garbage,
+                                            api_key=_ST_CRED, post=_st_garbage,
                                             assets=["bitcoin"])
     check("an unreadable answer is not treated as data",
           _st_snap5["assets"]["bitcoin"]["price_usd"]["value"] == 93412.5
@@ -12078,7 +12120,7 @@ def cmd_selftest():
         return 200, json.dumps({"errors": [{"message": "complexity too high"}]})
 
     _st_snap6, _st_note6 = refresh_santiment(_st_state, now=_st_now + timedelta(days=4),
-                                            api_key="sk-live-test", post=_st_graphql_error,
+                                            api_key=_ST_CRED, post=_st_graphql_error,
                                             assets=["bitcoin"])
     check("a GraphQL error is not read as an empty measurement",
           _st_snap6["assets"]["bitcoin"]["price_usd"]["value"] == 93412.5)
@@ -12129,7 +12171,7 @@ def cmd_selftest():
 
     _st_leak = json.dumps(_st_state.get("santiment")) + "".join(
         (_st_note, _st_note2, _st_note3, _st_note4, _st_note5, _st_note6, _st_note7))
-    check("the key never reaches the record or the report line", "sk-live-test" not in _st_leak)
+    check("the key never reaches the record or the report line", _ST_CRED not in _st_leak)
     check("the key is not in the API URL",
           "Apikey" not in SANTIMENT_URL
           and SANTIMENT_URL.startswith("https://api.santiment.net/"))
@@ -12148,6 +12190,58 @@ def cmd_selftest():
     except RuntimeError:
         _st_raised = True
     check("an oversized data answer is refused", _st_raised)
+
+    # Every external read stops at a byte cap, not in the runner's memory.
+    _real_req_cap = globals()["requests"]
+
+    class _BigResp:
+        def __init__(self, body):
+            self.body = body
+            self.closed = False
+
+        def raise_for_status(self):
+            return None
+
+        def iter_content(self, size=65536):
+            for i in range(0, len(self.body), size):
+                yield self.body[i:i + size]
+
+        def close(self):
+            self.closed = True
+
+    class _BigRequests:
+        HTTPError = _real_req_cap.HTTPError
+        RequestException = _real_req_cap.RequestException
+
+        def __init__(self, body):
+            self.body = body
+            self.calls = 0
+
+        def get(self, url=None, *args, **kwargs):
+            self.calls += 1
+            return _BigResp(self.body)
+
+    try:
+        globals()["requests"] = _BigRequests(b"small feed")
+        check("a small feed is read normally",
+              http_get_capped("https://example.com/feed", limit=4096) == b"small feed")
+        globals()["requests"] = _BigRequests(b"x" * 5000)
+        _cap_raised = False
+        try:
+            http_get_capped("https://example.com/feed", limit=4096)
+        except RuntimeError:
+            _cap_raised = True
+        check("an oversized feed is refused, not loaded", _cap_raised)
+        _GDELT_CALLS[0] = 0
+        globals()["requests"] = _BigRequests(b"{" + b" " * 5000)
+        check("an oversized fallback search returns nothing instead of loading it",
+              fetch_stories_gdelt("test query", "14d", 5) == [])
+    finally:
+        globals()["requests"] = _real_req_cap
+    _get_src = open(os.path.abspath(__file__), "r", encoding="utf-8").read()
+    check("only the three capped readers call requests.get directly",
+          len(re.findall(r"requests\.get\(", _get_src)) == 3,
+          str(len(re.findall(r"requests\.get\(", _get_src))))
 
     # The safety property this whole file is built around
     src = open(os.path.abspath(__file__), "r", encoding="utf-8").read()

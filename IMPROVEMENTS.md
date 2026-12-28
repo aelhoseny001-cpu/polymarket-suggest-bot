@@ -1112,6 +1112,46 @@ one failure mode the bot could not report on itself.
 
 ---
 
+## Round 86 - Seven reads had no ceiling, and the scanner found them
+
+**What it can do that it could not before:** no external read in this file can
+fill the runner's memory any more. Round 84 capped the Polymarket reads and the
+article bodies; six other reads were still open, and a scanner found them, not me.
+
+**Problem.** The news RSS, the GDELT fallback, the Google redirect page, the
+Manifold search, the Metaculus page and the price history all called
+`requests.get(...)` and then read whatever came back: `.json()`, `.content`,
+`.text`. A hostile or broken upstream could send a gigabyte and the run would
+take it, then die. The same held for the redirect handshake's POST body.
+
+**What changed.**
+
+- One helper, `http_get_capped`, does every non-Polymarket GET: streamed, with a
+  byte cap (`FEED_MAX_BYTES` 2 MB for feeds, the article cap for a page, the JSON
+  cap for price history). It raises on oversize and the callers already treat a
+  failed fetch as a failed fetch, so an oversized answer reads as "that source
+  did not answer" rather than a crash.
+- All six call sites now go through it, and the redirect POST body is read through
+  the same cap. A source-level check pins this: only the three capped readers may
+  call `requests.get` directly, so a new uncapped fetch fails the selftest instead
+  of shipping.
+- The selftest fakes were taught to stream, because a fake that cannot be read in
+  chunks was hiding the difference between a real response and a fake one.
+- A test fixture that read `api_key="sk-live-test"` is now a named fixture, so a
+  secret scanner does not have to guess whether it is a key.
+
+**Proof, from the tool rather than from me.** The hunt pass on the tree before
+this round: 6 proven findings and 6 medium leads. After: 0 proven, 1 lead, and
+that one is the Telegram token inside its own API path, which cannot be moved to
+a header and is never logged. The reports are the tool's own JSON, kept under
+`hunt-runs/`.
+
+Tests: a small feed reads normally, an oversized feed is refused instead of
+loaded, an oversized fallback search returns nothing, and only three capped
+readers call `requests.get` directly. 729 offline checks.
+
+---
+
 ## Round 85 - What bitcoin costs today, instead of what the model remembers
 
 **What it can do that it could not before:** for a question that names a crypto
