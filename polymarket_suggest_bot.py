@@ -22,6 +22,8 @@ Commands:
     python polymarket_suggest_bot.py scan       # the scheduled job
     python polymarket_suggest_bot.py resolve    # score suggestions whose market closed
     python polymarket_suggest_bot.py report     # print the calibration record
+    python polymarket_suggest_bot.py replay     # replay closed markets from their price histories
+    python polymarket_suggest_bot.py santiment  # show the measured-data cache (--refresh fetches)
     python polymarket_suggest_bot.py selftest   # offline checks, no network, no keys
 
 Model credentials are read from environment variables: BASE_URL, API_KEY, MODEL,

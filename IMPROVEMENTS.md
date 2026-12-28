@@ -1112,6 +1112,47 @@ one failure mode the bot could not report on itself.
 
 ---
 
+## Round 93 - Every part accounted for, and the one place the docs had fallen behind
+
+**What it can do that it could not before:** nothing new it can do - this round
+answered a different question: do the parts still agree with each other. One
+place did not, and it is fixed.
+
+**How it was checked, and by command rather than by eye.** A script compared the
+workflow file against the code: the environment variables it sets against the ones
+the code reads, the commands it runs against the dispatch table and the usage
+text, the state keys written against the ones read, and every file in the repo
+against what reaches it. Then every entry point was run with recorded output:
+`scan`, `resolve`, `report`, `replay`, `santiment`, `selftest` and `help`.
+
+**What agreed.** The workflow runs only commands that exist and are documented
+(selftest, resolve, report, scan). It sets no variable the code ignores, apart
+from `GITHUB_TOKEN`, which its own commit step uses in the shell. The paths it
+commits (`state.json`, `reports/latest.md`) are the defaults of `STATE_PATH` and
+`REPORT_PATH`, and it pins Python 3.11, which the code needs. The state keys it
+writes and reads match; the ones the audit first flagged as "read but never
+written" are nested fields inside a provider record or a price path, not top-level
+keys, and they are written where they are read.
+
+**What did not agree.** The module docstring listed four commands and the program
+has six: `replay` and `santiment` had been added without the header following. A
+reader - or a future agent - would have concluded those two did not exist. Fixed,
+and `help` now prints all six.
+
+**What was run, with what it said.** `report` printed the record with no
+suggestions and nothing resolved. `santiment` printed the cache from 04:18 UTC
+with real numbers and "1 of 2 calls today". `replay` replayed 12 resolved markets
+and printed its three exit rules with their own counts. `resolve` scored one
+benchmark price and found no open suggestions. `scan` ran clean in the last round.
+`selftest` 758 checks.
+
+**What was left alone, and why.** `__pycache__` showed up in the audit as a file
+nothing reaches; it is not in the repository (the tree is eight files), so there is
+nothing to fix. The six long functions the quality reviewer reports are the run's
+spine, and splitting them would risk behaviour for tidiness.
+
+---
+
 ## Round 92 - Fourteen silences that were decisions, and the tool that asked
 
 **What it can do that it could not before:** every place where this code decides
