@@ -1155,17 +1155,22 @@ off, and the model was guessing at it from memory.
 - The report says which of these happened: refreshed, cached with its age,
   parked after a refusal, or failed with the old data left in place.
 
-**Not yet proven live.** The key is in Ahmed's vault and the vault has not
-allowed sandbox use for it yet, so the query has never been sent to Santiment.
-Its shape is written from the published API reference; the first live call
-confirms or corrects it. Until then the source is inert: with no key the run
-records "no API key is configured" and makes no call.
+**Proven live, and corrected by it.** The first call against the real API came
+back HTTP 200 with no values, because the reference describes
+`timeseriesDataJson` as a JSON string while the API answers
+`{"timeseriesDataJson": [...]}`. The parser now accepts both shapes. With that
+fixed, `python polymarket_suggest_bot.py santiment --refresh` returned real
+numbers on 2026-12-28: bitcoin $48,529 on $18.6B of volume and a $976.9B market
+cap, ethereum $1,563, solana $59.34, xrp $0.78, each stamped with the date it was
+measured. The same command without `--refresh` prints the same numbers and says
+no call was made, which is what tells a cached read from a live one.
 
 Tests: the cache is not re-fetched within a day, a failed call keeps the earlier
 numbers, a 429 parks the source, the daily cap stops the call, a GraphQL error
 is not read as an empty measurement, no key means no call, the block appears
 only for a named asset and only while it is fresh, the key never reaches the
-record or a report line, and an oversized answer is refused. 724 offline checks.
+record or a report line, an oversized answer is refused, and both shapes of the
+series are read. 725 offline checks.
 
 ---
 

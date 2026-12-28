@@ -2499,9 +2499,10 @@ def santiment_request(payload, api_key, timeout=SANTIMENT_TIMEOUT):
 def santiment_parse(answer, assets):
     """Turn the GraphQL answer into {slug: {metric: {"value", "as_of"}}}.
 
-    timeseriesDataJson returns its series as a JSON *string*, so each value is
-    decoded twice. A series that is missing or malformed is left out; it is not
-    filled with a zero, which would read as a real measurement.
+    The series arrives as {"timeseriesDataJson": [...]}, and the reference also
+    describes it as a JSON string, so both shapes are accepted. A series that is
+    missing or malformed is left out; it is not filled with a zero, which would
+    read as a real measurement.
     """
     data = (answer or {}).get("data") or {}
     out = {}
@@ -2509,6 +2510,10 @@ def santiment_parse(answer, assets):
         values = {}
         for m_index, metric in enumerate(SANTIMENT_METRICS):
             series = data.get(f"a{a_index}m{m_index}")
+            if isinstance(series, dict):
+                # The API answers {"timeseriesDataJson": [...]}; the docs also
+                # describe it as a JSON string, so both are accepted.
+                series = series.get("timeseriesDataJson")
             if isinstance(series, str):
                 try:
                     series = json.loads(series)
@@ -12000,10 +12005,11 @@ def cmd_selftest():
     check("a day later it is due again",
           santiment_should_fetch(_st_fresh, _st_now + timedelta(days=1, hours=1), 0)[1] == "due")
 
+    # The shape the API actually returns, checked against a live call.
     _st_answer = {"data": {
-        "a0m0": json.dumps([{"datetime": "2026-12-27T00:00:00Z", "value": 93412.5}]),
-        "a0m1": json.dumps([{"datetime": "2026-12-27T00:00:00Z", "value": 4.12e10}]),
-        "a0m2": json.dumps([{"datetime": "2026-12-27T00:00:00Z", "value": 1.85e12}]),
+        "a0m0": {"timeseriesDataJson": [{"datetime": "2026-12-27T00:00:00Z", "value": 93412.5}]},
+        "a0m1": {"timeseriesDataJson": [{"datetime": "2026-12-27T00:00:00Z", "value": 4.12e10}]},
+        "a0m2": {"timeseriesDataJson": [{"datetime": "2026-12-27T00:00:00Z", "value": 1.85e12}]},
     }}
     _st_posts = []
 
@@ -12022,6 +12028,10 @@ def cmd_selftest():
           "refreshed bitcoin" in _st_note and "1 of 2" in _st_note)
     check("the snapshot is stored on the state",
           (_st_state.get("santiment") or {}).get("fetched_at") == _st_now.isoformat())
+    check("the string form of a series is read as well",
+          santiment_parse({"data": {"a0m0": json.dumps(
+              [{"datetime": "2026-12-27T00:00:00Z", "value": 1.5}])}},
+              ["bitcoin"]).get("bitcoin", {}).get("price_usd", {}).get("value") == 1.5)
     check("one call asks for one asset and three metrics",
           len(_st_posts) == 1 and _st_posts[0]["query"].count("getMetric") == 3
           and 'slug: "bitcoin"' in _st_posts[0]["query"])
