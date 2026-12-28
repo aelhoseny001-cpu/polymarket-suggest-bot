@@ -4931,6 +4931,31 @@ HISTORY_REPLAY_RULES = ({"kind": "stop", "factor": 0.5},
 # The price the side was bought at decides what kind of bet it was: a longshot, a
 # coin flip, or a favourite. Pooling them hides the only thing the sample can teach.
 PRICE_BANDS = ((0.0, 0.2), (0.2, 0.4), (0.4, 0.6), (0.6, 0.8), (0.8, 1.0))
+# The side a rule buys, given the YES price. The longshot finding only means
+# something next to its opposite: if buying the cheap side loses every time, buying
+# the expensive side is the same question from the other end.
+ENTRY_RULES = {
+    "cheap": "buy the cheaper side, whatever the price",
+    "favourite": "buy the side the price favours",
+    "coinflip": "buy the cheaper side, only between 0.35 and 0.65",
+}
+
+
+def pick_side(price, rule="cheap"):
+    """Which side a named entry rule buys at this price, or None to skip it."""
+    try:
+        value = float(price)
+    except (TypeError, ValueError):
+        return None
+    if not 0.0 < value < 1.0:
+        return None
+    if rule == "favourite":
+        return "yes" if value >= 0.5 else "no"
+    if rule == "coinflip":
+        if not 0.35 <= value <= 0.65:
+            return None
+        return "yes" if value < 0.5 else "no"
+    return "yes" if value < 0.5 else "no"
 
 
 def price_band(price):
@@ -5043,7 +5068,7 @@ def long_enough(raw, lookback_days=7):
     return (ended - started).total_seconds() >= lookback_days * 86400
 
 
-def history_rows(markets, fetch=None, lookback_days=7, limit=PATH_FETCH_LIMIT):
+def history_rows(markets, fetch=None, lookback_days=7, limit=PATH_FETCH_LIMIT, rule="cheap"):
     """Resolved markets as replay rows: an entry price, a path, and the outcome.
 
     A market that lived for five minutes cannot answer a question about entering a
@@ -5053,7 +5078,7 @@ def history_rows(markets, fetch=None, lookback_days=7, limit=PATH_FETCH_LIMIT):
     """
     fetch = fetch or fetch_price_path
     rows = []
-    skipped = {"too_short": 0, "no_path": 0, "no_outcome": 0}
+    skipped = {"too_short": 0, "no_path": 0, "no_outcome": 0, "rule_skipped": 0}
     for raw in (markets or [])[:limit]:
         outcome = resolved_outcome(raw)
         if outcome is None:
@@ -5083,7 +5108,10 @@ def history_rows(markets, fetch=None, lookback_days=7, limit=PATH_FETCH_LIMIT):
             skipped["no_path"] += 1
             continue
         price = float(entry[1])
-        side = "yes" if price < 0.5 else "no"
+        side = pick_side(price, rule)
+        if side is None:
+            skipped["rule_skipped"] = skipped.get("rule_skipped", 0) + 1
+            continue
         rows.append({"question": raw.get("question", ""), "points": points,
                      "entry_ts": entry[0],
                      # What the side actually cost: the YES price, or 1 - it for NO.
@@ -5095,7 +5123,7 @@ def history_rows(markets, fetch=None, lookback_days=7, limit=PATH_FETCH_LIMIT):
     return rows
 
 
-def render_history_replay(result, markets=0, lookback_days=7, skipped=None):
+def render_history_replay(result, markets=0, lookback_days=7, skipped=None, rule="cheap"):
     """The answer, in the same voice as the report."""
     hold = result.get("hold") or {}
     if not hold.get("trades"):
@@ -5103,7 +5131,7 @@ def render_history_replay(result, markets=0, lookback_days=7, skipped=None):
     lines = [
         f"Replayed {_count(hold['trades'], 'resolved market')} from their own price "
         f"histories, entering {lookback_days} days before the resolution date at the "
-        "price then, on the side the price favoured.",
+        f"price then: {ENTRY_RULES.get(rule, ENTRY_RULES['cheap'])}.",
         "",
         f"- Hold to settlement: {hold['wins']} of {hold['trades']} won "
         f"({hold['hit_rate']}%), paper PnL {hold['pnl_usd']:+.2f} on "
@@ -5146,6 +5174,8 @@ def render_history_replay(result, markets=0, lookback_days=7, skipped=None):
             parts.append(f"{skipped['no_path']} with no readable path")
         if skipped.get("no_outcome"):
             parts.append(f"{skipped['no_outcome']} with no settled outcome")
+        if skipped.get("rule_skipped"):
+            parts.append(f"{skipped['rule_skipped']} the rule would not buy")
         lines += ["", f"Left out of {_count(markets, 'closed market')}: "
                       + (", ".join(parts) or "none")
                       + ". A market that lived for five minutes cannot say what a week "
@@ -5176,11 +5206,15 @@ def closed_market_page(offset=0, page_size=100, days=30, now=None):
 def cmd_replay():
     """Replay resolved markets from their own price histories. No model, no money."""
     want = PATH_FETCH_LIMIT
-    if len(sys.argv) > 2:
-        try:
-            want = max(1, min(120, int(sys.argv[2])))
-        except ValueError:
-            want = PATH_FETCH_LIMIT
+    rule = "cheap"
+    for arg in sys.argv[2:]:
+        if arg in ENTRY_RULES:
+            rule = arg
+        else:
+            try:
+                want = max(1, min(120, int(arg)))
+            except ValueError:
+                pass
     lookback, pages, page_size = 7, 8, 100
     seen = 0
     candidates = []
@@ -5196,12 +5230,12 @@ def cmd_replay():
     except Exception as exc:
         print(f"The closed-market list could not be read ({exc.__class__.__name__}).")
         return 1
-    rows = history_rows(candidates[:want], lookback_days=lookback, limit=want)
+    rows = history_rows(candidates[:want], lookback_days=lookback, limit=want, rule=rule)
     result = score_path_rows(rows)
     skipped = dict(getattr(history_rows, "skipped", None) or {})
     skipped["too_short"] = seen - len(candidates)
     print(render_history_replay(result, markets=seen, lookback_days=lookback,
-                                skipped=skipped))
+                                skipped=skipped, rule=rule))
     return 0
 
 
@@ -9597,6 +9631,19 @@ def cmd_selftest():
     check("the bands are printed in order, cheapest first",
           list(_bands) == ["0.2-0.4", "0.4-0.6", "0.6-0.8"], str(list(_bands)))
 
+    check("the cheap rule buys the longshot and the favourite rule does not",
+          pick_side(0.30, "cheap") == "yes" and pick_side(0.30, "favourite") == "no"
+          and pick_side(0.70, "cheap") == "no" and pick_side(0.70, "favourite") == "yes",
+          str([pick_side(0.30, "cheap"), pick_side(0.30, "favourite"),
+               pick_side(0.70, "cheap"), pick_side(0.70, "favourite")]))
+    check("the coin-flip rule refuses a price it is not about",
+          pick_side(0.90, "coinflip") is None and pick_side(0.20, "coinflip") is None
+          and pick_side(0.50, "coinflip") == "no",
+          str([pick_side(0.90, "coinflip"), pick_side(0.20, "coinflip"),
+               pick_side(0.50, "coinflip")]))
+    check("a price that is not a price buys nothing",
+          pick_side(0.0) is None and pick_side(1.0) is None and pick_side(None) is None)
+
     _stub_path = {"reason": "ok", "interval": "max", "bucket_seconds": None,
                   "points": [[1000, 0.30], [2000, 0.35], [3000, 1.0]]}
     _rows = history_rows([{"closed": True, "outcomePrices": '["1", "0"]',
@@ -9622,7 +9669,8 @@ def cmd_selftest():
           str(history_rows.skipped))
 
     _text = render_history_replay(_scored, markets=2,
-                                 skipped={"too_short": 51, "no_path": 4})
+                                 skipped={"too_short": 51, "no_path": 4},
+                                 rule="favourite")
     check("the replay says what it replayed and what it does not promise",
           "stop at half what was paid" in _text and "not a promise" in _text,
           _text[:200])
@@ -9637,6 +9685,19 @@ def cmd_selftest():
     check("the replay says what it left out, and why",
           "51 that lived less than the lookback" in _text
           and "4 with no readable path" in _text, _text[-400:])
+    check("the replay names the entry rule it tested",
+          "buy the side the price favours" in _text, _text[:200])
+
+    _coin_rows = history_rows(
+        [{"closed": True, "outcomePrices": '["1", "0"]', "clobTokenIds": '["tok3"]',
+          "startDate": "2026-12-01T00:00:00Z", "endDate": "2026-12-20T00:00:00Z"}],
+        fetch=lambda token, interval=None, bucket_seconds=None: {
+            "reason": "ok", "interval": "max", "bucket_seconds": None,
+            "points": [[1000, 0.90], [2000, 0.92], [3000, 1.0]]},
+        lookback_days=7, limit=1, rule="coinflip")
+    check("a market the rule would not buy is counted and left out",
+          _coin_rows == [] and history_rows.skipped.get("rule_skipped") == 1,
+          str(history_rows.skipped))
     check("a replay with nothing to score says so",
           "nothing to compare" in render_history_replay({"hold": {"trades": 0}}))
 

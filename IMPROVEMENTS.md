@@ -1112,6 +1112,51 @@ one failure mode the bot could not report on itself.
 
 ---
 
+## Round 83 - Same forty markets, opposite sides: 7.5% against 92.5%
+
+**What it can do that it could not before:** the replay can test more than one entry
+rule on the same markets, so a finding about the longshot can be checked against its
+own opposite instead of standing alone.
+
+**The comparison.** Forty resolved markets that lived long enough, entered a week
+before the resolution date at the price then:
+
+| Rule | Won | Paper PnL on 20 a trade |
+| --- | --- | --- |
+| Buy the cheaper side | 3 of 40 (7.5%) | -613.01 |
+| Buy the side the price favours | 37 of 40 (92.5%) | +149.00 |
+
+On the favourite side, a stop at half barely mattered (3 exits, +179.00) and a target
+at one and a half times cost a little (+133.15).
+
+**What it means.** A week before resolution the price is very well informed: the side
+it favours wins 92.5% of the time, and buying it at its price still nets a paper
+profit, which means the average favourite was priced below the rate it won at. That is
+the market the bot has to beat. It also says what a real edge has to look like here:
+not a hunch that a price is wrong, but a reason strong enough to take the *other* side
+of a bet the price wins nine times in ten. The bot's six-point minimum edge is the
+right kind of bar, and this is the first measurement of what it is up against.
+
+**And it sharpens the previous round's finding.** Buying the longshot lost every time,
+buying the favourite won almost every time: the two are one fact, and the earlier
+round only had one half of it.
+
+**Checked.** 678 selftest checks (was 673): the cheap rule buys the longshot and the
+favourite rule does not, the coin-flip rule refuses a price it is not about, a price
+that is not a price buys nothing, a market the rule would not buy is counted and left
+out, and the replay names the rule it tested.
+
+**The frame, unchanged:** a backtest cannot make the hit rate rise. It can say which
+rule would have done better on the data already in the record, and it can be
+overfitted to that data. Forty markets is still forty markets, and the entry is still
+chosen after the fact.
+
+**Next:** the same comparison on a bigger sample, and on markets the bot would actually
+look at - liquid, closing within its forty-five day window - so the baseline it has to
+beat is the one from its own hunting ground rather than from every market that closed.
+
+---
+
 ## Round 82 - Which kinds of bet the sample is measuring
 
 **What it can do that it could not before:** the replay says what its own answer is
