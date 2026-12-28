@@ -3104,6 +3104,37 @@ gates it passed, and links the market page.
 **Cost.** Eight new offline checks (388 total), each one pinned to the exact
 string a person reads rather than to the formatter's behaviour.
 
+## Round 51 - Asking for more slots, to find out what the loss actually is
+
+**The experiment.** Round 50 established that GitHub fires 81 of the ~154 slots
+a thirty-minute cron asks for, with 80 of those 81 succeeding: the slots are not
+being fired, not lost after they start. Ahmed left the decision to me, so the
+cron now asks for a run every fifteen minutes (`2,17,32,47 * * * *`, keeping the
+old :17 and :47 stagger). If the loss is a share of the slots offered rather
+than a fixed number of minutes, twice as many slots should land a delivered
+cadence nearer thirty minutes. If the loss is a fixed share of wall-clock time,
+the delivered cadence will not move, and the cron goes back.
+
+**How it will be judged.** One day of runs, then two independent readings: the
+cadence the bot measures from its own record (`measured_run_interval_minutes`,
+round 49) and the scheduled-run list from GitHub's API. The number decides it,
+not the reasoning: keep fifteen if the delivered cadence lands nearer thirty,
+revert to `17,47 * * * *` if it lands the same or worse, and report the number
+either way. The change is one line and the revert is one line.
+
+**The cost nobody asked about: commit noise.** At 96 runs a day the commit step
+runs 96 times, and it will commit every time, because `state.json` always
+changes - each run appends its own entry to `runs` and rewrites the counts. So
+this experiment trades 48 commits a day for about 96, roughly 2,900 a month.
+Bytes are not the problem: git stores deltas and the state file is 177 KB now,
+and Actions minutes are free on a public repo. The problem is that the history
+becomes a machine log that nobody can read, and that a year of it is 35,000
+commits. If that turns out to be a real cost, the fix is to stop rewriting the
+whole record every run: keep a single append-only line per run in one file that
+is committed each time, and commit `state.json` itself on a slower cadence. I
+am not doing that in this round - it changes the record's shape, and the
+schedule experiment should be measured before anything else moves.
+
 ## Round 50 - Half the scheduled runs never happen, and the report was quiet about it
 
 **What I went looking for.** After round 49 measured the cadence at 57 minutes
