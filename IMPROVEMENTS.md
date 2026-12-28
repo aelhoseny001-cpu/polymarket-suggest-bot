@@ -3104,6 +3104,44 @@ gates it passed, and links the market page.
 **Cost.** Eight new offline checks (388 total), each one pinned to the exact
 string a person reads rather than to the formatter's behaviour.
 
+## Round 50 - Half the scheduled runs never happen, and the report was quiet about it
+
+**What I went looking for.** After round 49 measured the cadence at 57 minutes
+against a 30-minute cron, the question was whether the bot is losing runs or
+GitHub is. Those need different fixes, and only one of them is mine.
+
+**What the evidence says.** GitHub's own API for this repository lists 84 runs
+since 2026-12-25, 81 of them scheduled: 80 succeeded, 1 failed, and the median
+gap between the runs that did happen is 57.8 minutes. The bot's record holds the
+same 81 runs, so nothing is being lost after a run starts - the runs that
+succeed leave their record. The gap distribution is 62 intervals in the 36-70
+minute band, 14 in 71-130, 4 under 35: a steady loss, not a broken stretch. Run
+duration is a median of 33 seconds against a 20-minute timeout, so runs are not
+overlapping and the concurrency group is not holding them off. Conclusion: the
+scheduler is not firing the slots, and there is nothing in the bot's own code
+to fix.
+
+**What changed.** The report's schedule line only spoke when a single gap got
+long enough to cross a threshold. A steady loss of every other slot never
+crosses it - the gaps sit just under - so the bot could run at half its
+configured rate and the report would say nothing. The line now uses the measured
+cadence (round 49) and, when the runs are more than a quarter slower than the
+schedule asks for, states the loss as a share of the slots: "Over the last 23
+intervals the record shows a run every 57.4 minutes against this 30-minute
+schedule: about 48% of the slots the cron asks for produced no run." A schedule
+that keeps up says nothing, and the long-gap warning still fires on its own.
+
+**Why it matters now.** "The bot is quiet" and "the bot is not running" look
+identical in the report, and the second one is the more expensive mistake to
+miss: a reader would take a day of no suggestions as a quiet market when half
+the checks never happened. This is the same rule as round 49, applied to the
+schedule itself rather than to the delay cost.
+
+**Cost.** Three new offline checks: the steady-loss line, the share it reports,
+and silence when the schedule keeps up. All 770 checks pass. The workflow's
+cron is untouched - whether to ask GitHub for a different interval is Ahmed's
+call, not a code change I should make for him.
+
 ## Round 49 - "Once an hour" was a guess, and the record disagreed
 
 **Problem.** The fill-cost block priced the delay over one hour, hardcoded

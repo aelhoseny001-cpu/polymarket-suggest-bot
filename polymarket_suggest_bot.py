@@ -4006,6 +4006,19 @@ def schedule_lines(state, run_started):
                  "GitHub drops scheduled runs under load, and a run whose commit failed "
                  "leaves no trace here either. A missing report is the schedule or a "
                  "failed commit, not a quiet market.")
+        return [line]
+    # A steady loss does not trip the threshold above: every other slot going
+    # missing leaves gaps just under it, so the bot runs at half the rate the
+    # cron asks for and the report says nothing. Measured over the record, the
+    # loss is visible on every run instead of only on the bad days.
+    interval, measured = measured_run_interval_minutes(state)
+    if interval and measured >= 6 and interval > SCHEDULE_INTERVAL_MINUTES * 1.25:
+        lost = round(100 * (1 - SCHEDULE_INTERVAL_MINUTES / interval))
+        line += (f". Over the last {measured} intervals the record shows a run every "
+                 f"{interval:g} minutes against this {SCHEDULE_INTERVAL_MINUTES}-minute "
+                 f"schedule: about {lost}% of the slots the cron asks for produced no run. "
+                 "GitHub drops scheduled runs under load, so a quiet report here can be the "
+                 "schedule rather than the market.")
     return [line]
 
 
@@ -11212,6 +11225,22 @@ def cmd_selftest():
     _just_under = schedule_lines({"runs": [{"at": "2026-12-25T07:31:00+00:00"}]}, _run_at)
     check("a gap under the threshold stays quiet",
           "did not reach this record" not in _just_under[0], str(_just_under))
+    # A steady loss hides under the threshold: every other slot missing leaves
+    # gaps of about an hour, which never trips the long-gap warning. The record
+    # knows the cadence, so the report can say the rate out loud.
+    def _steady(minutes_between, count=8):
+        base = datetime(2026, 12, 25, 5, 0, tzinfo=timezone.utc)
+        return {"runs": [{"at": (base + timedelta(minutes=minutes_between * i)).isoformat()}
+                         for i in range(count)]}
+    _slow = schedule_lines(_steady(57), _run_at)
+    check("a steady loss of scheduled runs is named even under the gap threshold",
+          "every 57 minutes against this 30-minute schedule" in _slow[0],
+          str(_slow))
+    check("the loss is given as the share of slots that produced no run",
+          "about 47% of the slots" in _slow[0], str(_slow))
+    check("a schedule that keeps up says nothing about lost slots",
+          "produced no run" not in schedule_lines(_steady(30), _run_at)[0],
+          str(schedule_lines(_steady(30), _run_at)))
     _first = schedule_lines({"runs": []}, _run_at)
     check("a first run says there is no earlier run",
           "none in the record yet" in _first[0], str(_first))
