@@ -417,12 +417,12 @@ def parse_iso(value):
     text = str(value).strip().replace("Z", "+00:00")
     try:
         return datetime.fromisoformat(text)
-    except ValueError:
+    except ValueError:  # silence-ok: a value that is not a timestamp is not a timestamp; the caller decides
         pass
     for fmt in ("%Y-%m-%d %H:%M:%S.%f+00:00", "%Y-%m-%d %H:%M:%S+00:00", "%Y-%m-%d"):
         try:
             return datetime.strptime(text, fmt).replace(tzinfo=timezone.utc)
-        except ValueError:
+        except ValueError:  # silence-ok: same fallback: another format is tried next
             continue
     return None
 
@@ -858,7 +858,7 @@ def deadline_matches_end(question, end_date):
     for year in (end.year - 1, end.year, end.year + 1):
         try:
             candidate = datetime(year, month, day, tzinfo=timezone.utc)
-        except ValueError:
+        except ValueError:  # silence-ok: a date that does not exist in that year is not a date
             continue
         gap = abs((candidate - end).days)
         best = gap if best is None else min(best, gap)
@@ -1057,7 +1057,7 @@ def fetch_price_history(token_id, interval=PRICE_HISTORY_INTERVAL,
         try:
             history.append({"ts": float(point["timestamp"]),
                             "price": float(point["price"])})
-        except (KeyError, TypeError, ValueError):
+        except (KeyError, TypeError, ValueError):  # silence-ok: a price point that will not parse is not a price point
             continue
     history.sort(key=lambda row: row["ts"])
     return history
@@ -2545,7 +2545,7 @@ def santiment_parse(answer, assets):
             if isinstance(series, str):
                 try:
                     series = json.loads(series)
-                except ValueError:
+                except ValueError:  # silence-ok: the API sends the series as a string in one shape only; a bad one is no series
                     continue
             if not isinstance(series, list) or not series:
                 continue
@@ -2554,7 +2554,7 @@ def santiment_parse(answer, assets):
                 continue
             try:
                 value = float(point.get("value"))
-            except (TypeError, ValueError):
+            except (TypeError, ValueError):  # silence-ok: a value that is not a number is missing data, not a number
                 continue
             if not math.isfinite(value):
                 # "nan" and "inf" parse as floats and then poison every sum they
@@ -2971,7 +2971,7 @@ def parse_bull_bear(text):
         for value in (part.get("sources") or []):
             try:
                 sources.append(int(value))
-            except (TypeError, ValueError):
+            except (TypeError, ValueError):  # silence-ok: a source index that is not an integer is not an index
                 continue
         out[key] = {"case": case[:400], "sources": sources}
     risk = data.get("risk")
@@ -3147,7 +3147,7 @@ def parse_model_answer(text, source_count):
     for idx in raw_used or []:
         try:
             idx = int(idx)
-        except (TypeError, ValueError):
+        except (TypeError, ValueError):  # silence-ok: an index that is not an integer is not an index
             continue
         if 1 <= idx <= source_count and idx not in used:
             used.append(idx)
@@ -3224,7 +3224,7 @@ def _responses_stream_text(resp):
             continue
         try:
             event = json.loads(data)
-        except ValueError:
+        except ValueError:  # silence-ok: one unreadable event line does not stop the stream
             continue
         if not isinstance(event, dict):
             continue
@@ -4607,7 +4607,7 @@ def whale_context(market, holders_fetch=None, trades_fetch=None, now_ts=None):
                 continue
             try:
                 amount = float(holder.get("amount") or 0.0)
-            except (TypeError, ValueError):
+            except (TypeError, ValueError):  # silence-ok: a holder amount that will not parse is not an amount
                 continue
             if best is None or amount > best["amount"]:
                 best = {"amount": amount,
@@ -4629,7 +4629,7 @@ def whale_context(market, holders_fetch=None, trades_fetch=None, now_ts=None):
             when = float(trade.get("timestamp") or 0)
             size = float(trade.get("size") or 0)
             price = float(trade.get("price") or 0)
-        except (TypeError, ValueError):
+        except (TypeError, ValueError):  # silence-ok: a trade field that will not parse is not a trade
             continue
         if when < cutoff or size <= 0:
             continue
@@ -5861,7 +5861,7 @@ def cmd_replay():
         else:
             try:
                 want = max(1, min(120, int(arg)))
-            except ValueError:
+            except ValueError:  # silence-ok: an argument that is not a number falls back to the default
                 pass
     lookback, pages, page_size = 7, 8, 100
     seen = 0
@@ -6382,7 +6382,7 @@ def gate_totals(state, runs=GATE_HISTORY_RUNS):
                 continue
             try:
                 totals[key] = totals.get(key, 0) + int(value or 0)
-            except (TypeError, ValueError):
+            except (TypeError, ValueError):  # silence-ok: a counter that is not an integer is not a counter
                 continue
     return totals, len(window)
 
@@ -8150,7 +8150,7 @@ def parse_digest(text, tickers):
             for source in (value.get("sources") or []):
                 try:
                     sources.append(int(source))
-                except (TypeError, ValueError):
+                except (TypeError, ValueError):  # silence-ok: a source index that is not an integer is not an index
                     continue
             out[ticker] = {"line": line[:240], "sources": sources, "cited": bool(sources)}
     return out

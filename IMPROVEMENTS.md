@@ -1112,6 +1112,39 @@ one failure mode the bot could not report on itself.
 
 ---
 
+## Round 92 - Fourteen silences that were decisions, and the tool that asked
+
+**What it can do that it could not before:** every place where this code decides
+to ignore a failure now says so, in the line, with a reason - and a tool in the
+tree checks that it stays that way.
+
+**Problem.** Fourteen `except` handlers in this file do nothing: a malformed
+timestamp, a price point that will not parse, an index that is not an integer.
+Each one is a deliberate decision - a field that is not a field is simply not
+there - but none of them said so, which is indistinguishable from a failure
+nobody noticed. That is the same class of defect as a wrong number: the reader
+cannot tell the two apart.
+
+**What changed.** Each of the fourteen carries `# silence-ok: <reason>` on the
+`except` line, saying what makes the silence deliberate. The reason is required:
+`quality.py`, the new code-quality reviewer in the tool tree, honours the marker
+only as a way to make the decision visible, and it still reports a silent handler
+that has none.
+
+The reviewer itself reports what a tree will cost the next person to change it:
+dead functions, unused imports, long functions, deep nesting, silent handlers,
+duplicated blocks and TODO markers, each with file:line evidence. On this file it
+went from 20 findings (14 of them medium) to 6 low, all of them long functions or
+one deep function that are long because they are the run's spine - restructuring
+them for tidiness is the kind of change that risks behaviour for taste, so they
+are reported and left.
+
+Tests: the reviewer fires on a planted file for every check, stays quiet on the
+same file fixed, honours the marker, and never edits what it reads. 758 offline
+checks in the bot; the reviewer has its own selftest in the tree.
+
+---
+
 ## Round 91 - The attack reads the same numbers as the thesis
 
 **What it can do that it could not before:** the objection stage (bull/bear or the
