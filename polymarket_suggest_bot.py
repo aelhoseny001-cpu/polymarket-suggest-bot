@@ -1567,7 +1567,7 @@ def render_morning_summary(stats):
                      "items here that need no forecast.")
     else:
         lines.append(f"- Arithmetic mispricings: none, after checking {checked} "
-                     f"two-sided books and {sets} multi-outcome sets.")
+                     f"two-sided pairs and {sets} multi-outcome sets.")
 
     listed = int(stats.get("markets_listed") or 0)
     passed = int(stats.get("markets_found") or 0)
@@ -5421,7 +5421,10 @@ def cmd_scan():
         arb_stats.update({k: book_stats.get(k, 0) for k in
                           ("pairs", "books", "second_leg_skipped")})
         counts["arbitrage_found"] = len(arbitrage)
-        counts["arbitrage_checked"] = arb_stats.get("complements_checked", 0)
+        # A pair whose second leg was skipped was still looked at; reporting the
+        # priced-only count made the summary say "checked 0" on a run that
+        # fetched eight books.
+        counts["arbitrage_checked"] = arb_stats.get("pairs", arb_stats.get("complements_checked", 0))
         if arbitrage:
             log(f"ARBITRAGE: {len(arbitrage)} set(s) priced below $1")
     except Exception as exc:
@@ -11422,7 +11425,7 @@ def cmd_selftest():
     check("an empty run says so in the first line",
           quiet.splitlines()[0].startswith("**Nothing worth taking this run.**"))
     check("the summary counts what was checked",
-          "3 two-sided books and 80 multi-outcome sets" in quiet)
+          "3 two-sided pairs and 80 multi-outcome sets" in quiet)
     check("the summary shows market coverage", "2,094 open markets listed" in quiet)
     check("the summary shows the company watch", "6 new since the last check" in quiet)
     check("the summary names the closest call",
@@ -11779,6 +11782,14 @@ def cmd_selftest():
     check("fees can kill an arbitrage", fee_killed["is_arbitrage"] is False, str(fee_killed))
     check("a missing book is not an arbitrage",
           binary_complement_gap({"asks": []}, {"asks": [{"price": "0.4", "size": "1"}]}, 0.0) is None)
+    # The summary line counts what was looked at, not only what produced a priced
+    # pair: a run that fetched eight books and skipped eight second legs must not
+    # print "checked 0".
+    _summary = render_morning_summary({"suggestions": 0, "arbitrage_found": 0,
+                                       "arbitrage_checked": 8, "arbitrage_sets": 80})
+    check("the summary says how many pairs were looked at",
+          "after checking 8 two-sided pairs" in _summary, _summary[:120].replace("\n", " "))
+    check("the summary does not call a pair a book", "two-sided books" not in _summary, "")
 
     # Two books per pair is one request more than the answer needs: once the NO
     # leg plus the listed YES price already reaches the bar, the YES book cannot

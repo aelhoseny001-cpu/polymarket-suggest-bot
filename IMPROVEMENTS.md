@@ -3594,6 +3594,27 @@ URL, which is the Bot API's required shape. The failure path logs only the
 exception's class name, so the token cannot reach a log line from there. Left as
 is, and the reason is written down rather than "fixed" into something worse.
 
+## Round 54 - The summary said "checked 0" after fetching eight books
+
+**What round 53 left behind.** Skipping the second leg of a ruled-out pair was
+right, but it moved the number the summary reads. `counts["arbitrage_checked"]`
+was filled from `complements_checked`, which counts the pairs that produced a
+priced result - and once the skip is in place that is zero on a normal run,
+while eight order books had been fetched. The top of the report would have said
+"none, after checking 0 two-sided books and 80 multi-outcome sets" on a run that
+did eight requests. A number that says zero when the work happened is the same
+defect as a number that says more than happened.
+
+**What changed.** The count now takes `pairs` when it is there (what was looked
+at), and falls back to the old field when it is not, so old records still read
+correctly. The sentence says "two-sided pairs" rather than "two-sided books",
+because a pair is two books and the old wording made eight requests look like
+eight pairs.
+
+**Cost.** Two new checks: the summary prints the pairs it looked at, and it does
+not call a pair a book. One existing check updated to the new wording - it had
+pinned the old sentence, which is what a check is for. 783 total, green.
+
 ## Next
 
 - **Calibrate the model's own probabilities.** Once enough suggestions have
