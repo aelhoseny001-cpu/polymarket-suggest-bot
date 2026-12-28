@@ -3104,6 +3104,25 @@ gates it passed, and links the market page.
 **Cost.** Eight new offline checks (388 total), each one pinned to the exact
 string a person reads rather than to the formatter's behaviour.
 
+## Round 45 - Sizing a side is a step, not a loop in the middle
+
+**Problem.** `full_analysis` priced both sides, applied the slippage ceiling,
+sized each one with Kelly, scaled it by the record's stake factor, re-priced at
+that stake and kept the ones that survived - all inline, between the probability
+and the choice of side. A reader had to reconstruct the rule from the loop body.
+
+**What changed.** `build_side_options(p_yes, context, market)` holds those 20
+lines and returns the options; `full_analysis` then picks the best and decides.
+The lines are byte-identical to the block they came from, and the stake factor,
+the slippage ceiling and the dollar floor are the same constants applied in the
+same order.
+
+**Why it matters now.** Third split, same discipline: selftest green and pushed
+alone, so a regression can only come from this move. `full_analysis` is 162
+lines now, from 182.
+
+**Cost.** Nothing new. The selftest is green.
+
 ## Round 44 - The market list stage reads as a stage
 
 **Problem.** Round 43 split the counter reset out. The next block in the same

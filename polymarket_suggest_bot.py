@@ -4665,6 +4665,36 @@ def _positioning_line(suggestion):
     return "; ".join(parts) + ". Context only, not a signal."
 
 
+def build_side_options(p_yes, context, market):
+    """Price both sides at the stake the record allows; return the ones that fit.
+
+    Split out of full_analysis so the sizing loop is a named step. Same lines:
+    a side with no fill, too much slippage or a stake under a dollar is skipped,
+    and the record's stake factor still scales the stake when the record is short.
+    """
+    options = []
+    for side, probability, book, asks in (
+        ("yes", p_yes, context["yes_book"], book_levels(context["yes_book"], "asks")),
+        ("no", 1.0 - p_yes, context["no_book"], book_levels(context["no_book"], "asks")),
+    ):
+        first = evaluate_side(probability, asks, market["fee_rate"], PAPER_STAKE_USD)
+        if not first:
+            continue
+        if first["slippage"] is not None and first["slippage"] > MAX_SLIPPAGE:
+            continue
+        stake = kelly_stake(probability, first["vwap"], first["fee_per_share"])
+        if _RECORD_STAKE_FACTOR[0] < 1.0:
+            stake = round(stake * _RECORD_STAKE_FACTOR[0], 2)
+        if stake < 1.0:
+            continue
+        final = evaluate_side(probability, asks, market["fee_rate"], stake)
+        if not final:
+            continue
+        options.append({"side": side, "probability": probability,
+                        "evaluation": final, "stake": stake})
+    return options
+
+
 def full_analysis(context, budget):
     """The expensive stage: evidence, two estimates, adversary, economics.
 
@@ -4723,26 +4753,7 @@ def full_analysis(context, budget):
         log("  no reason given for the market being wrong")
         return None, "no_edge_reason"
 
-    options = []
-    for side, probability, book, asks in (
-        ("yes", p_yes, context["yes_book"], book_levels(context["yes_book"], "asks")),
-        ("no", 1.0 - p_yes, context["no_book"], book_levels(context["no_book"], "asks")),
-    ):
-        first = evaluate_side(probability, asks, market["fee_rate"], PAPER_STAKE_USD)
-        if not first:
-            continue
-        if first["slippage"] is not None and first["slippage"] > MAX_SLIPPAGE:
-            continue
-        stake = kelly_stake(probability, first["vwap"], first["fee_per_share"])
-        if _RECORD_STAKE_FACTOR[0] < 1.0:
-            stake = round(stake * _RECORD_STAKE_FACTOR[0], 2)
-        if stake < 1.0:
-            continue
-        final = evaluate_side(probability, asks, market["fee_rate"], stake)
-        if not final:
-            continue
-        options.append({"side": side, "probability": probability,
-                        "evaluation": final, "stake": stake})
+    options = build_side_options(p_yes, context, market)
     if not options:
         return None, "no_fill"
     best = max(options, key=lambda option: option["evaluation"]["net_edge"])
