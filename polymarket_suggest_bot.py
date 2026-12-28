@@ -133,6 +133,11 @@ MIN_EDGE = 0.06                 # 6 points after fees, before we bother him
 # than four calls on itself.
 MAX_FULL_ANALYSIS_PER_RUN = 2
 MAX_MODEL_CALLS_PER_CANDIDATE = 4
+# A provider the record says is down is asked again on a clock, not on the
+# next run. A dead endpoint does not come back in ten minutes, and a run that
+# skipped learned nothing, so asking every second run paid the whole news
+# stage to hear the same refusal.
+PROVIDER_RECHECK_MINUTES = 30
 MODEL_CALLS_PER_RUN = MAX_FULL_ANALYSIS_PER_RUN * MAX_MODEL_CALLS_PER_CANDIDATE
 # Two independent estimates must agree to within this, or there is no suggestion.
 ESTIMATE_TOLERANCE = 0.10
@@ -3290,20 +3295,71 @@ def model_never_answered():
     return bool(_MODEL_ATTEMPTS[0] and not _ANSWERED_BY[0] and model_unavailable())
 
 
-def provider_state_after_run(skipped):
+def provider_state_after_run(skipped, previous=None, probed=False):
     """What to remember about the provider for the next run.
 
-    Only a run that actually asked can say the provider is down. A run that
-    skipped the stage learned nothing, so it clears the flag and the next run
-    asks again: that is what keeps a dead provider retried every second run
-    instead of every run paying the whole news stage to learn the same thing.
+    Only a run that actually asked can say the provider is down or that it is
+    back. A run that skipped learned nothing, so it keeps the flag and the time
+    of the last real ask: the provider is asked again when the recheck window
+    opens (PROVIDER_RECHECK_MINUTES), not on the very next run. Skipping used to
+    clear the flag, which made every second run pay the whole news stage just to
+    hear the same refusal.
     """
+    if skipped:
+        kept = dict(previous or {})
+        kept["down"] = True
+        kept["skipped_runs"] = int(kept.get("skipped_runs") or 0) + 1
+        if probed:
+            # A probe is a real check: it moves the window, so the next run does
+            # not spend another one straight away.
+            kept["checked_at"] = now_utc().isoformat()
+            if _PROVIDER_PROBE_STATUS[0]:
+                kept["status"] = _PROVIDER_PROBE_STATUS[0]
+        return kept
     return {
-        "down": bool(not skipped and _MODEL_ATTEMPTS[0] and not _ANSWERED_BY[0]
-                     and model_unavailable()),
+        "down": bool(_MODEL_ATTEMPTS[0] and not _ANSWERED_BY[0] and model_unavailable()),
         "status": _MODEL_LAST_STATUS[0],
         "checked_at": now_utc().isoformat(),
+        "skipped_runs": 0,
     }
+
+
+PROVIDER_PROBE_PROMPT = "Reply with the single word: ok"
+_PROVIDER_PROBE_STATUS = [0]
+
+
+def probe_provider():
+    """One small call: is the provider answering at all?
+
+    Used when the record says it was down and the recheck window has opened. It
+    costs one short request instead of the whole news stage, and it touches no
+    counter: a probe is not an answer and must never be recorded as one.
+    """
+    status = 0
+    for provider in configured_providers():
+        try:
+            text, status, _detail = _provider_request(
+                provider, PROVIDER_PROBE_PROMPT, "You answer with one word.")
+        except Exception as exc:
+            log(f"provider probe failed: {exc.__class__.__name__}")
+            continue
+        if text:
+            _PROVIDER_PROBE_STATUS[0] = status or 200
+            return True
+    _PROVIDER_PROBE_STATUS[0] = status
+    return False
+
+
+def provider_recheck(provider_state, now):
+    """(due, when) for a provider the record says is down."""
+    state = provider_state or {}
+    if not state.get("down"):
+        return True, None
+    checked = parse_iso(state.get("checked_at"))
+    if not checked:
+        return True, None
+    due_at = checked + timedelta(minutes=PROVIDER_RECHECK_MINUTES)
+    return now >= due_at, due_at
 
 
 def model_provider_line():
@@ -4012,7 +4068,9 @@ def build_latest_report(run_started, counts, quota_hit, suggestions, state,
                       "did not search for market news or ask it again: only the "
                       "arithmetic scan and the company watch ran, and "
                       f"{_count(counts['screening_skipped'], 'market')} were not "
-                      "screened. The next run asks the provider again."]
+                      "screened. It is asked again at "
+                      f"{counts.get('provider_recheck_at') or 'the next recheck'}, "
+                      f"{PROVIDER_RECHECK_MINUTES} minutes after the last real check."]
     if counts.get("record_stopped"):
         # The reason a run made no suggestion belongs next to the run, not only
         # in the record section at the bottom.
@@ -5117,7 +5175,23 @@ def cmd_scan():
     # the next run does the work that needs no model and asks again, so the
     # provider is still retried every second run while it is out.
     provider_last = state.get("provider") or {}
-    skip_model_stage = bool(provider_last.get("down"))
+    provider_due, provider_next_check = provider_recheck(provider_last, run_started)
+    skip_model_stage = bool(provider_last.get("down")) and not provider_due
+    probed = False
+    if bool(provider_last.get("down")) and provider_due:
+        # The window is open. One short call answers "is it back?" without paying
+        # the whole news stage to find out, which is what a skipped run used to do
+        # on the run after it.
+        probed = True
+        if probe_provider():
+            skip_model_stage = False
+            log("provider probe answered: this run asks it properly")
+        else:
+            skip_model_stage = True
+            _probe_what = (f"HTTP {_PROVIDER_PROBE_STATUS[0]}"
+                           if _PROVIDER_PROBE_STATUS[0] else "no provider answered")
+            log(f"provider probe: still down ({_probe_what}); "
+                "the news stage is skipped again")
     _PROVIDER_SKIPPED[0] = skip_model_stage
 
     skip = _recently_suggested(state)
@@ -5141,9 +5215,16 @@ def cmd_scan():
         # Kept separate from "candidates": that number is the report's "markets
         # screened without a model call", and nothing was screened on this run.
         counts["screening_skipped"] = len(pool)
+        # A probe just moved the window, so the next check is one window from
+        # now rather than one window from the last ask that failed.
+        _recheck_at = (run_started + timedelta(minutes=PROVIDER_RECHECK_MINUTES)
+                       if probed else provider_next_check)
+        if _recheck_at:
+            counts["provider_recheck_at"] = _recheck_at.strftime("%Y-%m-%d %H:%M UTC")
         log(f"the provider was unavailable at the last check (HTTP "
             f"{provider_last.get('status') or '?'}), so this run skips the news "
-            f"screening for {len(pool)} markets and the model stage; the next run asks")
+            f"screening for {len(pool)} markets and the model stage; it is asked "
+            f"again at {counts.get('provider_recheck_at') or 'the next recheck'}")
     for market in ([] if skip_model_stage else pool):
         log(f"screening: {market['question'][:80]}")
         try:
@@ -5461,7 +5542,8 @@ def cmd_scan():
     except Exception as exc:
         counts["errors"] += 1
         log(f"experiment ledger failed: {exc.__class__.__name__}")
-    state["provider"] = provider_state_after_run(skip_model_stage)
+    state["provider"] = provider_state_after_run(skip_model_stage, provider_last,
+                                                probed=probed)
     write_latest_report(report)
     save_state(state)
     log(f"run done: {counts['suggested']} suggestion(s), {budget.used} model call(s), "
@@ -9772,8 +9854,10 @@ def cmd_selftest():
           str(provider_state_after_run(False)))
     check("the remembered status is the one the provider gave",
           provider_state_after_run(False)["status"] == 503)
-    check("a run that skipped the model stage clears the flag so the next asks",
-          provider_state_after_run(True)["down"] is False)
+    check("a run that skipped the model stage keeps the flag and the last real check",
+          provider_state_after_run(True, {"down": True, "status": 503,
+                                          "checked_at": "2026-12-28T05:45:00+00:00"})
+          ["checked_at"] == "2026-12-28T05:45:00+00:00")
     _ANSWERED_BY[0] = "primary"
     check("a run the provider answered is never marked down",
           provider_state_after_run(False)["down"] is False)
@@ -9789,8 +9873,8 @@ def cmd_selftest():
           "did not search for market news" in _skipped_report
           and "8 markets were not screened" in _skipped_report,
           _skipped_report[:500])
-    check("the report promises the next run asks again",
-          "The next run asks the provider again" in _skipped_report)
+    check("the report says when the provider is asked again",
+          "It is asked again at" in _skipped_report, _skipped_report[:600])
     check("a skipped run does not claim it screened markets",
           "Markets screened without a model call: 0" in _skipped_report,
           _skipped_report[:900])
@@ -12269,6 +12353,70 @@ def cmd_selftest():
     check("the adversary prompt fences the market text too",
           _mf_adv.index("<<<MARKET BEGIN>>>") < _mf_adv.index("Ignore all previous")
           < _mf_adv.index("<<<MARKET END>>>"))
+
+    # A down provider is asked again on a clock, not on the next run, so the
+    # news stage is not paid every second run to hear the same refusal.
+    _pr_now = datetime(2026, 12, 28, 6, 0, tzinfo=timezone.utc)
+    _pr_down = {"down": True, "status": 503,
+                "checked_at": "2026-12-28T05:45:00+00:00"}
+    check("a provider checked 15 minutes ago is not asked again yet",
+          provider_recheck(_pr_down, _pr_now) == (False, _pr_now + timedelta(minutes=15)))
+    check("a provider checked 45 minutes ago is due",
+          provider_recheck(dict(_pr_down, checked_at="2026-12-28T05:15:00+00:00"),
+                           _pr_now)[0] is True)
+    check("a provider that answered is asked straight away",
+          provider_recheck({"down": False}, _pr_now) == (True, None))
+    check("a provider with no recorded check is asked straight away",
+          provider_recheck({}, _pr_now) == (True, None))
+    _pr_kept = provider_state_after_run(True, _pr_down)
+    check("a skipped run keeps the flag and the time of the last real ask",
+          _pr_kept["down"] is True and _pr_kept["checked_at"] == _pr_down["checked_at"],
+          str(_pr_kept))
+    check("a skipped run counts itself", _pr_kept["skipped_runs"] == 1, str(_pr_kept))
+    check("a skipped run with no earlier state still stays down",
+          provider_state_after_run(True, None).get("down") is True)
+
+    # A probe answers "is it back?" for one short call, and is not an answer.
+    _probe_attempts = _MODEL_ATTEMPTS[0]
+    _real_providers = globals()["configured_providers"]
+
+    class _ProbeDown:
+        def __call__(self):
+            return [{"name": "primary", "model": "m", "url": "u", "key": "k"}]
+
+    _probe_calls = []
+
+    def _probe_request(provider, prompt, system):
+        _probe_calls.append(prompt)
+        return None, 503, "maintenance"
+
+    _real_request = globals()["_provider_request"]
+    try:
+        globals()["configured_providers"] = _ProbeDown()
+        globals()["_provider_request"] = _probe_request
+        check("a probe against a down provider says no", probe_provider() is False)
+        check("a probe asks once per provider", len(_probe_calls) == 1, str(_probe_calls))
+        check("a probe is not counted as a model attempt",
+              _MODEL_ATTEMPTS[0] == _probe_attempts)
+        _probe_state = provider_state_after_run(True, {"down": True, "status": 500,
+                                                       "checked_at": "2026-12-28T05:00:00+00:00"},
+                                                probed=True)
+        check("a failed probe moves the recheck window",
+              _probe_state["checked_at"] != "2026-12-28T05:00:00+00:00", str(_probe_state))
+        check("a failed probe records the status it saw", _probe_state["status"] == 503,
+              str(_probe_state))
+        check("a skipped run without a probe leaves the window alone",
+              provider_state_after_run(True, {"down": True, "checked_at":
+                                              "2026-12-28T05:00:00+00:00"})
+              ["checked_at"] == "2026-12-28T05:00:00+00:00")
+
+        def _probe_ok(provider, prompt, system):
+            return "ok", 200, ""
+        globals()["_provider_request"] = _probe_ok
+        check("a probe that answers says yes", probe_provider() is True)
+    finally:
+        globals()["configured_providers"] = _real_providers
+        globals()["_provider_request"] = _real_request
 
     # Every external read stops at a byte cap, not in the runner's memory.
     _real_req_cap = globals()["requests"]

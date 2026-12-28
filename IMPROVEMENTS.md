@@ -1112,6 +1112,44 @@ one failure mode the bot could not report on itself.
 
 ---
 
+## Round 89 - Stop paying the news stage to hear the same refusal
+
+**What it can do that it could not before:** when the model provider is down, a
+run now spends one short call to find out whether it is back, instead of paying
+the whole news stage on the next run to learn it is not. The report also says
+exactly when it will ask again.
+
+**Problem.** A run that found the provider down skipped the model stage, and the
+skip cleared the flag "so the next run asks again". That meant every second run
+re-read the news for a dozen markets - dozens of publisher fetches at 0.4s
+pacing, then the same refusal - to discover something one short request could
+have said. With JarvisAI down for days, that is hundreds of fetches a day into
+publishers' servers for nothing.
+
+**What changed.**
+
+- A skipped run keeps the flag and the time of the last real check instead of
+  clearing it. The provider is asked again when a window opens
+  (`PROVIDER_RECHECK_MINUTES`, 30), not on the very next run.
+- When the window opens, `probe_provider()` makes one small request per
+  configured provider ("reply with the single word: ok"). If it answers, the run
+  asks properly and does the full work; if it does not, the run skips the news
+  stage and records the probe as the check, so the next window starts from now.
+- A probe is not an answer: it touches no model-attempt counter, no budget and no
+  "answered by" state, and a check pins that.
+- The report's skip paragraph now names the time of the next check instead of
+  promising that "the next run" will ask.
+
+Tests: a provider checked inside the window is not asked again, one past it is
+due, a provider that answered is asked straight away, a skipped run keeps the
+flag and the last check time, a failed probe moves the window and records the
+status it saw, a skipped run without a probe leaves the window alone, a probe
+asks once per provider, and a probe is not counted as a model attempt. 754
+offline checks. A local run against a record with the provider marked down
+skipped the news stage and reported "it is asked again at 2026-12-28 07:30 UTC".
+
+---
+
 ## Round 88 - A number that is not a number, and a probe I threw away
 
 **What it can do that it could not before:** a value the data API sends as
