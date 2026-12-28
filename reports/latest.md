@@ -1,17 +1,17 @@
 # Polymarket suggestions
 
-Updated: 2026-12-28 14:23 UTC
+Updated: 2026-12-28 15:19 UTC
 
 Paper only. No order was placed.
 
 **Nothing to take this run, and the model was never asked.** Nothing was evaluated with a model, so this is a broken run, not a quiet market: the counts below say where everything stopped.
-- Arithmetic mispricings: none, after checking 8 two-sided books and 85 multi-outcome sets.
-- Markets: 2,089 open markets listed, 122 passed the hard filters (59 distinct events after collapsing 63 duplicate markets of the same event), 0 reached the full analysis.
-- Companies: 10 watched, 20 stories, 20 new since the last check.
+- Arithmetic mispricings: none, after checking 8 two-sided books and 82 multi-outcome sets.
+- Markets: 2,085 open markets listed, 117 passed the hard filters (54 distinct events after collapsing 63 duplicate markets of the same event), 0 reached the full analysis.
+- Companies: 10 watched, 20 stories, unchanged since the last check.
 
 ## What one run of delay costs
 
-The bot decides at one price and could only act at another: the record shows a run every 57 minutes over the last 23 intervals (the workflow asks for 30). Across 12 markets it looked at, and 3,261 57-minute windows in their price paths, the YES price moved a median of 0.5 points in 57 minutes, and moved at least the 6 points it needs as a minimum edge in 154 of 3,261 (4.7%).
+The bot decides at one price and could only act at another: the record shows a run every 60 minutes over the last 23 intervals (the workflow asks for 30). Across 12 markets it looked at, and 3,245 hour-long windows in their price paths, the YES price moved a median of 0.4 points in an hour, and moved at least the 6 points it needs as a minimum edge in 149 of 3,245 (4.6%).
 
 That drift is not a loss - it moves both ways - but it is the error the replay's "fill at the decision price" assumption introduces, and it is the size of the mistake when the edge is thin.
 
@@ -24,38 +24,38 @@ A backtest cannot make the hit rate rise. It can say which rule would have done 
 
 These need no view about the future. If a set of outcomes that must pay exactly $1 can be bought for less than $1 after fees, the profit is arithmetic. It is still paper only: nothing is bought here.
 
-None found this run. Checked 8 two-sided books and 85 multi-outcome sets, and priced 0 of them at the real asks.
+None found this run. Checked 8 two-sided books and 82 multi-outcome sets, and priced 0 of them at the real asks.
 
 ## This run
-- Started: 2026-12-28 14:22 UTC
-- Previous completed run: 2026-12-28 12:33 UTC (109 minutes before this one). The workflow asks for a run every 30 minutes, so about 2 scheduled runs did not reach this record in between. GitHub drops scheduled runs under load, and a run whose commit failed leaves no trace here either. A missing report is the schedule or a failed commit, not a quiet market.
-- Open markets listed: 2089
-- Markets passing the hard filters: 122
-- Market feed health: ok (2088 of 2089 markets well formed)
+- Started: 2026-12-28 15:19 UTC
+- Previous completed run: 2026-12-28 14:22 UTC (56 minutes before this one). Over the last 23 intervals the record shows a run every 60 minutes against this 30-minute schedule: about 50% of the slots the cron asks for produced no run. GitHub drops scheduled runs under load, so a quiet report here can be the schedule rather than the market.
+- Open markets listed: 2085
+- Markets passing the hard filters: 117
+- Market feed health: ok (2085 of 2085 markets well formed)
 - Duplicate markets of the same event: 63
 - Markets screened without a model call: 0
 - Markets that reached the full analysis: 0
-- Model calls spent: 1 (ceiling 8)
+- Model calls spent: 0 (ceiling 8)
 - Markets that reached the model: 0 (ceiling 2)
 - Suggestions: 0
-- Model provider: primary (gpt-6.3-astra) was unavailable (HTTP 503)
+- Model provider: not asked this run (unavailable at the last check)
 
-Markets passing the filters, by category: Other 32, Geopolitics 11, Crypto 9, Politics & Elections 3, Economy & Fed 2, Sports 2
+Markets passing the filters, by category: Other 31, Crypto 9, Geopolitics 8, Economy & Fed 2, Politics & Elections 2, Sports 2
 
 No market was screened this run, so no gate fired.
 
-The model provider was unavailable at the last check, so this run did not search for market news or ask it again: only the arithmetic scan and the company watch ran, and 12 markets were not screened. It is asked again at 2026-12-28 14:52 UTC, 30 minutes after the last real check.
-
-The model provider was unavailable every time it was asked this run (HTTP 503: 贾维斯维护中，下个月初重新上线，余额和进度全部保留。通知见 t.me/jarvisai_do_group). A 5xx answer means the provider is down or in maintenance and never saw the question, so a run with no suggestions is a broken provider, not a quiet day.
+The model provider was unavailable at the last check, so this run did not search for market news or ask it again: only the arithmetic scan and the company watch ran, and 12 markets were not screened. It is asked again at 2026-12-28 15:49 UTC, 30 minutes after the last real check.
 
 Run notes:
-- Santiment: cached from 2026\-12\-28 04:18 UTC \(10 hours old\); no call made this run\.
+- Santiment: cached from 2026\-12\-28 04:18 UTC \(11 hours old\); no call made this run\.
 
 ## Result
 
 Nothing to report: this run screened no market, because the model provider was unavailable at the last check. The arithmetic scan above is the part that ran.
 
 ## Companies and sectors
+
+(unchanged since 2026-12-28 14:23 UTC, 56 minutes ago; the watch refreshes a few times a day, not every run. The NEW marks below are from that check.)
 
 Checked 2026-12-28 14:23 UTC. New since the last check is marked NEW.
 
@@ -115,7 +115,7 @@ This is a news watcher. It reports what happened and what it means for the busin
 - **NEW** [Microsoft Provides Mitigations for Windows SMB Flaw \- Petri IT Knowledgebase](https://petri.com/microsoft-windows-smb-flaw-mitigations/) - Petri IT Knowledgebase (2026\-12\-28); article read
 - **NEW** [Burn $33\.5B in Cash or Bank $18\.6B? Amazon vs\. Microsoft Just Exposed Who’s Actually Paying for AI \- AOL\.com](https://news.google.com/rss/articles/CBMickFVX3lxTE42WVNsUnQwcDJNNkplQ2k3MmduN1lvSzJPVk9iWktaeDNkdEtuVERzZHc4WW9CNEdYWV9DeWxOSEczMnF0aG9YQVhPeEJic0tsU1RHUDZTcjBvb2MyTlJRY2VBX2JwV3dGSjNVdkpBUnJfdw?oc=5) - AOL\.com (2026\-12\-28); headline only
 
-Company watch: 10 companies, 20 stories, 20 new since the last check, 1 model call.
+Company watch: 10 companies, 20 stories, cached from the last check, 0 model calls.
 
 ## Experiments
 
@@ -128,7 +128,7 @@ No market in the record has resolved yet, so no variant can be scored. The ledge
 
 A variant graduates only by beating the active one on the same resolved markets, by at least 0.01 Brier points, with at least 20 trades on both sides. A variant that loses is retired and named here; nothing is dropped quietly.
 
-Cost of the record so far: 179 model calls and 2608 seconds over 84 runs for no finding yet, so calls and seconds per finding have no denominator and no number is claimed.
+Cost of the record so far: 179 model calls and 2618 seconds over 85 runs for no finding yet, so calls and seconds per finding have no denominator and no number is claimed.
 
 ## The ones that were dropped
 
@@ -138,8 +138,8 @@ Nothing has been dropped after a model probability yet, so there is nothing to j
 
 Removals over the last 48 runs:
 
-- News the market has already priced: 86
-- The model provider could not answer: 44
+- News the market has already priced: 82
+- The model provider could not answer: 42
 - Question date contradicts the resolution date: 1
 
 Gates that have not fired yet: Model answer unusable; Order book could not be read; Adversary defeated the thesis; Edge too small after fees; Two estimates disagreed; Model confidence too low; and 13 more.
@@ -149,7 +149,7 @@ A gate that never fires is not necessarily a dead gate. It may be the reason a b
 ## Calibration so far
 
 POLYMARKET SUGGESTION BOT -- RECORD
-Generated: 2026-12-28 14:23 UTC
+Generated: 2026-12-28 15:19 UTC
 
 Suggestions made: 0
 Resolved: 0
