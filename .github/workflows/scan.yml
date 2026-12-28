@@ -1,9 +1,14 @@
 name: polymarket-suggest
 
-# Public-runner schedule: every thirty minutes; times are approximate under GitHub load.
+# Public-runner schedule: every fifteen minutes; times are approximate under
+# GitHub load, which drops slots. Fifteen-minute slots are an experiment: the
+# delivered cadence was 57 minutes against a thirty-minute cron, so if the loss
+# is a share of the slots offered, asking twice as often should land nearer 30.
+# The bot measures its own cadence, so the record answers it. Revert to
+# "17,47 * * * *" if it does not.
 on:
   schedule:
-    - cron: "17,47 * * * *" # UTC; staggered away from the top of the hour.
+    - cron: "2,17,32,47 * * * *" # UTC; keeps the old :17 and :47 stagger.
   workflow_dispatch:          # lets you run it by hand from the Actions tab
 
 permissions:
