@@ -3104,6 +3104,26 @@ gates it passed, and links the market page.
 **Cost.** Eight new offline checks (388 total), each one pinned to the exact
 string a person reads rather than to the formatter's behaviour.
 
+## Round 44 - The market list stage reads as a stage
+
+**Problem.** Round 43 split the counter reset out. The next block in the same
+function did three different jobs with no name between them: parse each raw
+market, drop the ones that are the same event twice, order by volume, and record
+what the feed gave and what it lost. Reading `cmd_scan` you could not tell where
+"the feed was read" ended and "the markets were chosen" began.
+
+**What changed.** `collect_markets(raw_markets, coverage, counts, run_notes)`
+holds those lines and returns the ordered list. The counters and the notes are
+the same dict and list, updated in place, so nothing about the numbers moved.
+The 24 lines are byte-identical to the block they came from - compared in code,
+not by eye.
+
+**Why it matters now.** Same reason as 43: one stage at a time, selftest green
+after each, so a regression can only come from the split just made. `cmd_scan`
+is 464 lines now, from 508 at the start of the work.
+
+**Cost.** Nothing new. The selftest is green and the run behaves the same.
+
 ## Round 43 - The run's spine was one 508-line function
 
 **Problem.** `cmd_scan` held the whole run in one body: the counter reset, the

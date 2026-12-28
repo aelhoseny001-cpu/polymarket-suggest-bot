@@ -5114,6 +5114,40 @@ def reset_run_globals(state):
     _NEWS_429_STREAK[0] = 0
     _NEWS_CLEAN_STREAK[0] = 0
 
+def collect_markets(raw_markets, coverage, counts, run_notes):
+    """Parse, dedupe and order the market list, recording what the feed gave.
+
+    Split out of cmd_scan so the spine reads as stages. Same lines, same
+    mutations: counts and run_notes are updated in place, and the ordered
+    market list is what comes back.
+    """
+    seen = set()
+    markets = []
+    for raw in raw_markets:
+        market = parse_market(raw)
+        if not market or market["condition_id"] in seen:
+            continue
+        seen.add(market["condition_id"])
+        markets.append(market)
+    markets.sort(key=lambda m: m["volume_24h_usd"], reverse=True)
+    counts["markets_found"] = len(markets)
+    markets, duplicate_markets = dedupe_markets(markets)
+    counts["duplicate_markets_dropped"] = len(duplicate_markets)
+    counts["distinct_markets"] = len(markets)
+    if duplicate_markets:
+        log(f"{len(duplicate_markets)} markets dropped as the same event as another")
+    counts["markets_listed"] = coverage.get("markets_listed", 0)
+    if coverage.get("stopped_on_error") and not counts["markets_found"]:
+        run_notes.append("The market list could not be read this run "
+                         f"({coverage['stopped_on_error']}).")
+    if coverage.get("truncated"):
+        run_notes.append("The market list hit its page cap, so this run did not see "
+                         "every open market. Raise MAX_MARKET_PAGES to cover more.")
+    log(f"coverage: {counts['markets_listed']} open markets listed, "
+        f"{counts['markets_found']} pass the hard filters")
+    return markets
+
+
 def cmd_scan():
     state = load_state()
     recovered = state.pop("recovered_from", None)
@@ -5170,30 +5204,7 @@ def cmd_scan():
                          "the run continued without it.")
         log(f"santiment refresh failed: {exc.__class__.__name__}")
 
-    seen = set()
-    markets = []
-    for raw in raw_markets:
-        market = parse_market(raw)
-        if not market or market["condition_id"] in seen:
-            continue
-        seen.add(market["condition_id"])
-        markets.append(market)
-    markets.sort(key=lambda m: m["volume_24h_usd"], reverse=True)
-    counts["markets_found"] = len(markets)
-    markets, duplicate_markets = dedupe_markets(markets)
-    counts["duplicate_markets_dropped"] = len(duplicate_markets)
-    counts["distinct_markets"] = len(markets)
-    if duplicate_markets:
-        log(f"{len(duplicate_markets)} markets dropped as the same event as another")
-    counts["markets_listed"] = coverage.get("markets_listed", 0)
-    if coverage.get("stopped_on_error") and not counts["markets_found"]:
-        run_notes.append("The market list could not be read this run "
-                         f"({coverage['stopped_on_error']}).")
-    if coverage.get("truncated"):
-        run_notes.append("The market list hit its page cap, so this run did not see "
-                         "every open market. Raise MAX_MARKET_PAGES to cover more.")
-    log(f"coverage: {counts['markets_listed']} open markets listed, "
-        f"{counts['markets_found']} pass the hard filters")
+    markets = collect_markets(raw_markets, coverage, counts, run_notes)
 
     # What the last run learned about the provider. A run that ended with the
     # provider down does not spend the whole news stage to find that out again:
