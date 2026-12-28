@@ -1,17 +1,17 @@
 # Polymarket suggestions
 
-Updated: 2026-12-28 21:25 UTC
+Updated: 2026-12-28 22:13 UTC
 
 Paper only. No order was placed.
 
 **Nothing to take this run, and the model was never asked.** Nothing was evaluated with a model, so this is a broken run, not a quiet market: the counts below say where everything stopped.
-- Arithmetic mispricings: none, after checking 8 two-sided pairs and 84 multi-outcome sets.
-- Markets: 2,096 open markets listed, 98 passed the hard filters (50 distinct events after collapsing 48 duplicate markets of the same event), 0 reached the full analysis.
-- Companies: 10 watched, 18 stories, 15 new since the last check.
+- Arithmetic mispricings: none, after checking 8 two-sided pairs and 87 multi-outcome sets.
+- Markets: 2,081 open markets listed, 109 passed the hard filters (53 distinct events after collapsing 56 duplicate markets of the same event), 0 reached the full analysis.
+- Companies: 10 watched, 18 stories, unchanged since the last check.
 
 ## What one run of delay costs
 
-The bot decides at one price and could only act at another: the record shows a run every 61 minutes over the last 23 intervals (the workflow asks for 15). Across 12 markets it looked at, and 3,146 61-minute windows in their price paths, the YES price moved a median of 0.3 points in 61 minutes, and moved at least the 6 points it needs as a minimum edge in 84 of 3,146 (2.7%).
+The bot decides at one price and could only act at another: the record shows a run every 61 minutes over the last 23 intervals (the workflow asks for 15). Across 12 markets it looked at, and 2,873 61-minute windows in their price paths, the YES price moved a median of 0.5 points in 61 minutes, and moved at least the 6 points it needs as a minimum edge in 115 of 2,873 (4.0%).
 
 That drift is not a loss - it moves both ways - but it is the error the replay's "fill at the decision price" assumption introduces, and it is the size of the mistake when the edge is thin.
 
@@ -24,38 +24,38 @@ A backtest cannot make the hit rate rise. It can say which rule would have done 
 
 These need no view about the future. If a set of outcomes that must pay exactly $1 can be bought for less than $1 after fees, the profit is arithmetic. It is still paper only: nothing is bought here.
 
-None found this run. Looked at 8 two-sided pairs (8 order books fetched, 8 second legs skipped as already too expensive) and 84 multi-outcome sets, and priced 0 of them at the real asks.
+None found this run. Looked at 8 two-sided pairs (8 order books fetched, 8 second legs skipped as already too expensive) and 87 multi-outcome sets, and priced 0 of them at the real asks.
 
 ## This run
-- Started: 2026-12-28 21:24 UTC
-- Previous completed run: 2026-12-28 20:43 UTC (41 minutes before this one). Over the last 23 intervals the record shows a run every 60.6 minutes against this 15-minute schedule: about 75% of the slots the cron asks for produced no run. GitHub drops scheduled runs under load, so a quiet report here can be the schedule rather than the market.
-- Open markets listed: 2096
-- Markets passing the hard filters: 98
-- Market feed health: ok (2096 of 2096 markets well formed)
-- Duplicate markets of the same event: 48
+- Started: 2026-12-28 22:13 UTC
+- Previous completed run: 2026-12-28 21:24 UTC (48 minutes before this one). Over the last 23 intervals the record shows a run every 60.6 minutes against this 15-minute schedule: about 75% of the slots the cron asks for produced no run. GitHub drops scheduled runs under load, so a quiet report here can be the schedule rather than the market.
+- Open markets listed: 2081
+- Markets passing the hard filters: 109
+- Market feed health: ok (2081 of 2081 markets well formed)
+- Duplicate markets of the same event: 56
 - Markets screened without a model call: 0
 - Markets that reached the full analysis: 0
-- Model calls spent: 1 (ceiling 8)
+- Model calls spent: 0 (ceiling 8)
 - Markets that reached the model: 0 (ceiling 2)
 - Suggestions: 0
-- Model provider: primary (gpt-6.3-astra) was unavailable (HTTP 503)
+- Model provider: not asked this run (unavailable at the last check)
 
-Markets passing the filters, by category: Other 24, Geopolitics 11, Crypto 9, Politics & Elections 3, Economy & Fed 2, Companies & Earnings 1
+Markets passing the filters, by category: Other 27, Geopolitics 11, Crypto 8, Politics & Elections 3, Economy & Fed 2, Sports 2
 
 No market was screened this run, so no gate fired.
 
-The model provider was unavailable at the last check, so this run did not search for market news or ask it again: only the arithmetic scan and the company watch ran, and 12 markets were not screened. It is asked again at 2026-12-28 23:24 UTC, 2 hours after the last real check. The wait stretches while it stays down, so a week-long pause costs a handful of probes instead of one every half hour.
-
-The model provider was unavailable every time it was asked this run (HTTP 503: 贾维斯维护中，下个月初重新上线，余额和进度全部保留。通知见 t.me/jarvisai_do_group). A 5xx answer means the provider is down or in maintenance and never saw the question, so a run with no suggestions is a broken provider, not a quiet day.
+The model provider was unavailable at the last check, so this run did not search for market news or ask it again: only the arithmetic scan and the company watch ran, and 12 markets were not screened. It is asked again at 2026-12-28 23:25 UTC, 2 hours after the last real check. The wait stretches while it stays down, so a week-long pause costs a handful of probes instead of one every half hour.
 
 Run notes:
-- Santiment: cached from 2026\-12\-28 04:18 UTC \(17 hours old\); no call made this run\.
+- Santiment: cached from 2026\-12\-28 04:18 UTC \(18 hours old\); no call made this run\.
 
 ## Result
 
 Nothing to report: this run screened no market, because the model provider was unavailable at the last check. The arithmetic scan above is the part that ran.
 
 ## Companies and sectors
+
+(unchanged since 2026-12-28 21:24 UTC, 48 minutes ago; the watch refreshes a few times a day, not every run. The NEW marks below are from that check.)
 
 Checked 2026-12-28 21:24 UTC. New since the last check is marked NEW.
 
@@ -112,7 +112,7 @@ This is a news watcher. It reports what happened and what it means for the busin
 - **NEW** [Budget Season Looms As Enterprise AI Adoption Gaps Threaten Microsoft's \(NASDAQ: MSFT\) Copilot Revenue Model \- www\.foreignpolicyjournal\.com](https://news.google.com/rss/articles/CBMi6AFBVV95cUxOd0NRb2JiSV8yWHUxam9HUFBpWlUtdy1iMnRtMEpqLVpvSFpleDJKbkZYdWZ5ZVZ4ekhPLUdmVEc4QmRuZ0YtQWR0RGhPNnJXQXZTRnFyZ2VRZHBZMUdJbG0ydnhfWDAzc1dmdzNsX3Y5QUdWMkhROXh2OE1TeEdaenZBTmlTd3VsX1o1U1l6TklQTVc2UjBFV0ZlUjhUN1RNQTVhajlodFc5ZWNqWk1ubHB5SWVmMHY0RTVhUjF4ak1mSHZSMkM5YmpwckNsMDFzSUNNRV94UDBxT2pPcmkwbWE4X3lJMGxz?oc=5) - www\.foreignpolicyjournal\.com (2026\-12\-28); headline only
 - **NEW** [Microsoft \(NASDAQ: MSFT\) CEO Nadella Warns AI Era Could Mirror Renaissance's Dark Side As Stock Slides Toward First Annual Loss Since 2022 \- www\.foreignpolicyjournal\.com](https://news.google.com/rss/articles/CBMikAJBVV95cUxNYUZqeUFRR3lONEgta3ltOU91SThnNmtiREJ0LW1hdkpIN0ZsbzZScHFjdlhQcS1wdGozTk1PbzVMYWlfbkFySm5oWlQtQ2QyM2stODJNOGhkMGVwWFJQVE82cEM0LWJQRHUyWUdwY19jNDZkblRZNThHbHpmOXd3SVBfQUJnRXVsQ1psbkJkMHNZekdGY1d3Ym9sZWRkWlBoeUZPZ01xUTduYjVFbDBNY0JtNkZLUjN5YzN2Rlh5RHJPVkwyQzZ0TmpsN1BKMnFYLVptaXJHdm9aWHVRdG5RbmlLZ05aNnFHWWxTdGtGY284ZXFfU1J2NVVjQXRqUnZtLVBVZ3FFQWZ2WDhsdktPQw?oc=5) - www\.foreignpolicyjournal\.com (2026\-12\-28); headline only
 
-Company watch: 10 companies, 18 stories, 15 new since the last check, 1 model call.
+Company watch: 10 companies, 18 stories, cached from the last check, 0 model calls.
 
 ## Experiments
 
@@ -125,7 +125,7 @@ No market in the record has resolved yet, so no variant can be scored. The ledge
 
 A variant graduates only by beating the active one on the same resolved markets, by at least 0.01 Brier points, with at least 20 trades on both sides. A variant that loses is retired and named here; nothing is dropped quietly.
 
-Cost of the record so far: 181 model calls and 2717 seconds over 92 runs for no finding yet, so calls and seconds per finding have no denominator and no number is claimed.
+Cost of the record so far: 181 model calls and 2728 seconds over 93 runs for no finding yet, so calls and seconds per finding have no denominator and no number is claimed.
 
 ## The ones that were dropped
 
@@ -145,7 +145,7 @@ A gate that never fires is not necessarily a dead gate. It may be the reason a b
 ## Calibration so far
 
 POLYMARKET SUGGESTION BOT -- RECORD
-Generated: 2026-12-28 21:25 UTC
+Generated: 2026-12-28 22:13 UTC
 
 Suggestions made: 0
 Resolved: 0
