@@ -3104,6 +3104,39 @@ gates it passed, and links the market page.
 **Cost.** Eight new offline checks (388 total), each one pinned to the exact
 string a person reads rather than to the formatter's behaviour.
 
+## Round 49 - "Once an hour" was a guess, and the record disagreed
+
+**Problem.** The fill-cost block priced the delay over one hour, hardcoded
+(`FILL_DELAY_SECONDS = 3600`, commented "one run"), and the report said "it runs
+about once an hour". Two things wrong with that. The workflow's cron asks for a
+run every **thirty** minutes, so "one run" was never an hour by configuration.
+And the record itself says neither: over the last 23 intervals the runs are a
+median of **57 minutes** apart, so roughly every other scheduled run is not
+reaching the record. A number priced over a window the bot never ran on cannot
+say what it measured, which is the rule this file is built on.
+
+**What changed.** `measured_run_interval_minutes(state)` takes the median gap
+between the last 24 runs, ignoring gaps of a day or more (a hole in the record,
+not a cadence) and clamping to the cron's own interval at the fast end and four
+hours at the slow end. The run measures it, prices the price paths' drift over
+that window, and stores the window and the number of intervals in the fill-cost
+summary. The report now says which window it used and why: "the record shows a
+run every 57 minutes over the last 23 intervals (the workflow asks for 30)". A
+run whose record carries no measured cadence says the window is a fallback
+instead of presenting it as the schedule.
+
+**Why it matters now.** The delay cost is the number that says whether a thin
+edge survives the wait between deciding and acting. Priced at 60 minutes when the
+bot actually runs every 57 it was close, but it was right by luck; the next
+schedule change (a slower cron, or GitHub dropping more runs) would have moved
+the real delay and left the report quoting the old assumption. It also puts the
+schedule's own health into the report as a measured fact rather than a caveat
+line that only fires past a threshold.
+
+**Cost.** Six new offline checks: the median, an uneven schedule, too few runs,
+the fast clamp, the report using the window it measured, and the fallback
+wording. All 767 checks pass.
+
 ## Round 48 - Nine levels deep to read two lists
 
 **Problem.** The Responses stream reader had one block nested nine levels deep:

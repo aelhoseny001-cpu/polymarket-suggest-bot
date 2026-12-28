@@ -155,9 +155,12 @@ DEFAULT_FEE_RATE = 0.05
 
 # Paper sizing. Nothing here touches real money -- it is a number in a log.
 # The price path behind every decision. The bot decides at one price and could
-# only act at another: it runs about once an hour, so the fill it would get is the
-# price one run later, not the price it saw. Until these paths existed the replay
-# assumed the two were the same number, which hid the cost of the delay entirely.
+# only act at another: the fill it would get is the price one run later, not the
+# price it saw. Until these paths existed the replay assumed the two were the same
+# number, which hid the cost of the delay entirely. The delay itself is measured
+# from the record (measured_run_interval_minutes), not assumed: the workflow asks
+# for a run every thirty minutes and GitHub drops scheduled runs under load, so
+# the cadence that happened is the only honest window to price the delay over.
 PRICE_HISTORY_URL = "https://data-api.polymarket.com/v2/prices-history"
 PATH_INTERVAL = "1d"            # the window asked of the Data API
 PATH_BUCKET_SECONDS = 300       # seconds per point; recorded with every path
@@ -170,7 +173,10 @@ PATH_TIMEOUT = 20
 PATH_MIN_GAP_SECONDS = 0.5      # between calls, so twelve fetches are not a burst
 PATH_BLOCK_AFTER = 3            # consecutive refusals before the run stops asking
 PATH_REFRESH_MINUTES = 20       # a path fetched this recently is not fetched again
-FILL_DELAY_SECONDS = 3600       # one run: the bot's next chance to act on a decision
+FILL_DELAY_SECONDS = 3600       # fallback window when the record has too few runs
+RUN_INTERVAL_WINDOW_RUNS = 24   # runs the measured cadence is taken over
+RUN_INTERVAL_MIN_MINUTES = 30   # the cron's interval: a faster median is a broken record
+RUN_INTERVAL_MAX_MINUTES = 240  # slower than four hours is a broken schedule, not a cadence
 PATH_RULES = ({"kind": "stop", "factor": 0.5},      # sell at half of what was paid
               {"kind": "target", "factor": 1.5})    # sell at one and a half times
 
@@ -5336,11 +5342,20 @@ def cmd_scan():
     # What the price did in the hour before this run, on the markets it looked at.
     # A run that skipped the model stage has no shortlist, so the pool it would
     # have screened is what "looked at" means on that run.
+    # The delay cost is priced over the cadence the record shows, not the one the
+    # cron asks for: GitHub drops scheduled runs, and a window the bot never ran
+    # on would put a number in the report that cannot say what it measured.
+    run_interval, interval_gaps = measured_run_interval_minutes(state)
+    counts["run_interval_minutes"] = run_interval
+    counts["run_interval_gaps"] = interval_gaps
+    delay_seconds = int(round((run_interval or FILL_DELAY_SECONDS / 60.0) * 60))
     try:
-        path_report = record_price_paths(state, shortlist or pool)
+        path_report = record_price_paths(state, shortlist or pool, delay_seconds=delay_seconds)
         counts["paths_fetched"] = path_report["fetched"]
         counts["paths_stored"] = path_report["stored"]
         counts["fill_cost"] = drift_summary(path_report["rows"])
+        counts["fill_cost"]["window_seconds"] = path_report["window_seconds"]
+        counts["fill_cost"]["runs_measured"] = interval_gaps
         counts["path_markets"] = path_report["markets"]
         counts["paths_refused"] = path_report["refused"]
         counts["paths_blocked"] = path_report["blocked"]
@@ -6817,6 +6832,36 @@ def _throttle_price_path():
     _PATH_LAST_CALL[0] = time.time()
 
 
+def measured_run_interval_minutes(state, window=RUN_INTERVAL_WINDOW_RUNS):
+    """How often the bot actually ran, read off the record instead of the cron.
+
+    The workflow asks for a run every SCHEDULE_INTERVAL_MINUTES, and GitHub drops
+    scheduled runs under load; the record shows the cadence that happened. A
+    delay-cost number priced over a window the bot never ran on is a number that
+    cannot say what it measured. Returns (minutes, intervals_measured); minutes is
+    None when the record holds too few runs to say.
+    """
+    ats = []
+    for run in (state.get("runs") or [])[-window:]:
+        at = parse_iso((run or {}).get("at"))
+        if at is None:
+            continue
+        if at.tzinfo is None:
+            at = at.replace(tzinfo=timezone.utc)
+        ats.append(at)
+    ats.sort()
+    gaps = [(ats[i] - ats[i - 1]).total_seconds() / 60.0 for i in range(1, len(ats))]
+    # A gap of a day or more is a hole in the record, not a cadence: leaving it in
+    # would drag the median towards "the bot barely runs".
+    gaps = [gap for gap in gaps if 1.0 <= gap <= 24 * 60]
+    if len(gaps) < 3:
+        return None, len(gaps)
+    gaps.sort()
+    middle = len(gaps) // 2
+    median = gaps[middle] if len(gaps) % 2 else (gaps[middle - 1] + gaps[middle]) / 2.0
+    return round(max(RUN_INTERVAL_MIN_MINUTES, min(RUN_INTERVAL_MAX_MINUTES, median)), 1), len(gaps)
+
+
 def fetch_price_path(token_id, interval=PATH_INTERVAL,
                      bucket_seconds=PATH_BUCKET_SECONDS, timeout=PATH_TIMEOUT):
     """One token's price history. Never raises, and says why when it fails.
@@ -7291,7 +7336,7 @@ def prune_price_paths(state, keep=PATH_MAX_MARKETS):
     return kept
 
 
-def record_price_paths(state, contexts, limit=PATH_FETCH_LIMIT):
+def record_price_paths(state, contexts, limit=PATH_FETCH_LIMIT, delay_seconds=FILL_DELAY_SECONDS):
     """Fetch and store the price path of each market this run looked at.
 
     Only the markets the run actually considered: storing paths for the whole
@@ -7344,12 +7389,13 @@ def record_price_paths(state, contexts, limit=PATH_FETCH_LIMIT):
             "fetched_at": path["fetched_at"],
             "points": points,
         }
-        windows = drift_windows(path["points"])
+        windows = drift_windows(path["points"], delay=delay_seconds)
         if windows:
             markets_with_windows += 1
             rows.extend(windows)
     prune_price_paths(state)
     return {"rows": rows, "fetched": fetched, "skipped_fresh": skipped_fresh,
+            "window_seconds": delay_seconds,
             "refused": _PATH_REFUSED[0], "blocked": price_path_blocked(),
             "stored": len(state.get("price_paths") or {}),
             "markets": markets_with_windows}
@@ -7386,13 +7432,26 @@ def fill_cost_section(summary, stored=0, fetched=0, markets=0, refused=0, blocke
         gap_line = (f"- Price paths with a hole in them: {gaps} of {stored} "
                     f"(largest {gaps_largest / 3600.0:.1f}h) - a stop could have fired "
                     "inside one")
+    # The window is whatever the delay was priced over. When the record could not
+    # measure a cadence, the fallback is named as a fallback instead of being
+    # presented as the schedule.
+    window_seconds = summary.get("window_seconds") or FILL_DELAY_SECONDS
+    window_minutes = max(1, int(round(window_seconds / 60.0)))
+    window_long = "hour-long" if window_minutes == 60 else f"{window_minutes}-minute"
+    window_phrase = "an hour" if window_minutes == 60 else f"{window_minutes} minutes"
+    runs_measured = summary.get("runs_measured") or 0
+    cadence = (f"the record shows a run every {window_minutes} minutes over the last "
+               f"{runs_measured} intervals (the workflow asks for {SCHEDULE_INTERVAL_MINUTES})"
+               if runs_measured else
+               f"this run's record carries no measured cadence, so the window used "
+               f"is {window_phrase}, the fallback")
     lines = [
         "## What one run of delay costs",
         "",
-        f"The bot decides at one price and could only act at another: it runs about "
-        f"once an hour. Across {_count(markets, 'market')} it looked at, and "
-        f"{n:,} hour-long windows in their price paths, the YES price moved a "
-        f"median of {median} points in an hour, and moved at least the {edge} points "
+        f"The bot decides at one price and could only act at another: {cadence}. "
+        f"Across {_count(markets, 'market')} it looked at, and "
+        f"{n:,} {window_long} windows in their price paths, the YES price moved a "
+        f"median of {median} points in {window_phrase}, and moved at least the {edge} points "
         f"it needs as a minimum edge in {at_edge:,} of {n:,}"
         + (f" ({share}%)" if share is not None else "") + ".",
         "",
@@ -9447,6 +9506,45 @@ def cmd_selftest():
                                                    "n_at_least_edge": 1,
                                                    "share_at_least_edge": 10.0,
                                                    "edge_points": 6}, stored=4))
+    # The delay window follows the cadence the record shows. The cron asks for a
+    # run every thirty minutes; the record shows roughly every fifty-seven, and
+    # pricing the delay over an hour the bot never ran on would be a number that
+    # cannot say what it measured.
+    def _runs(minutes_between):
+        base = datetime(2026, 12, 1, tzinfo=timezone.utc)
+        return {"runs": [{"at": (base + timedelta(minutes=minutes_between * i)).isoformat()}
+                         for i in range(8)]}
+
+    _interval, _measured = measured_run_interval_minutes(_runs(57))
+    check("the run cadence is measured off the record", (_interval, _measured) == (57.0, 7),
+          str((_interval, _measured)))
+    _mixed = {"runs": [{"at": (datetime(2026, 12, 1, tzinfo=timezone.utc)
+                               + timedelta(minutes=gap)).isoformat()}
+                       for gap in (0, 30, 120, 150, 180, 210, 240, 270)]}
+    check("an uneven schedule is measured by the middle of it",
+          measured_run_interval_minutes(_mixed)[0] == 30.0,
+          str(measured_run_interval_minutes(_mixed)))
+    check("too few runs means no cadence, not a guessed one",
+          measured_run_interval_minutes({"runs": []}) == (None, 0))
+    check("a median faster than the cron asks is clamped to the cron",
+          measured_run_interval_minutes(_runs(5))[0] == RUN_INTERVAL_MIN_MINUTES,
+          str(measured_run_interval_minutes(_runs(5))))
+    _half_hour_block = fill_cost_section({"n": 40, "median_abs_points": 0.4,
+                                          "n_at_least_edge": 3, "share_at_least_edge": 7.5,
+                                          "edge_points": 6, "window_seconds": 1800,
+                                          "runs_measured": 23})
+    check("the report prices the delay over the window it measured",
+          "30-minute windows" in _half_hour_block and "in 30 minutes" in _half_hour_block
+          and "an hour" not in _half_hour_block, _half_hour_block[:400])
+    check("the report names the cadence it measured",
+          "a run every 30 minutes over the last 23 intervals" in _half_hour_block,
+          _half_hour_block[:400])
+    _fallback_block = fill_cost_section({"n": 40, "median_abs_points": 0.4,
+                                         "n_at_least_edge": 3, "share_at_least_edge": 7.5,
+                                         "edge_points": 6})
+    check("a run with no measured cadence says the window is a fallback",
+          "no measured cadence" in _fallback_block and "the fallback" in _fallback_block,
+          _fallback_block[:300])
     _refused_block = fill_cost_section({"n": 0}, refused=3, blocked=True)
     check("a run the price API refused says so instead of staying silent",
           "refused 3 requests" in _refused_block
