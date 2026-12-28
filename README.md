@@ -57,7 +57,7 @@ If that decision changes, the two routes are:
   same selector works for both the primary and the fallback.
 
 Two things to know about the schedule while it waits. GitHub delivers scheduled
-runs late or drops them under load, so the workflow's thirty-minute cron is
+runs late or drops them under load, so the workflow's fifteen-minute cron is
 closer to one run an hour in practice; every report now prints the gap since the
 previous run and says when scheduled slots were missed. And a run that crashes
 still commits a note at the top of `reports/latest.md` saying it failed, so a
@@ -136,7 +136,7 @@ record. The company part only tells you what happened.
   company cannot say anything about it. What was dropped is counted in the run
   log, not in the report.
 - The digest refreshes every `EQUITY_MIN_INTERVAL_HOURS` (3 by default), not on
-  every run, so a thirty-minute schedule does not hammer Google or the model.
+  every run, so the schedule does not hammer Google or the model.
   Between refreshes the report says the section is unchanged and shows the time
   of the last check.
 - Each "what it means" line says which of the stories above it rests on
@@ -211,7 +211,7 @@ only one, which is the truth.
 
 Ahmed chose JarvisAI’s `gpt-6.3-astra` model. Its guide lists `https://jarvisai.to/v1` as the base URL and requires the Responses API with streaming. The project defaults to those settings; `API_KEY` is read from the environment.
 
-At most 8 markets are evaluated per run. With the 30-minute schedule, that is up to 384 model calls per day. JarvisAI’s Astra allowance and rate limits are account-controlled and can change; check its dashboard. The bot stops early when the provider returns a rate or usage-limit error.
+At most 8 markets are evaluated per run. The 15-minute cron is a ceiling of 768 model calls a day if every slot ran; the delivered rate is nearer one run an hour, which is about 192. JarvisAI’s Astra allowance and rate limits are account-controlled and can change; check its dashboard. The bot stops early when the provider returns a rate or usage-limit error.
 
 Scope note: JarvisAI describes keys as for personal coding, while this bot sends market questions and headlines through the service, so the key could be restricted.
 Data note: JarvisAI says requests may be routed upstream and authorized inputs may be used for model training or data products. This bot sends public market/news text, not private information.
@@ -243,7 +243,8 @@ you do not keep anything open.
 5. **Actions** tab, enable workflows, open **polymarket-suggest**, press **Run
    workflow** once. After it finishes, open `reports/latest.md` in the Code tab
    to read the latest output on your phone.
-6. After that it runs every 30 minutes, at minutes 17 and 47 UTC
+6. After that it runs every 15 minutes, at minutes 2, 17, 32 and 47 UTC (GitHub drops
+   scheduled slots under load, so the delivered rate is lower than the cron asks for)
    (`cron: "17,47 * * * *"`). GitHub can delay or drop scheduled runs under
    high load, so the times are approximate. A concurrency lock prevents overlap;
    GitHub may keep one pending run if a scan outlasts the next schedule.
@@ -375,7 +376,7 @@ this list cannot quietly go out of date.
 | `NEWS_SLEEP_FLOOR_SECONDS` | `0.5` | Fastest pace between searches, reached only after a clean stretch. |
 | `NEWS_CLEAN_CALLS_BEFORE_SPEEDUP` | `5` | Clean searches in a row before the pace tightens; any 429 resets it. |
 | `GDELT_MAX_CALLS` | `4` | Fallback news searches per run, used only when Google News refuses. |
-| `SCHEDULE_INTERVAL_MINUTES` | `30` | What the workflow's cron asks for; used to say when scheduled runs were dropped. |
+| `SCHEDULE_INTERVAL_MINUTES` | `15` | Read from the workflow's cron at startup, not typed into the code; used to say when scheduled runs were dropped. |
 | `SCHEDULE_GAP_WARN_MINUTES` | `90` | A gap this long since the last run gets a line in the report naming the dropped slots. |
 | `REDIRECT_BLOCK_AFTER` | `3` | Consecutive redirect refusals before the article reader stops for the run. |
 | `MAX_MARKET_PAGES` | `40` | Page cap on the market enumeration (4,000 markets); hitting it is reported as incomplete. |

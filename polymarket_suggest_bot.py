@@ -44,6 +44,7 @@ import os
 import re
 import socket
 import sys
+import tempfile
 import time
 import xml.etree.ElementTree as ET
 from html.parser import HTMLParser
@@ -158,9 +159,9 @@ DEFAULT_FEE_RATE = 0.05
 # only act at another: the fill it would get is the price one run later, not the
 # price it saw. Until these paths existed the replay assumed the two were the same
 # number, which hid the cost of the delay entirely. The delay itself is measured
-# from the record (measured_run_interval_minutes), not assumed: the workflow asks
-# for a run every thirty minutes and GitHub drops scheduled runs under load, so
-# the cadence that happened is the only honest window to price the delay over.
+# from the record (measured_run_interval_minutes), not assumed: the workflow's
+# cron asks for one interval and GitHub drops scheduled runs under load, so the
+# cadence that happened is the only honest window to price the delay over.
 PRICE_HISTORY_URL = "https://data-api.polymarket.com/v2/prices-history"
 PATH_INTERVAL = "1d"            # the window asked of the Data API
 PATH_BUCKET_SECONDS = 300       # seconds per point; recorded with every path
@@ -175,7 +176,63 @@ PATH_BLOCK_AFTER = 3            # consecutive refusals before the run stops aski
 PATH_REFRESH_MINUTES = 20       # a path fetched this recently is not fetched again
 FILL_DELAY_SECONDS = 3600       # fallback window when the record has too few runs
 RUN_INTERVAL_WINDOW_RUNS = 24   # runs the measured cadence is taken over
-RUN_INTERVAL_MIN_MINUTES = 30   # the cron's interval: a faster median is a broken record
+SCHEDULE_INTERVAL_FALLBACK_MINUTES = 30  # used only when the workflow cannot be read
+
+
+def _cron_interval_minutes(path=None, default=SCHEDULE_INTERVAL_FALLBACK_MINUTES):
+    """The cron in the workflow file is the schedule; a constant here is a copy of it.
+
+    The two drift apart silently. The cron was changed to every fifteen minutes
+    and the constant stayed at thirty, so the report kept saying "the workflow
+    asks for a run every 30 minutes" and "about 51% of the slots the cron asks
+    for produced no run" - both computed against a schedule that no longer
+    existed. Reading the file means the report cannot disagree with the thing
+    that actually schedules the run. When the file cannot be read the fallback
+    is used, and the report's own line still says which interval it used.
+    """
+    if path is None:
+        path = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                            ".github", "workflows", "scan.yml")
+    try:
+        with open(path, "r", encoding="utf-8") as fh:
+            text = fh.read()
+    except OSError:
+        return default
+    match = re.search(r"""cron:\s*["']([^"']+)["']""", text) or re.search(r"cron:\s*(\S+)", text)
+    if not match:
+        return default
+    fields = match.group(1).split()
+    if len(fields) < 5:
+        return default
+
+    def step(field, span):
+        if field in ("*", "*/1"):
+            return 1
+        every = re.fullmatch(r"\*/(\d+)", field)
+        if every:
+            return max(1, int(every.group(1)))
+        if "," in field:
+            try:
+                values = sorted(int(v) for v in field.split(","))
+            except ValueError:
+                return None
+            if len(values) < 2:
+                return None
+            gaps = [b - a for a, b in zip(values, values[1:])] + [values[0] + span - values[-1]]
+            gaps = [g for g in gaps if g > 0]
+            return min(gaps) if gaps else None
+        return None
+
+    minutes = step(fields[0], 60)
+    if minutes:
+        return max(1, min(1440, minutes))
+    hours = step(fields[1], 24)
+    if hours:
+        return max(1, min(1440, hours * 60))
+    return default
+
+
+RUN_INTERVAL_MIN_MINUTES = _cron_interval_minutes()   # the cron's interval: a faster median is a broken record
 RUN_INTERVAL_MAX_MINUTES = 240  # slower than four hours is a broken schedule, not a cadence
 PATH_RULES = ({"kind": "stop", "factor": 0.5},      # sell at half of what was paid
               {"kind": "target", "factor": 1.5})    # sell at one and a half times
@@ -310,7 +367,7 @@ ADVERSARY_MODE = os.environ.get("ADVERSARY_MODE", "bull_bear").strip().lower()
 ADVERSARY_MODES = ("bull_bear", "single")
 
 MODEL_BLOCK_AFTER = 3
-SCHEDULE_INTERVAL_MINUTES = 30  # what the workflow's cron asks for
+SCHEDULE_INTERVAL_MINUTES = RUN_INTERVAL_MIN_MINUTES  # read from the workflow's cron, not typed here
 SCHEDULE_GAP_WARN_MINUTES = 90  # three missed slots is worth saying out loud
 LLM_SLEEP_SECONDS = 4           # leave time between provider requests
 
@@ -4051,8 +4108,8 @@ def _previous_run_start(state, run_started):
 def schedule_lines(state, run_started):
     """How long since the last run, and whether the schedule dropped slots.
 
-    The workflow asks for a run every thirty minutes. GitHub drops scheduled
-    runs under load and a dropped run leaves no trace of its own: the report
+    The interval is read from the workflow's cron, not assumed. GitHub drops
+    scheduled runs under load and a dropped run leaves no trace of its own: the report
     simply stops updating. Saying the gap out loud keeps a silent schedule from
     reading as a quiet market.
     """
@@ -8524,7 +8581,7 @@ def run_equities(state, budget, fetch_stories=None, ask=None):
     """Refresh the company watch, at most every EQUITY_MIN_INTERVAL_HOURS.
 
     Returns (section_markdown, stats). The section is cached between refreshes
-    so a thirty-minute schedule does not hammer Google or the model.
+    so the schedule does not hammer Google or the model.
     """
     fetch_stories = fetch_stories or fetch_stories_for
     ask = ask or ask_model
@@ -9652,8 +9709,8 @@ def cmd_selftest():
                                                    "n_at_least_edge": 1,
                                                    "share_at_least_edge": 10.0,
                                                    "edge_points": 6}, stored=4))
-    # The delay window follows the cadence the record shows. The cron asks for a
-    # run every thirty minutes; the record shows roughly every fifty-seven, and
+    # The delay window follows the cadence the record shows. The cron asks for
+    # less than the record shows; pricing the delay over an interval the bot
     # pricing the delay over an hour the bot never ran on would be a number that
     # cannot say what it measured.
     def _runs(minutes_between):
@@ -11335,6 +11392,34 @@ def cmd_selftest():
               "pull --rebase" in _commit_block and "for attempt" in _commit_block,
               _commit_block[-300:])
 
+    # The cron is the schedule. A constant that copies it drifts: the cron went
+    # to every fifteen minutes and the report kept saying thirty, so the share of
+    # lost slots was computed against a schedule that no longer existed. The
+    # interval is read from the workflow file now, and these pin the reading.
+    _repo_cron = _cron_interval_minutes()
+    check("the report's interval and the cadence floor are one number",
+          SCHEDULE_INTERVAL_MINUTES == _repo_cron and RUN_INTERVAL_MIN_MINUTES == _repo_cron,
+          f"{SCHEDULE_INTERVAL_MINUTES} / {RUN_INTERVAL_MIN_MINUTES} / {_repo_cron}")
+    check("the interval read from the workflow is a real interval",
+          1 <= _repo_cron <= 1440, str(_repo_cron))
+    with tempfile.TemporaryDirectory() as _cron_tmp:
+        def _cron_file(body):
+            _path = os.path.join(_cron_tmp, "scan.yml")
+            with open(_path, "w", encoding="utf-8") as fh:
+                fh.write(body)
+            return _cron_interval_minutes(_path)
+        check("a list of minutes is read as the gap between them",
+              _cron_file('    - cron: "2,17,32,47 * * * *"\n') == 15, "")
+        check("a list is read across the hour boundary",
+              _cron_file('    - cron: "50,10 * * * *"\n') == 20, "")
+        check("a step is read as the step", _cron_file('    - cron: "*/20 * * * *"\n') == 20, "")
+        check("once an hour is sixty minutes", _cron_file('    - cron: "0 * * * *"\n') == 60, "")
+        check("an hour step is read in hours", _cron_file('    - cron: "0 */6 * * *"\n') == 360, "")
+        check("a workflow with no cron falls back instead of guessing",
+              _cron_file("nothing here") == SCHEDULE_INTERVAL_FALLBACK_MINUTES, "")
+    check("a missing workflow file falls back instead of crashing",
+          _cron_interval_minutes("/nonexistent/scan.yml") == SCHEDULE_INTERVAL_FALLBACK_MINUTES, "")
+
     # A dropped scheduled run leaves no trace of its own: the report simply
     # stops updating, which reads exactly like a quiet market. The report has to
     # say how long it has been, and name the dropped slots when the gap is long.
@@ -11346,12 +11431,14 @@ def cmd_selftest():
           "did not reach this record" not in _fresh[0], str(_fresh))
     _late = schedule_lines({"runs": [{"at": "2026-12-25T06:40:00+00:00"}]}, _run_at)
     check("a long gap names the missed scheduled runs",
-          "did not reach this record" in _late[0] and "every 30 minutes" in _late[0],
+          "did not reach this record" in _late[0]
+          and f"every {SCHEDULE_INTERVAL_MINUTES} minutes" in _late[0],
           str(_late))
     check("a long gap does not blame GitHub alone",
           "a run whose commit failed" in _late[0], str(_late))
     check("the gap count is the slots that never ran",
-          "about 3 scheduled runs" in _late[0], str(_late))
+          f"about {140 // SCHEDULE_INTERVAL_MINUTES - 1} scheduled runs" in _late[0],
+          str(_late))
     _edge = schedule_lines({"runs": [{"at": "2026-12-25T07:30:00+00:00"}]}, _run_at)
     check("the warning starts at the threshold",
           "did not reach this record" in _edge[0] and "90 minutes" in _edge[0], str(_edge))
@@ -11367,13 +11454,14 @@ def cmd_selftest():
                          for i in range(count)]}
     _slow = schedule_lines(_steady(57), _run_at)
     check("a steady loss of scheduled runs is named even under the gap threshold",
-          "every 57 minutes against this 30-minute schedule" in _slow[0],
+          f"every 57 minutes against this {SCHEDULE_INTERVAL_MINUTES}-minute schedule" in _slow[0],
           str(_slow))
     check("the loss is given as the share of slots that produced no run",
-          "about 47% of the slots" in _slow[0], str(_slow))
+          f"about {round(100 * (1 - SCHEDULE_INTERVAL_MINUTES / 57))}% of the slots" in _slow[0],
+          str(_slow))
     check("a schedule that keeps up says nothing about lost slots",
-          "produced no run" not in schedule_lines(_steady(30), _run_at)[0],
-          str(schedule_lines(_steady(30), _run_at)))
+          "produced no run" not in schedule_lines(_steady(SCHEDULE_INTERVAL_MINUTES), _run_at)[0],
+          str(schedule_lines(_steady(SCHEDULE_INTERVAL_MINUTES), _run_at)))
     _first = schedule_lines({"runs": []}, _run_at)
     check("a first run says there is no earlier run",
           "none in the record yet" in _first[0], str(_first))

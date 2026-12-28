@@ -3615,6 +3615,44 @@ eight pairs.
 not call a pair a book. One existing check updated to the new wording - it had
 pinned the old sentence, which is what a check is for. 783 total, green.
 
+## Round 55 - The report described a schedule the workflow no longer had
+
+**What was wrong.** The cron was changed to every fifteen minutes as an
+experiment, and the report kept saying "the workflow asks for a run every 30
+minutes". Worse, the share of lost slots was computed against that number: on a
+run where the record showed 61.4 minutes between runs, the report said "about
+51% of the slots the cron asks for produced no run" - a real measurement
+compared against a schedule that had not existed for hours. The correct figure
+against a fifteen-minute cron is about 76%. The interval was a constant in the
+code (`SCHEDULE_INTERVAL_MINUTES = 30`), and nothing connected it to the file
+that actually schedules the run.
+
+**What changed.** The interval is now read out of `.github/workflows/scan.yml` at
+startup: a list of minutes is read as the gap between them (2,17,32,47 -> 15), a
+`*/N` step as N, and a single minute as an hour. If the file is missing or
+unreadable the old thirty-minute value is used as a named fallback rather than a
+silent one. One number now feeds both the "asks for a run every N minutes" line
+and the floor on the measured cadence, so a faster record cannot be called
+broken because of a stale constant.
+
+**What else the change flushed out.** Three things had been carrying the same
+wrong schedule, and the checks caught all three: the README said "every 30
+minutes, at minutes 17 and 47" (the cron is 2, 17, 32 and 47); the README's
+cost ceiling said 384 model calls a day (with a fifteen-minute cron the ceiling
+is 768, and about 192 at the delivered rate of one run an hour); and two prose
+lines called it a thirty-minute schedule. All corrected. Nine new checks, 792
+total, green.
+
+**What it can do now that it could not before.** It can state the rate the
+schedule asks for and the share of slots that went missing, and be right when
+the cron changes underneath it - the two numbers Ahmed reads to tell a quiet
+market from a broken schedule now come from the file that runs the job.
+
+**Next.** The cron experiment is due to be judged on 2026-12-29: if the
+delivered cadence under the fifteen-minute cron is still about an hour, the
+loss is a share of the slots offered rather than a fixed delay, and the cron
+should go back to thirty minutes with the report saying why.
+
 ## Next
 
 - **Calibrate the model's own probabilities.** Once enough suggestions have
