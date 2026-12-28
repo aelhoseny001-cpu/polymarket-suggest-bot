@@ -1,17 +1,17 @@
 # Polymarket suggestions
 
-Updated: 2026-12-28 16:22 UTC
+Updated: 2026-12-28 17:21 UTC
 
 Paper only. No order was placed.
 
 **Nothing to take this run, and the model was never asked.** Nothing was evaluated with a model, so this is a broken run, not a quiet market: the counts below say where everything stopped.
-- Arithmetic mispricings: none, after checking 8 two-sided books and 84 multi-outcome sets.
-- Markets: 2,084 open markets listed, 121 passed the hard filters (58 distinct events after collapsing 63 duplicate markets of the same event), 0 reached the full analysis.
+- Arithmetic mispricings: none, after checking 8 two-sided pairs and 83 multi-outcome sets.
+- Markets: 2,095 open markets listed, 106 passed the hard filters (53 distinct events after collapsing 53 duplicate markets of the same event), 0 reached the full analysis.
 - Companies: 10 watched, 20 stories, unchanged since the last check.
 
 ## What one run of delay costs
 
-The bot decides at one price and could only act at another: the record shows a run every 60 minutes over the last 23 intervals (the workflow asks for 30). Across 12 markets it looked at, and 3,062 hour-long windows in their price paths, the YES price moved a median of 0.5 points in an hour, and moved at least the 6 points it needs as a minimum edge in 130 of 3,062 (4.2%).
+The bot decides at one price and could only act at another: the record shows a run every 61 minutes over the last 23 intervals (the workflow asks for 30). Across 12 markets it looked at, and 3,061 61-minute windows in their price paths, the YES price moved a median of 0.3 points in 61 minutes, and moved at least the 6 points it needs as a minimum edge in 82 of 3,061 (2.7%).
 
 That drift is not a loss - it moves both ways - but it is the error the replay's "fill at the decision price" assumption introduces, and it is the size of the mistake when the edge is thin.
 
@@ -24,15 +24,15 @@ A backtest cannot make the hit rate rise. It can say which rule would have done 
 
 These need no view about the future. If a set of outcomes that must pay exactly $1 can be bought for less than $1 after fees, the profit is arithmetic. It is still paper only: nothing is bought here.
 
-None found this run. Checked 8 two-sided books and 84 multi-outcome sets, and priced 0 of them at the real asks.
+None found this run. Looked at 8 two-sided pairs (8 order books fetched, 8 second legs skipped as already too expensive) and 83 multi-outcome sets, and priced 0 of them at the real asks.
 
 ## This run
-- Started: 2026-12-28 16:22 UTC
-- Previous completed run: 2026-12-28 15:19 UTC (63 minutes before this one). Over the last 23 intervals the record shows a run every 61.4 minutes against this 30-minute schedule: about 51% of the slots the cron asks for produced no run. GitHub drops scheduled runs under load, so a quiet report here can be the schedule rather than the market.
-- Open markets listed: 2084
-- Markets passing the hard filters: 121
-- Market feed health: ok (2084 of 2084 markets well formed)
-- Duplicate markets of the same event: 63
+- Started: 2026-12-28 17:21 UTC
+- Previous completed run: 2026-12-28 16:22 UTC (59 minutes before this one). Over the last 23 intervals the record shows a run every 61.4 minutes against this 30-minute schedule: about 51% of the slots the cron asks for produced no run. GitHub drops scheduled runs under load, so a quiet report here can be the schedule rather than the market.
+- Open markets listed: 2095
+- Markets passing the hard filters: 106
+- Market feed health: ok (2094 of 2095 markets well formed)
+- Duplicate markets of the same event: 53
 - Markets screened without a model call: 0
 - Markets that reached the full analysis: 0
 - Model calls spent: 0 (ceiling 8)
@@ -40,14 +40,14 @@ None found this run. Checked 8 two-sided books and 84 multi-outcome sets, and pr
 - Suggestions: 0
 - Model provider: not asked this run (unavailable at the last check)
 
-Markets passing the filters, by category: Other 32, Geopolitics 10, Crypto 9, Economy & Fed 2, Politics & Elections 2, Sports 2, Companies & Earnings 1
+Markets passing the filters, by category: Other 29, Geopolitics 9, Crypto 7, Sports 3, Economy & Fed 2, Politics & Elections 2, Companies & Earnings 1
 
 No market was screened this run, so no gate fired.
 
-The model provider was unavailable at the last check, so this run did not search for market news or ask it again: only the arithmetic scan and the company watch ran, and 12 markets were not screened. It is asked again at 2026-12-28 16:52 UTC, 30 minutes after the last real check.
+The model provider was unavailable at the last check, so this run did not search for market news or ask it again: only the arithmetic scan and the company watch ran, and 12 markets were not screened. It is asked again at 2026-12-28 17:51 UTC, 30 minutes after the last real check.
 
 Run notes:
-- Santiment: cached from 2026\-12\-28 04:18 UTC \(12 hours old\); no call made this run\.
+- Santiment: cached from 2026\-12\-28 04:18 UTC \(13 hours old\); no call made this run\.
 
 ## Result
 
@@ -55,7 +55,7 @@ Nothing to report: this run screened no market, because the model provider was u
 
 ## Companies and sectors
 
-(unchanged since 2026-12-28 14:23 UTC, 2 hours ago; the watch refreshes a few times a day, not every run. The NEW marks below are from that check.)
+(unchanged since 2026-12-28 14:23 UTC, 3 hours ago; the watch refreshes a few times a day, not every run. The NEW marks below are from that check.)
 
 Checked 2026-12-28 14:23 UTC. New since the last check is marked NEW.
 
@@ -128,7 +128,7 @@ No market in the record has resolved yet, so no variant can be scored. The ledge
 
 A variant graduates only by beating the active one on the same resolved markets, by at least 0.01 Brier points, with at least 20 trades on both sides. A variant that loses is retired and named here; nothing is dropped quietly.
 
-Cost of the record so far: 179 model calls and 2629 seconds over 86 runs for no finding yet, so calls and seconds per finding have no denominator and no number is claimed.
+Cost of the record so far: 179 model calls and 2639 seconds over 87 runs for no finding yet, so calls and seconds per finding have no denominator and no number is claimed.
 
 ## The ones that were dropped
 
@@ -149,7 +149,7 @@ A gate that never fires is not necessarily a dead gate. It may be the reason a b
 ## Calibration so far
 
 POLYMARKET SUGGESTION BOT -- RECORD
-Generated: 2026-12-28 16:22 UTC
+Generated: 2026-12-28 17:21 UTC
 
 Suggestions made: 0
 Resolved: 0
