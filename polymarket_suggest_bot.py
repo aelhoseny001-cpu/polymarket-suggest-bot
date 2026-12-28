@@ -644,15 +644,27 @@ def collect_market_pages(fetch_page, page_size=MARKET_PAGE_SIZE,
     pages = 0
     truncated = False
     stopped_on_error = None
+    stopped_status = None
+    stopped_clean = False
     for page_index in range(max_pages):
         try:
             batch = fetch_page(page_index * page_size, page_size)
         except Exception as exc:
             # Gamma answers 422 past the end of the result set instead of
             # returning an empty page, so a failure here normally means "done".
+            # Anything else - a 5xx, a timeout, a reset - is a stop in the middle
+            # of the set, and the run has to be able to tell the two apart: the
+            # first is the end of the market, the second is a market this run
+            # never saw.
+            status = getattr(getattr(exc, "response", None), "status_code", None)
             stopped_on_error = exc.__class__.__name__
+            stopped_status = status
+            stopped_clean = status == 422
             log(f"market page at offset {page_index * page_size} stopped the walk: "
-                f"{exc.__class__.__name__}")
+                f"{exc.__class__.__name__}"
+                + (f" (HTTP {status})" if status else "")
+                + (" - the documented end of the set" if stopped_clean
+                   else " - not the documented end of the set"))
             break
         pages += 1
         if not batch:
@@ -672,6 +684,8 @@ def collect_market_pages(fetch_page, page_size=MARKET_PAGE_SIZE,
         "markets_listed": len(markets),
         "truncated": truncated,
         "stopped_on_error": stopped_on_error,
+        "stopped_status": stopped_status,
+        "stopped_clean": stopped_clean,
         "page_size": page_size,
         "max_pages": max_pages,
     }
@@ -689,6 +703,7 @@ def fetch_markets():
     markets = []
     seen = set()
     stats = {"pages": 0, "markets_listed": 0, "truncated": False,
+             "stopped_on_error": None, "stopped_status": None, "stopped_clean": False,
              "page_size": MARKET_PAGE_SIZE, "max_pages": MAX_MARKET_PAGES,
              "tags": [t for t in tag_ids if t is not None]}
     for tag_id in tag_ids:
@@ -700,6 +715,13 @@ def fetch_markets():
             continue
         stats["pages"] += tag_stats["pages"]
         stats["truncated"] = stats["truncated"] or tag_stats["truncated"]
+        # The walk records how it stopped; without this the run cannot tell an
+        # end-of-set 422 from a 503 halfway through, and the note below could
+        # never fire at all.
+        if tag_stats.get("stopped_on_error"):
+            stats["stopped_on_error"] = tag_stats["stopped_on_error"]
+            stats["stopped_status"] = tag_stats.get("stopped_status")
+            stats["stopped_clean"] = tag_stats.get("stopped_clean", False)
         for raw in batch:
             key = raw.get("id") or raw.get("conditionId")
             if not key or key in seen:
@@ -5192,9 +5214,19 @@ def collect_markets(raw_markets, coverage, counts, run_notes):
     if duplicate_markets:
         log(f"{len(duplicate_markets)} markets dropped as the same event as another")
     counts["markets_listed"] = coverage.get("markets_listed", 0)
-    if coverage.get("stopped_on_error") and not counts["markets_found"]:
-        run_notes.append("The market list could not be read this run "
-                         f"({coverage['stopped_on_error']}).")
+    if coverage.get("stopped_on_error") and not coverage.get("stopped_clean", False):
+        status = coverage.get("stopped_status")
+        where = f" at {counts['markets_listed']} markets" if counts["markets_listed"] else ""
+        if counts["markets_found"]:
+            run_notes.append(
+                f"The market walk stopped early ({coverage['stopped_on_error']}"
+                + (f", HTTP {status}" if status else "") + f"){where}, which is not the "
+                "documented end of the set, so this run may have seen only part of "
+                "the market.")
+        else:
+            run_notes.append("The market list could not be read this run "
+                             f"({coverage['stopped_on_error']}"
+                             + (f", HTTP {status}" if status else "") + ").")
     if coverage.get("truncated"):
         run_notes.append("The market list hit its page cap, so this run did not see "
                          "every open market. Raise MAX_MARKET_PAGES to cover more.")
@@ -8596,6 +8628,58 @@ def cmd_selftest():
     market = parse_market(raw)
     check("binary market parses", market is not None and market["yes_token"] == "111")
     check("non-binary market is rejected", parse_market({**raw, "outcomes": '["A", "B"]'}) is None)
+    # How the walk stopped decides whether the count can be trusted. Gamma
+    # answers 422 past the end of the set, which is the end of the market; a 503
+    # in the middle is a market this run never saw, and the report has to say so.
+    def _http_error(status):
+        class _Resp:
+            status_code = status
+        exc = RuntimeError("boom")
+        exc.response = _Resp()
+        return exc
+
+    def _page_then_fail(status):
+        def fetch(offset, size):
+            if offset == 0:
+                return [dict(raw, conditionId=f"0xstop{i}", id=f"stop{i}") for i in range(2)]
+            raise _http_error(status)
+        return fetch
+
+    _end_got, _end_stats = collect_market_pages(_page_then_fail(422), page_size=2, max_pages=5)
+    check("a 422 stop is the documented end of the set",
+          _end_stats["stopped_clean"] is True and _end_stats["stopped_status"] == 422,
+          str(_end_stats))
+    _mid_got, _mid_stats = collect_market_pages(_page_then_fail(503), page_size=2, max_pages=5)
+    check("a 503 stop is not the end of the set",
+          _mid_stats["stopped_clean"] is False and _mid_stats["stopped_status"] == 503,
+          str(_mid_stats))
+    _notes = []
+    _counts = {}
+    collect_markets(_mid_got, dict(_mid_stats, markets_listed=len(_mid_got)), _counts, _notes)
+    check("a run that stopped in the middle says its listing may be partial",
+          any("stopped early" in n and "may have seen only part" in n for n in _notes),
+          str(_notes))
+    _clean_notes = []
+    collect_markets(_end_got, dict(_end_stats, markets_listed=len(_end_got)), {}, _clean_notes)
+    check("a run that reached the end of the set says nothing about a partial listing",
+          not any("stopped early" in n for n in _clean_notes), str(_clean_notes))
+    # fetch_markets used to drop the walk's own record on the way out, which is
+    # why the note could never fire. Patch the walk and check the propagation.
+    _real_walk = globals()["collect_market_pages"]
+
+    def _fake_walk(fetch_page, page_size=None, max_pages=None):
+        return ([dict(raw, conditionId="0xprop", id="prop")],
+                {"pages": 1, "markets_listed": 1, "truncated": False,
+                 "stopped_on_error": "ConnectionError", "stopped_status": None,
+                 "stopped_clean": False, "page_size": 100, "max_pages": 40})
+    globals()["collect_market_pages"] = _fake_walk
+    try:
+        _fetched, _prop_stats = fetch_markets()
+    finally:
+        globals()["collect_market_pages"] = _real_walk
+    check("the walk's stop is carried out of fetch_markets, not dropped",
+          _prop_stats.get("stopped_on_error") == "ConnectionError"
+          and _prop_stats.get("stopped_clean") is False, str(_prop_stats))
     check("illiquid market is rejected", parse_market({**raw, "liquidityNum": 10}) is None)
 
     # News query building

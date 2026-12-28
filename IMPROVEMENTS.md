@@ -3104,6 +3104,44 @@ gates it passed, and links the market page.
 **Cost.** Eight new offline checks (388 total), each one pinned to the exact
 string a person reads rather than to the formatter's behaviour.
 
+## Round 52 - The one failed run, and the stop nobody could see
+
+**What I went looking for.** There is exactly one failed scheduled run in the
+whole history (2026-12-25 06:38). I pulled its log from GitHub's API instead of
+guessing. The failure itself was old news: `NameError: name 'arbitrage_section'
+is not defined`, from an early version, long since fixed. But two lines above the
+traceback was a live one:
+
+    [06:38:56Z] market page at offset 2100 stopped the walk: HTTPError
+
+**The two defects it exposed.** First, `collect_market_pages` records how the
+walk stopped, but `fetch_markets` builds its own stats dict and never copied
+that field out, so the run's own note ("The market list could not be read this
+run") could never fire - the fact was collected and thrown away. Second, even if
+it had been carried, the note only fired when **no** markets were found. A walk
+that dies halfway, after finding two thousand markets, produced no note at all,
+and the report presented "2,089 open markets listed" as the market when it may
+have been half of it.
+
+**What changed.** The walk now says which kind of stop it was: Gamma answers 422
+past the end of the set, and that is the documented end of the market, so it is
+recorded as clean and stays quiet. Anything else - a 5xx, a timeout, a reset - is
+a stop in the middle, and it is carried out of `fetch_markets` and named in the
+run: "The market walk stopped early (HTTPError, HTTP 503) at 2,089 markets, which
+is not the documented end of the set, so this run may have seen only part of the
+market."
+
+**Why it matters now.** The whole report rests on the count of markets this run
+saw: the coverage line, the hard filters, the arbitration scan, the drift sample.
+A truncated listing makes every one of them a smaller number than the truth, and
+it reads exactly like a quiet market - which is the failure mode Ahmed has asked
+this bot to stop having.
+
+**Cost.** Five new offline checks (775 total): a 422 stop is clean, a 503 stop is
+not, a mid-set stop with markets found is named, an end-of-set stop is not, and
+the walk's record survives `fetch_markets` (patched walk, checked propagation).
+No new HTTP call.
+
 ## Round 51 - Asking for more slots, to find out what the loss actually is
 
 **The experiment.** Round 50 established that GitHub fires 81 of the ~154 slots
