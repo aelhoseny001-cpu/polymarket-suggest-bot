@@ -3104,6 +3104,26 @@ gates it passed, and links the market page.
 **Cost.** Eight new offline checks (388 total), each one pinned to the exact
 string a person reads rather than to the formatter's behaviour.
 
+## Round 46 - The Suggestions section is its own writer
+
+**Problem.** `build_latest_report` is a long run of sections appended one after
+another. The Suggestions section was the biggest of them: it groups the
+suggestions by category, orders the categories by their best edge, and writes a
+heading and a card for each. It sat in the middle of the report body, so the
+report read as one block instead of as sections.
+
+**What changed.** `suggestion_section_lines(suggestions)` returns those lines;
+`build_latest_report` appends them where it used to write them. The lines and
+the order are the same - `format_suggestion_markdown` still writes the cards,
+and the category sort still keys on the best net edge. Same text out.
+
+**Why it matters now.** Fourth split, pushed alone with the selftest green. The
+first attempt at this one broke the indentation and the selftest caught it
+before anything was committed: I restored the file from the last commit and did
+it again. That is the point of one split per push.
+
+**Cost.** Nothing new. The report is byte-identical for the same inputs.
+
 ## Round 45 - Sizing a side is a step, not a loop in the middle
 
 **Problem.** `full_analysis` priced both sides, applied the slippage ceiling,

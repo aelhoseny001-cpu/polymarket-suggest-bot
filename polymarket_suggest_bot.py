@@ -3989,6 +3989,25 @@ def schedule_lines(state, run_started):
     return [line]
 
 
+def suggestion_section_lines(suggestions):
+    """The Suggestions section: one heading per category, richest category first.
+
+    Split out of build_latest_report so the report reads as sections. The lines
+    are the same, and format_suggestion_markdown still does the writing.
+    """
+    lines = ["", "## Suggestions", ""]
+    lines += ["", "## Suggestions", ""]
+    grouped = {}
+    for suggestion in suggestions:
+        grouped.setdefault(suggestion.get("category") or "Other", []).append(suggestion)
+    for category in sorted(grouped,
+                           key=lambda name: -max(s["net_edge"] for s in grouped[name])):
+        lines += [f"### {_markdown_escape(category)}", ""]
+        for suggestion in grouped[category]:
+            lines.append(format_suggestion_markdown(suggestion, heading="####"))
+    return lines
+
+
 def build_latest_report(run_started, counts, quota_hit, suggestions, state,
                         api_key_missing=False, run_notes=None, model_calls=None,
                         coverage=None, feed_health=None, weekly_section="",
@@ -4100,15 +4119,7 @@ def build_latest_report(run_started, counts, quota_hit, suggestions, state,
                   f"stopped here: {_markdown_escape(_lower_first(closest_label))}. "
                   "That is the furthest any market got this run."]
     if suggestions:
-        lines += ["", "## Suggestions", ""]
-        grouped = {}
-        for suggestion in suggestions:
-            grouped.setdefault(suggestion.get("category") or "Other", []).append(suggestion)
-        for category in sorted(grouped,
-                               key=lambda name: -max(s["net_edge"] for s in grouped[name])):
-            lines += [f"### {_markdown_escape(category)}", ""]
-            for suggestion in grouped[category]:
-                lines.append(format_suggestion_markdown(suggestion, heading="####"))
+        lines += suggestion_section_lines(suggestions)
     elif counts.get("screening_skipped") and not counts.get("screened", 0):
         lines += ["", "## Result", "", "Nothing to report: this run screened no market, "
                   "because the model provider was unavailable at the last check. The "
