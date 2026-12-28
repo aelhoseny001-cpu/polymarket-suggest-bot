@@ -2551,6 +2551,11 @@ def santiment_parse(answer, assets):
                 value = float(point.get("value"))
             except (TypeError, ValueError):
                 continue
+            if not math.isfinite(value):
+                # "nan" and "inf" parse as floats and then poison every sum they
+                # touch without raising: a nan passes `> 0`, prints as "$nan" and
+                # compares false against everything. Left out, like a missing point.
+                continue
             values[metric] = {"value": value,
                               "as_of": str(point.get("datetime") or "")[:10]}
         if values:
@@ -2702,6 +2707,9 @@ def _santiment_money(value):
     try:
         value = float(value)
     except (TypeError, ValueError):
+        return "unknown"
+    if not math.isfinite(value):
+        # A figure that is not a number must read as missing, never as "$nan".
         return "unknown"
     if value >= 1e12:
         return f"${value / 1e12:,.2f}T"
@@ -12177,6 +12185,22 @@ def cmd_selftest():
         now=_st_now + timedelta(hours=SANTIMENT_MAX_AGE_HOURS + 1))
     check("data too old to be about today is not shown",
           _st_stale == "" and "old" in _st_stale_why)
+    check("a nan from the API is left out, not stored",
+          "price_usd" not in santiment_parse(
+              {"data": {"a0m0": {"timeseriesDataJson": [
+                  {"datetime": "2026-12-28T00:00:00Z", "value": "nan"}]}}},
+              ["bitcoin"]).get("bitcoin", {}))
+    check("an infinite value is not rendered as money",
+          _santiment_money(float("inf")) == "unknown"
+          and _santiment_money(float("nan")) == "unknown")
+    _nan_block, _nan_why = santiment_block(
+        {"question": "Will Bitcoin hit $100,000?"},
+        {"fetched_at": "2026-12-28T04:00:00+00:00",
+         "assets": {"bitcoin": {"price_usd": {"value": float("nan"),
+                                              "as_of": "2026-12-28"}}}},
+        now=datetime(2026, 12, 28, 5, 0, tzinfo=timezone.utc), index=2)
+    check("a nan never reaches the prompt as a number", "nan" not in _nan_block.lower())
+
     check("the money format is readable",
           _santiment_money(1.85e12) == "$1.85T" and _santiment_money(93412.5) == "$93,412")
 

@@ -1112,6 +1112,36 @@ one failure mode the bot could not report on itself.
 
 ---
 
+## Round 88 - A number that is not a number, and a probe I threw away
+
+**What it can do that it could not before:** a value the data API sends as
+`"nan"` or `"inf"` can no longer reach the prompt as a price. It reads as missing.
+
+**Problem.** `float("nan")` succeeds. Every comparison with nan is false, so it
+passes a `> 0` check, it prints as `$nan`, and it poisons any sum it touches
+without raising anything. Proven on the code before the fix: a Santiment answer
+carrying `"value": "nan"` produced the prompt line
+`- bitcoin (2026-12-28): price $nan; traded volume $infT`.
+
+**What changed.** The parser drops a non-finite value the same way it drops a
+missing one, and the money formatter answers "unknown" instead of `$nan`. The
+prompt then says nothing about that metric rather than something false.
+
+**A probe I built and then deleted.** I wrote a probe for this class - `float()`
+on a value from outside with no finite check in the function - and ran it on the
+bot. It reported 71 leads. Two of them were the real thing; the rest were
+`int(stats.get(...))` on this program's own counters, where a nan cannot occur.
+I could not make it precise enough to be worth reading, and a probe that fires on
+nonsense teaches nobody anything, so it is deleted rather than kept as
+decoration. The defect it was written for was found by reading the code and is
+fixed above, with the proof recorded here.
+
+Tests: a nan from the API is left out instead of stored, an infinite value
+renders as "unknown", and a nan never reaches the prompt as a number. 740 offline
+checks.
+
+---
+
 ## Round 87 - The market writes the prompt too, and the scanner grew eight eyes
 
 **What it can do that it could not before:** the text a market creator wrote -
