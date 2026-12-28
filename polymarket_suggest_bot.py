@@ -4928,6 +4928,21 @@ def cmd_scan():
 
 HISTORY_REPLAY_RULES = ({"kind": "stop", "factor": 0.5},
                         {"kind": "target", "factor": 1.5})
+# The price the side was bought at decides what kind of bet it was: a longshot, a
+# coin flip, or a favourite. Pooling them hides the only thing the sample can teach.
+PRICE_BANDS = ((0.0, 0.2), (0.2, 0.4), (0.4, 0.6), (0.6, 0.8), (0.8, 1.0))
+
+
+def price_band(price):
+    """Which band a price falls in, as the label the table prints."""
+    try:
+        value = float(price)
+    except (TypeError, ValueError):
+        return "unknown"
+    for low, high in PRICE_BANDS:
+        if low <= value < high:
+            return f"{low:.1f}-{high:.1f}"
+    return "1.0"
 
 
 def resolved_outcome(raw):
@@ -4963,6 +4978,7 @@ def score_path_rows(rows, rules=HISTORY_REPLAY_RULES, stake=PAPER_STAKE_USD):
     hold = {"trades": 0, "wins": 0, "pnl_usd": 0.0}
     rule_stats = [{"rule": dict(rule), "trades": 0, "wins": 0, "pnl_usd": 0.0,
                    "exits": 0, "uncertain": 0} for rule in rules]
+    bands = {}
     settlements = []
     for row in rows or []:
         points = row.get("points") or []
@@ -4979,6 +4995,11 @@ def score_path_rows(rows, rules=HISTORY_REPLAY_RULES, stake=PAPER_STAKE_USD):
         hold["wins"] += 1 if won else 0
         hold["pnl_usd"] += pnl
         settlements.append({"at": row.get("resolved_ts") or points[-1][0], "pnl_usd": pnl})
+        band = bands.setdefault(price_band(row.get("yes_price", row.get("entry_price"))),
+                                {"trades": 0, "wins": 0, "pnl_usd": 0.0})
+        band["trades"] += 1
+        band["wins"] += 1 if won else 0
+        band["pnl_usd"] += pnl
         after = [point for point in points if point[0] >= row["entry_ts"]]
         range_row = dict(path_extremes(after) or {})
         range_row["gaps"] = row.get("gaps")
@@ -5003,7 +5024,14 @@ def score_path_rows(rows, rules=HISTORY_REPLAY_RULES, stake=PAPER_STAKE_USD):
         stats["hit_rate"] = (round(100.0 * stats["wins"] / stats["trades"], 1)
                              if stats["trades"] else None)
         stats["pnl_usd"] = round(stats["pnl_usd"], 2)
-    return {"hold": hold, "rules": rule_stats, "equity": equity_curve(settlements)}
+    for band in bands.values():
+        band["hit_rate"] = round(100.0 * band["wins"] / band["trades"], 1) if band["trades"] else None
+        band["pnl_usd"] = round(band["pnl_usd"], 2)
+    ordered = {label: bands[label] for label in
+               [f"{low:.1f}-{high:.1f}" for low, high in PRICE_BANDS] + ["1.0"]
+               if label in bands}
+    return {"hold": hold, "rules": rule_stats, "equity": equity_curve(settlements),
+            "bands": ordered}
 
 
 def long_enough(raw, lookback_days=7):
@@ -5087,6 +5115,12 @@ def render_history_replay(result, markets=0, lookback_days=7, skipped=None):
         lines.append(f"- {label}: {stats['exits']} exited early, "
                      f"{stats['wins']} of {stats['trades']} won ({stats['hit_rate']}%), "
                      f"paper PnL {stats['pnl_usd']:+.2f}")
+    bands = result.get("bands") or {}
+    if len(bands) > 1:
+        lines += ["", "By the price the side was bought at:", ""]
+        for label, band in bands.items():
+            lines.append(f"- {label}: {band['wins']} of {band['trades']} won "
+                         f"({band['hit_rate']}%), paper PnL {band['pnl_usd']:+.2f}")
     uncertain = sum(stats["uncertain"] for stats in result.get("rules") or [])
     if uncertain:
         lines += ["", f"{uncertain} exit(s) could not be judged exactly: the path was "
@@ -9547,6 +9581,21 @@ def cmd_selftest():
                               "yes", 0.40, {"kind": "stop", "factor": 0.5})
     check("the fill is the level while the evidence keeps the extreme",
           _hit["price"] == 0.2 and _hit["reached"] == 0.05, str(_hit))
+
+    check("a price lands in the band the table names",
+          price_band(0.0) == "0.0-0.2" and price_band(0.2) == "0.2-0.4"
+          and price_band(0.79) == "0.6-0.8" and price_band(0.8) == "0.8-1.0",
+          str([price_band(0.0), price_band(0.2), price_band(0.79), price_band(0.8)]))
+    check("a price outside the range and junk both say so",
+          price_band(1.0) == "1.0" and price_band(None) == "unknown",
+          str([price_band(1.0), price_band(None)]))
+    _bands = _scored.get("bands") or {}
+    check("the replay splits its result by the price the side was bought at",
+          _bands.get("0.4-0.6", {}).get("trades") == 1
+          and _bands.get("0.6-0.8", {}).get("trades") == 1
+          and _bands.get("0.2-0.4", {}).get("trades") == 1, str(_bands))
+    check("the bands are printed in order, cheapest first",
+          list(_bands) == ["0.2-0.4", "0.4-0.6", "0.6-0.8"], str(list(_bands)))
 
     _stub_path = {"reason": "ok", "interval": "max", "bucket_seconds": None,
                   "points": [[1000, 0.30], [2000, 0.35], [3000, 1.0]]}

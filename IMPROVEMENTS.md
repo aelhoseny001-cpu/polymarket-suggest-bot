@@ -1112,6 +1112,54 @@ one failure mode the bot could not report on itself.
 
 ---
 
+## Round 82 - Which kinds of bet the sample is measuring
+
+**What it can do that it could not before:** the replay says what its own answer is
+made of. Pooling a 0.10 longshot and a 0.85 favourite into one hit rate hides the only
+thing a small sample can teach, so the result is now split by the price the side was
+bought at.
+
+**The table, on 32 resolved markets that lived long enough** (from 800 recently closed,
+767 of which lived less than the week the question needs):
+
+| Bought at | Won | Paper PnL on 20 a trade |
+| --- | --- | --- |
+| 0.0-0.2 | 0 of 7 | -140.00 |
+| 0.2-0.4 | 2 of 3 | +51.89 |
+| 0.4-0.6 | 2 of 4 | 0.00 |
+| 0.6-0.8 | 1 of 5 | -44.44 |
+| 0.8-1.0 | 0 of 13 | -260.00 |
+
+Holding to settlement over all of them: 5 of 32 won, -392.55. A stop at half cut that
+to -122.55; a target made it -490.00.
+
+**What it says.** Both tails lost every time: the seven bets bought under 0.20 lost,
+and the thirteen bought over 0.80 lost - which are the same bet seen from either end,
+the cheap side of a market the price had already decided. The middle bands were a coin
+flip, as they should be. So the sample is not "the bot's rule is bad"; it is that
+buying the longshot at any price lost twenty times out of twenty here, and a
+six-point edge on a 0.10 price is not a reason to buy it.
+
+That is worth knowing before the provider comes back, because the bot's own floor
+allows a 0.10 entry. The evidence here does not say to raise the floor - twenty bets
+is a small sample and the rule tested has no edge - but it does say the first real
+suggestions on longshot prices deserve a much higher bar than the same edge on a
+coin-flip price, and that is a question the record can now ask.
+
+**Checked.** 673 selftest checks (was 669): a price lands in the band the table names,
+a price outside the range and junk both say so, the replay splits its result by the
+price the side was bought at, and the bands print cheapest first.
+
+**The frame, unchanged:** a backtest cannot make the hit rate rise. It can say which
+rule would have done better on the data already in the record, and it can be
+overfitted to that data. Twenty losing longshots is a fact about the market, not a
+verdict on the bot, and the report says so in the same breath.
+
+**Next:** teach the replay the bot's own entry rule - the edge against the price - so
+the same table can be asked of the rule the bot actually runs once the model is back.
+
+---
+
 ## Round 81 - Forty markets that lived long enough, and what they say about exits
 
 **What it can do that it could not before:** the replay has a sample worth reading.
