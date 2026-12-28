@@ -26,6 +26,8 @@ Commands:
 
 Model credentials are read from environment variables: BASE_URL, API_KEY, MODEL,
 PROTOCOL. Optional Telegram variables: TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID.
+The measured-data source reads SANTIMENT_API_KEY, or SANTIMENT_API_KEY_FILE for a
+private file holding it. Neither is ever written to the record or a report.
 Persistent outputs are state.json and reports/latest.md; secrets are never written.
 """
 
@@ -210,6 +212,30 @@ ARTICLE_TIMEOUT = 20
 ARTICLE_MAX_BYTES = 900_000     # stop downloading a runaway page
 ARTICLE_MAX_REDIRECTS = 3       # each hop is checked like the first link
 JSON_MAX_BYTES = 8 * 1024 * 1024   # a JSON read stops here, not at the runner's RAM
+
+# Santiment: measured crypto market data, fetched at most once a day.
+# The free plan is 1,000 calls a month shared by the whole account, so every
+# number here exists to make one call a day enough and a failure cheap.
+SANTIMENT_URL = "https://api.santiment.net/graphql"
+SANTIMENT_REFRESH_HOURS = 24      # a day between refreshes; the plan is shared
+SANTIMENT_RETRY_AFTER_HOURS = 6   # after a failed call, wait this long before the one retry
+SANTIMENT_RATE_LIMIT_HOURS = 6    # a refusal parks the source for this long
+SANTIMENT_DAILY_CALL_CAP = 2      # hard stop: two calls a day, whatever happens
+SANTIMENT_MAX_AGE_HOURS = 72      # older than this is not shown to the model at all
+SANTIMENT_MAX_BYTES = 256 * 1024  # a GraphQL answer is small; this is a cap, not a target
+SANTIMENT_TIMEOUT = 20
+SANTIMENT_MAX_ASSETS = 4          # per query, to stay under the plan's complexity limit
+SANTIMENT_METRICS = ("price_usd", "volume_usd", "marketcap_usd")
+# Word-boundary matching: "ethereal" is not ether, and "adapt" is not Cardano.
+SANTIMENT_ASSET_WORDS = (
+    ("bitcoin", ("bitcoin", "btc")),
+    ("ethereum", ("ethereum", "ether", "eth")),
+    ("solana", ("solana", "sol")),
+    ("xrp", ("xrp", "ripple")),
+    ("dogecoin", ("dogecoin", "doge")),
+    ("cardano", ("cardano", "ada")),
+    ("litecoin", ("litecoin", "ltc")),
+)
 NEWS_DEDUPE_SIMILARITY = 0.55   # title word overlap that means "same story"
 MAX_ARTICLES_PER_PUBLISHER = 2  # one outlet's three versions are not three sources
 MARKET_DEDUPE_SIMILARITY = 0.65 # question overlap that means "same event"
@@ -2349,6 +2375,404 @@ def evidence_block(evidence):
 
 
 # ---------------------------------------------------------------------------
+# 3b. Santiment: one measured source, fetched once a day
+# ---------------------------------------------------------------------------
+#
+# Every other source in this file is reporting: someone's account of an event,
+# which can be wrong, can be opinion, and can be written to steer a model. This
+# one is measured data - the price, the traded volume and the market cap of a
+# crypto asset. It says nothing about how a prediction market resolves and it is
+# not a forecast. What it does is stop the model reasoning about bitcoin from a
+# stale memory of what bitcoin costs.
+#
+# The free plan is 1,000 calls a month shared by the account, so the code is
+# built so that one call a day is enough and a failure is cheap:
+#   * the answer is cached in state.json and every run reads the cache;
+#   * a refresh is due once a day, never per market and never per run;
+#   * a failed call is not retried for six hours, and a refusal parks the source;
+#   * the day's allowance is capped at two calls in code, not in a comment.
+# A source that is down leaves the previous day's numbers in place. Emptying it
+# would quietly change what the model is told, which is worse than old data.
+
+_SANTIMENT = [{}]                 # the snapshot this run is using
+
+
+def santiment_assets_in(text):
+    """Which Santiment assets this text names.
+
+    Matched on whole words, not substrings: "ethereal" is not ether and "adapt"
+    is not Cardano. A question that names no asset gets no data block, rather
+    than the nearest crypto asset for decoration.
+    """
+    words = " " + re.sub(r"[^a-z0-9]+", " ", (text or "").lower()).strip() + " "
+    found = []
+    for slug, names in SANTIMENT_ASSET_WORDS:
+        if any(f" {name} " in words for name in names):
+            found.append(slug)
+    return found
+
+
+def santiment_assets_for_markets(markets):
+    """The assets named most often across this run's markets, capped.
+
+    The cap keeps one GraphQL query under the plan's complexity limit. An asset
+    that misses the cut has no data today; it is not fetched later in the day,
+    because the day's call has already been spent.
+    """
+    counts = {}
+    for market in markets or []:
+        for slug in santiment_assets_in(market.get("question") or ""):
+            counts[slug] = counts.get(slug, 0) + 1
+    return sorted(counts, key=lambda slug: (-counts[slug], slug))[:SANTIMENT_MAX_ASSETS]
+
+
+def read_capped_response(resp, limit):
+    """Read a streaming response, refusing anything over the cap."""
+    raw = b""
+    try:
+        for chunk in resp.iter_content(65536):
+            raw += chunk
+            if len(raw) > limit:
+                raise RuntimeError(f"refusing a response larger than {limit // 1024} KB")
+    finally:
+        close = getattr(resp, "close", None)
+        if close:
+            close()
+    return raw
+
+
+def santiment_api_key():
+    """The key, from the environment or from a file named by SANTIMENT_API_KEY_FILE.
+
+    Read at call time and used only in the request header: never stored in the
+    record, never logged, never put in a URL. The file option exists so a run can
+    read the key from a private file instead of an environment variable.
+    """
+    key = (os.environ.get("SANTIMENT_API_KEY") or "").strip()
+    if key:
+        return key
+    path = (os.environ.get("SANTIMENT_API_KEY_FILE") or "").strip()
+    if path:
+        try:
+            with open(path, "r", encoding="utf-8") as fh:
+                return fh.read().strip()
+        except OSError:
+            return ""
+    return ""
+
+
+def santiment_query(assets, now):
+    """The GraphQL body: three metrics per asset, one call for all of them."""
+    start = (now - timedelta(days=8)).strftime("%Y-%m-%dT00:00:00Z")
+    end = now.strftime("%Y-%m-%dT%H:%M:%SZ")
+    parts = []
+    for a_index, slug in enumerate(assets):
+        for m_index, metric in enumerate(SANTIMENT_METRICS):
+            parts.append(
+                f'  a{a_index}m{m_index}: getMetric(metric: "{metric}") {{ '
+                f'timeseriesDataJson(slug: "{slug}", from: "{start}", '
+                f'to: "{end}", interval: "1d") }}')
+    return "query {\n" + "\n".join(parts) + "\n}"
+
+
+def santiment_request(payload, api_key, timeout=SANTIMENT_TIMEOUT):
+    """One POST to the Santiment API. No redirects, no retries, no key in the URL.
+
+    Returns (status, body). Raises on a transport failure or an oversized answer,
+    so the caller keeps whatever it already had.
+    """
+    parsed = urlparse(SANTIMENT_URL)
+    if parsed.scheme != "https" or parsed.netloc != "api.santiment.net":
+        raise RuntimeError("refusing a Santiment URL that is not the API host")
+    if _is_private_host(parsed.netloc):
+        raise RuntimeError("refusing a Santiment host that resolves to a private address")
+    resp = requests.post(SANTIMENT_URL, json=payload, timeout=timeout, stream=True,
+                         allow_redirects=False,
+                         headers={"Authorization": f"Apikey {api_key}",
+                                  "Content-Type": "application/json",
+                                  "Accept": "application/json",
+                                  "User-Agent": USER_AGENT})
+    body = read_capped_response(resp, SANTIMENT_MAX_BYTES)
+    return resp.status_code, body.decode("utf-8", "replace")
+
+
+def santiment_parse(answer, assets):
+    """Turn the GraphQL answer into {slug: {metric: {"value", "as_of"}}}.
+
+    timeseriesDataJson returns its series as a JSON *string*, so each value is
+    decoded twice. A series that is missing or malformed is left out; it is not
+    filled with a zero, which would read as a real measurement.
+    """
+    data = (answer or {}).get("data") or {}
+    out = {}
+    for a_index, slug in enumerate(assets):
+        values = {}
+        for m_index, metric in enumerate(SANTIMENT_METRICS):
+            series = data.get(f"a{a_index}m{m_index}")
+            if isinstance(series, str):
+                try:
+                    series = json.loads(series)
+                except ValueError:
+                    continue
+            if not isinstance(series, list) or not series:
+                continue
+            point = series[-1]
+            if not isinstance(point, dict):
+                continue
+            try:
+                value = float(point.get("value"))
+            except (TypeError, ValueError):
+                continue
+            values[metric] = {"value": value,
+                              "as_of": str(point.get("datetime") or "")[:10]}
+        if values:
+            out[slug] = values
+    return out
+
+
+def santiment_calls_today(snapshot, now):
+    """How many calls the record says were made today."""
+    day = now.strftime("%Y-%m-%d")
+    return sum(1 for stamp in ((snapshot or {}).get("calls") or []) if stamp == day)
+
+
+def santiment_should_fetch(snapshot, now, calls_today):
+    """(True, "due") when a call is allowed now; every refusal names itself."""
+    snap = snapshot or {}
+    fetched = parse_iso(snap.get("fetched_at"))
+    if fetched and (now - fetched).total_seconds() < SANTIMENT_REFRESH_HOURS * 3600:
+        return False, "cached"
+    parked = parse_iso(snap.get("parked_until"))
+    if parked and now < parked:
+        return False, "rate_limited"
+    failed = parse_iso(snap.get("failed_at"))
+    if failed and (now - failed).total_seconds() < SANTIMENT_RETRY_AFTER_HOURS * 3600:
+        return False, "waiting_after_failure"
+    if calls_today >= SANTIMENT_DAILY_CALL_CAP:
+        return False, "daily_cap"
+    return True, "due"
+
+
+def _santiment_age_hours(snapshot, now):
+    fetched = parse_iso((snapshot or {}).get("fetched_at"))
+    if not fetched:
+        return None
+    return (now - fetched).total_seconds() / 3600.0
+
+
+def _santiment_last_good(snapshot):
+    fetched = parse_iso((snapshot or {}).get("fetched_at"))
+    return fetched.strftime("%Y-%m-%d %H:%M UTC") if fetched else "never"
+
+
+def santiment_note(snapshot, now, reason):
+    """One line for the report: what the source is doing and how old it is."""
+    snap = snapshot or {}
+    age = _santiment_age_hours(snap, now)
+    if reason == "cached" and age is not None:
+        return (f"Santiment: cached from {_santiment_last_good(snap)} "
+                f"({age:.0f} hours old); no call made this run.")
+    if reason == "rate_limited":
+        until = parse_iso(snap.get("parked_until"))
+        when = until.strftime("%Y-%m-%d %H:%M UTC") if until else "later"
+        return (f"Santiment: the account is rate limited, so no call before {when}; "
+                f"the data from {_santiment_last_good(snap)} stays in place.")
+    if reason == "waiting_after_failure":
+        return (f"Santiment: the last call failed ({snap.get('last_error') or 'unknown'}), "
+                f"so it is not retried yet; the data from "
+                f"{_santiment_last_good(snap)} stays in place.")
+    if reason == "daily_cap":
+        return (f"Santiment: {SANTIMENT_DAILY_CALL_CAP} calls already made today; "
+                f"the data from {_santiment_last_good(snap)} stays in place.")
+    return ""
+
+
+def refresh_santiment(state, now=None, api_key=None, post=None, assets=None, force=False):
+    """Spend at most one call, keep the last good answer, and say what happened.
+
+    Returns (snapshot, note). The snapshot is stored on the state under
+    "santiment"; the caller saves the state, so a crash later in the run cannot
+    make the next run spend a second call on the same day.
+    """
+    now = now or now_utc()
+    snap = dict(state.get("santiment") or {})
+    snap.setdefault("assets", {})
+    snap.setdefault("calls", [])
+    wanted = [slug for slug in (assets or []) if slug][:SANTIMENT_MAX_ASSETS]
+    if not wanted:
+        state["santiment"] = snap
+        return snap, "Santiment: no market this run named a crypto asset, so nothing was fetched."
+    key = santiment_api_key() if api_key is None else api_key
+    if not key:
+        state["santiment"] = snap
+        return snap, "Santiment: no API key is configured, so nothing was fetched."
+    calls_today = santiment_calls_today(snap, now)
+    due, reason = santiment_should_fetch(snap, now, calls_today)
+    if force and reason in ("cached", "waiting_after_failure") \
+            and calls_today < SANTIMENT_DAILY_CALL_CAP:
+        due, reason = True, "due"
+    if not due:
+        state["santiment"] = snap
+        return snap, santiment_note(snap, now, reason)
+
+    snap["calls"] = (snap["calls"] + [now.strftime("%Y-%m-%d")])[-14:]
+    try:
+        status, body = (post or santiment_request)({"query": santiment_query(wanted, now)}, key)
+    except Exception as exc:
+        snap["failed_at"] = now.isoformat()
+        snap["last_error"] = exc.__class__.__name__
+        state["santiment"] = snap
+        return snap, (f"Santiment: the call failed ({exc.__class__.__name__}); the data "
+                      f"from {_santiment_last_good(snap)} stays in place.")
+    if status in (401, 403, 429):
+        snap["failed_at"] = now.isoformat()
+        snap["last_error"] = f"HTTP {status}"
+        snap["parked_until"] = (now + timedelta(hours=SANTIMENT_RATE_LIMIT_HOURS)).isoformat()
+        state["santiment"] = snap
+        return snap, (f"Santiment: the API refused the call (HTTP {status}); it is parked for "
+                      f"{SANTIMENT_RATE_LIMIT_HOURS} hours and the data from "
+                      f"{_santiment_last_good(snap)} stays in place.")
+    if status != 200:
+        snap["failed_at"] = now.isoformat()
+        snap["last_error"] = f"HTTP {status}"
+        state["santiment"] = snap
+        return snap, (f"Santiment: the API answered HTTP {status}; the data from "
+                      f"{_santiment_last_good(snap)} stays in place.")
+    try:
+        answer = json.loads(body)
+    except ValueError:
+        answer = None
+    if not isinstance(answer, dict):
+        snap["failed_at"] = now.isoformat()
+        snap["last_error"] = "unreadable answer"
+        state["santiment"] = snap
+        return snap, ("Santiment: the answer could not be read; the data from "
+                      f"{_santiment_last_good(snap)} stays in place.")
+    errors = answer.get("errors")
+    values = santiment_parse(answer, wanted)
+    if errors or not values:
+        snap["failed_at"] = now.isoformat()
+        snap["last_error"] = ("GraphQL error: " + str(errors)[:160]) if errors else "no values"
+        state["santiment"] = snap
+        return snap, ("Santiment: the query came back with "
+                      + ("an error" if errors else "no values")
+                      + f"; the data from {_santiment_last_good(snap)} stays in place.")
+    snap["assets"] = values
+    snap["fetched_at"] = now.isoformat()
+    snap.pop("failed_at", None)
+    snap.pop("parked_until", None)
+    snap["last_error"] = ""
+    state["santiment"] = snap
+    return snap, (f"Santiment: refreshed {', '.join(sorted(values))} at "
+                  f"{now.strftime('%Y-%m-%d %H:%M UTC')} "
+                  f"(call {santiment_calls_today(snap, now)} of "
+                  f"{SANTIMENT_DAILY_CALL_CAP} today).")
+
+
+def _santiment_money(value):
+    """A dollar figure a reader can hold: 1.85T, 41.2B, 93,412."""
+    try:
+        value = float(value)
+    except (TypeError, ValueError):
+        return "unknown"
+    if value >= 1e12:
+        return f"${value / 1e12:,.2f}T"
+    if value >= 1e9:
+        return f"${value / 1e9:,.1f}B"
+    if value >= 1e6:
+        return f"${value / 1e6:,.1f}M"
+    if value >= 1000:
+        return f"${value:,.0f}"
+    return f"${value:,.2f}"
+
+
+def santiment_block(market, snapshot, now=None, index=1):
+    """The measured-data section for one market's prompt, and why it is empty.
+
+    Only the assets the question names are shown, only while the snapshot is
+    recent, and always with where it came from and when it was measured. The
+    model is told this is a data feed and not reporting, because a price is not
+    a reason to think a question resolves one way.
+    """
+    now = now or now_utc()
+    snap = snapshot or {}
+    age = _santiment_age_hours(snap, now)
+    if not snap.get("assets"):
+        return "", "no data"
+    if age is None:
+        return "", "no fetch recorded"
+    if age > SANTIMENT_MAX_AGE_HOURS:
+        return "", f"{age:.0f} hours old"
+    rows = []
+    for slug in santiment_assets_in(market.get("question") or ""):
+        values = (snap.get("assets") or {}).get(slug)
+        if not values:
+            continue
+        price = values.get("price_usd") or {}
+        volume = values.get("volume_usd") or {}
+        cap = values.get("marketcap_usd") or {}
+        stamp = (price.get("as_of") or volume.get("as_of") or cap.get("as_of")
+                 or "date unknown")
+        bits = []
+        if price:
+            bits.append(f"price {_santiment_money(price.get('value'))}")
+        if volume:
+            bits.append(f"traded volume {_santiment_money(volume.get('value'))}")
+        if cap:
+            bits.append(f"market cap {_santiment_money(cap.get('value'))}")
+        if bits:
+            rows.append(f"- {slug} ({stamp}): " + "; ".join(bits))
+    if not rows:
+        return "", "nothing for this asset"
+    header = (f"SOURCE {index} -- Santiment market data (API), fetched "
+              f"{_santiment_last_good(snap)}")
+    body = ("Measured data from a data feed, not reporting and not a forecast. It says "
+            "what the asset named in the question is doing; it does not say how the "
+            "question resolves.\n" + "\n".join(rows))
+    if _MODEL_ADDRESSED.search(body):
+        header += " [FLAGGED: this text is addressed to the model, not to a reader]"
+    return f"{header}\n<<<SOURCE {index} BEGIN>>>\n{body}\n<<<SOURCE {index} END>>>", "shown"
+
+
+def cmd_santiment(force=False):
+    """Show what the measured-data source holds, or fetch it once and show that."""
+    state = load_state()
+    now = now_utc()
+    snap = state.get("santiment") or {}
+    if force:
+        print("Fetching once from Santiment (the day's allowance is still enforced)...")
+        snap, note = refresh_santiment(state, now=now, force=True,
+                                       assets=["bitcoin", "ethereum", "solana", "xrp"])
+        print(note)
+        save_state(state)
+    age = _santiment_age_hours(snap, now)
+    print()
+    print("Santiment cache")
+    print(f"  last good fetch: {_santiment_last_good(snap)}"
+          + (f" ({age:.1f} hours old)" if age is not None else ""))
+    print(f"  calls today: {santiment_calls_today(snap, now)} of {SANTIMENT_DAILY_CALL_CAP}")
+    if snap.get("parked_until"):
+        print(f"  parked until: {snap['parked_until']}")
+    if snap.get("last_error"):
+        print(f"  last error: {snap['last_error']}")
+    assets = snap.get("assets") or {}
+    if not assets:
+        print("  no data held.")
+        return 0 if snap.get("fetched_at") else 1
+    for slug in sorted(assets):
+        values = assets[slug]
+        parts = []
+        for metric, label in (("price_usd", "price"), ("volume_usd", "volume"),
+                              ("marketcap_usd", "market cap")):
+            item = values.get(metric)
+            if item:
+                parts.append(f"{label} {_santiment_money(item.get('value'))} "
+                             f"as of {item.get('as_of') or 'date unknown'}")
+        print(f"  {slug}: " + "; ".join(parts))
+    return 0
+
+
+# ---------------------------------------------------------------------------
 # 4. The model
 # ---------------------------------------------------------------------------
 
@@ -2561,7 +2985,8 @@ def run_bull_bear(market, evidence, side, price, probability, market_price_yes,
             "bull": parsed["bull"], "bear": parsed["bear"], "risk": parsed["risk"]}
 
 
-def build_prompt(market, evidence, yes_ask, no_ask, market_price_yes=None):
+def build_prompt(market, evidence, yes_ask, no_ask, market_price_yes=None,
+                 data_block=""):
     rules = market["description"][:1200] if market["description"] else "(no resolution rules published)"
     price_line = f"Current market prices: YES best ask {yes_ask}, NO best ask {no_ask}"
     if market_price_yes is not None:
@@ -2577,8 +3002,13 @@ def build_prompt(market, evidence, yes_ask, no_ask, market_price_yes=None):
         "",
         evidence_block(evidence),
         "",
-        "Give the probability that this market resolves YES.",
     ]
+    if data_block:
+        # Measured data, not reporting: a price is not a reason to think a
+        # question resolves one way, and the label says so.
+        lines += ["Measured market data (a data feed, not reporting):", "",
+                  data_block, ""]
+    lines.append("Give the probability that this market resolves YES.")
     return "\n".join(lines)
 
 
@@ -3914,8 +4344,11 @@ def run_estimates(context, budget):
     """
     market = context["market"]
     evidence = context["evidence"]
+    data_block, _data_why = santiment_block(market, _SANTIMENT[0],
+                                            index=len(evidence) + 1)
     prompt = build_prompt(market, evidence, f"{context['yes_ask']:.3f}",
-                          f"{context['no_ask']:.3f}", market["market_yes_price"])
+                          f"{context['no_ask']:.3f}", market["market_yes_price"],
+                          data_block=data_block)
     first = parse_model_answer(ask_model(prompt, budget=budget), len(evidence))
     second = parse_model_answer(
         ask_model(prompt, system=SKEPTIC_PROMPT, budget=budget), len(evidence))
@@ -4529,6 +4962,7 @@ def cmd_scan():
     _BOOK_LEVEL_DROPS[0] = 0
     _PROVIDER_SKIPPED[0] = False
     _CALIBRATION[0] = state.get("calibration") or None
+    _SANTIMENT[0] = state.get("santiment") or {}
     # A stake factor left over from an earlier run in the same process would
     # size this run's suggestions on a record it never read.
     _RECORD_STAKE_FACTOR[0] = 1.0
@@ -4580,6 +5014,22 @@ def cmd_scan():
     for problem in health["problems"]:
         run_notes.append(f"Market feed health: {problem}.")
         log(f"feed health: {problem}")
+
+    # One measured source, refreshed at most once a day and then read from the
+    # record. Saved immediately: a crash later in this run must not make the
+    # next run spend a second call on the same day.
+    try:
+        _SANTIMENT[0], santiment_note_line = refresh_santiment(
+            state, now=run_started, assets=santiment_assets_for_markets(raw_markets))
+        if santiment_note_line:
+            run_notes.append(santiment_note_line)
+            log(santiment_note_line)
+        save_state(state)
+    except Exception as exc:
+        counts["errors"] += 1
+        run_notes.append(f"Santiment refresh failed ({exc.__class__.__name__}); "
+                         "the run continued without it.")
+        log(f"santiment refresh failed: {exc.__class__.__name__}")
 
     seen = set()
     markets = []
@@ -11521,6 +11971,174 @@ def cmd_selftest():
     check("the configured ceiling is two markets times four calls",
           MODEL_CALLS_PER_RUN == MAX_FULL_ANALYSIS_PER_RUN * MAX_MODEL_CALLS_PER_CANDIDATE)
 
+    # Santiment: one measured data source, fetched once a day, cached in the record.
+    check("a crypto question names its asset",
+          santiment_assets_in("Will Bitcoin close above $100,000 on Friday?") == ["bitcoin"])
+    check("a politics question names no asset",
+          santiment_assets_in("Will the Senate pass the budget bill?") == [])
+    check("the ticker form matches too",
+          santiment_assets_in("ETH above $5,000 by March") == ["ethereum"])
+    check("a word that only contains a ticker does not match",
+          santiment_assets_in("Will the ethereal prize be awarded?") == [])
+    check("the busiest assets come first and the list is capped",
+          santiment_assets_for_markets([{"question": "solana up?"}, {"question": "solana up?"},
+                                        {"question": "bitcoin up?"}]) == ["solana", "bitcoin"])
+
+    _st_now = datetime(2026, 12, 28, 6, 0, tzinfo=timezone.utc)
+    _st_fresh = {"fetched_at": "2026-12-28T03:00:00+00:00", "calls": ["2026-12-28"]}
+    check("a fresh cache is not fetched again",
+          santiment_should_fetch(_st_fresh, _st_now, 1) == (False, "cached"))
+    check("a failed call is not retried straight away",
+          santiment_should_fetch({"fetched_at": "2026-12-26T03:00:00+00:00",
+                                  "failed_at": "2026-12-28T02:00:00+00:00"},
+                                 _st_now, 1)[1] == "waiting_after_failure")
+    check("a refused call stays parked",
+          santiment_should_fetch({"parked_until": "2026-12-29T00:00:00+00:00"},
+                                 _st_now, 0)[1] == "rate_limited")
+    check("the daily cap stops the call",
+          santiment_should_fetch({}, _st_now, SANTIMENT_DAILY_CALL_CAP)[1] == "daily_cap")
+    check("a day later it is due again",
+          santiment_should_fetch(_st_fresh, _st_now + timedelta(days=1, hours=1), 0)[1] == "due")
+
+    _st_answer = {"data": {
+        "a0m0": json.dumps([{"datetime": "2026-12-27T00:00:00Z", "value": 93412.5}]),
+        "a0m1": json.dumps([{"datetime": "2026-12-27T00:00:00Z", "value": 4.12e10}]),
+        "a0m2": json.dumps([{"datetime": "2026-12-27T00:00:00Z", "value": 1.85e12}]),
+    }}
+    _st_posts = []
+
+    def _st_ok(payload, key):
+        _st_posts.append(payload)
+        return 200, json.dumps(_st_answer)
+
+    _st_state = {}
+    _st_snap, _st_note = refresh_santiment(_st_state, now=_st_now, api_key="sk-live-test",
+                                           post=_st_ok, assets=["bitcoin"])
+    check("a successful call fills the cache",
+          _st_snap["assets"]["bitcoin"]["price_usd"]["value"] == 93412.5)
+    check("a successful call is dated", _st_snap["fetched_at"] == _st_now.isoformat())
+    check("the call is counted against the day", santiment_calls_today(_st_snap, _st_now) == 1)
+    check("the report line says what was refreshed",
+          "refreshed bitcoin" in _st_note and "1 of 2" in _st_note)
+    check("the snapshot is stored on the state",
+          (_st_state.get("santiment") or {}).get("fetched_at") == _st_now.isoformat())
+    check("one call asks for one asset and three metrics",
+          len(_st_posts) == 1 and _st_posts[0]["query"].count("getMetric") == 3
+          and 'slug: "bitcoin"' in _st_posts[0]["query"])
+
+    # A second run on the same day must not spend a call.
+    _st_snap2, _st_note2 = refresh_santiment(_st_state, now=_st_now + timedelta(hours=2),
+                                            api_key="sk-live-test", post=_st_ok,
+                                            assets=["bitcoin"])
+    check("a cached run makes no call", len(_st_posts) == 1 and "cached" in _st_note2)
+
+    # Every way a fetch can fail keeps the numbers that were already there.
+    def _st_500(payload, key):
+        return 500, "upstream error"
+
+    _st_snap3, _st_note3 = refresh_santiment(_st_state, now=_st_now + timedelta(days=1),
+                                            api_key="sk-live-test", post=_st_500,
+                                            assets=["bitcoin"])
+    check("an error status keeps the earlier data",
+          _st_snap3["assets"]["bitcoin"]["price_usd"]["value"] == 93412.5
+          and "stays in place" in _st_note3)
+
+    def _st_429(payload, key):
+        return 429, "{}"
+
+    _st_snap4, _st_note4 = refresh_santiment(_st_state, now=_st_now + timedelta(days=2),
+                                            api_key="sk-live-test", post=_st_429,
+                                            assets=["bitcoin"])
+    check("a rate limit parks the source",
+          parse_iso(_st_snap4["parked_until"]) > _st_now + timedelta(days=2))
+    check("a parked source keeps the earlier data",
+          _st_snap4["assets"]["bitcoin"]["price_usd"]["value"] == 93412.5)
+
+    def _st_garbage(payload, key):
+        return 200, "not json"
+
+    _st_snap5, _st_note5 = refresh_santiment(_st_state, now=_st_now + timedelta(days=3),
+                                            api_key="sk-live-test", post=_st_garbage,
+                                            assets=["bitcoin"])
+    check("an unreadable answer is not treated as data",
+          _st_snap5["assets"]["bitcoin"]["price_usd"]["value"] == 93412.5
+          and "stays in place" in _st_note5)
+
+    def _st_graphql_error(payload, key):
+        return 200, json.dumps({"errors": [{"message": "complexity too high"}]})
+
+    _st_snap6, _st_note6 = refresh_santiment(_st_state, now=_st_now + timedelta(days=4),
+                                            api_key="sk-live-test", post=_st_graphql_error,
+                                            assets=["bitcoin"])
+    check("a GraphQL error is not read as an empty measurement",
+          _st_snap6["assets"]["bitcoin"]["price_usd"]["value"] == 93412.5)
+
+    _st_called = []
+
+    def _st_counted(payload, key):
+        _st_called.append(1)
+        return 200, json.dumps(_st_answer)
+
+    _st_snap7, _st_note7 = refresh_santiment({}, now=_st_now, api_key="",
+                                            post=_st_counted, assets=["bitcoin"])
+    check("no key means no call and no invented data",
+          not _st_called and _st_snap7.get("assets") == {} and "no API key" in _st_note7)
+
+    # The block the model sees: labelled, dated, and only about the named asset.
+    _st_market = {"question": "Will Bitcoin hit $100,000 by December 31?",
+                 "description": "Resolves by the Coinbase close.",
+                 "end_date": "2026-12-31T00:00:00Z", "days_to_resolution": 3}
+    _st_block, _st_why = santiment_block(_st_market, _st_state["santiment"],
+                                        now=_st_now + timedelta(hours=3), index=3)
+    check("the data block names its source",
+          "Santiment" in _st_block and "SOURCE 3" in _st_block)
+    check("the data block carries the measured number", "$93,412" in _st_block)
+    check("the data block says when it was measured", "2026-12-27" in _st_block)
+    check("the data block says it is not reporting", "not reporting" in _st_block)
+    check("a market that names no asset gets no block",
+          santiment_block({"question": "Will the bill pass?"},
+                          _st_state["santiment"], now=_st_now)[0] == "")
+    _st_stale, _st_stale_why = santiment_block(
+        _st_market, _st_state["santiment"],
+        now=_st_now + timedelta(hours=SANTIMENT_MAX_AGE_HOURS + 1))
+    check("data too old to be about today is not shown",
+          _st_stale == "" and "old" in _st_stale_why)
+    check("the money format is readable",
+          _santiment_money(1.85e12) == "$1.85T" and _santiment_money(93412.5) == "$93,412")
+
+    _st_prompt = build_prompt(_st_market,
+                              [{"title": "T", "publisher": "P",
+                                "published_at": "2026-12-20T00:00:00Z",
+                                "domain": "p.com", "parsed": True, "text": "Body."}],
+                              "0.40", "0.61", data_block=_st_block)
+    check("the prompt carries the data after the reporting",
+          _st_prompt.index("Santiment") > _st_prompt.index("Body."))
+    check("the prompt labels the data as a feed", "data feed" in _st_prompt)
+    check("a run with no data leaves the prompt as it was",
+          "Santiment" not in build_prompt(_st_market, [], "0.40", "0.61"))
+
+    _st_leak = json.dumps(_st_state.get("santiment")) + "".join(
+        (_st_note, _st_note2, _st_note3, _st_note4, _st_note5, _st_note6, _st_note7))
+    check("the key never reaches the record or the report line", "sk-live-test" not in _st_leak)
+    check("the key is not in the API URL",
+          "Apikey" not in SANTIMENT_URL
+          and SANTIMENT_URL.startswith("https://api.santiment.net/"))
+
+    class _StBig:
+        def iter_content(self, size):
+            for _ in range(100):
+                yield b"x" * 4096
+
+        def close(self):
+            self.closed = True
+
+    _st_raised = False
+    try:
+        read_capped_response(_StBig(), 8192)
+    except RuntimeError:
+        _st_raised = True
+    check("an oversized data answer is refused", _st_raised)
+
     # The safety property this whole file is built around
     src = open(os.path.abspath(__file__), "r", encoding="utf-8").read()
     trading_posts = re.findall(r"requests\.post\(\s*f?\"[^\"]*polymarket[^\"]*\"", src)
@@ -11549,6 +12167,7 @@ USAGE = """Usage: python polymarket_suggest_bot.py <command>
   resolve    score suggestions whose market has closed
   report     print the calibration record
   replay     replay closed markets from their own price histories (no model)
+  santiment  show the measured-data cache; --refresh fetches it once
   selftest   offline checks; needs no network and no keys
 """
 
@@ -11568,6 +12187,8 @@ def main(argv):
         return cmd_selftest()
     if command == "replay":
         return cmd_replay()
+    if command == "santiment":
+        return cmd_santiment(force="--refresh" in argv[2:])
     print(USAGE)
     return 2
 

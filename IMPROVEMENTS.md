@@ -1112,6 +1112,63 @@ one failure mode the bot could not report on itself.
 
 ---
 
+## Round 85 - What bitcoin costs today, instead of what the model remembers
+
+**What it can do that it could not before:** for a question that names a crypto
+asset, the model is now given that asset's measured price, traded volume and
+market cap from Santiment, dated, inside the same source boundary as the
+articles, and told that it is a data feed rather than reporting. Before this,
+every source in the prompt was somebody's account of an event; nothing told the
+model what the asset in the question actually costs, so it answered from
+training data.
+
+**Problem.** The whole evidence path is news. That is right for politics and
+sports, where the question is about something a person reports. For a crypto
+market it leaves a hole: the price of the asset is what the market is priced
+off, and the model was guessing at it from memory.
+
+**What changed.**
+
+- One source, one call a day. `SANTIMENT_REFRESH_HOURS = 24`, and the answer is
+  cached in `state.json` under `santiment`. Every scan reads the cache; a scan
+  never calls the API for its own markets.
+- One query per call, three metrics for up to four assets, chosen by which
+  assets this run's markets name most often. The free plan is 1,000 calls a
+  month shared by the account, so the number of calls is the thing to protect.
+- The call is a POST to `https://api.santiment.net/graphql` with the key in the
+  `Authorization` header, never in the URL. It follows the same rules as every
+  other fetch: https and the exact host, a private-address check that resolves
+  the name, no redirects, and a 256 KB cap on the answer.
+- A failure keeps the previous day's numbers. A 5xx, an unreadable answer, a
+  GraphQL error or a dropped connection records the error and leaves the cache
+  untouched. A 401, 403 or 429 parks the source for six hours. A failed call is
+  not retried for six hours either. The day's allowance is capped at two calls
+  in code, so no retry loop can spend the month's quota.
+- The prompt gets one block, only for a question that names an asset, only while
+  the snapshot is under 72 hours old, numbered after the articles, labelled
+  `Santiment market data (API), fetched <time>`, with the date each number was
+  measured. Data too old to be about today is not shown at all rather than shown
+  stale.
+- `python polymarket_suggest_bot.py santiment` prints the cache, and
+  `--refresh` spends one call and prints what came back. That is the command
+  that shows a number came from Santiment and not from the cache.
+- The report says which of these happened: refreshed, cached with its age,
+  parked after a refusal, or failed with the old data left in place.
+
+**Not yet proven live.** The key is in Ahmed's vault and the vault has not
+allowed sandbox use for it yet, so the query has never been sent to Santiment.
+Its shape is written from the published API reference; the first live call
+confirms or corrects it. Until then the source is inert: with no key the run
+records "no API key is configured" and makes no call.
+
+Tests: the cache is not re-fetched within a day, a failed call keeps the earlier
+numbers, a 429 parks the source, the daily cap stops the call, a GraphQL error
+is not read as an empty measurement, no key means no call, the block appears
+only for a named asset and only while it is fresh, the key never reaches the
+record or a report line, and an oversized answer is refused. 724 offline checks.
+
+---
+
 ## Round 84 - Three ways in, closed, with the proofs to show it
 
 **What it can do that it could not before:** it cannot be made to read from the
