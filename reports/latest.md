@@ -1,17 +1,17 @@
 # Polymarket suggestions
 
-Updated: 2026-12-28 08:12 UTC
+Updated: 2026-12-28 09:21 UTC
 
 Paper only. No order was placed.
 
 **Nothing to take this run, and the model was never asked.** Nothing was evaluated with a model, so this is a broken run, not a quiet market: the counts below say where everything stopped.
-- Arithmetic mispricings: none, after checking 8 two-sided books and 103 multi-outcome sets.
-- Markets: 2,087 open markets listed, 113 passed the hard filters (57 distinct events after collapsing 56 duplicate markets of the same event), 0 reached the full analysis.
+- Arithmetic mispricings: none, after checking 8 two-sided books and 92 multi-outcome sets.
+- Markets: 2,074 open markets listed, 110 passed the hard filters (56 distinct events after collapsing 54 duplicate markets of the same event), 0 reached the full analysis.
 - Companies: 10 watched, 18 stories, unchanged since the last check.
 
 ## What one run of delay costs
 
-The bot decides at one price and could only act at another: it runs about once an hour. Across 12 markets it looked at, and 3,224 hour-long windows in their price paths, the YES price moved a median of 0.5 points in an hour, and moved at least the 6 points it needs as a minimum edge in 200 of 3,224 (6.2%).
+The bot decides at one price and could only act at another: it runs about once an hour. Across 12 markets it looked at, and 3,229 hour-long windows in their price paths, the YES price moved a median of 0.5 points in an hour, and moved at least the 6 points it needs as a minimum edge in 223 of 3,229 (6.9%).
 
 That drift is not a loss - it moves both ways - but it is the error the replay's "fill at the decision price" assumption introduces, and it is the size of the mistake when the edge is thin.
 
@@ -24,15 +24,15 @@ A backtest cannot make the hit rate rise. It can say which rule would have done 
 
 These need no view about the future. If a set of outcomes that must pay exactly $1 can be bought for less than $1 after fees, the profit is arithmetic. It is still paper only: nothing is bought here.
 
-None found this run. Checked 8 two-sided books and 103 multi-outcome sets, and priced 0 of them at the real asks.
+None found this run. Checked 8 two-sided books and 92 multi-outcome sets, and priced 0 of them at the real asks.
 
 ## This run
-- Started: 2026-12-28 08:12 UTC
-- Previous completed run: 2026-12-28 06:43 UTC (88 minutes before this one)
-- Open markets listed: 2087
-- Markets passing the hard filters: 113
-- Market feed health: ok (2086 of 2087 markets well formed)
-- Duplicate markets of the same event: 56
+- Started: 2026-12-28 09:21 UTC
+- Previous completed run: 2026-12-28 08:12 UTC (69 minutes before this one)
+- Open markets listed: 2074
+- Markets passing the hard filters: 110
+- Market feed health: ok (2073 of 2074 markets well formed)
+- Duplicate markets of the same event: 54
 - Markets screened without a model call: 0
 - Markets that reached the full analysis: 0
 - Model calls spent: 0 (ceiling 8)
@@ -40,14 +40,14 @@ None found this run. Checked 8 two-sided books and 103 multi-outcome sets, and p
 - Suggestions: 0
 - Model provider: not asked this run (unavailable at the last check)
 
-Markets passing the filters, by category: Other 29, Geopolitics 11, Crypto 9, Sports 3, Economy & Fed 2, Politics & Elections 2, Companies & Earnings 1
+Markets passing the filters, by category: Other 26, Geopolitics 12, Crypto 8, Sports 4, Economy & Fed 2, Companies & Earnings 2, Politics & Elections 2
 
 No market was screened this run, so no gate fired.
 
-The model provider was unavailable at the last check, so this run did not search for market news or ask it again: only the arithmetic scan and the company watch ran, and 12 markets were not screened. It is asked again at 2026-12-28 08:42 UTC, 30 minutes after the last real check.
+The model provider was unavailable at the last check, so this run did not search for market news or ask it again: only the arithmetic scan and the company watch ran, and 12 markets were not screened. It is asked again at 2026-12-28 09:51 UTC, 30 minutes after the last real check.
 
 Run notes:
-- Santiment: cached from 2026\-12\-28 04:18 UTC \(4 hours old\); no call made this run\.
+- Santiment: cached from 2026\-12\-28 04:18 UTC \(5 hours old\); no call made this run\.
 
 ## Result
 
@@ -55,7 +55,7 @@ Nothing to report: this run screened no market, because the model provider was u
 
 ## Companies and sectors
 
-(unchanged since 2026-12-28 06:43 UTC, 88 minutes ago; the watch refreshes a few times a day, not every run. The NEW marks below are from that check.)
+(unchanged since 2026-12-28 06:43 UTC, 3 hours ago; the watch refreshes a few times a day, not every run. The NEW marks below are from that check.)
 
 Checked 2026-12-28 06:43 UTC. New since the last check is marked NEW.
 
@@ -129,7 +129,7 @@ No market in the record has resolved yet, so no variant can be scored. The ledge
 
 A variant graduates only by beating the active one on the same resolved markets, by at least 0.01 Brier points, with at least 20 trades on both sides. A variant that loses is retired and named here; nothing is dropped quietly.
 
-Cost of the record so far: 177 model calls and 2517 seconds over 79 runs for no finding yet, so calls and seconds per finding have no denominator and no number is claimed.
+Cost of the record so far: 177 model calls and 2533 seconds over 80 runs for no finding yet, so calls and seconds per finding have no denominator and no number is claimed.
 
 ## The ones that were dropped
 
@@ -139,9 +139,9 @@ Nothing has been dropped after a model probability yet, so there is nothing to j
 
 Removals over the last 48 runs:
 
-- News the market has already priced: 108
-- The model provider could not answer: 54
-- Question date contradicts the resolution date: 6
+- News the market has already priced: 104
+- The model provider could not answer: 52
+- Question date contradicts the resolution date: 5
 
 Gates that have not fired yet: Model answer unusable; Order book could not be read; Adversary defeated the thesis; Edge too small after fees; Two estimates disagreed; Model confidence too low; and 13 more.
 
@@ -150,7 +150,7 @@ A gate that never fires is not necessarily a dead gate. It may be the reason a b
 ## Calibration so far
 
 POLYMARKET SUGGESTION BOT -- RECORD
-Generated: 2026-12-28 08:12 UTC
+Generated: 2026-12-28 09:21 UTC
 
 Suggestions made: 0
 Resolved: 0
