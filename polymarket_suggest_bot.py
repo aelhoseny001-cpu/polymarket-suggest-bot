@@ -7892,6 +7892,19 @@ for _prompt_name in ("SYSTEM_PROMPT", "SKEPTIC_PROMPT", "ADVERSARY_PROMPT",
 
 
 _DNS_CACHE = {}
+DNS_CACHE_MAX = 500          # hostnames come from feeds; the cache does not grow for ever
+
+
+def _cache_host(host, resolved):
+    """Remember one hostname's addresses, keeping the cache bounded.
+
+    The keys are hostnames taken from whatever feed or page the bot is reading,
+    so a run that reads many sources could otherwise hold every name it met until
+    it ended. Clearing is enough: this is a cache of DNS answers, not a record.
+    """
+    if len(_DNS_CACHE) >= DNS_CACHE_MAX:
+        _DNS_CACHE.clear()
+    _DNS_CACHE[host] = resolved
 
 
 def _is_private_host(host):
@@ -7921,7 +7934,7 @@ def _is_private_host(host):
                 cached = [info[4][0] for info in socket.getaddrinfo(host, None)]
             except (socket.gaierror, UnicodeError, OSError):
                 cached = []
-            _DNS_CACHE[host] = cached
+            _cache_host(host, cached)
         if not cached:
             return False
         for candidate in cached:
@@ -12417,6 +12430,20 @@ def cmd_selftest():
     finally:
         globals()["configured_providers"] = _real_providers
         globals()["_provider_request"] = _real_request
+
+    # The DNS cache is keyed by hostnames from outside text, so it has a ceiling.
+    _dns_saved = dict(_DNS_CACHE)
+    try:
+        _DNS_CACHE.clear()
+        for i in range(DNS_CACHE_MAX * 2 + 7):
+            _cache_host(f"host{i}.example", ["203.0.113.1"])
+        check("the DNS cache never grows past its ceiling",
+              len(_DNS_CACHE) <= DNS_CACHE_MAX, str(len(_DNS_CACHE)))
+        check("the DNS cache still stores what it is given",
+              _DNS_CACHE.get(f"host{DNS_CACHE_MAX * 2 + 6}.example") == ["203.0.113.1"])
+    finally:
+        _DNS_CACHE.clear()
+        _DNS_CACHE.update(_dns_saved)
 
     # Every external read stops at a byte cap, not in the runner's memory.
     _real_req_cap = globals()["requests"]

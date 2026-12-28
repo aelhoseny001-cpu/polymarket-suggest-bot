@@ -1112,6 +1112,39 @@ one failure mode the bot could not report on itself.
 
 ---
 
+## Round 90 - A cache keyed by whatever the feed says, and a report line that blamed the wrong thing
+
+**What it can do that it could not before:** the DNS cache has a ceiling, so a run
+that meets thousands of distinct hostnames cannot hold all of them, and the hunt
+report now says the real reason a probe did not run instead of blaming
+permissions.
+
+**Problem.** `_DNS_CACHE` is keyed by the hostname of every link the bot fetches,
+and those names come from whatever feed or page it is reading. Nothing bounded
+it, so a feed full of unique domains grew it for the whole run. A new hunt probe
+(a module-level cache keyed by a parameter that carries outside text, with no
+ceiling) found it on its first pass.
+
+**What changed.**
+
+- `_cache_host()` stores a resolved name and clears the cache once it reaches
+  `DNS_CACHE_MAX` (500). Clearing is enough: this is a cache of DNS answers, not a
+  record, and the next lookup simply resolves again.
+- The hunt tool's summary line said "not run (needs --permissions full)" for any
+  probe that did not run. That was wrong when the cause was a missing
+  `--test-cmd`, which is exactly the case that made me look. It now prints each
+  probe's own recorded reason.
+
+**Proof, from the tool.** The new probe's first pass reported the cache as a
+medium lead; after the fix the pass reports 0 proven and 1 lead, that one being
+the known Telegram token inside its own API path. The probe itself has a planted
+fixture that fires it and a fixed fixture that does not.
+
+Tests: the DNS cache never grows past its ceiling and still stores what it is
+given. 756 offline checks.
+
+---
+
 ## Round 89 - Stop paying the news stage to hear the same refusal
 
 **What it can do that it could not before:** when the model provider is down, a
