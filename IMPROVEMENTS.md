@@ -3549,6 +3549,51 @@ careless.
 
 ---
 
+## Round 53 - Eight requests a run bought nothing
+
+**What I measured, before changing anything.** I loaded the module, wrapped
+`fetch_book` in a counter, and ran the real path against the live market feed
+(2,075 open markets that minute). A run made **27 order-book requests in 5.83
+seconds**, and 16 of them - 3.48 seconds, 64% of all book time - came from the
+two-sided half: `arbitrage_only_contexts` fetched both legs of the first eight
+markets in feed order, every run, without looking at anything first.
+
+**Why those 16 could not pay.** Buying both legs costs `no_ask + yes_ask`, and
+`yes_ask` is never below the market's own listed YES price. So once the NO book
+is in hand, `no_ask + listed_yes` is a **lower bound** on the pair's cost. On
+this feed that bound landed at 1.001-1.010 on all eight: the reporting bar is
+0.98, so the second book could not change the answer. It was fetched anyway,
+eight times a run, ninety-six runs a day.
+
+**What changed.** `arbitrage_only_contexts` fetches the NO book first and stops
+there when `no_ask + listed_yes` already clears the bar plus a 0.005 margin. The
+bound is one-sided on purpose: it can only skip a pair the arithmetic has
+already ruled out, never one that might be reported. A market with no listed
+price is still looked at, because nothing rules it out.
+
+**Measured after.** The same script on the same feed: **19 book requests in 4.12
+seconds**, the two-sided half down from 16 requests and 3.48s to 8 and 1.74s.
+That is 8 requests and 1.7 seconds saved per run - about **768 requests and
+under three minutes of network a day** at the current fifteen-minute cron, with
+no change to what the bot can find.
+
+**The report now says what it fetched.** It used to say "Checked 8 two-sided
+books" whether or not it had fetched eight books; with the skip in place that
+sentence would have been false. It now reads "Looked at 8 two-sided pairs (8
+order books fetched, 8 second legs skipped as already too expensive)", and falls
+back to the old wording when the counts are not carried.
+
+**Cost.** Six new offline checks (781 total): a pair the listed price rules out
+fetches one book and is counted as skipped, a pair that could be cheap still
+fetches both, a market with no listed price is looked at, and the counters land
+where the report reads them. No new HTTP call, no threshold moved.
+
+**What I looked at and did not change.** The security sweep (`hunt`, 21 probes)
+against the tree returns one lead: the Telegram bot token sits inside the request
+URL, which is the Bot API's required shape. The failure path logs only the
+exception's class name, so the token cannot reach a log line from there. Left as
+is, and the reason is written down rather than "fixed" into something worse.
+
 ## Next
 
 - **Calibrate the model's own probabilities.** Once enough suggestions have

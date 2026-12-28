@@ -1205,6 +1205,7 @@ ARB_MAX_CANDIDATES = 3      # events confirmed with real books per run
 # Pairs priced on a run that skips the model stage. Two book calls each, and it
 # is the only half of the report that can still find something on such a run.
 ARB_DOWN_MODE_PAIRS = 8
+ARB_SECOND_LEG_MARGIN = 0.005  # slack before a two-sided pair skips its second book
 ARB_MAX_SET_MARKETS = 12    # outcomes per event we are willing to price
 # A gap that exists for one share does not exist for a stake. Every leg is
 # priced by walking the book for this much money, and a book that cannot fill
@@ -1408,25 +1409,55 @@ def recheck_arbitrage(item):
             "shares": round(shares or 0.0, 2)}
 
 
-def arbitrage_only_contexts(markets, limit=ARB_DOWN_MODE_PAIRS):
+def arbitrage_only_contexts(markets, limit=ARB_DOWN_MODE_PAIRS, stats=None):
     """Books for a few markets, for the scan that needs no model.
 
     A run that skips the model stage has no screened contexts, and the two-sided
     half of the arithmetic scan used to go with them - so exactly when the model
     is out, and arbitrage is the only thing that can still find something, that
     half checked nothing. This fetches the books it needs and nothing else.
+
+    Two books per market is one more request than the answer needs. Buying both
+    legs costs no_ask + yes_ask, and yes_ask is never below the market's own
+    listed price - so once the NO book is in hand, if no_ask plus the listed YES
+    price already reaches the reporting bar, the YES book cannot make the pair
+    cheap and is not fetched. The bound is one-sided on purpose: it can only
+    skip a pair the arithmetic already rules out, never one it might report.
     """
     contexts = []
+    tallies = {"pairs": 0, "books": 0, "second_leg_skipped": 0, "failed": 0}
     for market in markets[:limit]:
+        tallies["pairs"] += 1
         try:
-            yes_book = fetch_book(market["yes_token"])
             no_book = fetch_book(market["no_token"])
+            tallies["books"] += 1
         except Exception as exc:
+            tallies["failed"] += 1
             log(f"  arbitrage book fetch failed: {exc.__class__.__name__}")
             continue
-        if not yes_book or not no_book:
+        if not no_book:
+            tallies["failed"] += 1
+            continue
+        listed_yes = market.get("market_yes_price")
+        priced_no = leg_price(no_book)
+        if priced_no and listed_yes is not None:
+            lower_bound = priced_no[0] + float(listed_yes)
+            if lower_bound >= 1.0 - ARB_MIN_GAP + ARB_SECOND_LEG_MARGIN:
+                tallies["second_leg_skipped"] += 1
+                continue
+        try:
+            yes_book = fetch_book(market["yes_token"])
+            tallies["books"] += 1
+        except Exception as exc:
+            tallies["failed"] += 1
+            log(f"  arbitrage book fetch failed: {exc.__class__.__name__}")
+            continue
+        if not yes_book:
+            tallies["failed"] += 1
             continue
         contexts.append({"market": market, "yes_book": yes_book, "no_book": no_book})
+    if stats is not None:
+        stats.update(tallies)
     return contexts
 
 
@@ -1584,10 +1615,20 @@ def render_arbitrage(found, stats):
                  "is arithmetic. It is still paper only: nothing is bought here.")
     lines.append("")
     if not found:
-        lines.append(f"None found this run. Checked {stats.get('complements_checked', 0)} "
-                     f"two-sided books and {stats.get('set_candidates', 0)} multi-outcome "
-                     f"sets, and priced {stats.get('sets_confirmed', 0)} of them at the "
-                     "real asks.")
+        books = stats.get("books")
+        skipped = stats.get("second_leg_skipped") or 0
+        fetched = ""
+        if books is not None:
+            fetched = f" ({books} order books fetched"
+            if skipped:
+                fetched += f", {skipped} second legs skipped as already too expensive"
+            fetched += ")"
+        looked = stats.get("pairs", stats.get("complements_checked", 0))
+        verb = "Looked at" if "pairs" in stats else "Checked"
+        lines.append(f"None found this run. {verb} {looked} "
+                     f"two-sided pairs{fetched} and {stats.get('set_candidates', 0)} "
+                     f"multi-outcome sets, and priced {stats.get('sets_confirmed', 0)} of "
+                     "them at the real asks.")
         lines.append("")
         return "\n".join(lines)
 
@@ -5368,12 +5409,17 @@ def cmd_scan():
         shortlist.append(context)
 
     arbitrage_contexts = shortlist
+    book_stats = {}
     if skip_model_stage:
-        arbitrage_contexts = arbitrage_only_contexts(pool)
-        log(f"priced {len(arbitrage_contexts)} two-sided pair(s) without a model")
+        arbitrage_contexts = arbitrage_only_contexts(pool, stats=book_stats)
+        log(f"priced {len(arbitrage_contexts)} two-sided pair(s) without a model "
+            f"({book_stats.get('books', 0)} book(s), "
+            f"{book_stats.get('second_leg_skipped', 0)} second leg(s) not fetched)")
     arbitrage, arb_stats = [], {}
     try:
         arbitrage, arb_stats = scan_arbitrage(raw_markets, arbitrage_contexts)
+        arb_stats.update({k: book_stats.get(k, 0) for k in
+                          ("pairs", "books", "second_leg_skipped")})
         counts["arbitrage_found"] = len(arbitrage)
         counts["arbitrage_checked"] = arb_stats.get("complements_checked", 0)
         if arbitrage:
@@ -11733,6 +11779,64 @@ def cmd_selftest():
     check("fees can kill an arbitrage", fee_killed["is_arbitrage"] is False, str(fee_killed))
     check("a missing book is not an arbitrage",
           binary_complement_gap({"asks": []}, {"asks": [{"price": "0.4", "size": "1"}]}, 0.0) is None)
+
+    # Two books per pair is one request more than the answer needs: once the NO
+    # leg plus the listed YES price already reaches the bar, the YES book cannot
+    # make the pair cheap. These pin the fetch count, not just the verdict.
+    _real_fetch = globals()["fetch_book"]
+    _fetched = []
+
+    def _set_fetch(fn):
+        globals()["fetch_book"] = fn
+
+    def _book_fetcher(prices):
+        def _fetch(token_id):
+            _fetched.append(token_id)
+            return {"asks": [{"price": str(prices[token_id]), "size": "1000"}]}
+        return _fetch
+
+    def _counting_book(token_id, _books=None):
+        _fetched.append(token_id)
+        if _books is not None:
+            return _books.get(token_id)
+        return {"asks": [{"price": "0.50", "size": "1000"}]}
+
+    def _pair(listed_yes, no_ask):
+        return {"yes_token": "Y", "no_token": "N", "market_yes_price": listed_yes,
+                "question": "q", "event_slug": "e", "fee_rate": 0.0,
+                "_no": {"asks": [{"price": str(no_ask), "size": "1000"}]}}
+
+    try:
+        hopeless = _pair(0.50, 0.49)          # 0.49 + 0.50 = 0.99 >= 0.98 + margin
+        _set_fetch(_book_fetcher({"N": 0.49, "Y": 0.50}))
+        _fetched.clear()
+        book_stats = {}
+        ctx = arbitrage_only_contexts([hopeless], limit=1, stats=book_stats)
+        check("a pair the listed price already rules out fetches one book, not two",
+              len(_fetched) == 1 and _fetched == ["N"], str(_fetched))
+        check("the skipped second leg is counted where the report can say it",
+              book_stats.get("second_leg_skipped") == 1 and book_stats.get("books") == 1,
+              str(book_stats))
+        check("a skipped pair is not priced as a context", ctx == [], str(len(ctx)))
+
+        cheap = _pair(0.40, 0.55)             # 0.55 + 0.40 = 0.95 < 0.98
+        _set_fetch(_book_fetcher({"N": 0.55, "Y": 0.40}))
+        _fetched.clear()
+        book_stats = {}
+        ctx = arbitrage_only_contexts([cheap], limit=1, stats=book_stats)
+        check("a pair that could be cheap still fetches both books",
+              len(_fetched) == 2 and len(ctx) == 1, f"{len(_fetched)} books, {len(ctx)} context")
+        check("nothing is counted as skipped when it was looked at",
+              book_stats.get("second_leg_skipped") == 0, str(book_stats))
+
+        unknown = _pair(None, 0.90)           # no listed price: cannot rule it out
+        _set_fetch(_book_fetcher({"N": 0.90, "Y": 0.90}))
+        _fetched.clear()
+        arbitrage_only_contexts([unknown], limit=1)
+        check("a market with no listed price is looked at, not skipped",
+              len(_fetched) == 2, str(_fetched))
+    finally:
+        _set_fetch(_real_fetch)
 
     def _raw(slug, price, neg=True, closed=False):
         return {"negRisk": neg, "closed": closed, "outcomePrices": json.dumps([str(price), str(1 - price)]),
