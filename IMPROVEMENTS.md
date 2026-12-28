@@ -3653,6 +3653,40 @@ delivered cadence under the fifteen-minute cron is still about an hour, the
 loss is a share of the slots offered rather than a fixed delay, and the cron
 should go back to thirty minutes with the report saying why.
 
+## Round 56 - A provider that has been down for a week was asked every half hour
+
+**What was wrong.** JarvisAI is paused until the start of next month, and every
+run since has paid a probe: one short call asking "are you back?" The record
+kept the flag and the time of the last real ask, and asked again thirty minutes
+later - for every run, every hour, for as long as the pause lasts. A week of
+that is roughly a hundred and seventy requests whose answer cannot change, and
+none of them tells Ahmed anything he does not already know.
+
+**What changed.** The wait now stretches while the provider stays down: half an
+hour after it first fails, two hours after the first failed probe, six hours
+after the second, and it stops there. A run that really asks the provider resets
+the count, so a provider that comes back is believed immediately and the next
+outage starts at half an hour again. The report says which wait it is on and
+why: "It is asked again at 2026-12-29 04:00 UTC, 6 hours after the last real
+check. The wait stretches while it stays down, so a week-long pause costs a
+handful of probes instead of one every half hour." A week of the same pause now
+costs about thirty calls instead of a hundred and seventy, and recovery is still
+noticed within six hours.
+
+**What it does not change.** No threshold moved, nothing is suggested that was
+not suggested before, and a provider that is up is asked exactly as it was. This
+is the cost side of the audit, not the suggestion side.
+
+**Checks.** Eight new: the three backoff steps, the cap, the recheck clock using
+the stretched wait, a failed probe counting toward it, a skipped run without a
+probe not counting, a real ask resetting it, and the wait written in hours in
+the report. 800 total, green.
+
+**Next.** Judge the cron experiment tomorrow. If the delivered cadence is still
+near an hour under a fifteen-minute cron, the loss is a share of the slots
+offered rather than a fixed delay, and the cron goes back to thirty with the
+report saying why.
+
 ## Next
 
 - **Calibrate the model's own probabilities.** Once enough suggestions have

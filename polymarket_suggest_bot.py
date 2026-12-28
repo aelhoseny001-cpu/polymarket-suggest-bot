@@ -140,7 +140,8 @@ MAX_MODEL_CALLS_PER_CANDIDATE = 4
 # next run. A dead endpoint does not come back in ten minutes, and a run that
 # skipped learned nothing, so asking every second run paid the whole news
 # stage to hear the same refusal.
-PROVIDER_RECHECK_MINUTES = 30
+PROVIDER_RECHECK_MINUTES = 30          # first wait after the provider goes down
+PROVIDER_RECHECK_BACKOFF = (30, 120, 360)  # then two hours, then six, while it stays down
 MODEL_CALLS_PER_RUN = MAX_FULL_ANALYSIS_PER_RUN * MAX_MODEL_CALLS_PER_CANDIDATE
 # Two independent estimates must agree to within this, or there is no suggestion.
 ESTIMATE_TOLERANCE = 0.10
@@ -3452,6 +3453,7 @@ def provider_state_after_run(skipped, previous=None, probed=False):
         kept = dict(previous or {})
         kept["down"] = True
         kept["skipped_runs"] = int(kept.get("skipped_runs") or 0) + 1
+        kept["probe_failures"] = int(kept.get("probe_failures") or 0) + (1 if probed else 0)
         if probed:
             # A probe is a real check: it moves the window, so the next run does
             # not spend another one straight away.
@@ -3464,6 +3466,7 @@ def provider_state_after_run(skipped, previous=None, probed=False):
         "status": _MODEL_LAST_STATUS[0],
         "checked_at": now_utc().isoformat(),
         "skipped_runs": 0,
+        "probe_failures": 0,   # a run that really asked resets the wait
     }
 
 
@@ -3493,6 +3496,21 @@ def probe_provider():
     return False
 
 
+def provider_recheck_minutes(provider_state) -> int:
+    """How long to wait before asking a provider that is down again.
+
+    A provider that has been down for days does not need asking every half hour:
+    the answer is the same and every ask is a request that cannot help. During a
+    week-long pause that is a couple of hundred pointless calls. The wait
+    stretches to two hours after the first failed probe and six after the next,
+    so the same week costs a handful, and a provider that comes back is still
+    noticed within six hours rather than at the next scheduled run.
+    """
+    tries = int((provider_state or {}).get("probe_failures") or 0)
+    steps = PROVIDER_RECHECK_BACKOFF
+    return steps[min(max(tries, 0), len(steps) - 1)]
+
+
 def provider_recheck(provider_state, now):
     """(due, when) for a provider the record says is down."""
     state = provider_state or {}
@@ -3501,7 +3519,7 @@ def provider_recheck(provider_state, now):
     checked = parse_iso(state.get("checked_at"))
     if not checked:
         return True, None
-    due_at = checked + timedelta(minutes=PROVIDER_RECHECK_MINUTES)
+    due_at = checked + timedelta(minutes=provider_recheck_minutes(state))
     return now >= due_at, due_at
 
 
@@ -4161,6 +4179,15 @@ def suggestion_section_lines(suggestions):
     return lines
 
 
+def _wait_text(minutes) -> str:
+    """A wait a person can read: half an hour, two hours, six hours."""
+    value = int(minutes or PROVIDER_RECHECK_MINUTES)
+    if value < 120:
+        return f"{value} minutes"
+    hours = value / 60
+    return f"{hours:g} hours"
+
+
 def build_latest_report(run_started, counts, quota_hit, suggestions, state,
                         api_key_missing=False, run_notes=None, model_calls=None,
                         coverage=None, feed_health=None, weekly_section="",
@@ -4245,7 +4272,12 @@ def build_latest_report(run_started, counts, quota_hit, suggestions, state,
                       f"{_count(counts['screening_skipped'], 'market')} were not "
                       "screened. It is asked again at "
                       f"{counts.get('provider_recheck_at') or 'the next recheck'}, "
-                      f"{PROVIDER_RECHECK_MINUTES} minutes after the last real check."]
+                      f"{_wait_text(counts.get('provider_recheck_minutes'))} "
+                      "after the last real check."
+                      + (" The wait stretches while it stays down, so a week-long pause "
+                         "costs a handful of probes instead of one every half hour."
+                         if (counts.get("provider_recheck_minutes") or PROVIDER_RECHECK_MINUTES)
+                         > PROVIDER_RECHECK_MINUTES else "")]
     if counts.get("record_stopped"):
         # The reason a run made no suggestion belongs next to the run, not only
         # in the record section at the bottom.
@@ -5438,10 +5470,15 @@ def cmd_scan():
         counts["screening_skipped"] = len(pool)
         # A probe just moved the window, so the next check is one window from
         # now rather than one window from the last ask that failed.
-        _recheck_at = (run_started + timedelta(minutes=PROVIDER_RECHECK_MINUTES)
+        _next_wait = provider_recheck_minutes({
+            **(provider_last or {}),
+            "probe_failures": int((provider_last or {}).get("probe_failures") or 0)
+                              + (1 if probed else 0)})
+        _recheck_at = (run_started + timedelta(minutes=_next_wait)
                        if probed else provider_next_check)
         if _recheck_at:
             counts["provider_recheck_at"] = _recheck_at.strftime("%Y-%m-%d %H:%M UTC")
+            counts["provider_recheck_minutes"] = _next_wait
         log(f"the provider was unavailable at the last check (HTTP "
             f"{provider_last.get('status') or '?'}), so this run skips the news "
             f"screening for {len(pool)} markets and the model stage; it is asked "
@@ -12928,6 +12965,37 @@ def cmd_selftest():
               _probe_state["checked_at"] != "2026-12-28T05:00:00+00:00", str(_probe_state))
         check("a failed probe records the status it saw", _probe_state["status"] == 503,
               str(_probe_state))
+        # A provider that stays down for days should not be asked every half hour:
+        # the answer does not change and every ask is a call that cannot help.
+        check("the first recheck after a provider goes down is half an hour",
+              provider_recheck_minutes({}) == PROVIDER_RECHECK_MINUTES,
+              str(provider_recheck_minutes({})))
+        check("a provider that failed one probe is asked again after two hours",
+              provider_recheck_minutes({"probe_failures": 1}) == 120,
+              str(provider_recheck_minutes({"probe_failures": 1})))
+        check("a provider that failed two probes is asked again after six hours",
+              provider_recheck_minutes({"probe_failures": 2}) == 360,
+              str(provider_recheck_minutes({"probe_failures": 2})))
+        check("the wait stops stretching at six hours",
+              provider_recheck_minutes({"probe_failures": 40}) == 360,
+              str(provider_recheck_minutes({"probe_failures": 40})))
+        _stretched = provider_recheck({"down": True, "probe_failures": 2,
+                                       "checked_at": "2026-12-28T05:00:00+00:00"}, _pr_now)
+        check("the recheck clock uses the stretched wait",
+              _stretched == (False, datetime(2026, 12, 28, 11, 0, tzinfo=timezone.utc)),
+              str(_stretched))
+        check("a probe that failed is counted toward the next wait",
+              provider_state_after_run(True, {"down": True, "probe_failures": 1},
+                                       probed=True)["probe_failures"] == 2, "")
+        check("a skipped run with no probe does not count as a failure",
+              provider_state_after_run(True, {"down": True, "probe_failures": 1},
+                                       probed=False)["probe_failures"] == 1, "")
+        check("a run that really asked resets the wait",
+              provider_state_after_run(False)["probe_failures"] == 0, "")
+        check("a long wait is written in hours, not in minutes",
+              _wait_text(360) == "6 hours" and _wait_text(120) == "2 hours", _wait_text(360))
+        check("a short wait stays in minutes", _wait_text(30) == "30 minutes", _wait_text(30))
+
         check("a skipped run without a probe leaves the window alone",
               provider_state_after_run(True, {"down": True, "checked_at":
                                               "2026-12-28T05:00:00+00:00"})
