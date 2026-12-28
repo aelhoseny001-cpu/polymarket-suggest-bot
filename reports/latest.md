@@ -1,17 +1,17 @@
 # Polymarket suggestions
 
-Updated: 2026-12-28 11:32 UTC
+Updated: 2026-12-28 12:33 UTC
 
 Paper only. No order was placed.
 
 **Nothing to take this run, and the model was never asked.** Nothing was evaluated with a model, so this is a broken run, not a quiet market: the counts below say where everything stopped.
 - Arithmetic mispricings: none, after checking 8 two-sided books and 87 multi-outcome sets.
-- Markets: 2,093 open markets listed, 116 passed the hard filters (58 distinct events after collapsing 58 duplicate markets of the same event), 0 reached the full analysis.
+- Markets: 2,087 open markets listed, 114 passed the hard filters (53 distinct events after collapsing 61 duplicate markets of the same event), 0 reached the full analysis.
 - Companies: 10 watched, 17 stories, unchanged since the last check.
 
 ## What one run of delay costs
 
-The bot decides at one price and could only act at another: the record shows a run every 57 minutes over the last 23 intervals (the workflow asks for 30). Across 12 markets it looked at, and 3,147 57-minute windows in their price paths, the YES price moved a median of 0.5 points in 57 minutes, and moved at least the 6 points it needs as a minimum edge in 126 of 3,147 (4.0%).
+The bot decides at one price and could only act at another: the record shows a run every 57 minutes over the last 23 intervals (the workflow asks for 30). Across 12 markets it looked at, and 3,142 57-minute windows in their price paths, the YES price moved a median of 0.5 points in 57 minutes, and moved at least the 6 points it needs as a minimum edge in 126 of 3,142 (4.0%).
 
 That drift is not a loss - it moves both ways - but it is the error the replay's "fill at the decision price" assumption introduces, and it is the size of the mistake when the edge is thin.
 
@@ -27,12 +27,12 @@ These need no view about the future. If a set of outcomes that must pay exactly 
 None found this run. Checked 8 two-sided books and 87 multi-outcome sets, and priced 0 of them at the real asks.
 
 ## This run
-- Started: 2026-12-28 11:31 UTC
-- Previous completed run: 2026-12-28 10:37 UTC (54 minutes before this one)
-- Open markets listed: 2093
-- Markets passing the hard filters: 116
-- Market feed health: ok (2092 of 2093 markets well formed)
-- Duplicate markets of the same event: 58
+- Started: 2026-12-28 12:33 UTC
+- Previous completed run: 2026-12-28 11:31 UTC (61 minutes before this one)
+- Open markets listed: 2087
+- Markets passing the hard filters: 114
+- Market feed health: ok (2086 of 2087 markets well formed)
+- Duplicate markets of the same event: 61
 - Markets screened without a model call: 0
 - Markets that reached the full analysis: 0
 - Model calls spent: 0 (ceiling 8)
@@ -40,14 +40,14 @@ None found this run. Checked 8 two-sided books and 87 multi-outcome sets, and pr
 - Suggestions: 0
 - Model provider: not asked this run (unavailable at the last check)
 
-Markets passing the filters, by category: Other 30, Geopolitics 11, Crypto 10, Economy & Fed 2, Politics & Elections 2, Sports 2, Companies & Earnings 1
+Markets passing the filters, by category: Other 27, Geopolitics 10, Crypto 9, Economy & Fed 2, Politics & Elections 2, Sports 2, Companies & Earnings 1
 
 No market was screened this run, so no gate fired.
 
-The model provider was unavailable at the last check, so this run did not search for market news or ask it again: only the arithmetic scan and the company watch ran, and 12 markets were not screened. It is asked again at 2026-12-28 12:01 UTC, 30 minutes after the last real check.
+The model provider was unavailable at the last check, so this run did not search for market news or ask it again: only the arithmetic scan and the company watch ran, and 12 markets were not screened. It is asked again at 2026-12-28 13:03 UTC, 30 minutes after the last real check.
 
 Run notes:
-- Santiment: cached from 2026\-12\-28 04:18 UTC \(7 hours old\); no call made this run\.
+- Santiment: cached from 2026\-12\-28 04:18 UTC \(8 hours old\); no call made this run\.
 
 ## Result
 
@@ -55,7 +55,7 @@ Nothing to report: this run screened no market, because the model provider was u
 
 ## Companies and sectors
 
-(unchanged since 2026-12-28 10:37 UTC, 54 minutes ago; the watch refreshes a few times a day, not every run. The NEW marks below are from that check.)
+(unchanged since 2026-12-28 10:37 UTC, 2 hours ago; the watch refreshes a few times a day, not every run. The NEW marks below are from that check.)
 
 Checked 2026-12-28 10:37 UTC. New since the last check is marked NEW.
 
@@ -124,7 +124,7 @@ No market in the record has resolved yet, so no variant can be scored. The ledge
 
 A variant graduates only by beating the active one on the same resolved markets, by at least 0.01 Brier points, with at least 20 trades on both sides. A variant that loses is retired and named here; nothing is dropped quietly.
 
-Cost of the record so far: 178 model calls and 2571 seconds over 82 runs for no finding yet, so calls and seconds per finding have no denominator and no number is claimed.
+Cost of the record so far: 178 model calls and 2583 seconds over 83 runs for no finding yet, so calls and seconds per finding have no denominator and no number is claimed.
 
 ## The ones that were dropped
 
@@ -134,9 +134,9 @@ Nothing has been dropped after a model probability yet, so there is nothing to j
 
 Removals over the last 48 runs:
 
-- News the market has already priced: 93
-- The model provider could not answer: 48
-- Question date contradicts the resolution date: 3
+- News the market has already priced: 90
+- The model provider could not answer: 46
+- Question date contradicts the resolution date: 2
 
 Gates that have not fired yet: Model answer unusable; Order book could not be read; Adversary defeated the thesis; Edge too small after fees; Two estimates disagreed; Model confidence too low; and 13 more.
 
@@ -145,7 +145,7 @@ A gate that never fires is not necessarily a dead gate. It may be the reason a b
 ## Calibration so far
 
 POLYMARKET SUGGESTION BOT -- RECORD
-Generated: 2026-12-28 11:32 UTC
+Generated: 2026-12-28 12:33 UTC
 
 Suggestions made: 0
 Resolved: 0
