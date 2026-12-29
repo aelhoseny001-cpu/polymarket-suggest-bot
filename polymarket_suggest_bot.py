@@ -4429,8 +4429,11 @@ def _gates_line(model):
     elif model.get("adversary_verdict") == "not_run":
         parts.append("adversary not run")
     if model.get("articles_read"):
-        read = int(model["articles_read"])
-        parts.append(f"{read} article{'s' if read != 1 else ''} read")
+        read = _int_or_zero(model.get("articles_read"))
+        if read:
+            # An unreadable count says nothing rather than "0 articles read",
+            # which would be a claim about the run that is not true.
+            parts.append(f"{read} article{'s' if read != 1 else ''} read")
     return "Gates: " + (", ".join(parts) if parts else "not recorded")
 
 
@@ -9874,6 +9877,14 @@ def cmd_selftest():
     check("a record with nothing scorable says so instead of showing a table",
           reliability_table([{"model_probability_yes": "x", "outcome_yes": 1}])[0]
           .startswith("1 resolved suggestion could not be scored"), "")
+
+    # The gates line renders on every report and reads a field the model wrote.
+    check("a non-numeric article count is left out, not printed as zero",
+          "article" not in _gates_line({"articles_read": "three"}),
+          _gates_line({"articles_read": "three"}))
+    check("a real article count still prints",
+          "3 articles read" in _gates_line({"articles_read": 3}),
+          _gates_line({"articles_read": 3}))
 
     check("the spacing is read off the stored paths",
           stored_path_spacing({"price_paths": {"a": {"kept_seconds": 300},

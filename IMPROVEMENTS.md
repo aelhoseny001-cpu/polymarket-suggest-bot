@@ -3818,6 +3818,30 @@ scorable says so instead of showing an empty table. 821 total, green.
 
 **Next.** Judge the cron experiment at 15:10.
 
+## Round 102 - The gates line printed "0 articles read" for a count it could not read
+
+**What was wrong.** The last unguarded conversion the security probe kept
+reporting was in the gates line, which renders on every report:
+`int(model["articles_read"])`. A count that arrived as anything but a number
+would raise there, in the run that produced the suggestion, and the report for
+that run would never be written. Coercing it instead is not the fix either: the
+first version of this change printed "0 articles read" when the field said
+"three", which is a false claim about the run rather than a crash.
+
+**What changed.** The count is read tolerantly and printed only when it is a
+positive number; otherwise the line says nothing about articles, and the rest of
+the gates still print. A real count of 3 still reads "3 articles read", and 1
+still reads "1 article read".
+
+**What it can do now that it could not before.** It can render the gates line
+from a model answer that is not shaped as expected, without either dying or
+claiming the run read nothing.
+
+**Checks.** Two new: a non-numeric count is left out rather than printed as
+zero, and a real count still prints. The bot's selftest is green.
+
+**Next.** Judge the cron experiment at 15:10.
+
 ## Next
 
 - **Calibrate the model's own probabilities.** Once enough suggestions have
