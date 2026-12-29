@@ -4580,3 +4580,11 @@ The first: the CSV was written eleven lines after the Telegram block, so `counts
 **Measured.** Eight new checks: YES and NO read from a closed market, an open market reading as unsettled, a 0.50/0.50 close reading as void with its reason and its source, the source recorded on a normal resolution, a pick scored on the outcome rather than the move, a void pick excluded and not scored, the per-tier tally arithmetic, and the tally line naming every tier and the exclusion count. Suite is 1,013 checks, all passing.
 
 **The report carries it too.** `reports/latest.md` now prints the same per-tier line under its hit rate, so the public record is not weaker than the chat: a reader of the report can see whether the high tier earns its name, not only the overall number. Suite still 1,013 checks, all passing.
+
+## Round 137 - One bad reply costs one call, not the whole feed
+
+**The fault.** The batch stage stopped at the first batch that came back with nothing usable, on the theory that a provider which cannot answer one batch will not answer the next. On 2026-12-29 that theory cost a pass every market it had: one truncated reply at 18:42 left 2,091 markets unanswered, and the run had no way to tell a transient bad answer from a provider that was down.
+
+**The change.** `BATCH_ATTEMPTS = 2`: a batch with nothing usable is asked once more before the stage gives up, and the second failure still stops it, so a genuinely dead provider costs one extra call rather than the day. The attempt count is recorded per batch, and the retry is logged in the run ("nothing usable, asking once more").
+
+**Measured.** Two new checks: a batch that fails once and then answers produces all 20 estimates with `attempts: 2` and the stage continues; a provider that answers nothing twice stops the stage after exactly two calls with one stat recorded. Suite is 1,015 checks, all passing.
