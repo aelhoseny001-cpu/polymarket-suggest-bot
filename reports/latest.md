@@ -1,23 +1,22 @@
 # Polymarket suggestions
 
-Updated: 2026-12-29 20:34 UTC
+Updated: 2026-12-29 21:03 UTC
 
 Paper only. No order was placed.
 
-**Nothing worth taking this run.** That is the normal case, and the counts below say where everything stopped.
+**2 suggestions below.** Each one lists the gates it had to pass and the reporting it rests on.
 - Arithmetic mispricings: none, after checking 0 two-sided pairs and 64 multi-outcome sets.
-- Markets: 2,044 open markets listed, 88 passed the hard filters (39 distinct events after collapsing 49 duplicate markets of the same event), 4 reached the full analysis.
+- Markets: 2,078 open markets listed, 96 passed the hard filters (41 distinct events after collapsing 55 duplicate markets of the same event), 21 reached the full analysis.
 - Companies: 10 watched companies, 12 stories, unchanged since the last check.
-- Closest call: Will the Fed increase interest rates by 25 bps after the January 2027 meeting? (stopped because the edge was too small after fees).
 
 ## What one run of delay costs
 
-The bot decides at one price and could only act at another: the record shows a run every 60 minutes over the last 23 intervals (the bot runs at most once every 360 minutes on a 60-minute cron). Across 4 markets it looked at, and 1,110 hour-long windows in their price paths, the YES price moved a median of 0.0 points in an hour, and moved at least the 6 points it needs as a minimum edge in 0 of 1,110 (0.0%).
+The bot decides at one price and could only act at another: the record shows a run every 60 minutes over the last 23 intervals (the bot runs at most once every 360 minutes on a 60-minute cron). Across 12 markets it looked at, and 3,335 hour-long windows in their price paths, the YES price moved a median of 0.0 points in an hour, and moved at least the 6 points it needs as a minimum edge in 1 of 3,335 (0.0%).
 
 That drift is not a loss - it moves both ways - but it is the error the replay's "fill at the decision price" assumption introduces, and it is the size of the mistake when the edge is thin.
 
 - Price paths stored: 12 (asked as interval=1d at 300s, merged run over run so each covers the market's life so far, kept at the 300s resolution they were fetched at)
-- Paths fetched this run: 4
+- Paths fetched this run: 12
 
 A backtest cannot make the hit rate rise. It can say which rule would have done better on the data already in the record, and it can be overfitted to that data.
 
@@ -28,30 +27,30 @@ These need no view about the future. If a set of outcomes that must pay exactly 
 None found this run. Looked at 0 two-sided pairs (0 order books fetched) and 64 multi-outcome sets, and priced 0 of them at the real asks.
 
 ## This run
-- Started: 2026-12-29 20:32 UTC
-- Previous completed run: 2026-12-29 18:42 UTC (109 minutes before this one)
-- Open markets listed: 2044
-- Markets passing the hard filters: 88
-- Market feed health: ok (2044 of 2044 markets well formed)
-- Duplicate markets of the same event: 49
-- Markets screened without a model call: 9
-- Markets that reached the full analysis: 4
-- Model calls spent: 18 (ceiling 560)
-- Markets that reached the model: 4 (ceiling 110)
-- Suggestions: 0
-- Model provider: fallback-2 (gemini-3.5-flash-lite), because the primary refused
-- Model keys today: keys: fallback 5/450, fallback-2 5/450, fallback-3 3/450, fallback-4 3/450, fallback-5 3/450
+- Started: 2026-12-29 20:51 UTC
+- Previous completed run: 2026-12-29 20:32 UTC (18 minutes before this one)
+- Open markets listed: 2078
+- Markets passing the hard filters: 96
+- Market feed health: ok (2078 of 2078 markets well formed)
+- Duplicate markets of the same event: 55
+- Markets screened without a model call: 41
+- Markets that reached the full analysis: 21
+- Model calls spent: 133 (ceiling 560)
+- Markets that reached the model: 20 (ceiling 110)
+- Suggestions: 2
+- Model provider: fallback-5 (gemini-3.5-flash-lite), because the primary refused
+- Model keys today: keys: fallback 31/450, fallback-2 32/450, fallback-3 29/450, fallback-4 30/450, fallback-5 30/450
 
-Markets passing the filters, by category: Geopolitics 16, Sports 8, Crypto 6, Companies & Earnings 3, Other 3, Economy & Fed 2, Politics & Elections 1 (Other 3 of 39, 8%)
-Whole feed, by category: Sports 844, Other 594, Geopolitics 220, Crypto 166, Companies & Earnings 99, Politics & Elections 71, Economy & Fed 50 (Other 594 of 2044, 29%)
+Markets passing the filters, by category: Geopolitics 17, Sports 7, Crypto 6, Other 4, Companies & Earnings 3, Economy & Fed 2, Politics & Elections 2 (Other 4 of 41, 10%)
+Whole feed, by category: Sports 845, Other 617, Geopolitics 226, Crypto 166, Companies & Earnings 101, Politics & Elections 75, Economy & Fed 48 (Other 617 of 2078, 30%)
 
 Where the others went:
-- Rules could not settle the question: 0
+- Rules could not settle the question: 4
 - No usable news: 0
 - News search failed: 0
-- News already priced in: 5
-- No article could be read: 0
-- Model had no view: 1
+- News already priced in: 16
+- No article could be read: 1
+- Model had no view: 10
 - Model answer unusable: 0
 - Model confidence too low: 0
 - Model provider could not answer: 0
@@ -59,23 +58,85 @@ Where the others went:
 - Stopped by the bot's own record: 0
 - Two estimates disagreed: 0
 - Rules could not be read with confidence: 0
-- No reason the market was wrong: 2
+- No reason the market was wrong: 0
 - Adversary defeated the thesis: 0
-- Edge too small after fees: 1
+- Edge too small after fees: 3
 
 Model answers this run came from the fallback provider (gemini-3.5-flash-lite). The primary was unavailable, so this is a different model from the one the prompts were written for.
 
 Run notes:
 - Santiment: cached from 2026\-12\-29 05:00 UTC \(16 hours old\); no call made this run\.
-- Batch estimates failed \(AttributeError\)\.
+- Batch estimates: 2078 of 2078 markets came back with a number in 84 batches \(largest 25, 393s of model time, 0 unanswered, 0 ids not asked for\)\.
 
-## Closest call this run
+## Suggestions
 
-Will the Fed increase interest rates by 25 bps after the January 2027 meeting? (Economy & Fed) stopped here: edge too small after fees. That is the furthest any market got this run.
 
-## Result
+## Suggestions
 
-Nothing worth taking today.
+### Geopolitics
+
+#### Next Russia\-Ukraine senior diplomatic meeting by December 31, 2026?
+
+- **Side:** YES at 0.126
+- **Bot P(YES):** 0.95
+- **Edge after fees:** +0.818 (+81.8 points)
+- **Confidence:** high
+- **Paper stake:** $20.00
+- **Resolves:** 2027\-01\-01
+- **Settles by:** no source is named in the market; the model read the rules as clear \(Decided by whether a direct or indirect senior\-level diplomatic meeting occurs by Dec 31, 2026\.\)
+- **Why:** Source 2 explicitly reports that Kremlin aide Vladimir Medinsky announced a 700\-for\-700 prisoner exchange on December 30\-31, confirmed by Ukrainian negotiator D
+- **Positioning:** largest YES holder 33,993 shares (gambler13); largest NO holder 11,776 shares (anoin123); largest trade in the last day: BUY No 2,000 shares at 0.922 ($1,843.44). Context only, not a signal.
+
+**Sources used:**
+- [Lavrov wants NATO back to 1997 as Moscow sets 2027 Ukraine deadline \- Il Politico Web](https://www.ilpoliticoweb.it/en/russia-ukraine-2027-ryabkov-diplomacy-or-force/) - Il Politico Web (2026\-12\-29); article read
+
+**Gates it passed:**
+- Articles: 4 of 4 read (1 only partly: the page was over the size cap), 0 duplicate stories dropped
+- Recency: newer than the market's last 0\.04 move \(2026\-12\-29 11:00 UTC\), and the price has moved only \+0\.015 since the story
+- How it settles: no source is named in the market; the model read the rules as clear \(Decided by whether a direct or indirect senior\-level diplomatic meeting occurs by Dec 31, 2026\.\)
+- Two independent estimates: 0.95 and 0.12, spread 0.830 (limit 0.05)
+- Base rate: Direct or indirect official negotiations happen occasionally through intermediaries or prisoner exchange delegations\.
+- Why the market is wrong: Source 2 explicitly reports that Kremlin aide Vladimir Medinsky announced a 700\-for\-700 prisoner exchange on December 30\-31, confirmed by Ukrainian negotiator D
+- Adversarial pass: bull and bear cases with a risk view, one call (the same budget as a single objection)
+  - For the thesis: Kremlin aide Vladimir Medinsky announced a 700\-for\-700 prisoner exchange scheduled for December 30\-31, which was confirmed by Ukrainian negotiator Davyd Arakhamia, satisfying the definition of an indirect senior diplomatic engagement\. (sources: 2)
+  - Against it: Source 2 mentions the announced prisoner exchange dates span December 30\-31, but with the market resolving on December 31 at 11:59 PM ET, there is no verification that the meeting or exchange actually took place before the deadline\. (sources: 2)
+- Risk view: survived. Announced official negotiations between authorized delegates heavily favor a YES resolution before the expiration\.
+
+[Market page](https://polymarket.com/event/next-russia-ukraine-senior-diplomatic-meeting-byptptpt)
+
+### Sports
+
+#### Will Washington Commanders win the 2026 NFC East?
+
+- **Side:** YES at 0.221
+- **Bot P(YES):** 0.38
+- **Edge after fees:** +0.150 (+15.0 points)
+- **Confidence:** medium
+- **Paper stake:** $4.88
+- **Resolves:** 2027\-01\-04
+- **Settles by:** no source is named in the market; the model read the rules as clear \(Decided by official NFL standings and tiebreak procedures for the NFC East champion\.\)
+- **Why:** The reporting shows the Commanders are just one game behind the Giants with the head\-to\-head tiebreaker in hand, supporting the higher probability reader given 
+- **Positioning:** largest YES holder 5,734 shares (0x53eCc53E7); largest NO holder 14,535 shares (rw0ajdugzw); largest trade in the last day: BUY Yes 4,400 shares at 0.164 ($719.96). Context only, not a signal.
+
+**Sources used:**
+- [Giants HC John Harbaugh’s Response to Commanders Question Goes Viral \- Yahoo Sports](https://sports.yahoo.com/nfl/articles/giants-hc-john-harbaugh-response-201811838.html) - Yahoo Sports (2026\-12\-29); article read
+- [Commanders make 2 moves at WR ahead of Week 17 clash with Jaguars \- Yahoo Sports](https://sports.yahoo.com/nfl/articles/commanders-2-moves-wr-ahead-192703648.html) - Yahoo Sports (2026\-12\-29); article read
+- [New York Giants Playoff Picture: A Motor City Stumble Won’t Derail the Postseason Express \- Elite Sports NY](https://elitesportsny.com/2026/12/29/new-york-giants-playoff-picture-a-motor-city-stumble-wont-derail-the-postseason-express/) - Elite Sports NY (2026\-12\-29); article read
+
+**Gates it passed:**
+- Articles: 3 of 4 read, 0 duplicate stories dropped
+- Recency: newer than the market's last 0\.04 move \(2026\-12\-27 04:00 UTC\), and the price has moved only \+0\.021 since the story
+- How it settles: no source is named in the market; the model read the rules as clear \(Decided by official NFL standings and tiebreak procedures for the NFC East champion\.\)
+- Two independent estimates: 0.38 and 0.18, spread 0.200 (limit 0.05)
+- Base rate: A trailing team with two weeks left and a tiebreaker advantage typically wins the division around 30\-35% of the time\.
+- Why the market is wrong: The reporting shows the Commanders are just one game behind the Giants with the head\-to\-head tiebreaker in hand, supporting the higher probability reader given 
+- Adversarial pass: bull and bear cases with a risk view, one call (the same budget as a single objection)
+  - For the thesis: The Commanders sit just one game behind the Giants with a 7\-7\-1 record and hold the crucial head\-to\-head tiebreaker, meaning they control their destiny to win the division if they tie records over the final weeks \[1, 4\]\. (sources: 1, 4)
+  - Against it: Despite the narrow gap, the Giants remain in the driver's seat at 8\-6\-1 and still control their own playoff destiny with just two games remaining \[4\]\. (sources: 4)
+- Risk view: survived. The tied records make the tiebreaker and one\-game deficit an actionable edge\.
+
+[Market page](https://polymarket.com/event/pro-football-nfc-east-champion)
+
 
 ## Companies and sectors
 
@@ -153,11 +214,11 @@ No market in the record has resolved yet, so no variant can be scored. The ledge
 
 A variant graduates only by beating the active one on the same resolved markets, by at least 0.01 Brier points, with at least 20 trades on both sides. A variant that loses is retired and named here; nothing is dropped quietly.
 
-Cost of the record so far: 210 model calls and 3086 seconds over 108 runs for no finding yet, so calls and seconds per finding have no denominator and no number is claimed.
+Cost of the record so far: 343 model calls and 3819 seconds over 109 runs for 2 findings - 171.5 calls and 1909.4 seconds per finding.
 
 ## The ones that were dropped
 
-Dropped after a model probability: 3. Resolved since: 0.
+Dropped after a model probability: 11. Resolved since: 0.
 
 None of them have resolved yet. Until some do, there is no evidence either way about whether the gates were right to drop them.
 
@@ -165,26 +226,29 @@ None of them have resolved yet. Until some do, there is no evidence either way a
 
 Removals over the last 48 runs:
 
-- News the market has already priced: 51
-- Model had no view: 3
+- News the market has already priced: 67
+- Model had no view: 13
+- Question date contradicts the resolution date: 5
+- Book could not fill the stake: 5
+- Edge too small after fees: 4
 - No reason given for the market being wrong: 2
-- Question date contradicts the resolution date: 1
-- Edge too small after fees: 1
+- No article could be read: 1
+- Suggestions made: 2
 
 Not gates: the model provider could not answer 18. Those are runs that could not ask the model, so no candidate was judged - they are left out of the counts above rather than counted as filters.
 
-Gates that have not fired yet: Model answer unusable; Order book could not be read; Adversary defeated the thesis; Two estimates disagreed; Model confidence too low; The news search failed (rate limit or network); and 9 more.
+Gates that have not fired yet: Model answer unusable; Order book could not be read; Adversary defeated the thesis; Two estimates disagreed; Model confidence too low; The news search failed (rate limit or network); and 7 more.
 
 A gate that never fires is not necessarily a dead gate. It may be the reason a bad suggestion was never sent, and a gate that stays quiet costs nothing. The number worth watching is not how often a gate fires but whether the suggestions that survive it are right.
 
 ## Calibration so far
 
 POLYMARKET SUGGESTION BOT -- RECORD
-Generated: 2026-12-29 20:34 UTC
+Generated: 2026-12-29 21:03 UTC
 
-Suggestions made: 0
+Suggestions made: 2
 Resolved: 0
-Still open: 0
+Still open: 2
 Could not be judged: 0 (no outcome was published within 14 days of the resolution date; excluded from every score below)
 
 Nothing has resolved yet, so there is no score. That is not
@@ -199,3 +263,7 @@ evidence either way. Come back after a few weeks.
 The model's numbers are raw: no correction is applied until 30 suggestions have resolved and there are 0.
 
 The model's probabilities are raw. A calibration curve needs 30 resolved suggestions and there are 0 so far; fitting one to fewer results would make the numbers look better than they are.
+
+Open paper suggestions:
+  2026-12-29  YES Will Washington Commanders win the 2026 NFC East?
+  2026-12-29  YES Next Russia-Ukraine senior diplomatic meeting by December 31
