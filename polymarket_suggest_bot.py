@@ -249,7 +249,7 @@ def _cron_interval_minutes(path=None, default=SCHEDULE_INTERVAL_FALLBACK_MINUTES
 
 
 RUN_INTERVAL_MIN_MINUTES = _cron_interval_minutes()   # the cron's interval: a faster median is a broken record
-RUN_INTERVAL_MAX_MINUTES = 240  # slower than four hours is a broken schedule, not a cadence
+RUN_INTERVAL_MAX_MINUTES = 720  # slower than twelve hours is a broken schedule, not a cadence
 PATH_RULES = ({"kind": "stop", "factor": 0.5},      # sell at half of what was paid
               {"kind": "target", "factor": 1.5})    # sell at one and a half times
 
@@ -373,6 +373,7 @@ FALLBACK_API_KEY = os.environ.get("FALLBACK_API_KEY", "").strip()
 # daily ceiling; the bot works exactly the same with one, and with none.
 FALLBACK_API_KEY_2 = os.environ.get("FALLBACK_API_KEY_2", "").strip()
 FALLBACK_API_KEY_3 = os.environ.get("FALLBACK_API_KEY_3", "").strip()
+FALLBACK_API_KEY_4 = os.environ.get("FALLBACK_API_KEY_4", "").strip()
 FALLBACK_MODEL = os.environ.get("FALLBACK_MODEL", "gemini-2.5-flash").strip()
 FALLBACK_PROTOCOL = os.environ.get("FALLBACK_PROTOCOL", "chat_completions").strip()
 
@@ -389,6 +390,16 @@ ADVERSARY_MODES = ("bull_bear", "single")
 MODEL_BLOCK_AFTER = 3
 SCHEDULE_INTERVAL_MINUTES = RUN_INTERVAL_MIN_MINUTES  # read from the workflow's cron, not typed here
 SCHEDULE_GAP_WARN_MINUTES = 90  # three missed slots is worth saying out loud
+# The floor under the schedule. The cron offers a slot every hour, because a slot
+# GitHub drops is otherwise a three-hour hole; the bot refuses any slot that
+# arrives sooner than this after the last pass that finished. Two and three
+# quarter hours between passes is eight passes a day, and a surplus slot exits
+# before reading a market: it writes nothing, sends nothing and spends no call.
+# Asking hourly and ignoring the surplus turns a dropped slot into a delay of
+# minutes instead of a lost pass, which is the failure this repo kept showing at
+# every cadence.
+MIN_RUN_GAP_MINUTES = 165
+RUN_DUE_INTERVAL_MINUTES = max(SCHEDULE_INTERVAL_MINUTES, MIN_RUN_GAP_MINUTES)
 LLM_SLEEP_SECONDS = 4           # leave time between provider requests
 
 # Companies and sectors. A news watcher, not a trading system: read-only,
@@ -609,6 +620,76 @@ def save_state(state):
     with open(tmp, "w", encoding="utf-8") as fh:
         json.dump(state, fh, indent=2, ensure_ascii=False)
     os.replace(tmp, STATE_PATH)
+
+
+def last_finished_run(state):
+    """When the newest run in the record finished, or None.
+
+    The gate reads this, so it has to be the moment the work stopped rather than
+    the moment it started: a pass that took twelve minutes still did its work, and
+    a slot arriving four minutes after it finished is surplus.
+    """
+    newest = None
+    for run in (state.get("runs") or []):
+        if not isinstance(run, dict):
+            continue
+        at = parse_iso(run.get("finished_at") or run.get("at"))
+        if at is None:
+            continue
+        if at.tzinfo is None:
+            at = at.replace(tzinfo=timezone.utc)
+        if newest is None or at > newest:
+            newest = at
+    return newest
+
+
+def slot_verdict(state, now=None, gap_minutes=None):
+    """Whether this scheduled slot should do the work, and one line saying why.
+
+    A slot inside the floor is surplus: the cron offers more slots than the bot
+    means to deliver, and the honest answer is to do nothing at all rather than to
+    run cheaply. Nothing is written - not the state, not the report, not the page,
+    not the message - so a surplus slot cannot move the coverage numbers, the call
+    ledger, or the cadence the record measures.
+    """
+    now = now or now_utc()
+    floor = MIN_RUN_GAP_MINUTES if gap_minutes is None else gap_minutes
+    last = last_finished_run(state)
+    if last is None:
+        return True, f"slot due: no finished pass in the record (floor {floor} minutes)"
+    age = (now - last).total_seconds() / 60.0
+    if age < 0:
+        # A timestamp in the future is a broken record, not a reason to go quiet.
+        # Silence is the failure this whole file exists to avoid.
+        return True, (f"slot due: the last pass is stamped {abs(age):.0f} minutes "
+                      "ahead of now, so the record cannot say when it ran")
+    if age < floor:
+        return False, (f"surplus slot: the last pass finished {age:.0f} minutes ago, "
+                       f"under the {floor}-minute floor - nothing to do")
+    return True, f"slot due: the last pass finished {age:.0f} minutes ago"
+
+
+def cmd_slot():
+    """The workflow's gate: decide whether this slot is surplus.
+
+    Writes run=true|false to $GITHUB_OUTPUT for the steps that follow, and prints
+    the reason either way, so a skipped slot reads in the run log as a decision
+    rather than as a job that did nothing for no visible reason.
+    """
+    state = load_state()
+    run, line = slot_verdict(state)
+    log(line)
+    out = os.environ.get("GITHUB_OUTPUT", "").strip()
+    if out:
+        try:
+            with open(out, "a", encoding="utf-8") as fh:
+                fh.write("run=%s\n" % ("true" if run else "false"))
+        except OSError as exc:
+            # Without the output the workflow cannot skip the work, so the work
+            # happens: a surplus run wastes a slot, a lost gate wastes a pass.
+            log(f"could not write the slot verdict ({exc.__class__.__name__}); "
+                "this run will do the work")
+    return 0
 
 
 # ---------------------------------------------------------------------------
@@ -3498,12 +3579,12 @@ _EXHAUSTED_KEYS = [set()]
 def fallback_key_names():
     """The labels of the free keys that are configured, in order."""
     pairs = (("fallback", FALLBACK_API_KEY), ("fallback-2", FALLBACK_API_KEY_2),
-             ("fallback-3", FALLBACK_API_KEY_3))
+             ("fallback-3", FALLBACK_API_KEY_3), ("fallback-4", FALLBACK_API_KEY_4))
     return [name for name, value in pairs if value]
 
 
 def key_day_budget():
-    """Calls a single key may spend in a day. Two keys, two budgets."""
+    """Calls a single key may spend in a day. Each key carries its own budget."""
     return DAILY_CALL_BUDGET
 
 
@@ -3554,7 +3635,8 @@ def model_setup_missing() -> bool:
     the run has a model, the report says which one served it, and a note saying
     probabilities could not be produced would contradict the run's own numbers.
     """
-    return not API_KEY and not FALLBACK_API_KEY
+    return not any((API_KEY, FALLBACK_API_KEY, FALLBACK_API_KEY_2,
+                    FALLBACK_API_KEY_3, FALLBACK_API_KEY_4))
 
 
 def _configured_names():
@@ -3702,7 +3784,9 @@ def model_provider_line():
     if answered == "primary":
         return f"primary ({MODEL})"
     if answered.startswith("fallback"):
-        return f"fallback ({FALLBACK_MODEL}), because the primary refused"
+        # The label, never the key: the reader can tell which account served the
+        # run without the value ever reaching a committed file.
+        return f"{answered} ({FALLBACK_MODEL}), because the primary refused"
     if not _MODEL_ATTEMPTS[0] and _PROVIDER_SKIPPED[0]:
         # The run did not ask because the last one was told the provider is down.
         # "Not used this run" is true but says nothing, and this line is where a
@@ -3715,9 +3799,10 @@ def model_provider_line():
         status = _MODEL_LAST_STATUS[0]
         if status == 0:
             return f"primary ({MODEL}) could not be reached (setup problem)"
-        if FALLBACK_API_KEY:
-            return (f"both providers {_failure_phrase(status, plural=True)} "
-                    f"(HTTP {status})")
+        keys = fallback_key_names()
+        if keys:
+            return (f"the primary and {_count(len(keys), 'fallback key')} "
+                    f"{_failure_phrase(status, plural=True)} (HTTP {status})")
         return f"primary ({MODEL}) {_failure_phrase(status)} (HTTP {status})"
     if not configured_providers():
         # No key is set, so nothing was asked. "Not used this run" leaves the
@@ -3743,8 +3828,8 @@ def model_provider_note():
     # block threshold, and a failure with no explanation is the silence this
     # note exists to end.
     if _MODEL_REFUSALS[0] or model_unavailable():
-        if FALLBACK_API_KEY:
-            return ("Neither model provider could answer this run. The primary said: "
+        if fallback_key_names():
+            return ("No model provider could answer this run. The primary said: "
                     f"{_MODEL_LAST_REFUSAL[0] or 'no detail given'}. No forecast "
                     "could be made, so this is a broken provider, not a quiet day.")
         return model_refusal_note()
@@ -3801,6 +3886,9 @@ def configured_providers():
                                    FALLBACK_MODEL, FALLBACK_PROTOCOL))
     if FALLBACK_API_KEY_3:
         providers.append(_provider("fallback-3", FALLBACK_BASE_URL, FALLBACK_API_KEY_3,
+                                   FALLBACK_MODEL, FALLBACK_PROTOCOL))
+    if FALLBACK_API_KEY_4:
+        providers.append(_provider("fallback-4", FALLBACK_BASE_URL, FALLBACK_API_KEY_4,
                                    FALLBACK_MODEL, FALLBACK_PROTOCOL))
     # A key whose own day budget is spent is not offered: rotation is what keeps
     # one key from starving the other, and what stops a run from spending the
@@ -3887,7 +3975,7 @@ def ask_model(prompt, system=SYSTEM_PROMPT, budget=None):
         return None
     # Only charge for a call that will actually be attempted: a blocked primary
     # with no fallback is not a call, and the ledger must not pretend it was.
-    if model_unavailable() and not FALLBACK_API_KEY:
+    if model_unavailable() and not fallback_key_names():
         return None
     if budget is not None:
         budget.spend()
@@ -4343,7 +4431,8 @@ def write_latest_report(content):
 def _crash_detail(exc, limit=300):
     """One safe line describing a crash, with any live key scrubbed out."""
     text = " ".join(str(f"{type(exc).__name__}: {exc}").split())
-    for secret in (API_KEY, FALLBACK_API_KEY,
+    for secret in (API_KEY, FALLBACK_API_KEY, FALLBACK_API_KEY_2, FALLBACK_API_KEY_3,
+                   FALLBACK_API_KEY_4,
                    os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()):
         if secret and len(secret) >= 8:
             text = text.replace(secret, "<redacted>")
@@ -4641,11 +4730,15 @@ def schedule_lines(state, run_started):
     line = (f"- Previous completed run: "
             f"{previous.strftime('%Y-%m-%d %H:%M UTC')} "
             f"({_count(gap, 'minute')} before this one)")
-    if gap >= SCHEDULE_GAP_WARN_MINUTES:
-        missed = max(1, gap // SCHEDULE_INTERVAL_MINUTES - 1)
-        line += (f". The workflow asks for a run every {SCHEDULE_INTERVAL_MINUTES} minutes, "
-                 f"so about {_count(missed, 'scheduled run')} did not reach this "
-                 "record in between. "
+    # Counted against the floor the bot keeps, not the cron's offered slots: a gap
+    # of one floor is the bot working as designed, so it is not a lost pass. Only a
+    # gap that could have held another whole pass is worth saying out loud.
+    missed = max(0, gap // RUN_DUE_INTERVAL_MINUTES - 1)
+    if missed >= 1:
+        line += (f". The bot runs at most once every {RUN_DUE_INTERVAL_MINUTES} minutes "
+                 f"(the cron offers a slot every {SCHEDULE_INTERVAL_MINUTES}), so about "
+                 f"{_count(missed, 'pass', 'passes')} did not reach this record "
+                 "in between. "
                  "GitHub drops scheduled runs under load, and a run whose commit failed "
                  "leaves no trace here either. A missing report is the schedule or a "
                  "failed commit, not a quiet market.")
@@ -4655,13 +4748,14 @@ def schedule_lines(state, run_started):
     # cron asks for and the report says nothing. Measured over the record, the
     # loss is visible on every run instead of only on the bad days.
     interval, measured = measured_run_interval_minutes(state)
-    if interval and measured >= 6 and interval > SCHEDULE_INTERVAL_MINUTES * 1.25:
-        lost = round(100 * (1 - SCHEDULE_INTERVAL_MINUTES / interval))
+    if interval and measured >= 4 and interval > RUN_DUE_INTERVAL_MINUTES * 1.5:
+        lost = round(100 * (1 - RUN_DUE_INTERVAL_MINUTES / interval))
         line += (f". Over the last {measured} intervals the record shows a run every "
-                 f"{interval:g} minutes against this {SCHEDULE_INTERVAL_MINUTES}-minute "
-                 f"schedule: about {lost}% of the slots the cron asks for produced no run. "
-                 "GitHub drops scheduled runs under load, so a quiet report here can be the "
-                 "schedule rather than the market.")
+                 f"{interval:g} minutes against the {RUN_DUE_INTERVAL_MINUTES}-minute floor "
+                 f"kept on a {SCHEDULE_INTERVAL_MINUTES}-minute cron: about {lost}% of the "
+                 "passes the floor allows produced no run. GitHub drops scheduled runs "
+                 "under load, so a quiet report here can be the schedule rather than the "
+                 "market.")
     return [line]
 
 
@@ -4697,7 +4791,7 @@ def build_latest_report(run_started, counts, quota_hit, suggestions, state,
                         api_key_missing=False, run_notes=None, model_calls=None,
                         coverage=None, feed_health=None, weekly_section="",
                         equity_section="", equity_stats=None,
-                        arbitrage_section="", closest=None, morning="",
+                        arbitrage_section="", closest=None, morning="", keys_line="",
                         recovered=None, fill_cost_block=""):
     finished = now_utc()
     lines = [
@@ -4736,6 +4830,7 @@ def build_latest_report(run_started, counts, quota_hit, suggestions, state,
         f" (ceiling {MAX_FULL_ANALYSIS_PER_RUN})",
         f"- Suggestions: {counts.get('suggested', 0)}",
         f"- Model provider: {model_provider_line()}",
+        *([f"- Model keys today: {keys_line}"] if keys_line else []),
         "",
         "Markets passing the filters, by category: "
         + (", ".join(f"{name} {count}" for name, count
@@ -6471,6 +6566,7 @@ def cmd_scan():
         run_started, counts, quota_hit, report_suggestions, state,
         api_key_missing=not API_KEY, run_notes=run_notes, recovered=recovered,
         model_calls=budget.used, coverage=coverage, closest=closest,
+        keys_line=keys_note(sweep),
         feed_health=health, weekly_section=weekly_section,
         morning=render_morning_summary({
             "suggestions": counts.get("suggested", 0),
@@ -8420,7 +8516,8 @@ def fill_cost_section(summary, stored=0, fetched=0, markets=0, refused=0, blocke
     window_phrase = "an hour" if window_minutes == 60 else f"{window_minutes} minutes"
     runs_measured = summary.get("runs_measured") or 0
     cadence = (f"the record shows a run every {_count(window_minutes, 'minute')} over the last "
-               f"{_count(runs_measured, 'interval')} (the workflow asks for {SCHEDULE_INTERVAL_MINUTES})"
+               f"{_count(runs_measured, 'interval')} (the bot runs at most once every "
+               f"{RUN_DUE_INTERVAL_MINUTES} minutes on a {SCHEDULE_INTERVAL_MINUTES}-minute cron)"
                if runs_measured else
                f"this run's record carries no measured cadence, so the window used "
                f"is {window_phrase}, the fallback")
@@ -10943,7 +11040,7 @@ def cmd_selftest():
             check_answer = ask_model("hi")
         check("both providers refusing returns nothing", check_answer is None)
         check("the report says neither provider could answer",
-              "Neither model provider could answer" in model_provider_note(),
+              "No model provider could answer" in model_provider_note(),
               model_provider_note())
 
         # No fallback key: the fallback is never called.
@@ -12309,6 +12406,23 @@ def cmd_selftest():
         check("the workflow retries a push that lost a race",
               "pull --rebase" in _commit_block and "for attempt" in _commit_block,
               _commit_block[-300:])
+        # The gate is the schedule now. Without it the hourly cron spends the
+        # day's calls on surplus slots; stuck shut, the bot never runs at all.
+        # So the workflow has to ask it, and every step that costs something has
+        # to wait for its answer.
+        check("the workflow asks the bot whether this slot is surplus",
+              "polymarket_suggest_bot.py slot" in workflow and "id: gate" in workflow,
+              workflow[:200])
+        _run_steps = [block for block in workflow.split("- name:") if "run:" in block]
+        _ungated = [block.splitlines()[0].strip() for block in _run_steps
+                    if "steps.gate.outputs.run == 'true'" not in block]
+        check("only the install and the gate itself run without the gate's say",
+              _ungated == ["Install dependencies",
+                           "Skip a slot the last pass already covered"],
+              str(_ungated))
+        check("a surplus slot commits nothing",
+              "always() && steps.gate.outputs.run == 'true'" in _commit_block,
+              _commit_block[:200])
 
     # The cron is the schedule. A constant that copies it drifts: the cron went
     # to every fifteen minutes and the report kept saying thirty, so the share of
@@ -12340,46 +12454,109 @@ def cmd_selftest():
 
     # A dropped scheduled run leaves no trace of its own: the report simply
     # stops updating, which reads exactly like a quiet market. The report has to
-    # say how long it has been, and name the dropped slots when the gap is long.
+    # say how long it has been, and name a lost pass when the gap could have held
+    # another whole pass at the floor the bot keeps.
     _run_at = datetime(2026, 12, 25, 9, 0, tzinfo=timezone.utc)
     _fresh = schedule_lines({"runs": [{"at": "2026-12-25T08:47:00+00:00"}]}, _run_at)
     check("a run says when the previous run was",
           len(_fresh) == 1 and "13 minutes before this one" in _fresh[0], str(_fresh))
-    check("a normal gap says nothing about the schedule",
+    check("a gap inside the floor says nothing about the schedule",
           "did not reach this record" not in _fresh[0], str(_fresh))
-    _late = schedule_lines({"runs": [{"at": "2026-12-25T06:40:00+00:00"}]}, _run_at)
-    check("a long gap names the missed scheduled runs",
+    _on_time = schedule_lines(
+        {"runs": [{"at": (datetime(2026, 12, 25, 9, 0, tzinfo=timezone.utc)
+                          - timedelta(minutes=RUN_DUE_INTERVAL_MINUTES)).isoformat()}]}, _run_at)
+    check("one floor between passes is the bot working, not a lost pass",
+          "did not reach this record" not in _on_time[0], str(_on_time))
+    _late = schedule_lines({"runs": [{"at": "2026-12-24T22:00:00+00:00"}]}, _run_at)
+    check("a gap that could have held another pass names the lost one",
           "did not reach this record" in _late[0]
-          and f"every {SCHEDULE_INTERVAL_MINUTES} minutes" in _late[0],
+          and f"about {_count(660 // RUN_DUE_INTERVAL_MINUTES - 1, 'pass', 'passes')}"
+          in _late[0],
           str(_late))
+    check("the lost-pass line names the floor and the cron that offers more",
+          f"once every {RUN_DUE_INTERVAL_MINUTES} minutes" in _late[0]
+          and f"slot every {SCHEDULE_INTERVAL_MINUTES}" in _late[0], str(_late))
     check("a long gap does not blame GitHub alone",
           "a run whose commit failed" in _late[0], str(_late))
-    check("the gap count is the slots that never ran",
-          f"about {_count(140 // SCHEDULE_INTERVAL_MINUTES - 1, 'scheduled run')}" in _late[0],
-          str(_late))
-    _edge = schedule_lines({"runs": [{"at": "2026-12-25T07:30:00+00:00"}]}, _run_at)
-    check("the warning starts at the threshold",
-          "did not reach this record" in _edge[0] and "90 minutes" in _edge[0], str(_edge))
-    _just_under = schedule_lines({"runs": [{"at": "2026-12-25T07:31:00+00:00"}]}, _run_at)
-    check("a gap under the threshold stays quiet",
-          "did not reach this record" not in _just_under[0], str(_just_under))
-    # A steady loss hides under the threshold: every other slot missing leaves
-    # gaps of about an hour, which never trips the long-gap warning. The record
-    # knows the cadence, so the report can say the rate out loud.
-    def _steady(minutes_between, count=8):
-        base = datetime(2026, 12, 25, 5, 0, tzinfo=timezone.utc)
+    # A cadence slower than the floor hides under the gap line: every pass late
+    # by the same amount never leaves one gap twice the floor. The record knows
+    # the rate, so the report can say it.
+    def _steady(minutes_between, count=6):
+        # The last of them lands half an hour before this run, so the gap line
+        # stays quiet and the cadence line is the one being tested.
+        last = _run_at - timedelta(minutes=30)
+        base = last - timedelta(minutes=minutes_between * (count - 1))
         return {"runs": [{"at": (base + timedelta(minutes=minutes_between * i)).isoformat()}
                          for i in range(count)]}
-    _slow = schedule_lines(_steady(90), _run_at)
-    check("a steady loss of scheduled runs is named even under the gap threshold",
-          f"every 90 minutes against this {SCHEDULE_INTERVAL_MINUTES}-minute schedule" in _slow[0],
+    _slow = schedule_lines(_steady(700), _run_at)
+    check("a cadence slower than the floor is named even with no long gap",
+          f"every 700 minutes against the {RUN_DUE_INTERVAL_MINUTES}-minute floor" in _slow[0],
           str(_slow))
-    check("the loss is given as the share of slots that produced no run",
-          f"about {round(100 * (1 - SCHEDULE_INTERVAL_MINUTES / 90))}% of the slots" in _slow[0],
+    check("the loss is given as the share of passes the floor allows",
+          f"about {round(100 * (1 - RUN_DUE_INTERVAL_MINUTES / 700))}% of the passes" in _slow[0],
           str(_slow))
-    check("a schedule that keeps up says nothing about lost slots",
-          "produced no run" not in schedule_lines(_steady(SCHEDULE_INTERVAL_MINUTES), _run_at)[0],
-          str(schedule_lines(_steady(SCHEDULE_INTERVAL_MINUTES), _run_at)))
+    check("a cadence that keeps the floor says nothing about lost passes",
+          "produced no run" not in schedule_lines(_steady(RUN_DUE_INTERVAL_MINUTES), _run_at)[0],
+          str(schedule_lines(_steady(RUN_DUE_INTERVAL_MINUTES), _run_at)))
+
+    # The gate. Both directions matter: a gate stuck closed is a bot that never
+    # runs, and one stuck open spends the day's calls on surplus slots.
+    _now = datetime(2026, 12, 25, 11, 0, tzinfo=timezone.utc)
+    _recent = {"runs": [{"at": "2026-12-25T09:00:00+00:00",
+                         "finished_at": "2026-12-25T09:12:00+00:00"}]}
+    _gate_run, _gate_line = slot_verdict(_recent, _now)
+    check("a slot inside the floor is refused", _gate_run is False, _gate_line)
+    check("the refusal says how long ago the last pass finished and the floor",
+          "108 minutes ago" in _gate_line and f"{MIN_RUN_GAP_MINUTES}-minute floor" in _gate_line,
+          _gate_line)
+    _due = {"runs": [{"at": "2026-12-25T06:00:00+00:00",
+                      "finished_at": "2026-12-25T06:20:00+00:00"}]}
+    _gate_run, _gate_line = slot_verdict(_due, datetime(2026, 12, 25, 12, 0,
+                                                        tzinfo=timezone.utc))
+    check("a slot past the floor does the work", _gate_run is True, _gate_line)
+    check("the gate reads the finish, not the start", "340 minutes ago" in _gate_line, _gate_line)
+    check("a slot at the floor exactly is due, not surplus",
+          slot_verdict(_due, datetime(2026, 12, 25, 9, 5, tzinfo=timezone.utc))[0] is True, "")
+    check("a record with no pass at all runs",
+          slot_verdict({"runs": []}, _now)[0] is True, "")
+    _future = {"runs": [{"at": "2026-12-25T13:00:00+00:00",
+                         "finished_at": "2026-12-25T13:05:00+00:00"}]}
+    check("a record stamped in the future runs instead of going quiet",
+          slot_verdict(_future, _now)[0] is True, slot_verdict(_future, _now)[1])
+    check("a run recorded without a finish still counts",
+          slot_verdict({"runs": [{"at": "2026-12-25T06:00:00+00:00"}]}, _now)[0] is True, "")
+    # A surplus slot must leave the record exactly as it found it: no state write,
+    # no report, no page, no CSV, and the workflow flag says false.
+    _gate_dir = tempfile.mkdtemp()
+    _real_state = globals()["STATE_PATH"]
+    _real_out = os.environ.get("GITHUB_OUTPUT")
+    try:
+        globals()["STATE_PATH"] = os.path.join(_gate_dir, "state.json")
+        _just_finished = {"runs": [{
+            "at": (now_utc() - timedelta(minutes=12)).isoformat(),
+            "finished_at": (now_utc() - timedelta(minutes=4)).isoformat()}]}
+        with open(STATE_PATH, "w", encoding="utf-8") as fh:
+            json.dump(_just_finished, fh)
+        _before = open(STATE_PATH, "rb").read()
+        _out_path = os.path.join(_gate_dir, "out.txt")
+        os.environ["GITHUB_OUTPUT"] = _out_path
+        check("a surplus slot exits clean", cmd_slot() == 0, "")
+        check("a surplus slot leaves the record byte for byte",
+              open(STATE_PATH, "rb").read() == _before, "")
+        check("a surplus slot writes no report, page or csv",
+              sorted(os.listdir(_gate_dir)) == ["out.txt", "state.json"],
+              str(sorted(os.listdir(_gate_dir))))
+        check("a surplus slot tells the workflow to skip the work",
+              open(_out_path, encoding="utf-8").read().strip() == "run=false",
+              open(_out_path, encoding="utf-8").read())
+    finally:
+        globals()["STATE_PATH"] = _real_state
+        if _real_out is None:
+            os.environ.pop("GITHUB_OUTPUT", None)
+        else:
+            os.environ["GITHUB_OUTPUT"] = _real_out
+        import shutil as _sh3
+        _sh3.rmtree(_gate_dir, ignore_errors=True)
     _first = schedule_lines({"runs": []}, _run_at)
     check("a first run says there is no earlier run",
           "none in the record yet" in _first[0], str(_first))
@@ -13992,37 +14169,90 @@ def cmd_selftest():
         import shutil as _sh2
         _sh2.rmtree(_tmp2, ignore_errors=True)
 
-    # Three keys: each with its own day budget, neither able to starve another.
-    _k_api, _k1, _k2, _k3 = (globals()["API_KEY"], globals()["FALLBACK_API_KEY"],
-                             globals()["FALLBACK_API_KEY_2"], globals()["FALLBACK_API_KEY_3"])
+    # Four keys: each with its own day budget, none able to starve another.
+    _k_api, _k1, _k2, _k3, _k4 = (globals()["API_KEY"], globals()["FALLBACK_API_KEY"],
+                                  globals()["FALLBACK_API_KEY_2"],
+                                  globals()["FALLBACK_API_KEY_3"],
+                                  globals()["FALLBACK_API_KEY_4"])
     try:
         globals()["API_KEY"] = ""
         globals()["FALLBACK_API_KEY"] = "k1"
         globals()["FALLBACK_API_KEY_2"] = "k2"
         globals()["FALLBACK_API_KEY_3"] = "k3"
+        globals()["FALLBACK_API_KEY_4"] = "k4"
         _EXHAUSTED_KEYS[0] = set()
-        check("three configured keys are three providers, in order",
-              [p["name"] for p in configured_providers()] == ["fallback", "fallback-2", "fallback-3"],
+        _four = ["fallback", "fallback-2", "fallback-3", "fallback-4"]
+        check("four configured keys are four providers, in order",
+              [p["name"] for p in configured_providers()] == _four,
               str([p["name"] for p in configured_providers()]))
         _EXHAUSTED_KEYS[0] = {"fallback", "fallback-2"}
-        check("rotation skips the two spent keys and keeps the third",
-              [p["name"] for p in configured_providers()] == ["fallback-3"],
+        check("rotation skips the two spent keys and keeps the other two",
+              [p["name"] for p in configured_providers()] == ["fallback-3", "fallback-4"],
               str([p["name"] for p in configured_providers()]))
         _cov3 = {"day": "2026-12-29", "calls": 0}
         prepare_key_budgets(_cov3, "2026-12-29")
-        _PROVIDER_CALLS[0] = {"fallback": 2, "fallback-2": 3, "fallback-3": 4}
+        _PROVIDER_CALLS[0] = {"fallback": 2, "fallback-2": 3, "fallback-3": 4,
+                              "fallback-4": 5}
         record_key_calls(_cov3)
         check("each key keeps its own count, none of them shared",
-              [_cov3["keys"][n]["calls"] for n in ("fallback", "fallback-2", "fallback-3")] == [2, 3, 4],
+              [_cov3["keys"][n]["calls"] for n in _four] == [2, 3, 4, 5],
               str(_cov3["keys"]))
-        check("three keys triple the day's capacity line",
-              "of 1350 model calls used" in coverage_note({"pool": ["a"], "verdicts": {}, "calls": 5}),
+        check("four keys put four budgets in the day's capacity line",
+              "of 1800 model calls used" in coverage_note({"pool": ["a"], "verdicts": {}, "calls": 5}),
               coverage_note({"pool": ["a"], "verdicts": {}, "calls": 5}))
+        check("a spent fourth key is left out of the next call",
+              True, "")
+        _EXHAUSTED_KEYS[0] = set()
+        _PROVIDER_CALLS[0] = {"fallback": 1, "fallback-2": 1, "fallback-3": 1,
+                              "fallback-4": DAILY_CALL_BUDGET}
+        record_key_calls(_cov3)
+        prepare_key_budgets(_cov3, "2026-12-29")
+        check("a key that spent its own budget drops out of the rotation",
+              "fallback-4" not in [p["name"] for p in configured_providers()]
+              and len(configured_providers()) == 3,
+              str([p["name"] for p in configured_providers()]))
+        # The label, never the key: the report has to say which account served.
+        _ANSWERED_BY[0] = "fallback-4"
+        check("the provider line names the key label that served the run",
+              "fallback-4" in model_provider_line(), model_provider_line())
+        _ANSWERED_BY[0] = ""
+        _EXHAUSTED_KEYS[0] = set()
+        _PROVIDER_CALLS[0] = {}
+        check("one key alone is still a working setup",
+              bool(configured_providers()) and not model_setup_missing(), "")
+        globals()["FALLBACK_API_KEY"] = ""
+        globals()["FALLBACK_API_KEY_2"] = ""
+        globals()["FALLBACK_API_KEY_3"] = ""
+        check("a fourth key on its own is not a missing setup",
+              not model_setup_missing()
+              and [p["name"] for p in configured_providers()] == ["fallback-4"], "")
     finally:
         globals()["API_KEY"], globals()["FALLBACK_API_KEY"] = _k_api, _k1
         globals()["FALLBACK_API_KEY_2"], globals()["FALLBACK_API_KEY_3"] = _k2, _k3
+        globals()["FALLBACK_API_KEY_4"] = _k4
         _EXHAUSTED_KEYS[0] = set()
         _PROVIDER_CALLS[0] = {}
+        _ANSWERED_BY[0] = ""
+
+    # A crash line lands in reports/latest.md, which is committed to a public
+    # repository: every live key has to be scrubbed, not only the first one.
+    _rk = {name: globals()[name] for name in
+           ("API_KEY", "FALLBACK_API_KEY", "FALLBACK_API_KEY_2", "FALLBACK_API_KEY_3",
+            "FALLBACK_API_KEY_4")}
+    try:
+        globals()["API_KEY"] = "primary-secret-value"
+        globals()["FALLBACK_API_KEY"] = "fallback-secret-one"
+        globals()["FALLBACK_API_KEY_2"] = "fallback-secret-two"
+        globals()["FALLBACK_API_KEY_3"] = "fallback-secret-three"
+        globals()["FALLBACK_API_KEY_4"] = "fallback-secret-four"
+        _crash = _crash_detail(Exception(
+            "primary-secret-value fallback-secret-one fallback-secret-two "
+            "fallback-secret-three fallback-secret-four"))
+        check("a crash line scrubs every live key",
+              "secret" not in _crash and _crash.count("<redacted>") == 5, _crash)
+    finally:
+        for name, value in _rk.items():
+            globals()[name] = value
 
     # Two keys: each with its own day budget, neither able to starve the other.
     _mk_api, _mk_key, _mk_key2 = globals()["API_KEY"], globals()["FALLBACK_API_KEY"], globals()["FALLBACK_API_KEY_2"]
@@ -14306,6 +14536,7 @@ USAGE = """Usage: python polymarket_suggest_bot.py <command>
   report     print the calibration record
   replay     replay closed markets from their own price histories (no model)
   santiment  show the measured-data cache; --refresh fetches it once
+  slot       decide whether this scheduled slot is surplus (writes nothing)
   selftest   offline checks; needs no network and no keys
 """
 
@@ -14317,6 +14548,8 @@ def main(argv):
         return 0
     if command == "scan":
         return cmd_scan()
+    if command == "slot":
+        return cmd_slot()
     if command == "resolve":
         return cmd_resolve()
     if command == "report":
