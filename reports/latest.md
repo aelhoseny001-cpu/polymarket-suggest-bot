@@ -1,17 +1,17 @@
 # Polymarket suggestions
 
-Updated: 2026-12-29 11:44 UTC
+Updated: 2026-12-29 12:33 UTC
 
 Paper only. No order was placed.
 
 **Nothing to take this run, and the model was never asked.** Nothing was evaluated with a model, so this is a broken run, not a quiet market: the counts below say where everything stopped.
-- Arithmetic mispricings: none, after checking 8 two-sided pairs and 67 multi-outcome sets.
-- Markets: 2,097 open markets listed, 127 passed the hard filters (60 distinct events after collapsing 67 duplicate markets of the same event), 0 reached the full analysis.
-- Companies: 10 watched companies, 19 stories, unchanged since the last check.
+- Arithmetic mispricings: none, after checking 8 two-sided pairs and 72 multi-outcome sets.
+- Markets: 2,074 open markets listed, 126 passed the hard filters (62 distinct events after collapsing 64 duplicate markets of the same event), 0 reached the full analysis.
+- Companies: 10 watched companies, 18 stories, 17 new stories since the last check.
 
 ## What one run of delay costs
 
-The bot decides at one price and could only act at another: the record shows a run every 59 minutes over the last 23 intervals (the workflow asks for 15). Across 12 markets it looked at, and 3,156 59-minute windows in their price paths, the YES price moved a median of 0.5 points in 59 minutes, and moved at least the 6 points it needs as a minimum edge in 110 of 3,156 (3.5%).
+The bot decides at one price and could only act at another: the record shows a run every 56 minutes over the last 23 intervals (the workflow asks for 15). Across 12 markets it looked at, and 3,165 56-minute windows in their price paths, the YES price moved a median of 0.5 points in 56 minutes, and moved at least the 6 points it needs as a minimum edge in 154 of 3,165 (4.9%).
 
 That drift is not a loss - it moves both ways - but it is the error the replay's "fill at the decision price" assumption introduces, and it is the size of the mistake when the edge is thin.
 
@@ -24,30 +24,32 @@ A backtest cannot make the hit rate rise. It can say which rule would have done 
 
 These need no view about the future. If a set of outcomes that must pay exactly $1 can be bought for less than $1 after fees, the profit is arithmetic. It is still paper only: nothing is bought here.
 
-None found this run. Looked at 8 two-sided pairs (8 order books fetched, 8 second legs skipped as already too expensive) and 67 multi-outcome sets, and priced 0 of them at the real asks.
+None found this run. Looked at 8 two-sided pairs (9 order books fetched, 7 second legs skipped as already too expensive) and 72 multi-outcome sets, and priced 0 of them at the real asks.
 
 ## This run
-- Started: 2026-12-29 11:44 UTC
-- Previous completed run: 2026-12-29 10:51 UTC (53 minutes before this one). Over the last 23 intervals the record shows a run every 56.5 minutes against this 15-minute schedule: about 73% of the slots the cron asks for produced no run. GitHub drops scheduled runs under load, so a quiet report here can be the schedule rather than the market.
-- Open markets listed: 2097
-- Markets passing the hard filters: 127
-- Market feed health: ok (2097 of 2097 markets well formed)
-- Duplicate markets of the same event: 67
+- Started: 2026-12-29 12:33 UTC
+- Previous completed run: 2026-12-29 11:44 UTC (48 minutes before this one). Over the last 23 intervals the record shows a run every 56.5 minutes against this 15-minute schedule: about 73% of the slots the cron asks for produced no run. GitHub drops scheduled runs under load, so a quiet report here can be the schedule rather than the market.
+- Open markets listed: 2074
+- Markets passing the hard filters: 126
+- Market feed health: ok (2074 of 2074 markets well formed)
+- Duplicate markets of the same event: 64
 - Markets screened without a model call: 0
 - Markets that reached the full analysis: 0
-- Model calls spent: 0 (ceiling 8)
+- Model calls spent: 1 (ceiling 8)
 - Markets that reached the model: 0 (ceiling 2)
 - Suggestions: 0
-- Model provider: not asked this run (unavailable at the last check, since at least 2026-12-28 08:12 UTC (28 hours))
+- Model provider: primary (gpt-6.3-astra) was unavailable (HTTP 503)
 
-Markets passing the filters, by category: Other 29, Geopolitics 15, Crypto 7, Sports 4, Economy & Fed 2, Politics & Elections 2, Companies & Earnings 1
+Markets passing the filters, by category: Other 30, Geopolitics 14, Crypto 8, Sports 4, Economy & Fed 2, Companies & Earnings 2, Politics & Elections 2
 
 No market was screened this run, so no gate fired.
 
-The model provider was unavailable at the last check, so this run did not search for market news or ask it again: only the arithmetic scan and the company watch ran, and 12 markets were not screened. It is asked again at 2026-12-29 12:27 UTC, 6 hours after the last real check. The wait stretches while it stays down, so a week-long pause costs a handful of probes instead of one every half hour.
+The model provider was unavailable at the last check, so this run did not search for market news or ask it again: only the arithmetic scan and the company watch ran, and 12 markets were not screened. It is asked again at 2026-12-29 18:33 UTC, 6 hours after the last real check. The wait stretches while it stays down, so a week-long pause costs a handful of probes instead of one every half hour.
+
+The model provider was unavailable every time it was asked this run (HTTP 503: 贾维斯维护中，下个月初重新上线，余额和进度全部保留。通知见 t.me/jarvisai_do_group). A 5xx answer means the provider is down or in maintenance and never saw the question, so a run with no suggestions is a broken provider, not a quiet day.
 
 Run notes:
-- Santiment: cached from 2026\-12\-29 05:00 UTC \(7 hours old\); no call made this run\.
+- Santiment: cached from 2026\-12\-29 05:00 UTC \(8 hours old\); no call made this run\.
 
 ## Result
 
@@ -55,63 +57,65 @@ Nothing to report: this run screened no market, because the model provider was u
 
 ## Companies and sectors
 
-(unchanged since 2026-12-29 08:55 UTC, 3 hours ago; the watch refreshes a few times a day, not every run. The NEW marks below are from that check.)
-
-Checked 2026-12-29 08:55 UTC. New since the last check is marked NEW.
+Checked 2026-12-29 12:33 UTC. New since the last check is marked NEW.
 
 This is a news watcher. It reports what happened and what it means for the business. It does not predict share prices and it does not place any order.
 
 ### Autos and energy
 
 **TSLA** Tesla
-- **NEW** [China Ships 50,000 Humanoid Robots But Bubble Fears Mount As Tesla \(NASDAQ: TSLA\) Optimus Remains Years From Public Sales \- Foreign Policy Journal](https://www.foreignpolicyjournal.com/2026/12/29/china-ships-50000-humanoid-robots-but-bubble-fears-mount-as-tesla-nasdaq-tsla-optimus-remains-years-from-public-sales/) - Foreign Policy Journal (2026\-12\-29); article read
-- **NEW** [Tesla \(TSLA\) Musk Tweet Fund Shut After $41\.5M Payout \- GuruFocus](https://news.google.com/rss/articles/CBMikgFBVV95cUxNWU5xLTB6QWVaY29xUXJkWDQ0dHZ0eGNaUE9HSHJhbjEwUG9DR2FsdEJzWHdGVjBLUzdSb2JZWEluZTkzZ19HWVRYM1VGc1pwYmswXzJRZ0FSS2t0WFk4TDRPOHVrU2pHdkVveFc2UlkzQ1RydF9NcW1vamlwZGdGMGhrcmVmWWozVlZZY0JlX0QwZw?oc=5) - GuruFocus (2026\-12\-29); headline only
+- **NEW** [NHTSA widens Tesla door handle probe to 3\.7 million vehicles \- qz\.com](https://qz.com/tesla-door-handle-probe-nhtsa-widens-3-7-million-vehicles-122926) - qz\.com (2026\-12\-29); article read
 
 ### Banks
 
 **JPM** JPMorgan Chase
-- **NEW** [JPMorgan Facilitates $747 Million Zain Payment to Syria \- marketscreener\.com](https://www.marketscreener.com/news/jpmorgan-facilitates-747-million-zain-payment-to-syria-ce7959d8d88ff025) - marketscreener\.com (2026\-12\-29); headline only
-- **NEW** [JPMorgan’s Hexagon Composites Holding Crosses 5% Threshold on Dec\. 23 \- The Globe and Mail](https://news.google.com/rss/articles/CBMi4AFBVV95cUxQRkNKOWZVV0lqV0RtUHVJQ2FvdUtzdm5ENW9LU3J0Sl83aEZQYVFvRVhPUHM0cGZRVzhjUkVEQ1dBX042ajliZ2s1S0ttUl8zMWNuMEZ0bXBVb01lczRqMHN0SzhVSnpjZE5wZHktbVRFOFZUZGFIeUNtWW9zZS1XTVRsQzAzN1BBemFQRkZFSXpQMWs2SS1YclFuRHp5bzZXaTRWc3BQd2ZtUU1PcldCT29hSUV6NmNSZHlUM0docW05NWwxbnBFQkJIenhOZUFaNmJ5eGt0RDFZU0lJR0J4SA?oc=5) - The Globe and Mail (2026\-12\-29); headline only
+- **NEW** [Could Credit Card Rate Cap Derail JPMorgan's NII Growth? \- Yahoo Finance](https://news.google.com/rss/articles/CBMilgFBVV95cUxQdDBWTzRaMXJwMnlmM2pjM0t2Rk85aGtCMTZmNkhYcVd0Tk9PUDg5R3RaalQ4SmdJT1RrQVZSa09UX2M0czJkRDlFV0FJcWc1czV4SkdQeG8xVi1DcldaOEE1Mmtxcl91R2ZqblFLU2FaZ3FnTmRrM2thb1AzM3I4Nndwcy1qemEwMDNEQTVTRVJwcUJJYWc?oc=5) - Yahoo Finance (2026\-12\-29); headline only
+- **NEW** [Market Chatter: JPMorgan Facilitates $747 Million Zain Payment to Syria \- Moomoo](https://news.google.com/rss/articles/CBMiswFBVV95cUxPWjhpTGRha2U0YTFFR3lrRnhZR0ljZ3ZJanpBLVRrQkFlbGUwbmctZG4tZXdzUFFfay1PNEFMOHpmTkRCaE56cENORFlsYUVMb3RBUURjcEU3cmZVcW50RVMxR1BLSFhrVERrWFY5ZmttT0gwdjRweWhybEdkSjZhc2hONDVQY0szS2QxUkdSY1hCcDQ5SnM5cW9oMjFGajdSbko1X2FCOXh3elZlN0ZIa3IwZw?oc=5) - Moomoo (2026\-12\-29); headline only
+
+### Consumer hardware
+
+**AAPL** Apple
+- **NEW** [Apple posts guidance as to how to return its products without a receipt \- O’Grady’s PowerPage](https://news.google.com/rss/articles/CBMinwFBVV95cUxQM0x6ek9fMlgtNXdNS1NkYnQzZHoyLWJ6a2NKeHNqNmF0MDVsM2s2cVNlT3cyVmNNTXJYZ3lRUUR5aEM2RzM2cUpkRmY1MmxNb0dyYjRyTTdwd2RUN2RNQ2RlRzF2ckVPYnNud1QwTW8xbXB3N3B5czZiUUVaRXAzZnhEcE9fb1doSUNJQk03OHdFZEp6RkdzVV9EcnRUZTg?oc=5) - O’Grady’s PowerPage (2026\-12\-29); headline only
 
 ### Energy
 
 **XOM** Exxon Mobil
-- **NEW** [Exxon Mobil için kritik vergi oylaması yapılacak \- Borsatek](https://news.google.com/rss/articles/CBMid0FVX3lxTFBUV0NTbWJiSUhDaVFPTFMtekcxSmJES3ZOR2tzVDJfaTF4WGNVUFlMdmFUT2ZtSDFKOUlDVkFWMG5GZFpPbUo2V05uQ3Fzampaa2dFZk9yQ2tPSWt0Ry1GNTh0YV9ndzNFaUdicWh6eFAxM0pqNzZz?oc=5) - Borsatek (2026\-12\-29); headline only
-- **NEW** [Exxon Mobil rekor kâra yaklaşmaya hazırlanıyor \- Borsatek](https://news.google.com/rss/articles/CBMibEFVX3lxTE5QaWtTUmhiZHhSZmRZNzh1OFFXamZMUDQzdU1fblZrTkdDTWhoalJaOWpnX3BBYk9kNjdMQnU0OFhpdnBGZWZSLUoyd0xMODh0UzZRY0VpZUNaN0w3RmxQSE5zRnZFTlZhcE1iVw?oc=5) - Borsatek (2026\-12\-29); headline only
+- **NEW** [An 8\-Day Winning Streak Has Exxon Mobil Stock Up 10% \- Trefis](https://news.google.com/rss/articles/CBMisAFBVV95cUxNMXROd0ZsWmZ6WHdGbGtIUG5ZYmNER0pJX2ViQXhsNXRKUC1GbzNRRkNrZjc4VG5LekZ6NHNUWEh0VHVITExXbUtmZm5CSE1KNWFsd09xcVBOUHhBU3VQWjQyRUxmZHlaUXE5UU1YbE1id1JsQkFVVVZ6LWZXSHY0eF9nZ29xQ3Nqa2RDM1YxVWEtVlFUTksyb3N1YjdXdnE5N1FPZ1E1S3BHVi1GbF83Sg?oc=5) - Trefis (2026\-12\-29); headline only
+- [Exxon Mobil için kritik vergi oylaması yapılacak \- Borsatek](https://news.google.com/rss/articles/CBMid0FVX3lxTFBUV0NTbWJiSUhDaVFPTFMtekcxSmJES3ZOR2tzVDJfaTF4WGNVUFlMdmFUT2ZtSDFKOUlDVkFWMG5GZFpPbUo2V05uQ3Fzampaa2dFZk9yQ2tPSWt0Ry1GNTh0YV9ndzNFaUdicWh6eFAxM0pqNzZz?oc=5) - Borsatek (2026\-12\-29); headline only
 
 ### Healthcare
 
 **LLY** Eli Lilly
-- **NEW** [Key facts: Eli Lilly tirzepatide earns $16\.1 billion; targets rise; two drug prices cut \- TradingView](https://news.google.com/rss/articles/CBMi3gFBVV95cUxOb2xKbUtwM2xzcC1iVWNQeHZhb0FMellsOGo2QjU4T2E4bnRGNzhoWnc0dmVKeHJ4dWJMdUZjZXBVWGJhMmNSeUtfS2lfbTVLcEZ1aGJtWnRUeWFTOW00RmsxZUg5UDBicWk1MXF4OFpWemJsOFBQeENEajdESmxMNnVOaVZKajdIQ2ZUVjVyRUZ6eHNXaG1DWW04LXdWVjVhamFCZzBOeW9zUUdMa1lBOE1HeElsMUZkaEhUaF9oSkhqd3BNZVZmeEhjaFUzMXNrQlZGWDBkZGhHaXA4SGc?oc=5) - TradingView (2026\-12\-29); headline only
-- **NEW** [Eli Lilly \(LLY\) Stock May Be 23% Undervalued After Raised 2026 Guidance \- Yahoo Finance](https://news.google.com/rss/articles/CBMikgFBVV95cUxPZVI4WkVjZUZEdFVCSk1WRW5kcllGS09UNDdEbWZ2UllFM2NGWDROc3dtRFJSZTA2dUE2MFRTeVBMTTI5WFQ4bUlCRnU3THFWa0xUZlhiT1FXaFNvSTl2dkpLYy10MEZFNy1RNnhaY1N6MW1MeS10YTEyMHhXMTl0cGVYTzluOVNIVGRGU1g2Q3FsQQ?oc=5) - Yahoo Finance (2026\-12\-29); headline only
+- **NEW** [Lilly says retatrutide outperformed Zepbound in a trial and plans to seek FDA approval in early 2027\. \- Pluang](https://pluang.com/en/news-feed/eli-lilly-prospek-obat-penurun-berat-retatrutide-2027) - Pluang (2026\-12\-29); headline only
+- **NEW** [$10,000 In Eli Lilly Became $79,700\. In Peloton, It Became $382\. \- Yahoo Finance](https://news.google.com/rss/articles/CBMikgFBVV95cUxOR1AwQVBWUXZGZGpjUlZTVm5jZzZDa0VFMEhhcFhldHdVUEVSUVlqOVVlRnFlcjA2bGowQ1E1Zm9VYjh3Mkl6YVhMN2FuWHcwWXlIdW9CUjdGSzl0UVEtMENXeVA5VnBHVmx0NUpnOTI2RjJ5bHluSjlFWTJFWGZDeTNUWVpmWnBrYk9YVUtxQ3c5UQ?oc=5) - Yahoo Finance (2026\-12\-29); headline only
 
 ### Internet and advertising
 
 **GOOGL** Alphabet
-- **NEW** [Alphabet Stock: Why Google parent shares are under pressure \- The Economic Times](https://news.google.com/rss/articles/CBMingJBVV95cUxOcEhpdU0teHcweHJVVkFhOFpkQ1g0RGpPQ2xVMnZxSlZBSG82T2duZUdrbWhDSzFpZWU1Qno2YmxDOUVMTjVraXVUYjZQeVlTZTk3TEJ2NVlFMXJhSUV4NFc2OHdxWDJBSGx4R0l6aS1XRHlWYkVGNTUyai0yZC1ZcE9pcm1CYTF3cURVVjFHZTlpU0tOZzRXRlNsUjdVNlhPdmpXOUNXNWZuZnc3NnNRcFN2YjI1YXpKRFpiYi1rMEw0UnFFVkJGcmZUalNmWWdYMHJDYjQ1cndxc3J0dndEbkd6djBuS3R3dldmTzRMM2hjbkgwajNNdUthdFJzcWxkY1dDOWphNEM4SlJTNzNJaE1rOWE3Z3l6OFdXUWp3?oc=5) - The Economic Times (2026\-12\-29); headline only
+- **NEW** [Google \(Alphabet\) Earnings Date 2027: No Date Found Yet \- FourWeekMBA](https://news.google.com/rss/articles/CBMiWEFVX3lxTE5NOFM1QzFiTVd2bVFzMjZRbGoxcTBGMklodThlcVJnZEc3dmI4bEJxRVJhanhmdVhLOE5XZmx6S1pEeTZKMms0UndWbENoNHc4eGhjT0tBbDA?oc=5) - FourWeekMBA (2026\-12\-29); headline only
 
 **META** Meta
-- **NEW** [Meta Glasses Recall: 5 Models Overheat in Australia \- shattered\.io](https://shattered.io/meta-smart-glasses-recall-australia-five-models-overheating-harvey-norman-jb-hi-fi-dec-29/) - shattered\.io (2026\-12\-29); article read
-- **NEW** [Meta Platforms Inc\. CEDEAR Overview \(META\) \- Barron's](https://news.google.com/rss/articles/CBMibkFVX3lxTFA5bVdMMFVXYktfN2tDR1lmU0dZVVFyajJCeEhncTJ2OThOc1gwdHhCaXhocFlkMjNhdXZrS1J0em9Bbmg4UkhmeWkwWXFzTklDUV9NNnc0dHQ4UGloSUFIczh2S1NheEFscWdaU3ZB?oc=5) - Barron's (2026\-12\-29); headline only
+- **NEW** [OpenAI, Anthropic, and Meta Face Court Bid to Suspend Advanced AI Models \- CoinCodex](https://news.google.com/rss/articles/CBMiqwFBVV95cUxNN1RUUzFjcVg4XzNfSXhhZUswdUFFWkltbGkwVnp6UkZGSWR3blBFbWFYT2UzRUhYOXRsUW4xZlZzS3ZzQTUzY2F6ZUJTWmUxd1R4c2tFLXhqTnNHSUhEVEhaWlJ5TnhGRWk4TVZYMWI3RDZTTkliOTIxbjRobGxyamVvTEVTTHdwcHRtZjBUMXJwdmtpZ25NYm9WSHdyMU1VMUhXeGpvMzVnalk?oc=5) - CoinCodex (2026\-12\-29); headline only
+- **NEW** [Kingdom Holding sells $2 billion of stakes in Citigroup, Meta, Uber \- Quartz](https://news.google.com/rss/articles/CBMihgFBVV95cUxPYzRIZmt1S0xPTF8xZTc5V3VUNG9ETFZxblRaUVg2cDJFVWIyZS1oWEtyR1dMdVlqUTYxdUQ4YVJtZEpXVkQ1VXEzc3BrMjRYNXJBSUQ4bTB4c2xWZ2pBd0t2Z0g4VG9DYjI4czFtTW8wdWVOYmtuNlBtOXhJU2dFeC1JaXhWZw?oc=5) - Quartz (2026\-12\-29); headline only
 
 ### Retail and cloud
 
 **AMZN** Amazon
-- **NEW** [Key facts: AMZN books 28 Relativity, 120 Blue Origin launches; AI flaw fixed; satellite plan \- TradingView](https://news.google.com/rss/articles/CBMi5AFBVV95cUxNOEhGb0FZdXI2MUV4RFdJSE9TY3R3YUIyVlI5Um9RLTM2aWNVWUI1X3dnQWhYb3pUTFhZMFQ0eU9ZelIyX29fNmd6TXhRZ3hxTkdIVC1WNUh5a21NVnIxVG5BeVZ2bEhadGkzMHRiUjlfdFpUZFp5YTllcURnZFprSzdzYnpBVXp5cldNcTlfRTB1eS14RHNubHEzMl96dWMyR2x0MXNpRlRkVl91N2lrRGhEazE4TlVNV0NCNmFkWnltNWQ0RmFCZXBKMGxydi1kRFFLQTlCN3B0RkNJenVlejZvbUU?oc=5) - TradingView (2026\-12\-29); headline only
-- [Why Is Amazon Stock Down? AMZN Falls 0\.1% to $274\.04 \(Dec 28\) \- Gotrade](https://news.google.com/rss/articles/CBMigAFBVV95cUxQSzBoMTVDeWZBeC04T2tYZng2OWFkVS1FWVd1OVQtanA1Uy1sUXUyMjVXOVhuQkFTVU5WT2JkWjNCWVpkdXNRY1RuT2w5bnk5Qm81RlpqQ01tYkJoSktDTnBudXhLVG1KdWJqeFdMamIxOEszUkVzbXpXTjVhQ1JNag?oc=5) - Gotrade (2026\-12\-29); headline only
+- **NEW** [Amazon patches Health AI after researchers say they exposed its code \- Quartz](https://qz.com/amazon-health-ai-assistant-researchers-code-patch-122926) - Quartz (2026\-12\-29); article read
+- **NEW** [How I'd Split $3,000 Between Amazon, Apple, and Coca\-Cola \- Nasdaq](https://news.google.com/rss/articles/CBMijAFBVV95cUxOX3pJeG44M1VmQlA1QW85bkxYYlZ6WlA0OFJSVlV4YWN1b1RvUUs1OVdkd3lRbGNqTjROWnpZbGJ0ZFZPVU9MMDdKTXNDZ0RWWG5KbVppN0F1ZmpJQ3ZCNkF1MTV2c0FpM2E5R1R4V0g2T3FuQ0V1NjdRMXhkdnVrUFdrTVR3eWdlT2dQOQ?oc=5) - Nasdaq (2026\-12\-29); headline only
 
 ### Semiconductors
 
 **NVDA** Nvidia
-- **NEW** [Michael Burry says AI bubble is busted, questions Nvidia's reliance on Jensen Huang \- TradingView](https://www.tradingview.com/news/seekingalpha:610cc174b094b:0-michael-burry-says-ai-bubble-is-busted-questions-nvidia-s-reliance-on-jensen-huang/) - TradingView (2026\-12\-29); article read
-- **NEW** [Jensen Huang And His Wife Lori Huang Just Gave Away $132 Million In Nvidia Shares To Charity \- Mashable India](https://news.google.com/rss/articles/CBMixgFBVV95cUxNVlluU2RjTjRVUHFPdk5lcmxSZEU1cW5KRDNqV2JlS0NTS2JFbEswRzl5N0ZfOWpXY0Utc21VeXFuSDV2MEluTU16UGVXY2JHU2VWc3JaY2ZnbldiaV9xQXEwUFFMRnNSckkyUElOemFMTGhGWXJUMmllX0Y2Rjhmc3NEWHFtVnJGVUk1Wk53bHQ3ME0waDZDTjh4eVRjYVFDUnQtODdUaUxFT0lOUUItVXppekk3SW5KeTc5b0w3RnQ4ZWVtQkE?oc=5) - Mashable India (2026\-12\-29); headline only
+- **NEW** [Nvidia shares slide sharply as Jensen Huang scandal and federal probes rattle investors \- Crypto Briefing](https://news.google.com/rss/articles/CBMid0FVX3lxTE8yRWJTaVBiZVAwOURKenlQcXhLV083eG81aTVrWDkwbmhacF8yaFpZM2dmR2duWlpEOUJHZU1jOW9GSU40aFNvMFhaem5Xc2JkZmtieWM0aTZnR3o2aU1IZGxHaU9VNlFfQXlqVHBOMFd0dWFFN3V3?oc=5) - Crypto Briefing (2026\-12\-29); headline only
 
 ### Software
 
 **MSFT** Microsoft
-- **NEW** [Microsoft, DHL\-backed delivery software firm FarEye Technologies files IPO papers with Sebi \- The Economic Times](https://news.google.com/rss/articles/CBMi9AFBVV95cUxPVTQ0TjFna1NVWFZJRlZNTDRzeDFqUkhhdi1qQlBsdzdraloySURidHdOS01DTW1GQ1FtVXl4WkZoUURkQ1otWThqMzE0TDBhY0ROT1hnNGhGdHlVYmhGYlRENlliZ0JnRmh2NVUyS0gybEx5OTN0NVhqc241a2ZwaUFTakVhclFrQ3hiOVhnZXo2UzRlQkxCWnBuOEVBU1Y3VXRhNms2RlNBSEdMaUc4OWtxQWhmemhPTy15aFhQYjl5czhJWk1fLUJUSHpYSFVBNzFfaVp0WmVBQTJuWFFpa2pOS3lueTdSWFFLZktRVnU0SFV60gH6AUFVX3lxTE9Dem1ySG5xenY4QU0wMi1JNE1KaUN0YlF1dHctMlA2cDRtNFJmbmRwdTJpOS1JNlhWT1gxRThhQVVBaVlSZW5yVkw4dzFTdU5UNV9PbG50dUlzWFJXcXl5UXByWUZlOFpOaWJOc2J5Rk9OZk5LT3JBYVZsaWZhc3ZkbFpfLXdBd0FwajNCcXpTQ2RJQzJleFhWczM1dHlxSW9RSzZQTy1ZaUVUY2kyZmg2LXktTEQyNGFpN1h1T2MyR2hSdEs1QjdyN2pvVENqOGZ2QUxldm5Mck14ckd2VnYtV2xDTGRoUmd5cmV1NTVqTk5haHRSTllKcnc?oc=5) - The Economic Times (2026\-12\-29); headline only
+- **NEW** [MSFT Stock Dips 0\.62% After White House Offshoring Memo \- JournalArta](https://journalarta.com/en/2026/12/29/microsoft-stock-slips-0-62-after-white-house-memo-targets-contractor-offshoring/) - JournalArta (2026\-12\-29); article read
+- **NEW** [Microsoft Fell By 10% In 3 Months: Wells Fargo Expects 60% Growth From Here \- 24/7 Wall St\.](https://news.google.com/rss/articles/CBMitwFBVV95cUxOdGpUdV9hVjk5YlcwV2J3akhESkRzOXFBMmhxU2w5UktrRFgtTDgwSXZBX1BkbVBodWljaE5jSFJCa2pOV3RGSEJiMXFrNi1tN3pFaDkyWWlJNVlCX01aTF9SanI4aGhmN3FDQzlQUmwtQ09ObXNWN2s5b1lPMDU5anBtamF3ME0zcFRUeUZNMFEyZFFlSFZpWkRJeTJNdjBYendBbXhTYmRyNjJ5ZmRTbFh0d01LZTg?oc=5) - 24/7 Wall St\. (2026\-12\-29); headline only
 
-Company watch: 10 companies, 19 stories, cached from the last check, 0 model calls.
+Company watch: 10 companies, 18 stories, 17 new since the last check, 1 model call.
 
 ## Experiments
 
@@ -124,7 +128,7 @@ No market in the record has resolved yet, so no variant can be scored. The ledge
 
 A variant graduates only by beating the active one on the same resolved markets, by at least 0.01 Brier points, with at least 20 trades on both sides. A variant that loses is retired and named here; nothing is dropped quietly.
 
-Cost of the record so far: 184 model calls and 2884 seconds over 104 runs for no finding yet, so calls and seconds per finding have no denominator and no number is claimed.
+Cost of the record so far: 185 model calls and 2914 seconds over 105 runs for no finding yet, so calls and seconds per finding have no denominator and no number is claimed.
 
 ## The ones that were dropped
 
@@ -145,7 +149,7 @@ A gate that never fires is not necessarily a dead gate. It may be the reason a b
 ## Calibration so far
 
 POLYMARKET SUGGESTION BOT -- RECORD
-Generated: 2026-12-29 11:44 UTC
+Generated: 2026-12-29 12:33 UTC
 
 Suggestions made: 0
 Resolved: 0
