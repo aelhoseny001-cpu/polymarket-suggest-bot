@@ -4544,3 +4544,15 @@ The first: the CSV was written eleven lines after the Telegram block, so `counts
 **Measured.** Eight new checks: the batch budget is the size it should be, the batch call is actually sent with it, a cut-off reply is named as cut off, the log shows the reply, the tail keeps movement and liquidity, the CSV carries the rank, an untradable row carries its numbers, and a pass that priced nothing says why. The suite is 996 checks, all passing, in UTC with no keys.
 
 **And the coverage line stopped contradicting the message.** "0 of 56 markets covered today" beside "2091 markets" reads like a broken number; 56 is the deep pool and 2,091 is the feed, and nothing said so. The line now reads "deep analysis: 0 of 56 markets covered today, 2 of 1800 model calls used", on every surface that prints it - message, report, page and file. One check pins the wording.
+
+## Round 134 - Deeper analysis: two readers, five points, one settling call
+
+**What changed and why.** The quick batch pass prices the whole feed in 84 calls; the deep stage is where a number can actually become a suggestion, and it was reaching two markets a run. It now runs on every market that passed the gate - the tradable pool, up to forty - and it takes two genuinely independent reads of the same question: one as a careful forecaster, one as a price-setter starting from the base rate. Neither sees the other's answer; they are separate calls, each with its own system prompt, and the disagreement is computed after both have answered.
+
+**Five points, not ten.** `ESTIMATE_TOLERANCE` is 0.05. At ten points two readers who disagreed about the direction still counted as agreeing, which is how a tier was earned by two numbers that pointed different ways.
+
+**A disagreement now gets one settling call.** When the two are wider apart than five points, one extra call is made: the prompt names both numbers, puts the same reporting in front of it, and asks which side the evidence actually supports. That answer becomes the probability and its sentence becomes the `why`. It cannot earn the high tier - two readers who disagreed are not two readers who agreed, and one answer is still one answer. If the settling call returns nothing usable, the market stops as `estimates_disagree` exactly as before.
+
+**The budget, honestly.** 84 batch calls plus forty deep markets: 204 calls a pass when the two estimates agree (two estimates and one adversary each), up to 244 when every market needs the follow-up. Eight passes is 1,632 in the agreeing case and 1,952 in the worst case - the second is over the 1,800 a day that four keys carry, and in that case the per-key guard stops the last pass rather than overspending. `MODEL_CALLS_PER_RUN` is 280, which covers one pass at the worst case.
+
+**Measured.** Five new checks: a wide disagreement asks exactly one settling call, the settling question names both numbers, the settling answer becomes the number and the reason, a settled disagreement can never reach the high tier, and a pass spreads its calls across every configured key (four keys, eight batches, two calls each). The suite is 1,002 checks, all passing, in UTC with no keys.
