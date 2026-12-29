@@ -4653,3 +4653,11 @@ Suite is 1,022 checks, all passing.
 **The cadence: four passes a day, and the depth that pays for it.** `MIN_RUN_GAP_MINUTES` moves from 165 to 360 and `DEEP_POOL_MAX` from 40 to 110. The arithmetic, written into the config comment so the next reader can check it: 84 batch calls for the whole feed plus 110 deep markets at up to 4 calls each is 524 calls in one pass at worst; four passes is 2,096 of the 2,250 that five keys carry in a day, leaving 154 for retries and probes. A longer interval buys a deeper pool, and the deeper pool is the thing that raises the hit rate. The hourly cron and the gate are untouched - only the floor moved, so a surplus slot still does and writes nothing.
 
 **Tests.** Three new: an empty answer is a failed batch with a named reason; it is retried once and the stage stops after two consecutive dead batches, with the call count asserted exactly (2 batches x 2 attempts = 4 calls); and an answer whose ids match nothing is named as such. Six existing gate and schedule checks were rewritten to derive their times from `MIN_RUN_GAP_MINUTES` instead of hard-coding 165 - they broke the moment the cadence moved, which is a test that measured the constant rather than the behaviour. Suite is 1,043 checks, all passing.
+
+## Round 143 - A run started by hand is a request, not a slot
+
+**The fault.** The gate refused every slot inside the 360-minute floor, and it could not tell a cron slot from someone pressing "Run workflow". So a manual run - a person explicitly asking for the answer now - exited in eleven seconds having written nothing.
+
+**The change.** `slot_verdict` takes `manual` (defaulting to `manual_dispatch()`, which reads `GITHUB_EVENT_NAME`), and a manual request reports due with its own line: "manual request: this run was started by hand, so the 360-minute floor does not apply". Scheduled slots keep the floor exactly as it was, and a manual run is still bounded by everything else - the per-key day budget, the run ceiling and the pass's own guards.
+
+**Measured.** Four new checks: a manual request four minutes after a pass is due and says why; the same record with `manual=False` is a surplus slot and says that; `GITHUB_EVENT_NAME=workflow_dispatch` is read as manual and `schedule` is not. Suite is 1,047 checks, all passing.
