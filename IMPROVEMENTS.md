@@ -4708,3 +4708,27 @@ Measured on the same question, the m0000 record line: before, **8 fields** (`Wil
 A second repro, where the provider raises mid-stage rather than answering a refusal: before, nothing survives and the caller's except discards the table; after, 25 of 60 markets are kept and the record says `the provider raised AttributeError`.
 
 **Tests.** Eleven new: a refusal is read in every shape; a non-200 with a string error does not raise; a batch that raises keeps the estimates collected before it; the failed batch is recorded with the error that caused it; the coverage line cannot print a zero denominator; a failure before the scan, after the scan and inside the scan each say the true thing; the scan's outcome is read from the workflow's list; a notice never says the model gave no answer when it answered 225; a notice that kept some of them says how many. Suite is 1,071 checks.
+
+## Round 148 - One pick rule, a reader who argues the other side, and no high tier without a reason
+
+**The fault, three of them, all from the 20:32 pass.**
+1. The message said "0 suggestions" while the ledger carried "Cuban regime falls" at a 5.5-point gap. The ledger was written under a 5-point bar (`PICK_MIN_GAP = 0.05`) and the suggestion gate asks for 6 (`MIN_EDGE`), so the same run was two things at once. Two surfaces disagreeing about one run is the defect, and the ledger held a pick that does not clear the bar the message names.
+2. The two estimates were the same question asked twice. Both calls used the same prompt and only the system message differed, and the model rounds to two decimals, so exact agreement was the cheapest answer available: all three of tonight's markets came back identical (0.830/0.830, 0.150/0.150, 0.120/0.120). "Two estimates agreed" was measuring rounding.
+3. Two of the three markets reached the high tier with an empty `why_price_is_wrong`. A high tier is supposed to mean evidence, and a number with no argument behind it was earning the top of the ladder.
+
+**The change.**
+1. `PICK_MIN_GAP` is `MIN_EDGE`: one number, one bar, so a pick in the ledger, a pick in the message and a suggestion are the same thing. `record_picks` refuses any row `pick_qualifies` rejects, so a caller cannot widen the ledger. `normalize_ledger` marks open entries that do not clear the bar `"pick": false` - history kept, numbers untouched - and `ledger_summary` counts only entries that clear it.
+2. The second reader is a different reader: `OPPOSED_PROMPT` plus `build_opposed_prompt`, which reuses `build_prompt` so both readers see the identical fenced market and the identical reporting, and then asks the second one to build the strongest case that YES is overpriced before giving its own number. Same number of calls, a different question. Agreement now means two routes reached the same number; disagreement is information rather than rounding. The tier logic is unchanged - news read, agree within 5 points, sound book - and `agree` still comes from the two numbers.
+3. `confidence_tier` requires a non-empty `estimate_why` (which reads `why` or `why_price_is_wrong`) for the high tier. Without it the market can still be medium.
+
+**Measured, tonight's three markets, before (`7ef1990`) and after, on the recorded numbers:**
+
+| market | gap | tier before | tier after | pick before | pick after |
+| --- | --- | --- | --- | --- | --- |
+| Fed rate increase, Jan 2027 | -4.5 pts | high | medium | no | no |
+| Cuban regime falls | +5.5 pts | high | medium | **yes, in the ledger** | no |
+| Trump impeached | price not in the record | high | cannot recompute | n/a | n/a |
+
+All three of tonight's high tiers are medium at best now, because none of them carried a reason. That is the intended outcome, not a regression. Trump's market price is not in the record this bot keeps (`market_price_yes` is null in the shadow row), so its gap cannot be recomputed here; the empty-why rule applies to it the same way.
+
+**Tests.** Thirteen new: a sub-bar market is not written to the ledger and the count says 0; a market over the bar is written and counted once; a legacy entry under the old bar is marked and stops counting while keeping its numbers; the second estimate is asked a different question with `OPPOSED_PROMPT`; the second reader is told to argue the case for NO; both readers see the same market and reporting; opposed estimates within 5 points still reach high; opposed estimates that disagree widely do not; a high-tier row cannot carry an empty why, in either field; a high tier still works when the why is in the batch field. Suite is 1,084 checks.
