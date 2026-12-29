@@ -1,12 +1,13 @@
 name: polymarket-suggest
 
-# Public-runner schedule: every thirty minutes; times are approximate under
-# GitHub load, which drops slots. The fifteen-minute slots were an experiment,
-# judged on 2026-12-29 from the bot's own record: the median gap was 57.2 minutes
-# over the 84 intervals before the change and 56.5 over the 17 after it. Asking
-# twice as often bought nothing, so the loss is a share of the slots offered, not
-# a queue that clears sooner. Back to thirty minutes, which asks for the same
-# delivered rate without spending slots that are never used.
+# Public-runner schedule: a slot every hour; times are approximate under GitHub
+# load, which drops slots. Judged on 2026-12-29 from the bot's own record: a
+# fifteen-minute cron delivered a run every 56.5 minutes and a thirty-minute cron
+# every 57.2, so asking twice as often bought nothing - the loss is a share of the
+# slots offered, not a queue that clears sooner. The cron therefore stays hourly,
+# and the cadence the bot means to keep lives in the code: a pass is refused if
+# the last one finished under MIN_RUN_GAP_MINUTES ago (165 minutes - eight passes
+# a day). A dropped slot then costs minutes instead of a whole pass.
 on:
   schedule:
     - cron: "2 * * * *" # UTC; hourly, keeps the :02 stagger.
@@ -40,10 +41,21 @@ jobs:
       - name: Install dependencies
         run: python -m pip install --quiet -r requirements.txt
 
+      - name: Skip a slot the last pass already covered
+        id: gate
+        # The cron offers a slot every hour so a dropped slot costs minutes; the
+        # bot refuses a slot that arrives sooner than MIN_RUN_GAP_MINUTES after
+        # the last pass that finished. A surplus slot writes nothing at all - no
+        # state, no report, no page, no message, no model call - so it cannot move
+        # the coverage numbers, the call ledger or the cadence in the record.
+        run: python polymarket_suggest_bot.py slot
+
       - name: Self test (offline, no keys)
+        if: steps.gate.outputs.run == 'true'
         run: python polymarket_suggest_bot.py selftest
 
       - name: Resolve markets that closed
+        if: steps.gate.outputs.run == 'true'
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
@@ -54,6 +66,7 @@ jobs:
           FALLBACK_API_KEY: ${{ secrets.FALLBACK_API_KEY }}
           FALLBACK_API_KEY_2: ${{ secrets.FALLBACK_API_KEY_2 }}
           FALLBACK_API_KEY_3: ${{ secrets.FALLBACK_API_KEY_3 }}
+          FALLBACK_API_KEY_4: ${{ secrets.FALLBACK_API_KEY_4 }}
           FALLBACK_BASE_URL: https://generativelanguage.googleapis.com/v1beta/openai
           FALLBACK_MODEL: gemini-3.5-flash-lite
           FALLBACK_PROTOCOL: chat_completions
@@ -61,9 +74,11 @@ jobs:
         run: python polymarket_suggest_bot.py resolve
 
       - name: Print the record into the run log
+        if: steps.gate.outputs.run == 'true'
         run: python polymarket_suggest_bot.py report
 
       - name: Scan and write report
+        if: steps.gate.outputs.run == 'true'
         env:
           SANTIMENT_API_KEY: ${{ secrets.SANTIMENT_API_KEY }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
@@ -75,6 +90,7 @@ jobs:
           FALLBACK_API_KEY: ${{ secrets.FALLBACK_API_KEY }}
           FALLBACK_API_KEY_2: ${{ secrets.FALLBACK_API_KEY_2 }}
           FALLBACK_API_KEY_3: ${{ secrets.FALLBACK_API_KEY_3 }}
+          FALLBACK_API_KEY_4: ${{ secrets.FALLBACK_API_KEY_4 }}
           FALLBACK_BASE_URL: https://generativelanguage.googleapis.com/v1beta/openai
           FALLBACK_MODEL: gemini-3.5-flash-lite
           FALLBACK_PROTOCOL: chat_completions
@@ -83,8 +99,9 @@ jobs:
 
       - name: Commit state and latest report
         # Runs even when an earlier step failed, so a crash still commits the
-        # note the bot writes at the top of reports/latest.md.
-        if: always()
+        # note the bot writes at the top of reports/latest.md. It never runs on a
+        # surplus slot: that slot did no work, so it has nothing to commit.
+        if: always() && steps.gate.outputs.run == 'true'
         env:
           # The token is scoped to this step's shell, and the remote URL that
           # carries it is set here rather than by checkout.
