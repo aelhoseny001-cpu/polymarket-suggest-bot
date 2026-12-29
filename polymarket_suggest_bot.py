@@ -5795,7 +5795,8 @@ def cmd_scan():
                                           refused=counts.get("paths_refused", 0),
                                           blocked=counts.get("paths_blocked", False),
                                           gaps=counts.get("paths_with_gaps", 0),
-                                          gaps_largest=counts.get("paths_gap_largest", 0)),
+                                          gaps_largest=counts.get("paths_gap_largest", 0),
+                                          spacing_seconds=stored_path_spacing(state)),
     )
     gaps = report_gaps(report, suggestions=report_suggestions,
                        weekly=bool(weekly_section), equity=bool(equity_section),
@@ -7620,8 +7621,33 @@ def record_price_paths(state, contexts, limit=PATH_FETCH_LIMIT, delay_seconds=FI
             "markets": markets_with_windows}
 
 
+def stored_path_spacing(state):
+    """The middle spacing of the stored paths, in seconds, or None."""
+    spacings = [entry.get("kept_seconds") for entry in (state.get("price_paths") or {}).values()
+                if isinstance(entry.get("kept_seconds"), (int, float))]
+    return statistics.median(spacings) if spacings else None
+
+
+def _resolution_phrase(spacing_seconds):
+    """The resolution the record actually holds, not the one it was asked for.
+
+    A path is thinned to PATH_KEEP_POINTS once it outgrows the budget, and the
+    thinning hits the recent window first. The block used to say "at full
+    resolution for the first 6 hours" from the constant alone: true while every
+    path was still short, false the first time one grew past the budget, and
+    nothing would have said so. The stored spacing is what a reader can check.
+    """
+    if not spacing_seconds:
+        return f"kept at up to {PATH_BUCKET_SECONDS}s per point"
+    spacing = int(round(float(spacing_seconds)))
+    if spacing <= PATH_BUCKET_SECONDS:
+        return f"kept at the {PATH_BUCKET_SECONDS}s resolution they were fetched at"
+    return (f"thinned to one point every {spacing}s to fit the record, from the "
+            f"{PATH_BUCKET_SECONDS}s they were fetched at")
+
+
 def fill_cost_section(summary, stored=0, fetched=0, markets=0, refused=0, blocked=False,
-                      gaps=0, gaps_largest=0):
+                      gaps=0, gaps_largest=0, spacing_seconds=None):
     """The report block: what one run of delay costs, and what it does not mean."""
     summary = summary or {}
     n = summary.get("n") or 0
@@ -7680,7 +7706,7 @@ def fill_cost_section(summary, stored=0, fetched=0, markets=0, refused=0, blocke
         "",
         f"- Price paths stored: {stored} (asked as interval={PATH_INTERVAL} at "
         f"{PATH_BUCKET_SECONDS}s, merged run over run so each covers the market's life "
-        f"so far, at full resolution for the first {PATH_FINE_SECONDS // 3600} hours)",
+        f"so far, {_resolution_phrase(spacing_seconds)})",
         f"- Paths fetched this run: {fetched}"
         + (f" ({refused} refused, the rest skipped)" if blocked and refused else ""),
         *([gap_line] if gap_line else []),
@@ -9772,6 +9798,30 @@ def cmd_selftest():
     check("the report names the paths with a hole in them",
           "hole in them: 2 of 4" in _gap_block and "largest 2.0h" in _gap_block,
           _gap_block[:400])
+    # The block used to state a resolution from the constant alone. The stored
+    # spacing is what the record actually holds, and it is the only thing a
+    # reader can check.
+    check("a path kept at the fetched resolution says so",
+          "kept at the 300s resolution" in fill_cost_section(
+              {"n": 10, "median_abs_points": 1.0, "n_at_least_edge": 1,
+               "share_at_least_edge": 10.0, "edge_points": 6}, stored=4,
+              spacing_seconds=300), "")
+    _thinned = fill_cost_section({"n": 10, "median_abs_points": 1.0, "n_at_least_edge": 1,
+                                  "share_at_least_edge": 10.0, "edge_points": 6},
+                                 stored=4, spacing_seconds=600)
+    check("a thinned path says what it was thinned to",
+          "one point every 600s" in _thinned and "full resolution" not in _thinned,
+          _thinned[:600])
+    check("no stored spacing means no resolution claim",
+          "full resolution" not in fill_cost_section(
+              {"n": 10, "median_abs_points": 1.0, "n_at_least_edge": 1,
+               "share_at_least_edge": 10.0, "edge_points": 6}, stored=4), "")
+    check("the spacing is read off the stored paths",
+          stored_path_spacing({"price_paths": {"a": {"kept_seconds": 300},
+                                               "b": {"kept_seconds": 900}}}) == 600, "")
+    check("no stored paths means no spacing",
+          stored_path_spacing({"price_paths": {}}) is None, "")
+
     check("a record with no holes says nothing about holes",
           "hole in them" not in fill_cost_section({"n": 10, "median_abs_points": 1.0,
                                                    "n_at_least_edge": 1,

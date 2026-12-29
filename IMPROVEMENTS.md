@@ -3721,6 +3721,37 @@ outage says nothing. 808 total, green.
 
 **Next.** Judge the cron experiment at 15:10.
 
+## Round 58 - The report claimed a resolution it would stop having
+
+**What was wrong.** The price-path line said the stored paths were kept "at full
+resolution for the first 6 hours". That came from a constant, not from the
+record. A path is thinned to 96 points once it outgrows the budget, and the
+thinning lands on the recent window first: the first six hours get half the
+budget, so a path that has grown past 96 points is kept at roughly ten minutes a
+point, not five. The sentence is true today - all twelve stored paths are still
+at the 300-second resolution they were fetched at - and it would have become
+false the first time a path grew, with nothing in the report to say so. The
+delay figure above it ("3,062 hour-long windows") is computed from those stored
+points, so the sentence and the number describe the same data and cannot be
+allowed to disagree.
+
+**What changed.** The line now reads the spacing off the record: the middle
+`kept_seconds` across the stored paths. If it equals the fetched bucket the line
+says "kept at the 300s resolution they were fetched at"; if the paths have been
+thinned it says "thinned to one point every 600s to fit the record, from the
+300s they were fetched at"; with no paths it makes no resolution claim at all.
+
+**What it can do now that it could not before.** It can say what resolution the
+price history it reasons from is actually at, and change that sentence by itself
+when the record starts thinning - instead of repeating a constant that would go
+quietly wrong.
+
+**Checks.** Five new: the fetched-resolution wording, the thinned wording (and
+that "full resolution" is gone from it), no claim when there is no spacing, the
+spacing read off the store, and no spacing from an empty store. 813 total, green.
+
+**Next.** Judge the cron experiment at 15:10.
+
 ## Next
 
 - **Calibrate the model's own probabilities.** Once enough suggestions have
