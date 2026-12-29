@@ -4306,3 +4306,28 @@ proceed without it. `DRY_RUN` logs the filename instead of sending.
 **Tests.** Two checks: the file carries every market with the tradable ones first
 and the reason on the rest, and the header names the numbers he needs to judge a
 market. The suite is 861 checks, all passing.
+
+## Round 118 - Two keys, two budgets, and neither able to starve the other
+
+**What changed.** A second free key is now a second provider (`fallback-2`,
+`FALLBACK_API_KEY_2`), and the day's budget is kept **per key** in
+`state.json` under `coverage.keys`, each capped at 450 calls. A key that has spent
+its budget is not offered to the run, so a run uses whichever key still has room
+instead of failing when the first is spent. With one key the bot behaves exactly
+as before; with none, as before that.
+
+**Why per key and not one global 900.** A single counter would let a run that
+retried against the first key eat the second key's headroom, and a single
+exhausted counter would stop the bot while a working account sat unused. Two
+counters also make the report honest: it can say `fallback` or `fallback-2` served
+the run, and "X of 900 model calls used" when both are configured, "of 450" when
+one is. The key itself is never printed, only the label.
+
+**The primary is untouched.** It is still built first and tried first; the second
+key sits behind the first fallback in the same list.
+
+**Tests.** Six checks: two configured keys are two providers; a key that spent its
+budget is not offered; with every key spent no provider is offered at all; calls
+are counted per key and accumulate across runs; the capacity line doubles with the
+second key; and one key alone still reads 450. The suite is 867 checks, all
+passing.
