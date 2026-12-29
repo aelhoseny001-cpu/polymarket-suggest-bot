@@ -3856,6 +3856,31 @@ def telegram_configured():
                 and os.environ.get("TELEGRAM_CHAT_ID", "").strip())
 
 
+def quiet_run_line(counts, analysed, closest, provider_name, when) -> str:
+    """One line per run for the owner: what happened, in a glance.
+
+    He asked to hear from every run, quiet ones included. That is one line, not
+    a digest: the counts that say where the run stopped, the provider that
+    actually served it, and the closest call if there was one. It deliberately
+    carries no closing sentence and no comparison with yesterday, because a line
+    that says the same thing every half hour stops being read.
+    """
+    line = (f"POLYMARKET {when.strftime('%H:%M')} UTC - nothing to take. "
+            f"{_count(_int_or_zero(counts.get('markets_found')), 'market')} listed, "
+            f"{_int_or_zero(counts.get('candidates'))} screened, "
+            f"{_int_or_zero(counts.get('shortlisted'))} to the model, "
+            f"{_int_or_zero(analysed)} analysed")
+    if provider_name:
+        line += f" ({provider_name})"
+    line += "."
+    question = (closest or {}).get("question") or ""
+    reason = (closest or {}).get("reason") or ""
+    if question and reason:
+        label = GATE_LABELS.get(reason, reason)
+        line += f" Closest: {question[:90].strip()} - {label}."
+    return line
+
+
 def send_telegram(text):
     """Optional Telegram delivery. Missing credentials never block the report."""
     token = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
@@ -5804,25 +5829,16 @@ def cmd_scan():
         log("no model provider is configured; latest report will say so")
     elif counts["markets_found"] == 0:
         log("no markets came back from Gamma; latest report will record this run")
-    elif sent == 0 and state.get("last_summary_date") != today and telegram_configured():
-        summary_lines = [
-            "POLYMARKET - nothing worth taking today",
-            "",
-            f"Markets screened: {counts['candidates']}",
-            f"Reached the full analysis: {counts['shortlisted']}",
-            f"No usable news: {counts['no_news']}",
-            f"News already priced in: {counts['already_priced']}",
-            f"No article could be read: {counts['no_article_text']}",
-            f"Model had no view: {counts['no_view']}",
-            f"Estimates disagreed: {counts['estimates_disagree']}",
-            f"Adversary defeated the thesis: {counts['defeated_by_adversary']}",
-            f"Edge too small after fees: {counts['edge_too_small']}",
-            "",
-            "Quiet days are the normal case. The record is what matters.",
-        ]
+    elif sent == 0 and telegram_configured():
+        provider_name = _ANSWERED_BY[0] or ""
+        if provider_name == "fallback":
+            provider_name = f"fallback {FALLBACK_MODEL}"
+        elif provider_name == "primary":
+            provider_name = f"primary {MODEL}"
+        line = quiet_run_line(counts, analysed, closest, provider_name, run_started)
         if quota_hit:
-            summary_lines.insert(2, "(model provider limit reached partway through)")
-        if send_telegram("\n".join(summary_lines)):
+            line = line.replace("nothing to take.", "nothing to take (provider limit hit).", 1)
+        if send_telegram(line):
             state["last_summary_date"] = today
 
     counts["markets_analysed"] = analysed
@@ -13232,6 +13248,26 @@ def cmd_selftest():
 
     # Adding a working provider during an outage must be noticed now, not when
     # the backoff happens to expire.
+    # The owner asked to hear from every run: one line, in a glance, and no
+    # closing sentence that repeats itself every half hour.
+    _qr_when = datetime(2026, 12, 29, 16, 12, tzinfo=timezone.utc)
+    _qr_counts = {"markets_found": 2074, "candidates": 12, "shortlisted": 8}
+    _qr = quiet_run_line(_qr_counts, 2, {"question": "Will the Fed cut in January?",
+                                         "reason": "no_edge_reason"},
+                         "fallback gemini-3.5-flash-lite", _qr_when)
+    check("the per-run line says when, what it saw and which provider served it",
+          _qr.startswith("POLYMARKET 16:12 UTC") and "2074 markets listed" in _qr
+          and "12 screened" in _qr and "2 analysed" in _qr
+          and "fallback gemini-3.5-flash-lite" in _qr, _qr)
+    check("the per-run line carries the closest call, and no closing slogan",
+          "Closest: Will the Fed cut in January?" in _qr
+          and "Quiet days are the normal case" not in _qr, _qr)
+    check("a per-run line stays short enough to read in one glance",
+          len(_qr) < 240, str(len(_qr)))
+    check("a run with no closest call does not invent one",
+          "Closest:" not in quiet_run_line(_qr_counts, 0, {}, "", _qr_when),
+          quiet_run_line(_qr_counts, 0, {}, "", _qr_when))
+
     check("a missed run is written as one run, not one runs",
           _count(1, "scheduled run") == "1 scheduled run"
           and _count(3, "scheduled run") == "3 scheduled runs",
