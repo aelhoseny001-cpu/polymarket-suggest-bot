@@ -456,6 +456,10 @@ FALLBACK_API_KEY = os.environ.get("FALLBACK_API_KEY", "").strip()
 FALLBACK_API_KEY_2 = os.environ.get("FALLBACK_API_KEY_2", "").strip()
 FALLBACK_API_KEY_3 = os.environ.get("FALLBACK_API_KEY_3", "").strip()
 FALLBACK_API_KEY_4 = os.environ.get("FALLBACK_API_KEY_4", "").strip()
+# A fifth free key, on a fifth Google account. Adding a key is the whole
+# change: the rotation, the per-key day budget, the capacity line and the
+# scrub list all read the list below, so none of them needs its own edit.
+FALLBACK_API_KEY_5 = os.environ.get("FALLBACK_API_KEY_5", "").strip()
 FALLBACK_MODEL = os.environ.get("FALLBACK_MODEL", "gemini-2.5-flash").strip()
 FALLBACK_PROTOCOL = os.environ.get("FALLBACK_PROTOCOL", "chat_completions").strip()
 
@@ -484,7 +488,7 @@ MIN_RUN_GAP_MINUTES = 165
 RUN_DUE_INTERVAL_MINUTES = max(SCHEDULE_INTERVAL_MINUTES, MIN_RUN_GAP_MINUTES)
 LLM_SLEEP_SECONDS = 4           # leave time between provider requests
 # The free tier allows ten requests a minute per key, so a key is asked at most
-# once every six seconds. With four keys that is forty calls a minute, which is
+# once every six seconds. With five keys that is fifty calls a minute, which is
 # what lets a batched pass cover two thousand markets inside the job's ceiling;
 # with one key it is ten, and the pass is correspondingly smaller.
 PROVIDER_MIN_INTERVAL_SECONDS = 6
@@ -3822,7 +3826,8 @@ _DEAD_KEYS = [{}]
 def fallback_key_names():
     """The labels of the free keys that are configured, in order."""
     pairs = (("fallback", FALLBACK_API_KEY), ("fallback-2", FALLBACK_API_KEY_2),
-             ("fallback-3", FALLBACK_API_KEY_3), ("fallback-4", FALLBACK_API_KEY_4))
+             ("fallback-3", FALLBACK_API_KEY_3), ("fallback-4", FALLBACK_API_KEY_4),
+             ("fallback-5", FALLBACK_API_KEY_5))
     return [name for name, value in pairs if value]
 
 
@@ -3887,7 +3892,7 @@ def model_setup_missing() -> bool:
     probabilities could not be produced would contradict the run's own numbers.
     """
     return not any((API_KEY, FALLBACK_API_KEY, FALLBACK_API_KEY_2,
-                    FALLBACK_API_KEY_3, FALLBACK_API_KEY_4))
+                    FALLBACK_API_KEY_3, FALLBACK_API_KEY_4, FALLBACK_API_KEY_5))
 
 
 def _configured_names():
@@ -4140,6 +4145,9 @@ def configured_providers():
                                    FALLBACK_MODEL, FALLBACK_PROTOCOL))
     if FALLBACK_API_KEY_4:
         providers.append(_provider("fallback-4", FALLBACK_BASE_URL, FALLBACK_API_KEY_4,
+                                   FALLBACK_MODEL, FALLBACK_PROTOCOL))
+    if FALLBACK_API_KEY_5:
+        providers.append(_provider("fallback-5", FALLBACK_BASE_URL, FALLBACK_API_KEY_5,
                                    FALLBACK_MODEL, FALLBACK_PROTOCOL))
     # A key whose own day budget is spent is not offered: rotation is what keeps
     # one key from starving the other, and what stops a run from spending the
@@ -4919,7 +4927,7 @@ def write_latest_report(content):
 def _live_secrets():
     """Every secret this process holds, for scrubbing before anything is written."""
     return (API_KEY, FALLBACK_API_KEY, FALLBACK_API_KEY_2, FALLBACK_API_KEY_3,
-            FALLBACK_API_KEY_4,
+            FALLBACK_API_KEY_4, FALLBACK_API_KEY_5,
             os.environ.get("TELEGRAM_BOT_TOKEN", "").strip(),
             os.environ.get("TELEGRAM_CHAT_ID", "").strip(),
             os.environ.get("SANTIMENT_API_KEY", "").strip())
@@ -4943,7 +4951,7 @@ def _crash_detail(exc, limit=300):
     """One safe line describing a crash, with any live key scrubbed out."""
     text = " ".join(str(f"{type(exc).__name__}: {exc}").split())
     for secret in (API_KEY, FALLBACK_API_KEY, FALLBACK_API_KEY_2, FALLBACK_API_KEY_3,
-                   FALLBACK_API_KEY_4,
+                   FALLBACK_API_KEY_4, FALLBACK_API_KEY_5,
                    os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()):
         if secret and len(secret) >= 8:
             text = text.replace(secret, "<redacted>")
@@ -15522,6 +15530,38 @@ def cmd_selftest():
         _EXHAUSTED_KEYS[0] = set()
         _PROVIDER_CALLS[0] = {}
         _ANSWERED_BY[0] = ""
+
+    # Five keys: the fifth account is wired exactly like the other four, so a new
+    # key added to the rotation needs no separate plumbing.
+    _five_names = ("API_KEY", "FALLBACK_API_KEY", "FALLBACK_API_KEY_2",
+                   "FALLBACK_API_KEY_3", "FALLBACK_API_KEY_4", "FALLBACK_API_KEY_5")
+    _five_saved = {name: globals()[name] for name in _five_names}
+    try:
+        globals()["API_KEY"] = ""
+        for _n, _v in (("FALLBACK_API_KEY", "k1"), ("FALLBACK_API_KEY_2", "k2"),
+                       ("FALLBACK_API_KEY_3", "k3"), ("FALLBACK_API_KEY_4", "k4"),
+                       ("FALLBACK_API_KEY_5", "fallback-secret-five")):
+            globals()[_n] = _v
+        _EXHAUSTED_KEYS[0] = set()
+        _PROVIDER_CALLS[0] = {}
+        _KEY_LAST_CALL[0] = {}
+        check("five configured keys are five providers, the fifth last",
+              [p["name"] for p in configured_providers()] ==
+              ["fallback", "fallback-2", "fallback-3", "fallback-4", "fallback-5"],
+              str([p["name"] for p in configured_providers()]))
+        check("five keys put five budgets in the day's capacity line",
+              "of 2250 model calls used" in coverage_note(
+                  {"pool": ["a"], "verdicts": {}, "calls": 5}),
+              coverage_note({"pool": ["a"], "verdicts": {}, "calls": 5}))
+        _five_crash = _crash_detail(Exception("fallback-secret-five"))
+        check("the fifth key is scrubbed out of a crash line",
+              "secret" not in _five_crash, _five_crash)
+    finally:
+        for _name in _five_names:
+            globals()[_name] = _five_saved[_name]
+        _EXHAUSTED_KEYS[0] = set()
+        _PROVIDER_CALLS[0] = {}
+        _KEY_LAST_CALL[0] = {}
 
     # A crash line lands in reports/latest.md, which is committed to a public
     # repository: every live key has to be scrubbed, not only the first one.

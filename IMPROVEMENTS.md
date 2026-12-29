@@ -4604,3 +4604,13 @@ The first: the CSV was written eleven lines after the Telegram block, so `counts
 **Checked and clean, no change made:** secrets handling (every live secret - four fallback keys, the primary key, the Telegram token and chat id, the Santiment key - is scrubbed by `redact()` before any log line, report or state write, and the crash detail path scrubs them again), the atomic write itself (`os.replace`, so a killed process cannot leave half a file), the empty-feed path (records the run, sends nothing), the missing-secret path (the report says Telegram is not configured), the market walk and news reader limits (page cap, size cap, timeout, 429 backoff), and the read-only allow-list on `get_json`, which refuses any host that is not Gamma, CLOB or the data API.
 
 Suite is 1,022 checks, all passing.
+
+## Round 139 - A fifth free key: the account, the secret, and the wiring
+
+**Why.** The bot's daily ceiling is per key: each Google account carries its own 450-call day, and a pass spreads its batches across whichever keys still have room. A fifth account raises the day's ceiling from 1,800 calls to 2,250, so the same 84-batch pass sits further from any single account's limit. The owner supplied the account and the key is the same provider and model as the other four.
+
+**The change.** `FALLBACK_API_KEY_5` joins the four existing fallback keys. No new code path was needed, because everything downstream already reads one list: `fallback_key_names()`, `configured_providers()`, the per-key day budgets, the rotation order, `keys_note()`, the capacity line (`DAILY_CALL_BUDGET * len(fallback_key_names())`), `model_setup_missing()`, and both scrub lists (`_live_secrets`, `_crash_detail`) - so a configured key is also rotated, counted, reported by label, and scrubbed from anything written to the public repo. The workflow passes `FALLBACK_API_KEY_5` into both the resolve and the scan steps, and the repository secret of that name holds the value.
+
+**Measured.** The key answers the exact endpoint the bot uses - `POST generativelanguage.googleapis.com/v1beta/openai/chat/completions` with `gemini-3.5-flash-lite` - returning HTTP 200 and the reply "free tier ok", 11 total tokens; the native `GET /v1beta/models` returns 50 models on the same key, so the account is on the free tier and not restricted.
+
+**Tests.** Three more checks, all passing: five configured keys are five providers with the fifth last, five keys put five budgets in the day's capacity line (2,250), and the fifth key is scrubbed out of a crash line. Suite is 1,025 checks.
