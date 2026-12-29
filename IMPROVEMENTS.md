@@ -4801,3 +4801,13 @@ The drop happens in `collect_markets` and `batch_visible` alongside the dead-mar
 **Measured on the live feed at 21:54 UTC:** 2,089 open markets, **1,176 below 15%**, **213 above 85%**, 43 closed or past their date, **657 left in the band**. That is roughly a third of the feed. Two consequences worth naming: the batch stage now asks about 657 markets in 27 batches instead of 2,078 in 84 - the same information about the markets that can actually be picked, at a third of the calls - and tonight's three recorded picks reduce to one: the Commanders at 20.95% survive, the Russia-Ukraine meeting at 10.6% and the Everton match at 4.5% are gone.
 
 **Tests.** Five new: a 5% market is not shown and cannot be a pick; a 90% market likewise; a 42% market with a 6-point gap still is; an out-of-band market is dropped before the page and the file see it; the batch stage never asks about a market outside the band. Suite is 1,113 checks.
+
+## Round 152 - The ledger's history and a denominator that could not hold
+
+**The fault, two of them, both from the 21:57 pass on the band tree.**
+1. The ledger still counted two open picks recorded before the band existed: Everton at 4.5% and the Russia-Ukraine meeting at 10.6%. `normalize_ledger` re-checked the gap bar but not the price, so the open count the message prints was 5 while a pick today is 3.
+2. The coverage line read "deep analysis: 26 of 25 markets covered today". The covered count carries verdicts from earlier passes whose pool was a different size, so the numerator outran the denominator.
+
+**The change.** `normalize_ledger` marks an open entry not-a-pick unless it clears the gap **and** sits inside the 15-85 band, keeping its numbers. `coverage_note` drops the denominator when the covered count exceeds it and says "26 markets covered today" instead of a sentence that contradicts itself.
+
+**Tests.** Two new: an open entry outside the band stops counting while one inside it keeps counting; a coverage count never exceeds its own denominator. Suite is 1,115 checks.
