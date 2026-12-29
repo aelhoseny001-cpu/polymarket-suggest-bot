@@ -4331,3 +4331,22 @@ budget is not offered; with every key spent no provider is offered at all; calls
 are counted per key and accumulate across runs; the capacity line doubles with the
 second key; and one key alone still reads 450. The suite is 867 checks, all
 passing.
+
+## Round 119 - Three keys, and the run sized to them
+
+**What changed.** A third free key (`FALLBACK_API_KEY_3`, label `fallback-3`) joins
+the rotation the same way the second did: its own provider, its own 450-call day
+budget in `coverage.keys`, skipped once spent, and named in the report and the
+message. The code now builds the key list from whichever keys are configured, so
+one key, two or three all work without a branch per count.
+
+**Sized to the capacity, measured rather than guessed.** Three keys are 1,350 calls
+a day. At 2.5 calls a market and 24 runs, twelve markets a run is about 30 calls,
+720 a day - a bit over half the ceiling - and it judges the whole tradable pool
+about two and a half times a day. With one key the day budget stops the later runs,
+which is the honest behaviour rather than a 429 halfway through.
+
+**Proven by tests.** Four more checks on top of the two-key ones: three configured
+keys are three providers in order; rotation skips the two spent keys and keeps the
+third; each key keeps its own count and none of them is shared; and the capacity
+line reads 1,350 with three keys. The suite is 871 checks, all passing.
