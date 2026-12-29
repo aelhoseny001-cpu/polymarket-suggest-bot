@@ -126,6 +126,9 @@ jobs:
             git config user.name "suggestion-bot"
             git config user.email "actions@users.noreply.github.com"
             if [ -s state.json ]; then git add state.json; fi
+            # The previous run's good record: the fallback that keeps the ledger
+            # when state.json itself cannot be read.
+            if [ -s state.json.bak ]; then git add state.json.bak; fi
             if [ -s reports/latest.md ]; then git add reports/latest.md; fi
             if [ -s markets.html ]; then git add markets.html; fi
             if ! git diff --cached --quiet; then
