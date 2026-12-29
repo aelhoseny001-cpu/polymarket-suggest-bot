@@ -4187,3 +4187,8 @@ more than about 20 calls in a run, and survives a dropped slot by construction.
 **Tests.** The suite is green at 850 checks, including the report's own claim about
 how many markets may reach the model, which now reads the constant instead of a
 literal - the check that caught the change.
+
+**Proven in a real run, after wiring.** A dry run printed `sweep: 0 of 58 markets
+covered today, 0 of 450 model calls used`, screened the top three plus the next
+five, and wrote back `cursor: 5` and three verdicts into the state - so the next
+run starts where this one stopped rather than at the top of the pool.
