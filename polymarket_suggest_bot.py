@@ -456,10 +456,6 @@ FALLBACK_API_KEY = os.environ.get("FALLBACK_API_KEY", "").strip()
 FALLBACK_API_KEY_2 = os.environ.get("FALLBACK_API_KEY_2", "").strip()
 FALLBACK_API_KEY_3 = os.environ.get("FALLBACK_API_KEY_3", "").strip()
 FALLBACK_API_KEY_4 = os.environ.get("FALLBACK_API_KEY_4", "").strip()
-# A fifth free key, on a fifth Google account. Adding a key is the whole
-# change: the rotation, the per-key day budget, the capacity line and the
-# scrub list all read the list below, so none of them needs its own edit.
-FALLBACK_API_KEY_5 = os.environ.get("FALLBACK_API_KEY_5", "").strip()
 FALLBACK_MODEL = os.environ.get("FALLBACK_MODEL", "gemini-2.5-flash").strip()
 FALLBACK_PROTOCOL = os.environ.get("FALLBACK_PROTOCOL", "chat_completions").strip()
 
@@ -488,7 +484,7 @@ MIN_RUN_GAP_MINUTES = 165
 RUN_DUE_INTERVAL_MINUTES = max(SCHEDULE_INTERVAL_MINUTES, MIN_RUN_GAP_MINUTES)
 LLM_SLEEP_SECONDS = 4           # leave time between provider requests
 # The free tier allows ten requests a minute per key, so a key is asked at most
-# once every six seconds. With five keys that is fifty calls a minute, which is
+# once every six seconds. With four keys that is forty calls a minute, which is
 # what lets a batched pass cover two thousand markets inside the job's ceiling;
 # with one key it is ten, and the pass is correspondingly smaller.
 PROVIDER_MIN_INTERVAL_SECONDS = 6
@@ -680,6 +676,30 @@ def _recover_state(exc):
     log(f"the saved record could not be read ({exc.__class__.__name__}); "
         + (f"kept as {os.path.basename(backup)}; " if backup else "")
         + "this run starts from an empty record")
+    # Before starting empty, try the last good copy: it is committed with the
+    # record, so a corrupt state.json does not have to cost the ledger.
+    restored = None
+    try:
+        if os.path.exists(STATE_PATH + ".bak"):
+            with open(STATE_PATH + ".bak", "r", encoding="utf-8") as fh:
+                candidate = json.load(fh)
+            if isinstance(candidate, dict):
+                restored = candidate
+    except (ValueError, OSError):
+        restored = None
+    if restored is not None:
+        log("the saved record could not be read; restored the previous good copy "
+            "(state.json.bak) so the ledger and the run record survive")
+        restored.setdefault("suggestions", [])
+        restored.setdefault("runs", [])
+        restored["recovered_from"] = {
+            "at": now_utc().isoformat(),
+            "error": f"{exc.__class__.__name__}: {str(exc)[:160]}",
+            "bytes": size,
+            "backup": os.path.basename(backup) if backup else "",
+            "restored_from": "state.json.bak",
+        }
+        return restored
     state = _empty_state()
     state["recovered_from"] = {
         "at": now_utc().isoformat(),
@@ -708,9 +728,23 @@ def load_state():
 
 
 def save_state(state):
+    """Write the record atomically, keeping the last good copy beside it.
+
+    os.replace makes the write atomic, so a killed process cannot leave half a
+    file. The copy is for the other failure: a state.json that cannot be read at
+    all - a bad edit, a truncated commit - would otherwise take the whole ledger
+    and the run record with it, because the corrupt file is kept but nothing
+    reads it. state.json.bak is the previous run's good record, committed with
+    the rest, and _recover_state falls back to it.
+    """
     tmp = STATE_PATH + ".tmp"
     with open(tmp, "w", encoding="utf-8") as fh:
         json.dump(state, fh, indent=2, ensure_ascii=False)
+    try:
+        if os.path.exists(STATE_PATH):
+            shutil.copyfile(STATE_PATH, STATE_PATH + ".bak")
+    except OSError:
+        pass
     os.replace(tmp, STATE_PATH)
 
 
@@ -3788,8 +3822,7 @@ _DEAD_KEYS = [{}]
 def fallback_key_names():
     """The labels of the free keys that are configured, in order."""
     pairs = (("fallback", FALLBACK_API_KEY), ("fallback-2", FALLBACK_API_KEY_2),
-             ("fallback-3", FALLBACK_API_KEY_3), ("fallback-4", FALLBACK_API_KEY_4),
-             ("fallback-5", FALLBACK_API_KEY_5))
+             ("fallback-3", FALLBACK_API_KEY_3), ("fallback-4", FALLBACK_API_KEY_4))
     return [name for name, value in pairs if value]
 
 
@@ -3854,7 +3887,7 @@ def model_setup_missing() -> bool:
     probabilities could not be produced would contradict the run's own numbers.
     """
     return not any((API_KEY, FALLBACK_API_KEY, FALLBACK_API_KEY_2,
-                    FALLBACK_API_KEY_3, FALLBACK_API_KEY_4, FALLBACK_API_KEY_5))
+                    FALLBACK_API_KEY_3, FALLBACK_API_KEY_4))
 
 
 def _configured_names():
@@ -4108,9 +4141,6 @@ def configured_providers():
     if FALLBACK_API_KEY_4:
         providers.append(_provider("fallback-4", FALLBACK_BASE_URL, FALLBACK_API_KEY_4,
                                    FALLBACK_MODEL, FALLBACK_PROTOCOL))
-    if FALLBACK_API_KEY_5:
-        providers.append(_provider("fallback-5", FALLBACK_BASE_URL, FALLBACK_API_KEY_5,
-                                   FALLBACK_MODEL, FALLBACK_PROTOCOL))
     # A key whose own day budget is spent is not offered: rotation is what keeps
     # one key from starving the other, and what stops a run from spending the
     # second key's headroom on retries against the first.
@@ -4228,15 +4258,27 @@ def ask_model(prompt, system=SYSTEM_PROMPT, budget=None, max_tokens=None):
     if budget is not None:
         budget.spend()
     _MODEL_ATTEMPTS[0] += 1
+    quota_seen = False
     for provider in providers:
         if provider["name"] == "primary" and model_unavailable():
             continue
         _pace_provider(provider)
-        if max_tokens:
-            text, status, detail = _provider_request(provider, prompt, system,
-                                                    max_tokens=max_tokens)
-        else:
-            text, status, detail = _provider_request(provider, prompt, system)
+        try:
+            if max_tokens:
+                text, status, detail = _provider_request(provider, prompt, system,
+                                                        max_tokens=max_tokens)
+            else:
+                text, status, detail = _provider_request(provider, prompt, system)
+        except QuotaExhausted:
+            # A 429 is one key being rate-limited, not the run being out of
+            # capacity: with four keys, the next one usually has room, and
+            # raising here used to abort the whole batch stage - every market
+            # left unpriced because one key was asked too often. The key is
+            # dropped for the rest of the run and the question moves on.
+            _EXHAUSTED_KEYS[0].add(provider["name"])
+            quota_seen = True
+            log(f"{provider['name']} is rate limited; asking the next key")
+            continue
         # The provider's own words go into the run log and the committed report,
         # so a key fragment it echoes back is scrubbed before it is kept.
         detail = redact(detail)
@@ -4295,6 +4337,10 @@ def ask_model(prompt, system=SYSTEM_PROMPT, budget=None, max_tokens=None):
                 "it is left out for the rest of the day")
         log(f"{provider['name']} model call rejected (HTTP {status}"
             + (f": {detail}" if detail else "") + ")")
+    if quota_seen:
+        # Every key that was left is rate limited, so this run is out of capacity
+        # rather than out of luck. The caller records that honestly.
+        raise QuotaExhausted()
     return None
 
 
@@ -4744,7 +4790,8 @@ details li.more{color:#777;font-style:italic}
 
 
 def hourly_message(rows, coverage, when, provider_name="", budget_stopped=False,
-                   estimate_lines=None, tier_line="", batch_note="") -> str:
+                   estimate_lines=None, tier_line="", batch_note="",
+                   page_failed=False) -> str:
     """The one message a run sends: every market it judged, best first.
 
     Nothing analysed is left out. The first few get a full line - price, the
@@ -4793,7 +4840,13 @@ def hourly_message(rows, coverage, when, provider_name="", budget_stopped=False,
             lines.append(f"{index}. {question[:64]} {price:.2f} ({move_text}) {label}")
     if coverage:
         lines.append(coverage)
-    lines.append(f"All markets: {MARKETS_PAGE_URL}")
+    if page_failed:
+        # A link to a page this run could not rebuild points at the previous run
+        # without saying so. Say it.
+        lines.append(f"The market list could not be rebuilt this run; {MARKETS_PAGE_URL} "
+                     "still shows the last one.")
+    else:
+        lines.append(f"All markets: {MARKETS_PAGE_URL}")
     if provider_name:
         lines.append(f"({provider_name})")
     return "\n".join(lines)
@@ -4866,7 +4919,7 @@ def write_latest_report(content):
 def _live_secrets():
     """Every secret this process holds, for scrubbing before anything is written."""
     return (API_KEY, FALLBACK_API_KEY, FALLBACK_API_KEY_2, FALLBACK_API_KEY_3,
-            FALLBACK_API_KEY_4, FALLBACK_API_KEY_5,
+            FALLBACK_API_KEY_4,
             os.environ.get("TELEGRAM_BOT_TOKEN", "").strip(),
             os.environ.get("TELEGRAM_CHAT_ID", "").strip(),
             os.environ.get("SANTIMENT_API_KEY", "").strip())
@@ -4890,7 +4943,7 @@ def _crash_detail(exc, limit=300):
     """One safe line describing a crash, with any live key scrubbed out."""
     text = " ".join(str(f"{type(exc).__name__}: {exc}").split())
     for secret in (API_KEY, FALLBACK_API_KEY, FALLBACK_API_KEY_2, FALLBACK_API_KEY_3,
-                   FALLBACK_API_KEY_4, FALLBACK_API_KEY_5,
+                   FALLBACK_API_KEY_4,
                    os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()):
         if secret and len(secret) >= 8:
             text = text.replace(secret, "<redacted>")
@@ -6878,7 +6931,17 @@ def record_picks(state, rows, when=None):
         })
         open_ids.add(condition_id)
         added += 1
-    state["ledger"] = ledger[-LEDGER_KEPT:]
+    # Keep every open pick, and trim from the oldest settled entries only: a
+    # plain [-N:] would drop an unresolved pick before it could be scored, and a
+    # hit rate that silently loses its slowest markets is a flattering number,
+    # not a measured one.
+    if len(ledger) > LEDGER_KEPT:
+        open_rows = [entry for entry in ledger if entry.get("status") == "open"]
+        settled = [entry for entry in ledger if entry.get("status") != "open"]
+        room = max(0, LEDGER_KEPT - len(open_rows))
+        ledger = settled[-room:] + open_rows if room else open_rows
+        ledger.sort(key=lambda entry: entry.get("at") or "")
+    state["ledger"] = ledger
     return added
 
 
@@ -7657,6 +7720,7 @@ def cmd_scan():
             line = hourly_message(best, _coverage_text, run_started, provider_name,
                                   budget_stopped=bool(counts.get("budget_stopped")),
                                   estimate_lines=estimate_message_lines(estimate_rows_now),
+                                  page_failed=not counts.get("markets_page"),
                                   tier_line=(counts.get("tier_summary") or "")
                                   + ("\n" + "\n".join(
                                       line for line in (ledger_summary(state),
@@ -15459,38 +15523,6 @@ def cmd_selftest():
         _PROVIDER_CALLS[0] = {}
         _ANSWERED_BY[0] = ""
 
-    # Five keys: the fifth account is wired exactly like the other four, so a new
-    # key added to the rotation needs no separate plumbing.
-    _five_names = ("API_KEY", "FALLBACK_API_KEY", "FALLBACK_API_KEY_2",
-                   "FALLBACK_API_KEY_3", "FALLBACK_API_KEY_4", "FALLBACK_API_KEY_5")
-    _five_saved = {name: globals()[name] for name in _five_names}
-    try:
-        globals()["API_KEY"] = ""
-        for _n, _v in (("FALLBACK_API_KEY", "k1"), ("FALLBACK_API_KEY_2", "k2"),
-                       ("FALLBACK_API_KEY_3", "k3"), ("FALLBACK_API_KEY_4", "k4"),
-                       ("FALLBACK_API_KEY_5", "fallback-secret-five")):
-            globals()[_n] = _v
-        _EXHAUSTED_KEYS[0] = set()
-        _PROVIDER_CALLS[0] = {}
-        _KEY_LAST_CALL[0] = {}
-        check("five configured keys are five providers, the fifth last",
-              [p["name"] for p in configured_providers()] ==
-              ["fallback", "fallback-2", "fallback-3", "fallback-4", "fallback-5"],
-              str([p["name"] for p in configured_providers()]))
-        check("five keys put five budgets in the day's capacity line",
-              "of 2250 model calls used" in coverage_note(
-                  {"pool": ["a"], "verdicts": {}, "calls": 5}),
-              coverage_note({"pool": ["a"], "verdicts": {}, "calls": 5}))
-        _five_crash = _crash_detail(Exception("fallback-secret-five"))
-        check("the fifth key is scrubbed out of a crash line",
-              "secret" not in _five_crash, _five_crash)
-    finally:
-        for _name in _five_names:
-            globals()[_name] = _five_saved[_name]
-        _EXHAUSTED_KEYS[0] = set()
-        _PROVIDER_CALLS[0] = {}
-        _KEY_LAST_CALL[0] = {}
-
     # A crash line lands in reports/latest.md, which is committed to a public
     # repository: every live key has to be scrubbed, not only the first one.
     _rk = {name: globals()[name] for name in
@@ -16635,6 +16667,102 @@ def cmd_selftest():
     finally:
         globals()["ask_model"] = _real_ask_rt
         globals()["API_KEY"] = ""
+
+    # Audit fixes: the record survives a corrupt state, the ledger never drops an
+    # open pick, and the message says when the page it links is not this run's.
+    import tempfile as _tf5
+    _os5 = globals()["os"]
+    _cwd5 = _os5.getcwd()
+    _tmp5 = _tf5.mkdtemp()
+    _real_state_path = globals()["STATE_PATH"]
+    try:
+        _os5.chdir(_tmp5)
+        globals()["STATE_PATH"] = _os5.path.join(_tmp5, "state.json")
+        _good = {"version": 1, "suggestions": [], "runs": [],
+                 "ledger": [{"condition_id": "k1", "status": "scored", "won": True,
+                             "tier": "high", "at": "2026-12-28T00:00:00+00:00"}]}
+        save_state(_good)
+        save_state(_good)          # the second write leaves the first as the copy
+        check("every save keeps the last good copy beside the record",
+              _os5.path.exists(globals()["STATE_PATH"] + ".bak"), "")
+        with open(globals()["STATE_PATH"], "w", encoding="utf-8") as _fh5:
+            _fh5.write('{"broken": ')
+        _recovered = load_state()
+        check("a corrupt record is restored from the last good copy, ledger intact",
+              len(_recovered.get("ledger") or []) == 1
+              and (_recovered.get("recovered_from") or {}).get("restored_from")
+              == "state.json.bak", str(_recovered.get("recovered_from")))
+    finally:
+        globals()["STATE_PATH"] = _real_state_path
+        _os5.chdir(_cwd5)
+        import shutil as _sh5
+        _sh5.rmtree(_tmp5, ignore_errors=True)
+
+    _trim_state = {}
+    _trim_rows = [{"condition_id": f"o{i}", "question": "Q?",
+                   "estimate": {"p": 0.6, "why": "w"},
+                   "price": 0.5, "gap": 0.1, "gap_band": "10-19", "tier": "medium"}
+                  for i in range(5)]
+    record_picks(_trim_state, _trim_rows)
+    _trim_state["ledger"] = ([{"condition_id": f"s{i}", "status": "scored", "won": True,
+                               "tier": "low", "at": "2026-12-20T00:00:00+00:00"}
+                              for i in range(LEDGER_KEPT)]
+                             + _trim_state["ledger"])
+    record_picks(_trim_state, _trim_rows[:1])
+    _open_after = [e for e in _trim_state["ledger"] if e.get("status") == "open"]
+    check("trimming the ledger never drops an open pick",
+          len(_open_after) == 5 and len(_trim_state["ledger"]) <= LEDGER_KEPT + 5,
+          f"{len(_open_after)} open of {len(_trim_state['ledger'])}")
+
+    _msg_page = hourly_message([], "0 of 1 covered", _qr_when, "fallback",
+                               estimate_lines=["x"], page_failed=True)
+    _msg_ok = hourly_message([], "0 of 1 covered", _qr_when, "fallback",
+                             estimate_lines=["x"])
+    check("the message says when the page it links was not rebuilt this run",
+          "could not be rebuilt" in _msg_page and "could not be rebuilt" not in _msg_ok
+          and "All markets:" in _msg_ok, _msg_page)
+
+    # A 429 is one key out of capacity, not the run out of capacity.
+    _q_keys = {n: globals()[n] for n in ("API_KEY", "FALLBACK_API_KEY", "FALLBACK_API_KEY_2")}
+    _real_req_q = globals()["_provider_request"]
+    _real_pace_q = globals()["_pace_provider"]
+    try:
+        globals()["API_KEY"] = ""
+        globals()["FALLBACK_API_KEY"] = "k1"
+        globals()["FALLBACK_API_KEY_2"] = "k2"
+        globals()["_pace_provider"] = lambda provider: None
+        _EXHAUSTED_KEYS[0] = set()
+        _PROVIDER_CALLS[0] = {}
+        _asked_q = []
+        def _req_q(provider, prompt, system, max_tokens=None):
+            _asked_q.append(provider["name"])
+            if provider["name"] == "fallback":
+                raise QuotaExhausted()
+            return "an answer", 200, ""
+        globals()["_provider_request"] = _req_q
+        _ans_q = ask_model("q")
+        check("a rate-limited key hands the question to the next key",
+              _ans_q == "an answer" and _asked_q == ["fallback", "fallback-2"],
+              str(_asked_q))
+        check("the rate-limited key is dropped for the rest of the run",
+              "fallback" in _EXHAUSTED_KEYS[0], str(_EXHAUSTED_KEYS[0]))
+        globals()["_provider_request"] = (
+            lambda provider, prompt, system, max_tokens=None: (_ for _ in ()).throw(QuotaExhausted()))
+        _EXHAUSTED_KEYS[0] = set()
+        _raised_q = False
+        try:
+            ask_model("q")
+        except QuotaExhausted:
+            _raised_q = True
+        check("only when every key is rate limited does the call give up",
+              _raised_q, "")
+    finally:
+        for _n6, _v6 in _q_keys.items():
+            globals()[_n6] = _v6
+        globals()["_provider_request"] = _real_req_q
+        globals()["_pace_provider"] = _real_pace_q
+        _EXHAUSTED_KEYS[0] = set()
+        _PROVIDER_CALLS[0] = {}
 
     time.sleep = _real_sleep
     print()
