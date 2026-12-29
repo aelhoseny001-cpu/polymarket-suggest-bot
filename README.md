@@ -714,3 +714,10 @@ reports/latest.md              main output, replaced after each run
 | No Telegram message | Normal if the optional Telegram secrets are not set. Open `reports/latest.md` in the repository for the run output. |
 | `reports/latest.md` starts with "This run failed before it finished" | The last run crashed before it could write a report. The note names the command and the error, and the run log has the traceback. Nothing below the note came from that run; it is the previous report, left in place so a crash cannot erase the record. |
 | `state.json` or `reports/latest.md` missing in the repo | The workflow could not commit outputs. Check **Settings > Actions > General > Workflow permissions**. |
+
+## How the repository is protected
+
+`main` carries a branch protection rule: force pushes are blocked, deletion is
+blocked, and history must stay linear. The workflow's own commits are ordinary
+fast-forward pushes, so a pass still commits its state and report; a run that
+needed a force push or a merge commit would be a defect, not a workaround.
