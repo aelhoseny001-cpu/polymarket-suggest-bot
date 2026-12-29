@@ -4482,6 +4482,23 @@ def send_telegram_document(path, caption=""):
     return True
 
 
+def utc_stamp(when):
+    """A timestamp labelled UTC has to be UTC.
+
+    The page and the message both print the run time with a hard "UTC" after it.
+    A naive value is local time, so printing it as UTC is a wrong time on a public
+    page - exactly the kind of number that looks authoritative and is not. This
+    converts first, and falls back to now when there is no value at all.
+    """
+    if when is None:
+        return now_utc().strftime("%Y-%m-%d %H:%M UTC")
+    if isinstance(when, str):
+        return when
+    if getattr(when, "tzinfo", None) is None:
+        when = when.astimezone()
+    return when.astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+
+
 def write_markets_page(markets, analysed_rows, coverage, when, provider_name="", tail=None):
     """Every open market on one page he can open on his phone.
 
@@ -4570,7 +4587,7 @@ details li.more{color:#777;font-style:italic}
 %s
 </tbody></table>
 %s
-</html>""" % (_html_escape(when.strftime("%Y-%m-%d %H:%M UTC")),
+</html>""" % (_html_escape(utc_stamp(when)),
              _html_escape(coverage or ""),
              (" &middot; " + _html_escape(provider_name)) if provider_name else "",
              "\n".join(rows), tail_html)
@@ -15585,6 +15602,21 @@ def cmd_selftest():
         os.chdir(_page_cwd)
         import shutil as _sh4
         _sh4.rmtree(_page_dir, ignore_errors=True)
+
+    # A timestamp labelled UTC must be UTC: a naive local time printed as UTC is
+    # a wrong time on a public page, which is the defect class this file keeps
+    # closing.
+    from datetime import datetime as _dt
+    _naive_local = _dt(2026, 12, 29, 17, 2)
+    _stamp = utc_stamp(_naive_local)
+    check("a naive local time is converted before it is labelled UTC",
+          _stamp.endswith("UTC") and _stamp != "2026-12-29 17:02 UTC",
+          _stamp)
+    check("an aware UTC time is printed as it is",
+          utc_stamp(datetime(2026, 12, 29, 15, 2, tzinfo=timezone.utc)) == "2026-12-29 15:02 UTC",
+          utc_stamp(datetime(2026, 12, 29, 15, 2, tzinfo=timezone.utc)))
+    check("a missing time is now, labelled UTC",
+          utc_stamp(None).endswith("UTC"), utc_stamp(None))
 
     # The classifier, on real questions from the live feed. The labels are the
     # seven a reader sees, and "Other" is the number that shows the rules going
