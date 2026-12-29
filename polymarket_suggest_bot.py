@@ -6978,6 +6978,13 @@ def coverage_note(cov):
     # Named for what it measures. Unlabelled, "0 of 56 markets covered today"
     # next to "2091 markets" reads as a contradiction: 56 is the deep pool, not
     # the feed, and the two numbers describe different things.
+    # A numerator larger than its denominator is not a number: the covered count
+    # carries verdicts from earlier passes whose pool was a different size, so on
+    # 2026-12-29 the line read "26 of 25 markets covered today". Say the count
+    # without a denominator when the pool no longer bounds it.
+    if covered > total:
+        return (f"deep analysis: {covered} markets covered today, "
+                f"{_int_or_zero(cov.get('calls'))} of {capacity} model calls used")
     return (f"deep analysis: {covered} of {total} markets covered today, "
             f"{_int_or_zero(cov.get('calls'))} of {capacity} model calls used")
 
@@ -7538,9 +7545,13 @@ def normalize_ledger(state):
         if entry.get("status") != "open":
             continue
         try:
-            entry["pick"] = abs(float(entry.get("gap"))) >= PICK_MIN_GAP
+            gap_ok = abs(float(entry.get("gap"))) >= PICK_MIN_GAP
         except (TypeError, ValueError):
-            entry["pick"] = False
+            gap_ok = False
+        # The band applies to the history too: an entry recorded before the band
+        # existed at 10.6% or at 4.5% is not a pick today, and the open count the
+        # message prints must not include it.
+        entry["pick"] = bool(gap_ok and in_pick_band(entry.get("price")))
     return state.get("ledger") or []
 
 
@@ -17967,6 +17978,24 @@ def cmd_selftest():
           _added_over == 1 and "1 pick open" in ledger_summary(_bar_state),
           ledger_summary(_bar_state))
     # An entry written under the looser bar keeps its numbers and stops counting.
+    _band_legacy = {"ledger": [
+        {"condition_id": "low", "question": "Long shot?", "estimate": 0.12, "price": 0.045,
+         "gap": 0.075, "tier": "medium", "status": "open", "at": "2026-12-29T21:00:00+00:00"},
+        {"condition_id": "ok", "question": "In band?", "estimate": 0.30, "price": 0.20,
+         "gap": 0.10, "tier": "medium", "status": "open", "at": "2026-12-29T21:00:00+00:00"}]}
+    _band_line = ledger_summary(_band_legacy)
+    check("an open entry outside the price band stops counting as a pick",
+          _band_legacy["ledger"][0]["pick"] is False
+          and _band_legacy["ledger"][1]["pick"] is True
+          and "1 pick open" in _band_line, _band_line)
+    _wide_cov = {"pool": list(range(25)),
+                 "verdicts": {str(i): 1 for i in range(26)}}
+    check("a coverage count never exceeds its own denominator",
+          "26 of 25" not in coverage_note(_wide_cov)
+          and "26 markets covered today" in coverage_note(_wide_cov)
+          and "2 of 25 markets covered today" in coverage_note(
+              {"pool": list(range(25)), "verdicts": {"a": 1, "b": 1}}), "")
+
     _legacy = {"ledger": [{"condition_id": "cuba", "question": "Cuban regime falls?",
                            "estimate": 0.12, "price": 0.065, "gap": 0.055,
                            "tier": "high", "status": "open",
