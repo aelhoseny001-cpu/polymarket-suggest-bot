@@ -4834,3 +4834,15 @@ The drop happens in `collect_markets` and `batch_visible` alongside the dead-mar
 **Measured on the 21:57 run's own counts** (picks 2, suggested 0, both read from the record that run wrote): the old first line reads "2 picks below"; the new one reads "Nothing worth taking this run." followed by the line naming the 2 markets the message listed; the run block reads "Picks taken: 0" and "Markets the message listed that cleared the pick bar: 2", which is the pair the ledger recorded for that pass.
 
 **Tests.** Seven new: the mapping counts suggestions, not the rows listed; a run that took none does not open by promising picks; it still says what the message listed; a run that took two still leads with two; a run with nothing listed gains no extra line; the run block separates the two numbers; when they agree the second line is not printed. Suite is 1,128 checks.
+
+## Round 155 - Three report lines that would have said "1 markets"
+
+**The fault.** The hunt's `count-without-plural` probe flags report text that writes a count with a fixed plural. It found 11 places. Three of them can actually reach a count of 1 and print a wrong word on a line he reads: `coverage_note` ("deep analysis: 1 of 1 markets covered today", and "1 markets covered today" once the covered count outgrows its denominator), and `tier_summary` ("1 markets: 1 high, 0 medium, ..."). Both lines appear in the message and in the report. The other eight cannot print a singular: four are constants or config values (`CALIBRATION_MIN_RESOLVED`, `UNRESOLVED_GRACE_DAYS`, the fill window), and four sit behind a guard that keeps the count at 2 or more (`measured >= 4`, `window < 2`), so they were left alone rather than rewritten for a case that cannot happen.
+
+**The change.** Those three lines use `_count`, the helper the rest of the file already uses for exactly this. No other text moved.
+
+**Measured.** Before: "deep analysis: 1 of 1 markets covered today" and "1 markets: 1 high, 0 medium, 0 low, 0 unanswered". After: "deep analysis: 1 of 1 market covered today" and "1 market: 1 high, 0 medium, 0 low, 0 unanswered". The probe re-run on the same tree finds 8 places instead of 11, and all 8 are the ones that cannot reach 1.
+
+**Coverage of this round's hunt.** 28 of the 29 frozen probes ran unchanged. `unfenced-external-text` did not finish: alone it burns 53.7s of CPU and was killed at 110s, twice, so it has produced no report this round and its silence is not evidence. Its only other lead, `prompt-field-not-fenced` at line 7325, was checked by hand and is a false positive: that line is the batch fence itself, and the question inside it goes through `prompt_text`, which strips newlines and neutralises the marker vocabulary.
+
+**Tests.** Four new: a coverage line of one market does not say "one markets"; a tier line of one market does not say it either; a coverage line past its denominator keeps the right word; a pool of two still reads as two markets. Suite is 1,132 checks.
