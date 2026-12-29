@@ -24,8 +24,13 @@ jobs:
   scan:
     runs-on: ubuntu-latest
     # A hung run would sit in the concurrency group and hold off every later
-    # scheduled run. A normal run takes a few minutes; twenty is generous.
-    timeout-minutes: 20
+    # scheduled run, so the job needs a ceiling. A pass now prices every open
+    # market in batches of 25: about 83 calls, each one taking longer to write
+    # than a single-market answer. Twenty minutes was generous for twelve
+    # markets and is not generous for two thousand, so the ceiling is 45. The
+    # report states the model time a pass actually spent, so the next size
+    # decision is made from that number rather than from this comment.
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
         with:
