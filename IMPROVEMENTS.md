@@ -3894,6 +3894,35 @@ old wording and was updated to the new one. 828 total, green.
 
 **Next.** Judge the cron experiment at 15:10.
 
+## Round 105 - "unavailable at the last check" never said for how long
+
+**What was wrong.** The report's provider line said "not asked this run
+(unavailable at the last check)". That is true and it is the line a reader goes
+to when nothing was evaluated - and after a week it still said the same thing.
+The state kept `checked_at`, which moves every probe, and nothing kept the start.
+Ahmed's provider has been paused since 27 December; the report has said "at the
+last check" for two days.
+
+**What changed.** The record now carries `down_since`, set when the provider
+first fails and dropped the moment it answers again. When the field is missing -
+records written before today - it is read off the run history instead of being
+started from now: the first run in the trailing stretch that skipped the model
+stage. The line says "not asked this run (unavailable at the last check, since
+at least 2026-12-28 08:12 UTC (27 hours))". "At least" is deliberate: the record
+shows when the skipped stretch began, and a run that asked and failed before
+that stretch is not in it.
+
+**What it can do now that it could not before.** It can say how long the thing
+that is stopping it has been stopping it, from its own record, instead of
+repeating "at the last check" indefinitely.
+
+**Checks.** Five new: the outage start is the first skipped run of the stretch, a
+run that asked again ends the stretch, no runs means no start, the phrase carries
+the date and the span, and an unknown start says nothing rather than guessing.
+833 total, green.
+
+**Next.** Judge the cron experiment at 15:10.
+
 ## Next
 
 - **Calibrate the model's own probabilities.** Once enough suggestions have

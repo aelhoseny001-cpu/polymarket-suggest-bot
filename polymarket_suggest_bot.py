@@ -3469,6 +3469,12 @@ def provider_state_after_run(skipped, previous=None, probed=False):
     if skipped:
         kept = dict(previous or {})
         kept["down"] = True
+        # How long it has been down is the fact a reader wants in the line that
+        # says nothing was evaluated; checked_at moves every probe and cannot
+        # answer it.
+        kept.setdefault("down_since",
+                        _PROVIDER_DOWN_SINCE[0] or kept.get("checked_at")
+                        or now_utc().isoformat())
         kept["skipped_runs"] = _int_or_zero(kept.get("skipped_runs")) + 1
         kept["probe_failures"] = _int_or_zero(kept.get("probe_failures")) + (1 if probed else 0)
         if probed:
@@ -3478,17 +3484,22 @@ def provider_state_after_run(skipped, previous=None, probed=False):
             if _PROVIDER_PROBE_STATUS[0]:
                 kept["status"] = _PROVIDER_PROBE_STATUS[0]
         return kept
-    return {
-        "down": bool(_MODEL_ATTEMPTS[0] and not _ANSWERED_BY[0] and model_unavailable()),
+    down = bool(_MODEL_ATTEMPTS[0] and not _ANSWERED_BY[0] and model_unavailable())
+    state = {
+        "down": down,
         "status": _MODEL_LAST_STATUS[0],
         "checked_at": now_utc().isoformat(),
         "skipped_runs": 0,
         "probe_failures": 0,   # a run that really asked resets the wait
     }
+    if down:
+        state["down_since"] = (previous or {}).get("down_since") or state["checked_at"]
+    return state
 
 
 PROVIDER_PROBE_PROMPT = "Reply with the single word: ok"
 _PROVIDER_PROBE_STATUS = [0]
+_PROVIDER_DOWN_SINCE = [None]     # when the record first said the provider was down
 
 
 def probe_provider():
@@ -3540,6 +3551,33 @@ def provider_recheck(provider_state, now):
     return now >= due_at, due_at
 
 
+def _outage_start(runs):
+    """The `at` of the first run in the current stretch of skipped runs."""
+    started = None
+    for run in reversed(runs or []):
+        if not isinstance(run, dict):
+            break
+        counts = run.get("counts") or {}
+        if counts.get("screening_skipped"):
+            started = run.get("at") or started
+            continue
+        break
+    return started
+
+
+def _provider_down_phrase():
+    """", since 2026-12-27 03:31 UTC (2 days)" - or nothing when the date is unknown."""
+    started = parse_iso(_PROVIDER_DOWN_SINCE[0])
+    if not started:
+        return ""
+    hours = max(0.0, (now_utc() - started).total_seconds() / 3600.0)
+    span = (_count(round(hours / 24.0), "day") if hours >= 48
+            else _count(round(hours), "hour"))
+    # "at least": the record shows when the skipped stretch began, and a run that
+    # asked and failed before it is not in that stretch.
+    return f", since at least {started.strftime('%Y-%m-%d %H:%M UTC')} ({span})"
+
+
 def model_provider_line():
     """Which provider answered this run, in one short line for the report."""
     answered = _ANSWERED_BY[0]
@@ -3551,7 +3589,8 @@ def model_provider_line():
         # The run did not ask because the last one was told the provider is down.
         # "Not used this run" is true but says nothing, and this line is where a
         # reader looks to find out why nothing was evaluated.
-        return "not asked this run (unavailable at the last check)"
+        since = _provider_down_phrase()
+        return f"not asked this run (unavailable at the last check{since})"
     if _MODEL_ATTEMPTS[0]:
         # The provider was called and did not answer. Saying "not used" here
         # would be a quiet lie in a line the reader trusts.
@@ -5323,6 +5362,12 @@ def reset_run_globals(state):
     _REDIRECT_FAILURES[0] = 0
     _BOOK_LEVEL_DROPS[0] = 0
     _PROVIDER_SKIPPED[0] = False
+    _PROVIDER_DOWN_SINCE[0] = (state.get("provider") or {}).get("down_since")
+    if not _PROVIDER_DOWN_SINCE[0] and (state.get("provider") or {}).get("down"):
+        # The record already knows when the current outage started: the first run
+        # in the trailing stretch that skipped the model stage. Reading it beats
+        # starting the clock today, which would understate a week-old outage.
+        _PROVIDER_DOWN_SINCE[0] = _outage_start(state.get("runs") or [])
     _CALIBRATION[0] = state.get("calibration") or None
     _SANTIMENT[0] = state.get("santiment") or {}
     # A stake factor left over from an earlier run in the same process would
@@ -9883,6 +9928,29 @@ def cmd_selftest():
     check("a record with nothing scorable says so instead of showing a table",
           reliability_table([{"model_probability_yes": "x", "outcome_yes": 1}])[0]
           .startswith("1 resolved suggestion could not be scored"), "")
+
+    # How long the provider has been down is the fact the line needs; checked_at
+    # moves every probe and cannot answer it.
+    _skipped_runs = [{"at": "2026-12-27T03:31:00+00:00", "counts": {"screening_skipped": 8}},
+                     {"at": "2026-12-27T04:31:00+00:00", "counts": {"screening_skipped": 8}},
+                     {"at": "2026-12-27T05:31:00+00:00", "counts": {"screening_skipped": 8}}]
+    check("the outage start is the first skipped run of the stretch",
+          _outage_start(_skipped_runs) == "2026-12-27T03:31:00+00:00", str(_outage_start(_skipped_runs)))
+    check("a run that asked again ends the stretch",
+          _outage_start(_skipped_runs + [{"at": "2026-12-27T06:31:00+00:00", "counts": {"screened": 2}}])
+          is None, "it walked past a run that did not skip")
+    check("no runs means no known start", _outage_start([]) is None, "")
+    _saved_since = _PROVIDER_DOWN_SINCE[0]
+    try:
+        _PROVIDER_DOWN_SINCE[0] = "2026-12-27T03:31:00+00:00"
+        _phrase = _provider_down_phrase()
+        check("the provider line says how long it has been down",
+              "since at least 2026-12-27 03:31 UTC" in _phrase and "day" in _phrase, _phrase)
+        _PROVIDER_DOWN_SINCE[0] = None
+        check("an unknown start says nothing rather than guessing",
+              _provider_down_phrase() == "", _provider_down_phrase())
+    finally:
+        _PROVIDER_DOWN_SINCE[0] = _saved_since
 
     # "1 hours old" is a program talking; the report is read by a person.
     _now = datetime(2026, 12, 29, 9, 0, tzinfo=timezone.utc)
