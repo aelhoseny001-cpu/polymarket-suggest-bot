@@ -5663,7 +5663,22 @@ def cmd_scan():
 
     skip = _recently_suggested(state)
     eligible = [m for m in markets if m["condition_id"] not in skip]
-    pool = pick_screening_slots(eligible)
+    # Order the pool by the arithmetic ranking before the slots are handed out,
+    # so the twelve that get looked at are the twelve worth looking at rather
+    # than the twelve with the most volume. The category rule inside
+    # pick_screening_slots still applies; the ranking only decides the order it
+    # chooses from.
+    ranked = rank_markets(eligible)
+    counts["ranked_pool"] = len(ranked)
+    if ranked:
+        counts["rank_top"] = [
+            {"question": m["question"][:90], "score": m["rank_score"],
+             "days": m.get("days_to_resolution"), "price": m.get("market_yes_price")}
+            for m in ranked[:5]
+        ]
+        log("ranked pool: " + "; ".join(
+            f"{m['rank_score']:.2f} {m['question'][:40]}" for m in ranked[:5]))
+    pool = pick_screening_slots(ranked or eligible)
     counts["candidates"] = 0 if skip_model_stage else len(pool)
     by_category = {}
     for market in markets:
