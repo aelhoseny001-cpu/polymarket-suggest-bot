@@ -4212,6 +4212,31 @@ def _pace_provider(provider):
     _KEY_LAST_CALL[0][name] = time.monotonic()
 
 
+def _provider_error_detail(payload):
+    """The provider's own words for a refused call, whatever shape they come in.
+
+    A refusal body is not always the shape one provider uses: `error` can be a
+    dict, a plain string, or missing entirely, and the whole payload can be a
+    list. This used to assume the dict and call .get on whatever was there, so a
+    body like {"error": "model overloaded"} raised AttributeError inside the
+    failure handler, the caller's except discarded every estimate collected so
+    far, and a pass that had answered 225 markets reported that nothing was
+    priced. Reading a refusal must never be able to fail.
+    """
+    if not isinstance(payload, dict):
+        return str(payload or "")[:160].strip()
+    error = payload.get("error")
+    if isinstance(error, dict):
+        text = error.get("message") or error.get("code") or error.get("type") or ""
+        if not text and error:
+            text = json.dumps(error)[:160]
+    elif error is not None:
+        text = error
+    else:
+        text = payload.get("message") or payload.get("code") or ""
+    return str(text or "")[:160].strip()
+
+
 def _provider_request(provider, prompt, system, max_tokens=None):
     """One HTTP call to one provider. Returns (text, status, detail).
 
@@ -4250,14 +4275,11 @@ def _provider_request(provider, prompt, system, max_tokens=None):
             log(f"{provider['name']} provider quota or rate limit hit (429)")
             raise QuotaExhausted()
         if response.status_code != 200:
-            detail = ""
             try:
                 payload = response.json()
-                detail = str(((payload or {}).get("error") or {}).get("message")
-                             or (payload or {}).get("code") or "")[:160]
             except ValueError:
-                detail = ""
-            return None, response.status_code, detail
+                payload = None
+            return None, response.status_code, _provider_error_detail(payload)
         if provider["protocol"] == "responses":
             text = _responses_stream_text(response)
             if not text:
@@ -4618,7 +4640,16 @@ def send_telegram_document(path, caption=""):
     return True
 
 
-def failure_message(step, run_url="", outcomes="", when=None):
+def step_outcome(outcomes, label):
+    """One step's outcome from the `label=outcome` list the workflow passes."""
+    for part in (outcomes or "").split(";"):
+        name, _, outcome = part.partition("=")
+        if name.strip() == label:
+            return outcome.strip()
+    return ""
+
+
+def failure_message(step, run_url="", outcomes="", when=None, scan_outcome=""):
     """The one short message he gets when a run dies, instead of silence.
 
     A failed run used to leave nothing in his chat: the only notice was GitHub's
@@ -4634,7 +4665,18 @@ def failure_message(step, run_url="", outcomes="", when=None):
     lines.append(f"time: {when.strftime('%Y-%m-%d %H:%M UTC')}")
     if run_url:
         lines.append(f"log: {run_url}")
-    lines.append("Nothing was sent from this pass.")
+    # The closing line used to say "Nothing was sent from this pass" whatever had
+    # happened. A failure after the scan had already delivered the message and the
+    # file made that line false, which is the same defect as a quiet run that
+    # looks like a quiet market: the sentence has to match the run.
+    if scan_outcome == "success":
+        lines.append("The results message had already been sent from this pass; "
+                     "the record may not have been saved.")
+    elif scan_outcome == "failure":
+        lines.append("This pass failed inside the scan, so anything it sent was sent "
+                     "before that point; the record may not have been saved.")
+    else:
+        lines.append("Nothing was sent from this pass.")
     return "\n".join(lines)
 
 
@@ -4657,12 +4699,25 @@ def delivery_kind(estimates):
     return "results" if estimates else "notice"
 
 
-def nothing_priced_message(when, reason, log_url=""):
-    """The short notice a pass sends when no market got a number."""
+def nothing_priced_message(when, reason, log_url="", answered=0, kept=0):
+    """The short notice a pass sends when no market got a number.
+
+    It has to be true about the model, not just short. "No usable answer from
+    the model" was printed on a pass where the model answered 225 markets and the
+    stage failed afterwards, which is the one thing this message must never do.
+    """
     clause = (reason or "no usable answer from the model").strip().rstrip(".")
-    lines = [f"POLYMARKET {when.strftime('%H:%M')} UTC - nothing was priced",
-             f"No market got a number this pass: {clause}.",
-             "The market list was not sent, because it would be prices without verdicts."]
+    lines = [f"POLYMARKET {when.strftime('%H:%M')} UTC - nothing was priced"]
+    if answered and not kept:
+        lines.append(f"The model answered {_count(answered, 'market')}, but the pass "
+                     f"kept none of them: {clause}.")
+    elif answered:
+        lines.append(f"The model answered {_count(answered, 'market')} and the pass "
+                     f"kept {_count(kept, 'number')}, but none of them could be "
+                     f"priced: {clause}.")
+    else:
+        lines.append(f"No market got a number this pass: {clause}.")
+    lines.append("The market list was not sent, because it would be prices without verdicts.")
     if log_url:
         lines.append(f"log: {log_url}")
     return "\n".join(lines)
@@ -4703,7 +4758,8 @@ def cmd_notify_failure(argv):
     repo = (os.environ.get("GITHUB_REPOSITORY") or "").strip()
     run_id = (os.environ.get("GITHUB_RUN_ID") or "").strip()
     run_url = f"{server}/{repo}/actions/runs/{run_id}" if repo and run_id else ""
-    text = failure_message(step, run_url, "" if step else outcomes)
+    text = failure_message(step, run_url, "" if step else outcomes,
+                           scan_outcome=step_outcome(outcomes, "scan"))
     try:
         # Forced: a run that died has already gone quiet once. DRY_RUN must not
         # be able to make it quiet twice.
@@ -6980,6 +7036,21 @@ def estimate_all_markets(items, budget, batch_size=None):
                 stats.append({"size": len(chunk), "answered": 0, "missing": len(chunk),
                               "unknown": 0, "seconds": 0.0, "error": "run budget spent"})
                 return estimates, stats
+            except Exception as exc:
+                # Anything the provider path can raise lands here instead of
+                # taking the table with it. Every market answered before this
+                # point is a number this pass can still deliver; discarding them
+                # turned a pass that answered 225 markets into a message that
+                # said nothing was priced. Record the failure, keep what we
+                # have, and stop asking a provider that just raised.
+                stats.append({"size": len(chunk), "answered": 0, "missing": len(chunk),
+                              "unknown": 0,
+                              "seconds": round(time.monotonic() - began, 1),
+                              "error": f"the provider raised {exc.__class__.__name__}"})
+                log(f"batch {start // size + 1}: the provider raised "
+                    f"{exc.__class__.__name__}; stopping the batch stage with "
+                    f"{len(estimates)} market(s) kept")
+                return estimates, stats
             took = time.monotonic() - began
             verdicts, missing, unknown, error = parse_batch_answer(text, set(wanted))
             if not error or verdicts or attempts >= BATCH_ATTEMPTS:
@@ -7517,7 +7588,11 @@ def cmd_scan():
             estimate_rows_now = estimate_rows(_batch_items, estimates)
         except Exception as exc:
             counts["errors"] += 1
-            run_notes.append(f"Batch estimates failed ({exc.__class__.__name__}).")
+            run_notes.append(
+                f"Batch estimates failed ({exc.__class__.__name__})"
+                + (f" after {len(estimates)} markets were answered, and those numbers were kept"
+                   if estimates else "")
+                + ".")
             log(f"batch estimates failed: {exc.__class__.__name__}")
     counts["estimates"] = len(estimates)
     counts["batch_stats"] = batch_stats
@@ -7870,9 +7945,16 @@ def cmd_scan():
     _coverage_text = coverage_note(sweep)
     if estimates:
         _sent = sum(_int_or_zero(entry.get("size")) for entry in batch_stats)
-        _priced = (f"every market priced this pass ({len(estimates)})"
-                   if _sent and len(estimates) >= _sent
-                   else f"{len(estimates)} of {_sent} markets priced this pass")
+        if not _sent:
+            # A stage that recorded no batch cannot say how many markets it
+            # asked, and "3 of 0 markets priced" is not a number: it is a
+            # sentence that contradicts itself in the line he reads.
+            _priced = (f"{_count(len(estimates), 'market')} priced this pass; "
+                       "the batch stage kept no record of how many it asked")
+        elif len(estimates) >= _sent:
+            _priced = f"every market priced this pass ({len(estimates)})"
+        else:
+            _priced = f"{len(estimates)} of {_sent} markets priced this pass"
         _coverage_text = f"{_priced}; {coverage_note(sweep)}"
     counts["markets_analysed"] = analysed
     counts["coverage_after"] = _coverage_text
@@ -7921,8 +8003,14 @@ def cmd_scan():
         if delivery_kind(estimates) == "notice":
             # Nothing was priced, so there is no results message and no list to
             # send: a one-line notice, the same shape as the failure notice.
-            _why = (batch_stats[0].get("error") if batch_stats else "") or ""
-            if send_telegram(nothing_priced_message(run_started, _why, run_url())):
+            _why, _answered = "", 0
+            for _stat in batch_stats:
+                _answered += _int_or_zero(_stat.get("answered"))
+                if _stat.get("error"):
+                    _why = str(_stat["error"])
+            if send_telegram(nothing_priced_message(run_started, _why, run_url(),
+                                                    answered=_answered,
+                                                    kept=len(estimates))):
                 state["last_summary_date"] = today
         else:
             line = hourly_message(best, _coverage_text, run_started, provider_name,
@@ -16781,6 +16869,90 @@ def cmd_selftest():
     check("the workflow sends the results and the CSV with DRY_RUN off",
           _wf_text.count('DRY_RUN: "false"') >= 2, str(_wf_text.count('DRY_RUN: "false"')))
 
+    # 2026-12-29, the first manual pass that worked: a refusal body whose `error`
+    # was a plain string raised AttributeError inside the failure handler, the
+    # caller's except threw away every estimate collected before it, and a pass
+    # that had answered 225 markets told him nothing was priced.
+    _ped = globals()["_provider_error_detail"]
+    check("a provider refusal is read in every shape it comes in",
+          _ped({"error": "model overloaded"}) == "model overloaded"
+          and _ped({"error": {"message": "rate limited"}}) == "rate limited"
+          and _ped({"code": "bad_request"}) == "bad_request"
+          and _ped(None) == "" and _ped({}) == ""
+          and _ped(["a", "list"]).startswith("["),
+          f'{_ped({"error": "x"})!r} / {_ped(["a"])!r}')
+    _real_post2 = requests.post
+
+    class _Refusal:
+        status_code = 500
+
+        def json(self):
+            return {"error": "model overloaded"}
+
+        def close(self):
+            return None
+
+    try:
+        requests.post = lambda *a, **k: _Refusal()
+        _ptxt, _pstat, _pdet = _provider_request(
+            {"name": "fallback", "base_url": "https://example.test/v1",
+             "protocol": "chat_completions", "api_key": "k", "model": "m"}, "p", "s")
+        check("a non-200 body whose error is a plain string does not raise",
+              _ptxt is None and _pstat == 500 and _pdet == "model overloaded",
+              f"{_pstat} {_pdet!r}")
+    finally:
+        requests.post = _real_post2
+    _items_partial = [{"condition_id": f"c{i}", "question": f"Q{i}?", "price": 0.5,
+                       "days": 3.0, "move_1d": 0.0, "liquidity": 50000.0,
+                       "best_bid": 0.49, "best_ask": 0.51} for i in range(60)]
+    _ask_calls = [0]
+    _real_ask_partial = globals()["ask_model"]
+    _real_providers_partial = globals()["configured_providers"]
+
+    def _flaky_ask(prompt, **kwargs):
+        _ask_calls[0] += 1
+        if _ask_calls[0] == 1:
+            ids = list(dict.fromkeys(re.findall(r"m\d{4}", prompt)))
+            return json.dumps([{"id": i, "p": 0.55, "why": "w"} for i in ids])
+        raise AttributeError("'str' object has no attribute 'get'")
+
+    try:
+        globals()["ask_model"] = _flaky_ask
+        globals()["configured_providers"] = lambda: [
+            {"name": "fallback", "base_url": "https://example.test/v1",
+             "protocol": "chat_completions", "api_key": "k", "model": "m"}]
+        _est_partial, _stat_partial = estimate_all_markets(
+            [dict(item) for item in _items_partial], None, batch_size=25)
+    finally:
+        globals()["ask_model"] = _real_ask_partial
+        globals()["configured_providers"] = _real_providers_partial
+    check("a batch that raises keeps the estimates collected before it",
+          len(_est_partial) == 25, f"{len(_est_partial)} kept")
+    check("the failed batch is recorded with the error that caused it",
+          bool(_stat_partial) and "AttributeError" in str(_stat_partial[-1].get("error")),
+          str(_stat_partial[-1] if _stat_partial else ""))
+    check("the coverage line cannot print a zero denominator",
+          "if not _sent:" in _src and "the batch stage kept no record" in _src, "")
+    _fm_before = failure_message("Self test (offline, no keys)", "u", when=datetime(2026, 12, 29, 18, 39, tzinfo=timezone.utc),
+                                 scan_outcome="")
+    _fm_after = failure_message("Commit state and latest report", "u", when=datetime(2026, 12, 29, 18, 39, tzinfo=timezone.utc),
+                                scan_outcome="success")
+    _fm_inside = failure_message("Scan and write report", "u", when=datetime(2026, 12, 29, 18, 39, tzinfo=timezone.utc),
+                                 scan_outcome="failure")
+    check("a failure before the scan still says nothing was sent",
+          "Nothing was sent from this pass." in _fm_before, _fm_before)
+    check("a failure after the scan says the message had already gone",
+          "had already been sent" in _fm_after
+          and "Nothing was sent" not in _fm_after, _fm_after)
+    check("a failure inside the scan does not claim the pass was silent",
+          "failed inside the scan" in _fm_inside
+          and "Nothing was sent" not in _fm_inside, _fm_inside)
+    check("the scan's own outcome is read from the workflow's list",
+          step_outcome("self test=failure; resolve=skipped; scan=skipped; commit=success",
+                       "scan") == "skipped"
+          and step_outcome("self test=success; scan=success", "scan") == "success"
+          and step_outcome("", "scan") == "", "")
+
     # The 18:42 pass on 2026-12-29 left 2,091 markets unanswered from one reply.
     # These are the checks that keep that from being possible again.
     check("a batch asks for the output room its answer needs",
@@ -16915,6 +17087,17 @@ def cmd_selftest():
     check("the notice says nothing was priced, why, and where the log is",
           "nothing was priced" in _notice and "no JSON array" in _notice
           and "runs/1" in _notice and "not sent" in _notice, _notice)
+    _notice_answered = nothing_priced_message(
+        _qr_when, "the provider raised AttributeError", "https://x/1",
+        answered=225, kept=0)
+    check("a notice never says the model gave no answer when it answered 225",
+          "answered 225 markets" in _notice_answered
+          and "no usable answer" not in _notice_answered
+          and "kept none of them" in _notice_answered, _notice_answered)
+    _notice_kept = nothing_priced_message(
+        _qr_when, "the stage failed", "https://x/1", answered=225, kept=12)
+    check("a notice that kept some of them says how many",
+          "kept 12 numbers" in _notice_kept, _notice_kept)
     _src_notice = open(os.path.abspath(__file__), "r", encoding="utf-8").read()
     _notice_branch = _src_notice.find('if delivery_kind(estimates) == "notice":')
     _csv_send = _src_notice.find('send_telegram_document(\n                        counts["markets_csv"]')
