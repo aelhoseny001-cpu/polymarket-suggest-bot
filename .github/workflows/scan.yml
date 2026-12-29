@@ -6,8 +6,9 @@ name: polymarket-suggest
 # every 57.2, so asking twice as often bought nothing - the loss is a share of the
 # slots offered, not a queue that clears sooner. The cron therefore stays hourly,
 # and the cadence the bot means to keep lives in the code: a pass is refused if
-# the last one finished under MIN_RUN_GAP_MINUTES ago (165 minutes - eight passes
-# a day). A dropped slot then costs minutes instead of a whole pass.
+# the last one finished under MIN_RUN_GAP_MINUTES ago (360 minutes - four passes
+# a day, which buys a deeper pool of markets per pass). A dropped slot then costs
+# minutes instead of a whole pass.
 on:
   schedule:
     - cron: "2 * * * *" # UTC; hourly, keeps the :02 stagger.
