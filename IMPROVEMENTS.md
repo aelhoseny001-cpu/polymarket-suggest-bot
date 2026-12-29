@@ -4780,3 +4780,16 @@ Which of the message's fields the run actually populates, checked one by one:
 | link | yes when the feed gives a slug | yes when the feed gives a slug - fixed here; it was empty for every market outside the filtered list |
 
 Rendered from a suggestion the deep stage actually produced in the suite: `1. Will X happen? | bot 54% | price 55% | gap -1 | LOW | the market is asleep | https://polymarket.com/event/x-event`. Every column present, and the check builds its row through `full_analysis` rather than a hand-written dict.
+
+**A price of nothing took the top of the message (round 150).** A local scan on `ada8806` printed seventeen rows of `price 0% | gap +72`, ahead of every market with a real book. Three things were wrong and only one of them was cosmetic.
+
+Where the zero came from: the display, the arithmetic and the ranking, in that order.
+- The display: `{price * 100:.0f}` renders any price under half a percent as `0%`, and a price of 0.0 as `0%`. A missing price (`None`) was already omitted, so the wall of zeros was real sub-half-percent prices, plus a literal zero where the feed gave one.
+- The arithmetic: `estimate_rows` computed `gap = estimate - price` for any price that was not `None`, so a 0.001 price produced a 72-point gap.
+- The ranking and the bar: `ev_score` used that same price, so the enormous gap won the sort, and `pick_qualifies` never looked at the price at all, so the row could be recorded as a pick.
+
+**The change.** `usable_price` returns a price only inside the band the bot already calls tradable (`MIN_PRICE` to `MAX_PRICE`); absent, zero, or outside the band is `None`. A row with no usable price is dropped from the message entirely, never rendered, and cannot be a pick; `ev_score` scores it zero; the page prints an empty cell for a missing price and `<1%` for a real sub-half-percent one; the CSV writes an empty cell rather than `0.0000`, because a spreadsheet cannot tell zero from unknown.
+
+**Measured.** The same row, before and after: `... | bot 72% | price 0% | gap +72 | MEDIUM | ...` becomes absent from the message. A mix of three rows - no price, zero price, a real book at 42% - now prints only the row with the book. `_price_cell(None) == ""`, `_price_cell(0.002) == "<1%"`, `_price_cell(0.42) == "42%"`.
+
+**Tests.** Five new: a row with no usable price is not shown; no row prints a zero price or a gap from one; such a row cannot be a pick; the page never prints a price the market does not have; the file leaves the price cell empty rather than writing 0.0000. Suite is 1,108 checks.
