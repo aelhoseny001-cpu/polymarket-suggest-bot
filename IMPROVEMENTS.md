@@ -4096,3 +4096,47 @@ committed state carries `last_summary_date: 2026-12-29` from the 05:00 UTC run
 onward and never changed, so the quiet-day branch could not have fired twice. The
 new rule removes the question: every run sends exactly one line, so the number of
 messages equals the number of runs, and a duplicate would be visible as one.
+
+## Round 111 - A ranking over every tradable market, built before it is wired in
+
+**What it is.** `rank_markets()` orders every market that has a price you can
+trade, using only what the feed already carries - no model, no extra request. Six
+parts, each turned into a percentile within the run's own pool so the score is
+comparable run to run:
+
+| part | weight | why that weight |
+| --- | --- | --- |
+| spread | 0.30 | a six-point edge does not survive a ten-point spread, so execution cost comes first |
+| liquidity | 0.20 | whether the size could be filled at all |
+| activity | 0.15 | 24h volume: a market nobody trades is a market where nothing is priced in |
+| movement | 0.15 | the day's move: if the price is not moving, news has nothing to correct |
+| horizon | 0.10 | three to thirty days, where a thesis can play out without waiting months |
+| room | 0.10 | how far the price can still travel before it is decided |
+
+A market with no two-sided quote is not ranked at all: there is no price to act
+on, whatever the rest of its numbers say.
+
+**What it does not claim.** It is a preference order, not a prediction. A high
+score says "this is liquid, cheap to trade, moving, and has time and room", not
+"this price is wrong". That question is still the model's. With six markets
+allowed per run, the ranking decides which six get asked; it never decides the
+answer.
+
+**Proven on the live feed, not on a fixture.** Of 2,070 open markets, 111 pass the
+shape gates and have a two-sided quote - that is the real pool, and it is worth
+saying plainly that "every market" means every market with a tradable price. The
+top of the ranking this afternoon: Israel-Iran ceasefire (33.6d, 0.81), Bitcoin
+$52,500 in December (2.6d, 0.07), Georgia Bulldogs CFP (27.4d, 0.50), Ethereum
+$1,500 (2.6d, 0.54), Bitcoin $45,000 (2.6d, 0.17), Alcaraz Australian Open
+(33.4d, 0.56), the Fed market (29.6d, 0.86). The bottom: near-decided markets at
+0.94 and thin long-dated ones, which is what it should look like.
+
+**Tests.** Five checks, on a pool built to have one obviously tradable market and
+several that only look busy: the tight-deep-moving market ranks first, an
+unquoted market is not ranked at all, a wide spread costs more than thin
+liquidity because its weight is the largest, a market that has not moved ranks
+below one that has, and every score exposes all six parts. The suite is 850
+checks, all passing.
+
+**Not wired in yet.** Selection and the message still use the old path. The
+ranking exists, is tested, and is proven on real data first, as asked.
