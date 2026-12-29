@@ -351,6 +351,9 @@ this list cannot quietly go out of date.
 | `PROVIDER_MIN_INTERVAL_SECONDS` | `6` | Shortest gap between two calls on the same key: ten requests a minute, the free tier's own ceiling. |
 | `HIGH_SPREAD_MAX` / `HIGH_LIQUIDITY_MIN` | `0.03` / `20000` | The book a high-confidence tier needs. |
 | `MESSAGE_TOP_ROWS` | `10` | Rows in the Telegram message: estimate, price, gap and tier on one line each. |
+| `PICK_MIN_GAP` | `0.05` | The smallest gap between the bot's estimate and the price that is shown as a pick. |
+| `ENTERABLE_SPREAD_MAX` / `ENTERABLE_LIQUIDITY_MIN` | `0.06` / `5000` | The book a pick must have: wider than this, or thinner, and it is not shown however good the number looks. |
+| `LEDGER_WINDOW` | `100` | Scored picks the running hit rate is stated over. |
 | `ESTIMATE_TOLERANCE` | `0.1` | Wider disagreement between the two estimates means no suggestion. |
 | `PRICE_DISAGREEMENT_FLOOR` | `0.03` | Below this the model is agreeing with the market. |
 | `MIN_PRICE` | `0.05` | Below this the upside is a few cents. |
