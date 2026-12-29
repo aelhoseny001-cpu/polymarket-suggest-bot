@@ -4762,3 +4762,21 @@ Before and after, same market, same run shape:
 `1. Will the U.S. invade Cuba in 2026? | bot 12% | price 6% | gap +6 | HIGH | The reporting shows two carriers | https://polymarket.com/event/will-the-us-invade-cuba-in-2026`
 
 The check that pins it builds its row with `analysed_row` - the run's own function - instead of a hand-written dict, which is the second time tonight a fixture agreed with the code's mistake while production did something else.
+
+**The tier was the third column to go missing (same round, fourth cut).** `full_analysis` built the suggestion without a `tier` key - `run_estimates` had already decided one, and the suggestion never carried it - so every suggested market reached the message with an empty tier column. The suggestion now carries `"tier": estimates["tier"]`.
+
+The message row had a second hole of the same kind: it looked the market up in the filtered list, which holds the 96 markets that passed the hard gates, while the batch stage prices all 2,078. A priced market outside that list got an empty dict - no question and no link. `message_row` now builds the row from the estimate row and the raw feed entry, which is where the question and the slug live.
+
+Which of the message's fields the run actually populates, checked one by one:
+
+| field | deep row (`analysed_row`) | priced row (`message_row`) |
+| --- | --- | --- |
+| question | yes, from the parsed market | yes, from the estimate row, falling back to the feed |
+| bot probability | yes for a suggested market; blank for a dropped one, by design | yes, `estimate["p"]` |
+| price | yes, the suggestion's price or the market's | yes, unless the feed gave no outcome price |
+| gap | yes, computed | yes, computed by `estimate_rows` |
+| tier | yes, now that the suggestion carries it | yes, `estimate_rows` decides it |
+| why | yes, the model's own sentence | yes, `estimate["why"]` |
+| link | yes when the feed gives a slug | yes when the feed gives a slug - fixed here; it was empty for every market outside the filtered list |
+
+Rendered from a suggestion the deep stage actually produced in the suite: `1. Will X happen? | bot 54% | price 55% | gap -1 | LOW | the market is asleep | https://polymarket.com/event/x-event`. Every column present, and the check builds its row through `full_analysis` rather than a hand-written dict.
