@@ -344,9 +344,9 @@ this list cannot quietly go out of date.
 | `MAX_MARKETS_PER_RUN` | `12` | How many markets get the free screening pass. |
 | `SCREENING_PER_CATEGORY` | `3` | So twelve slots are not twelve sports markets. |
 | `MAX_SUGGESTIONS_PER_RUN` | `3` | Never floods you. |
-| `MAX_FULL_ANALYSIS_PER_RUN` | `40` | Markets that may reach the deep stage: the whole gated pool. |
+| `MAX_FULL_ANALYSIS_PER_RUN` | `110` | Markets that may reach the deep stage: the whole gated pool. |
 | `MAX_MODEL_CALLS_PER_CANDIDATE` | `4` | Hard ceiling per market; the pipeline uses three. |
-| `MODEL_CALLS_PER_RUN` | `280` | Hard ceiling on paid calls for one run: 120 for the batch estimates that cover every open market, plus 160 for the deep analysis at four calls a market. The run stops when it is reached. |
+| `MODEL_CALLS_PER_RUN` | `560` | Hard ceiling on paid calls for one run: 120 for the batch estimates that cover every open market, plus 440 for the deep analysis at four calls a market. The run stops when it is reached. |
 | `BATCH_SIZE` | `25` | Markets per estimate call. The answer is matched back by an id the prompt supplied, never by position; every batch records how many ids came back so the size can be lowered on evidence. |
 | `PROVIDER_MIN_INTERVAL_SECONDS` | `6` | Shortest gap between two calls on the same key: ten requests a minute, the free tier's own ceiling. |
 | `HIGH_SPREAD_MAX` / `HIGH_LIQUIDITY_MIN` | `0.03` / `20000` | The book a high-confidence tier needs. |
@@ -389,8 +389,8 @@ this list cannot quietly go out of date.
 | `NEWS_CLEAN_CALLS_BEFORE_SPEEDUP` | `5` | Clean searches in a row before the pace tightens; any 429 resets it. |
 | `GDELT_MAX_CALLS` | `4` | Fallback news searches per run, used only when Google News refuses. |
 | `SCHEDULE_INTERVAL_MINUTES` | `60` | Read from the workflow's cron at startup, not typed into the code; the cron's offer, not the cadence the bot keeps. |
-| `MIN_RUN_GAP_MINUTES` | `165` | The floor between passes: a slot sooner than this after the last finished pass exits without doing or writing anything. |
-| `RUN_DUE_INTERVAL_MINUTES` | `165` | The larger of the cron interval and the floor - the interval the report measures lost passes against. |
+| `MIN_RUN_GAP_MINUTES` | `360` | The floor between passes: a slot sooner than this after the last finished pass exits without doing or writing anything. |
+| `RUN_DUE_INTERVAL_MINUTES` | `360` | The larger of the cron interval and the floor - the interval the report measures lost passes against. |
 | `REDIRECT_BLOCK_AFTER` | `3` | Consecutive redirect refusals before the article reader stops for the run. |
 | `MAX_MARKET_PAGES` | `40` | Page cap on the market enumeration (4,000 markets); hitting it is reported as incomplete. |
 | `EQUITIES_ENABLED` | `True` | Turn the company and sector watch on or off. |
