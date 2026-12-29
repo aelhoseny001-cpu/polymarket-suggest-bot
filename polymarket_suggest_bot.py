@@ -4486,6 +4486,71 @@ def send_telegram_document(path, caption=""):
     return True
 
 
+def failure_message(step, run_url="", outcomes="", when=None):
+    """The one short message he gets when a run dies, instead of silence.
+
+    A failed run used to leave nothing in his chat: the only notice was GitHub's
+    own email, which says a job failed and never says what this bot was doing or
+    whether anything was sent. This names the step, the run, and the consequence.
+    """
+    when = when or now_utc()
+    lines = ["POLYMARKET run failed"]
+    if step:
+        lines.append(f"step: {step}")
+    elif outcomes:
+        lines.append(f"steps: {outcomes}")
+    lines.append(f"time: {when.strftime('%Y-%m-%d %H:%M UTC')}")
+    if run_url:
+        lines.append(f"log: {run_url}")
+    lines.append("Nothing was sent from this pass.")
+    return "\n".join(lines)
+
+
+def first_failed_step(outcomes):
+    """Which step died, read from the outcomes the workflow hands over.
+
+    The workflow cannot compute this itself, so it passes `label=outcome` pairs
+    and the first one that is not success or skipped is the answer. An empty
+    string means every step that ran succeeded, which should not happen on a
+    failure notice - the message then says so by leaving the line out.
+    """
+    for part in (outcomes or "").split(";"):
+        if "=" not in part:
+            continue
+        label, _, outcome = part.partition("=")
+        if outcome.strip() not in ("", "success", "skipped", "null"):
+            return label.strip()
+    return ""
+
+
+def cmd_notify_failure(argv):
+    """Tell him in Telegram that a run failed. Never raises, always exits 0.
+
+    The job is already failing when this runs, so this step must not add a second
+    failure of its own: a Telegram outage should not turn one red run into two
+    problems to read.
+    """
+    step, outcomes = "", ""
+    for index, arg in enumerate(argv):
+        if arg == "--step" and index + 1 < len(argv):
+            step = argv[index + 1]
+        elif arg == "--outcomes" and index + 1 < len(argv):
+            outcomes = argv[index + 1]
+    step = step or first_failed_step(outcomes)
+    server = (os.environ.get("GITHUB_SERVER_URL") or "https://github.com").rstrip("/")
+    repo = (os.environ.get("GITHUB_REPOSITORY") or "").strip()
+    run_id = (os.environ.get("GITHUB_RUN_ID") or "").strip()
+    run_url = f"{server}/{repo}/actions/runs/{run_id}" if repo and run_id else ""
+    text = failure_message(step, run_url, "" if step else outcomes)
+    try:
+        sent = send_telegram(text)
+    except Exception as exc:
+        log(f"failure notice could not be sent: {exc.__class__.__name__}")
+        sent = False
+    log("failure notice " + ("sent" if sent else "not sent (no Telegram credentials, or the send failed)"))
+    return 0
+
+
 def utc_stamp(when):
     """A timestamp labelled UTC has to be UTC.
 
@@ -7280,6 +7345,55 @@ def cmd_scan():
                          "That is more likely a fetching or rate-limit problem than "
                          "a quiet news day, and it is worth checking the log.")
 
+    # The run's own numbers are settled here, before any surface prints them.
+    # This used to happen after the page and the message, so the message read a
+    # coverage line that had not been assigned yet and the run died with
+    # UnboundLocalError the first time it had both markets and Telegram.
+    sweep["calls"] = _int_or_zero(sweep.get("calls")) + _int_or_zero(budget.used)
+    record_key_calls(sweep)
+    # The coverage line used to describe the deep sweep alone, which now reads as
+    # a terrible coverage number on a pass that priced the entire feed. Say both
+    # facts on every surface: every market priced, and how much of the pool the
+    # deep analysis has reached today.
+    _coverage_text = coverage_note(sweep)
+    if estimates:
+        _sent = sum(_int_or_zero(entry.get("size")) for entry in batch_stats)
+        _priced = (f"every market priced this pass ({len(estimates)})"
+                   if _sent and len(estimates) >= _sent
+                   else f"{len(estimates)} of {_sent} markets priced this pass")
+        _coverage_text = f"{_priced}; deep analysis: {coverage_note(sweep)}"
+    counts["markets_analysed"] = analysed
+    counts["coverage_after"] = _coverage_text
+
+    # The page and the list are written before anything is sent. The message
+    # carries the page link and the CSV is attached to it, so writing them after
+    # the send meant the attachment was checked for before it existed: the file
+    # was never sent at all, and the link pointed at the previous run's page.
+    _page = None
+    # The page and the file are written in separate blocks: the page is a
+    # convenience, the file is what he was promised in the chat, and a render
+    # error must not take the attachment with it.
+    _tail = {}
+    try:
+        _tradable = {m.get("condition_id") for m in markets}
+        _tail = untradable_tail(raw_markets, _tradable)
+    except Exception as exc:
+        counts["errors"] += 1
+        log(f"untradable tail failed: {exc.__class__.__name__}")
+    try:
+        _page = write_markets_page(markets, analysed_rows, _coverage_text,
+                                   run_started, _ANSWERED_BY[0] or "", tail=_tail)
+        counts["markets_page"] = str(_page)
+    except Exception as exc:
+        counts["errors"] += 1
+        log(f"markets page failed: {exc.__class__.__name__}")
+    try:
+        counts["markets_csv"] = write_markets_csv(markets, _tail, run_started,
+                                                  _coverage_text, estimates=estimates)
+    except Exception as exc:
+        counts["errors"] += 1
+        log(f"markets csv failed: {exc.__class__.__name__}")
+
     today = now_utc().strftime("%Y-%m-%d")
     if model_setup_missing():
         log("no model provider is configured; latest report will say so")
@@ -7308,33 +7422,6 @@ def cmd_scan():
         except Exception as exc:
             log(f"telegram file step failed: {exc.__class__.__name__}")
 
-    _page = None
-    try:
-        _tradable = {m.get("condition_id") for m in markets}
-        _tail = untradable_tail(raw_markets, _tradable)
-        _page = write_markets_page(markets, analysed_rows, _coverage_text,
-                                   run_started, _ANSWERED_BY[0] or "", tail=_tail)
-        counts["markets_csv"] = write_markets_csv(markets, _tail, run_started,
-                                                  _coverage_text, estimates=estimates)
-        counts["markets_page"] = str(_page)
-    except Exception as exc:
-        counts["errors"] += 1
-        log(f"markets page failed: {exc.__class__.__name__}")
-    sweep["calls"] = _int_or_zero(sweep.get("calls")) + _int_or_zero(budget.used)
-    record_key_calls(sweep)
-    # The coverage line used to describe the deep sweep alone, which now reads as
-    # a terrible coverage number on a pass that priced the entire feed. Say both
-    # facts on every surface: every market priced, and how much of the pool the
-    # deep analysis has reached today.
-    _coverage_text = coverage_note(sweep)
-    if estimates:
-        _sent = sum(_int_or_zero(entry.get("size")) for entry in batch_stats)
-        _priced = (f"every market priced this pass ({len(estimates)})"
-                   if _sent and len(estimates) >= _sent
-                   else f"{len(estimates)} of {_sent} markets priced this pass")
-        _coverage_text = f"{_priced}; deep analysis: {coverage_note(sweep)}"
-    counts["markets_analysed"] = analysed
-    counts["coverage_after"] = _coverage_text
     state["runs"].append({
         "at": run_started.isoformat(),
         "finished_at": now_utc().isoformat(),
@@ -13224,10 +13311,14 @@ def cmd_selftest():
         check("the workflow asks the bot whether this slot is surplus",
               "polymarket_suggest_bot.py slot" in workflow and "id: gate" in workflow,
               workflow[:200])
+        # The failure notice is the one exception, and it is not work: it only
+        # runs when a step has already died, and a surplus slot dies of nothing,
+        # so it cannot appear on a quiet run.
         _run_steps = [block for block in workflow.split("- name:") if "run:" in block]
         _ungated = [block.splitlines()[0].strip() for block in _run_steps
-                    if "steps.gate.outputs.run == 'true'" not in block]
-        check("only the install and the gate itself run without the gate's say",
+                    if "steps.gate.outputs.run == 'true'" not in block
+                    and "if: failure()" not in block]
+        check("only the install, the gate itself and the failure notice run without the gate's say",
               _ungated == ["Install dependencies",
                            "Skip a slot the last pass already covered"],
               str(_ungated))
@@ -15942,6 +16033,37 @@ def cmd_selftest():
         globals()["API_KEY"] = ""
         globals()["FALLBACK_API_KEY"] = ""
 
+    # The file he asked for has to leave the building. It did not: the CSV was
+    # written after the Telegram block, so the send ran with an empty path and
+    # the document was never attached. The order is pinned here because order is
+    # the whole defect, and nothing else in the suite can see it.
+    _src_path = os.path.abspath(__file__)
+    _src = open(_src_path, "r", encoding="utf-8").read()
+    _csv_write = _src.find('counts["markets_csv"] = write_markets_csv(')
+    _doc_send = _src.find('send_telegram_document(counts["markets_csv"]')
+    check("the market list is written before it is sent",
+          _csv_write != -1 and _doc_send != -1 and _csv_write < _doc_send,
+          f"write at {_csv_write}, send at {_doc_send}")
+    _fm = failure_message("Self test (offline, no keys)",
+                          "https://github.com/o/r/actions/runs/123",
+                          when=datetime(2026, 12, 29, 18, 39, tzinfo=timezone.utc))
+    check("a failed run says which step, which run, and that nothing was sent",
+          "Self test" in _fm and "runs/123" in _fm and "18:39 UTC" in _fm
+          and "Nothing was sent from this pass." in _fm, _fm)
+    check("the failing step is read from the outcomes, not guessed",
+          first_failed_step("selftest=failure; resolve=skipped; scan=skipped") == "selftest"
+          and first_failed_step("selftest=success; scan=skipped") == ""
+          and first_failed_step("") == "", "")
+    _wf_path = os.path.join(os.path.dirname(_src_path), ".github", "workflows", "scan.yml")
+    _wf_text = open(_wf_path, "r", encoding="utf-8").read() if os.path.exists(_wf_path) else ""
+    check("the workflow tells him when a run fails",
+          "if: failure()" in _wf_text and "notify-failure" in _wf_text,
+          "no failure notice in the workflow")
+    _notify_block = _wf_text.split("Tell him a run failed", 1)[-1][:900] if "Tell him a run failed" in _wf_text else ""
+    check("the failure notice is not tied to the slot gate",
+          bool(_notify_block) and "steps.gate.outputs.run" not in _notify_block,
+          _notify_block[:120])
+
     time.sleep = _real_sleep
     print()
     if failures:
@@ -15964,6 +16086,7 @@ USAGE = """Usage: python polymarket_suggest_bot.py <command>
   santiment  show the measured-data cache; --refresh fetches it once
   slot       decide whether this scheduled slot is surplus (writes nothing)
   selftest   offline checks; needs no network and no keys
+  notify-failure  tell him in Telegram that a run failed (needs TELEGRAM_*)
 """
 
 
@@ -15982,6 +16105,8 @@ def main(argv):
         return cmd_report()
     if command == "selftest":
         return cmd_selftest()
+    if command in ("notify-failure", "notify_failure"):
+        return cmd_notify_failure(argv[2:])
     if command == "replay":
         return cmd_replay()
     if command == "santiment":
