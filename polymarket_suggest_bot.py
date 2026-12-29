@@ -4995,6 +4995,42 @@ details li.more{color:#777;font-style:italic}
     return path
 
 
+def analysed_row(market, reason, suggestion=None, deep=None):
+    """The row the message, the page and the file read for one judged market.
+
+    Built here rather than inline at the two places the deep stage records a
+    market, because the message prints fields from this row and a row built by
+    hand in a test can carry fields the run does not. On 2026-12-29 the message
+    read "| suggested |" in the reason column and dropped the gap and the tier:
+    the row held a gate label where the argument belongs and never carried the
+    two numbers.
+    """
+    deep = deep or {}
+    suggestion = suggestion or {}
+    price = (suggestion.get("market_price_yes") if suggestion
+             else market.get("market_yes_price"))
+    probability = suggestion.get("model_probability_yes") if suggestion else None
+    if suggestion:
+        gap = (probability - price
+               if probability is not None and price is not None else None)
+    else:
+        combined = deep.get("combined")
+        gap = (combined - price
+               if combined is not None and price is not None else None)
+    return {
+        "market": market,
+        "reason": reason,
+        "suggested": bool(suggestion),
+        "model_probability": probability,
+        "rank_score": _float_or_zero(market.get("rank_score")),
+        "tier": (suggestion.get("tier") or deep.get("tier") or ""),
+        "gap": gap,
+        "price": price,
+        "why": (suggestion.get("why_price_is_wrong") or suggestion.get("reason")
+                or deep.get("why_price_is_wrong") or ""),
+    }
+
+
 def hourly_message(rows, coverage, when, provider_name="", budget_stopped=False,
                    estimate_lines=None, tier_line="", batch_note="",
                    page_failed=False) -> str:
@@ -5041,7 +5077,14 @@ def hourly_message(rows, coverage, when, provider_name="", budget_stopped=False,
             probability = (row.get("estimate") or {}).get("p")
         gap = row.get("gap")
         tier = str(row.get("tier") or "").upper()
-        reason = (row.get("reason") or "").strip()
+        # The argument, never the gate's name. A row's `reason` is a gate label
+        # ("no_view", "suggested") unless it came from the estimate, and printing
+        # that in the reason column says nothing about the market.
+        reason = str(row.get("why") or "").strip()
+        if not reason:
+            _candidate = str(row.get("reason") or "").strip()
+            if _candidate and _candidate not in GATE_LABELS and _candidate != "suggested":
+                reason = _candidate
         link = market_link(market) or str(row.get("link") or "")
         parts = [f"{index}. {question[:40]}"]
         if probability is not None:
@@ -8061,13 +8104,11 @@ def cmd_scan():
             analysed += 1
         if not suggestion:
             log(f"  -> {reason}")
-            analysed_rows.append({
-                "market": context["market"],
-                "reason": reason,
-                "suggested": False,
-                "model_probability": None,
-                "rank_score": _float_or_zero(context["market"].get("rank_score")),
-            })
+            # The row carries the evidence the message prints, not only the gate
+            # that stopped it: on 2026-12-29 the message read "| suggested |" in
+            # the reason column and silently dropped the gap and the tier, because
+            # the row held a gate label where the argument should be.
+            analysed_rows.append(analysed_row(context["market"], reason, deep=_deep))
             record_shadow(state, context, reason)
             continue
         if len(report_suggestions) < MANIFOLD_COMPARE_LIMIT:
@@ -8113,13 +8154,8 @@ def cmd_scan():
         )
         # The message is sent once at the end of the run, carrying the best
         # three markets, so a suggestion is not a second message on top of it.
-        analysed_rows.append({
-            "market": context["market"],
-            "reason": "suggested",
-            "suggested": True,
-            "model_probability": suggestion.get("model_probability_yes"),
-            "rank_score": _float_or_zero(context["market"].get("rank_score")),
-        })
+        analysed_rows.append(analysed_row(context["market"], "suggested",
+                                          suggestion=suggestion, deep=_deep))
 
     crowd_note = other_crowd_note()
     if crowd_note:
@@ -16092,6 +16128,37 @@ def cmd_selftest():
           "bot 71%" in _hm and "price 62%" in _hm and "gap +9" in _hm and "HIGH" in _hm
           and "https://polymarket.com/event/will-the-fed-cut" in _hm
           and "0.62" not in _hm and "0.71" not in _hm, _hm)
+    # The rows the message prints come from the run's own builder. The 2026-12-29
+    # defect passed the suite because the fixture carried fields the run never
+    # set: it rendered "| suggested |" where the argument belongs and dropped the
+    # gap and the tier.
+    _cuba_market = {"condition_id": "0xcuba",
+                    "question": "Will the U.S. invade Cuba in 2026?",
+                    "market_yes_price": 0.06, "change_1d": 0.0, "rank_score": 0.8,
+                    "slug": "will-the-us-invade-cuba-in-2026",
+                    "event_slug": "will-the-us-invade-cuba-in-2026"}
+    _cuba_row = analysed_row(
+        _cuba_market, "suggested",
+        suggestion={"model_probability_yes": 0.12, "market_price_yes": 0.06,
+                    "tier": "high",
+                    "why_price_is_wrong": "The reporting shows two carriers turning back; more",
+                    "reason": "The reporting shows two carriers turning back"})
+    _cuba_msg = hourly_message([_cuba_row], "cov line", _qr_when,
+                               "fallback-5 gemini-3.5-flash-lite")
+    _cuba_line = _cuba_msg.splitlines()[1]
+    check("a row the run builds renders the gap, the tier, the reason and the link",
+          "bot 12%" in _cuba_line and "price 6%" in _cuba_line and "gap +6" in _cuba_line
+          and "HIGH" in _cuba_line and "The reporting shows two carriers" in _cuba_line
+          and "polymarket.com/event/will-the-us-invade-cuba-in-2026" in _cuba_line,
+          _cuba_line)
+    check("a gate label never stands in for a reason",
+          "suggested" not in _cuba_line
+          and "no_view" not in hourly_message([analysed_row(_cuba_market, "no_view")],
+                                              "cov", _qr_when), _cuba_line)
+    check("a dropped row with no argument says so",
+          "no reason given" in hourly_message([analysed_row(_cuba_market, "no_view")],
+                                              "cov", _qr_when), "")
+
     check("a row with no reason says so instead of leaving it blank",
           "no reason given" in _hm, _hm)
     check("a reason is cut at one clause and never mid-word",
