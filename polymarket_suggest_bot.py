@@ -4705,7 +4705,9 @@ def cmd_notify_failure(argv):
     run_url = f"{server}/{repo}/actions/runs/{run_id}" if repo and run_id else ""
     text = failure_message(step, run_url, "" if step else outcomes)
     try:
-        sent = send_telegram(text)
+        # Forced: a run that died has already gone quiet once. DRY_RUN must not
+        # be able to make it quiet twice.
+        sent = send_telegram(text, dry_run=False)
     except Exception as exc:
         log(f"failure notice could not be sent: {exc.__class__.__name__}")
         sent = False
@@ -4939,13 +4941,22 @@ def _telegram_text(text):
     return cut + "\n...(cut at the message limit)"
 
 
-def send_telegram(text):
-    """Optional Telegram delivery. Missing credentials never block the report."""
+def send_telegram(text, dry_run=None):
+    """Optional Telegram delivery. Missing credentials never block the report.
+
+    `dry_run` overrides the module setting for the one caller that must not be
+    silenced by it. DRY_RUN defaults to true when the variable is unset, so any
+    step whose env does not set DRY_RUN=false sends nothing: the failure notice
+    did exactly that, printing itself into a log while his Telegram stayed empty.
+    A failure notice is not a dry-run-able thing, so it passes dry_run=False and
+    cannot be swallowed by a workflow step that forgets the variable. The results
+    path passes nothing and still honours DRY_RUN, which is the whole point of it.
+    """
     token = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
     chat_id = os.environ.get("TELEGRAM_CHAT_ID", "").strip()
     if not token or not chat_id:
         return False
-    if DRY_RUN:
+    if (DRY_RUN if dry_run is None else dry_run):
         log("DRY RUN -- Telegram message not sent. It would have said:")
         print("-" * 60)
         print(text)
@@ -16719,6 +16730,56 @@ def cmd_selftest():
     check("the failure notice is not tied to the slot gate",
           bool(_notify_block) and "steps.gate.outputs.run" not in _notify_block,
           _notify_block[:120])
+    # 2026-12-29, the first manual dispatch: the run failed at the self test and
+    # his Telegram stayed empty. DRY_RUN defaults to true, the resolve and scan
+    # steps set it false, and the notify step did not - so the notice printed
+    # itself to the run log and sent nothing. The code now forces it.
+    _wf_forces = 'DRY_RUN: "false"' in _notify_block
+    _code_forces = "send_telegram(text, dry_run=False)" in _src
+    check("the failure notice cannot be silenced by a step that forgets DRY_RUN",
+          _code_forces or _wf_forces,
+          f"workflow forces={_wf_forces} code forces={_code_forces}")
+    _real_post = requests.post
+    _real_token = os.environ.get("TELEGRAM_BOT_TOKEN")
+    _real_chat = os.environ.get("TELEGRAM_CHAT_ID")
+    _real_dry = globals()["DRY_RUN"]
+    _posted = []
+
+    class _Resp:
+        status_code = 200
+
+    def _fake_post(url, **kwargs):
+        _posted.append((url, kwargs.get("json", {})))
+        return _Resp()
+
+    try:
+        globals()["DRY_RUN"] = True
+        os.environ["TELEGRAM_BOT_TOKEN"] = "123:selftest"
+        os.environ["TELEGRAM_CHAT_ID"] = "42"
+        requests.post = _fake_post
+        _nf_rc = cmd_notify_failure(["--step", "Self test (offline, no keys)"])
+        check("a failure notice reaches Telegram even with DRY_RUN on",
+              _nf_rc == 0 and len(_posted) == 1
+              and _posted[0][0].endswith("/sendMessage")
+              and "POLYMARKET run failed" in _posted[0][1].get("text", ""),
+              f"rc={_nf_rc} posts={len(_posted)}")
+    finally:
+        requests.post = _real_post
+        globals()["DRY_RUN"] = _real_dry
+        for _k, _v in (("TELEGRAM_BOT_TOKEN", _real_token), ("TELEGRAM_CHAT_ID", _real_chat)):
+            if _v is None:
+                os.environ.pop(_k, None)
+            else:
+                os.environ[_k] = _v
+    # The other direction: the results path must still go quiet in a dry run, or
+    # a test pass would message him a market list that never happened.
+    # Written as a regex so the check's own text cannot satisfy it: a literal
+    # needle for the override matches the source of the check that looks for it.
+    check("the results message still honours DRY_RUN",
+          bool(re.search(r"if send_telegram\(line\):", _src))
+          and not re.search(r"send_telegram\(line\s*,\s*dry_run", _src), "")
+    check("the workflow sends the results and the CSV with DRY_RUN off",
+          _wf_text.count('DRY_RUN: "false"') >= 2, str(_wf_text.count('DRY_RUN: "false"')))
 
     # The 18:42 pass on 2026-12-29 left 2,091 markets unanswered from one reply.
     # These are the checks that keep that from being possible again.
