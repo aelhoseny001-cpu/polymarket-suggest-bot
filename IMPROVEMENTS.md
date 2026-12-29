@@ -4228,3 +4228,29 @@ first, the tail is compact but still names the market and the price, each full
 line carries rank, price and the model's number, the coverage line is always
 there, and a run that judged nothing says so rather than sending a bare header.
 The suite is 855 checks, all passing.
+
+## Round 115 - Every open market on a page he can open from his phone
+
+**What it is.** `write_markets_page()` writes `markets.html` on every run: every
+market the feed gave, ranked first and the untradable tail after it, each row with
+the price, the day's move, 24h volume, liquidity and the rank. The markets the
+model judged that hour carry their verdict under the name, and a pick is marked in
+green. The page is built for a phone: one column of markets, the volume and
+liquidity columns folded away under 520px, and a sticky header.
+
+**Why.** The model can judge six markets an hour; the feed has 2,075. The page is
+the honest way to show "everything" without pretending the model saw it: what the
+model judged is marked, the rest is there to read, and the header says how much of
+the pool the day has covered. It costs no model call, because it is arithmetic
+over the feed the run already fetched.
+
+**Verified visually, not by assertion.** Rendered in headless Chrome at a 390x844
+phone viewport and read as an image. The first render had a real defect - the
+volume and liquidity columns were hidden in the header but not in the cells, so the
+table overflowed and the rank column was pushed off-screen behind a horizontal
+scrollbar. Fixed by giving the cells their column class; the second render shows
+rank 0.84, 0.80, 0.79 down the right edge with no horizontal scroll.
+
+**Tests.** Four checks: every market appears with the ranked ones first, the pick
+is marked and the verdict shown, the viewport and mobile media query are present,
+and the coverage line is on the page. The suite is 859 checks, all passing.
