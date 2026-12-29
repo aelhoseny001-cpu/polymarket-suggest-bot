@@ -4614,3 +4614,13 @@ Suite is 1,022 checks, all passing.
 **Measured.** The key answers the exact endpoint the bot uses - `POST generativelanguage.googleapis.com/v1beta/openai/chat/completions` with `gemini-3.5-flash-lite` - returning HTTP 200 and the reply "free tier ok", 11 total tokens; the native `GET /v1beta/models` returns 50 models on the same key, so the account is on the free tier and not restricted.
 
 **Tests.** Three more checks, all passing: five configured keys are five providers with the fifth last, five keys put five budgets in the day's capacity line (2,250), and the fifth key is scrubbed out of a crash line. Suite is 1,025 checks.
+
+## Round 140 - The message that would not have fit
+
+**The fault.** `send_telegram` did `text[:4000]` with no notice, and `hourly_message` laid out every row it was given. With the deep pool now at forty markets and ten estimate lines, the body measured 4,550 characters on realistic rows - so the first pass under the new deep stage would have sent a wall of markets sliced off before the coverage line, before "All markets: <page>", and before the provider line. That is the exact shape he complained about: results without the thing that makes them usable.
+
+**The change.** The message body is capped at `MESSAGE_CHAR_LIMIT = 3600`, and the tail - coverage, page link, provider - is reserved before any row is laid out, so it is never the part that gives way. Rows are fitted to what is left, and a row that does not fit is stated rather than dropped silently: "...and N more on the page." `_telegram_text` is the last line of defence: if something ever hands over more than Telegram accepts, the cut lands between lines and ends with "...(cut at the message limit)", so a link is never sliced in half and a cut is never silent.
+
+**Measured.** On realistic rows with ten estimate lines: 10 rows 1,910 characters, 40 rows 3,513, 120 rows 3,513 - and at every size the page link, the coverage line and the provider line are present, and the text is already under the send limit (no cut). Before the change, 40 rows measured 4,550 and the link was gone.
+
+**Tests.** Ten new: three sizes (10, 40, 120 rows) each asserting the message fits, keeps its link, coverage and provider, and is not cut in transit; the two larger sizes asserting the "...and N more on the page" line; and a body that is too long being cut at a line boundary with the visible marker. Suite is 1,031 checks, all passing.
