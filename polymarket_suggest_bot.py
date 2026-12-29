@@ -3930,7 +3930,63 @@ def _html_escape(value):
             .replace(">", "&gt;").replace('"', "&quot;"))
 
 
-def write_markets_page(markets, analysed_rows, coverage, when, provider_name=""):
+def untradable_reason(raw):
+    """Why a raw market never reached the tradable pool, in the gate's own words.
+
+    The order is the order parse_market applies them, so the reason is the first
+    one that stops it - the same market cannot be counted twice.
+    """
+    try:
+        outcomes = [str(o).strip().lower() for o in json.loads(raw.get("outcomes") or "[]")]
+        prices = [float(p) for p in json.loads(raw.get("outcomePrices") or "[]")]
+        tokens = [str(t) for t in json.loads(raw.get("clobTokenIds") or "[]")]
+    except (ValueError, TypeError):
+        return "prices or outcomes could not be read"
+    if outcomes != ["yes", "no"] or len(tokens) != 2 or len(prices) != 2:
+        return "not a plain yes/no market"
+    if not raw.get("enableOrderBook") or not raw.get("acceptingOrders"):
+        return "no order book or not accepting orders"
+    end = parse_iso(raw.get("endDate"))
+    if not end:
+        return "no end date"
+    days = (end - now_utc()).total_seconds() / 86400.0
+    if days < MIN_DAYS_TO_RESOLUTION:
+        return "resolves in under a day"
+    if days > MAX_DAYS_TO_RESOLUTION:
+        return "resolves beyond the horizon"
+    if _float_or_zero(raw.get("liquidityNum")) < MIN_LIQUIDITY_USD:
+        return "liquidity under the threshold"
+    if _float_or_zero(raw.get("volume24hr")) < MIN_VOLUME_24H_USD:
+        return "volume under the threshold"
+    if prices[0] < MIN_PRICE or prices[0] > MAX_PRICE:
+        return "price outside the band"
+    return "passed every gate"
+
+
+def untradable_tail(raw_markets, tradable_ids):
+    """Every open market that is not tradable, grouped by the gate that stopped it."""
+    groups = {}
+    for raw in raw_markets or []:
+        cid = raw.get("conditionId")
+        if cid in tradable_ids:
+            continue
+        reason = untradable_reason(raw)
+        if reason == "passed every gate":
+            continue
+        try:
+            prices = [float(p) for p in json.loads(raw.get("outcomePrices") or "[]")]
+            price = prices[0] if prices else 0.0
+        except (ValueError, TypeError):
+            price = 0.0
+        groups.setdefault(reason, []).append(
+            {"question": (raw.get("question") or "").strip(), "price": price,
+             "volume": _float_or_zero(raw.get("volume24hr"))})
+    for rows in groups.values():
+        rows.sort(key=lambda r: -r["volume"])
+    return groups
+
+
+def write_markets_page(markets, analysed_rows, coverage, when, provider_name="", tail=None):
     """Every open market on one page he can open on his phone.
 
     The model can judge six to ten markets an hour; this page is the other side
@@ -3968,6 +4024,25 @@ def write_markets_page(markets, analysed_rows, coverage, when, provider_name="")
                 "%.0f" % _float_or_zero(market.get("liquidity_usd")),
                 ("%.2f" % score) if score is not None else "-"))
 
+
+    tail_blocks = []
+    if tail:
+        total = sum(len(v) for v in tail.values())
+        tail_blocks.append(f"<h2>Every other open market ({total})</h2>"
+                           "<p class=meta>Not tradable right now, grouped by the gate that stopped it.</p>")
+        for reason in sorted(tail, key=lambda r: -len(tail[r])):
+            items = tail[reason]
+            tail_blocks.append(
+                "<details><summary>%s <span class=c>%d</span></summary><ul>" % (
+                    _html_escape(reason), len(items)))
+            for item in items[:400]:
+                tail_blocks.append("<li>%s <span class=p>%.2f</span></li>" % (
+                    _html_escape(item["question"][:100]), item["price"]))
+            if len(items) > 400:
+                tail_blocks.append("<li class=more>and %d more in this group</li>" % (len(items) - 400))
+            tail_blocks.append("</ul></details>")
+    tail_html = "\n".join(tail_blocks)
+
     html = """<!doctype html><html lang=en><meta charset=utf-8>
 <meta name=viewport content="width=device-width,initial-scale=1">
 <title>Polymarket, every open market</title>
@@ -3982,6 +4057,14 @@ td.n{color:#888;width:2.2em}
 td.q{min-width:12em}
 tr.pick{background:#eef7ee}
 span.v{display:block;color:#666;font-size:12px}
+h2{font-size:16px;margin:22px 0 4px}
+details{margin:6px 0;border-bottom:1px solid #e5e5e5;padding-bottom:4px}
+summary{cursor:pointer;padding:6px 0;font-weight:600}
+summary .c{color:#777;font-weight:400}
+details ul{list-style:none;margin:4px 0 8px;padding:0}
+details li{padding:3px 0;font-size:13px;color:#333;border-bottom:1px solid #f0f0f0}
+details li .p{color:#777;float:right;margin-left:8px}
+details li.more{color:#777;font-style:italic}
 @media(max-width:520px){td.vol,th.vol,td.liq,th.liq{display:none}}
 </style>
 <h1>Polymarket, every open market</h1>
@@ -3990,10 +4073,11 @@ span.v{display:block;color:#666;font-size:12px}
 <th class=vol>vol 24h</th><th class=liq>liquidity</th><th>rank</th></tr></thead><tbody>
 %s
 </tbody></table>
+%s
 </html>""" % (_html_escape(when.strftime("%Y-%m-%d %H:%M UTC")),
              _html_escape(coverage or ""),
              (" &middot; " + _html_escape(provider_name)) if provider_name else "",
-             "\n".join(rows))
+             "\n".join(rows), tail_html)
 
     path = os.path.join(os.getcwd(), MARKETS_PAGE)
     tmp = path + ".tmp"
@@ -6184,8 +6268,10 @@ def cmd_scan():
 
     _page = None
     try:
+        _tradable = {m.get("condition_id") for m in markets}
         _page = write_markets_page(markets, analysed_rows, coverage_note(sweep),
-                                   run_started, _ANSWERED_BY[0] or "")
+                                   run_started, _ANSWERED_BY[0] or "",
+                                   tail=untradable_tail(raw_markets, _tradable))
         counts["markets_page"] = str(_page)
     except Exception as exc:
         counts["errors"] += 1
