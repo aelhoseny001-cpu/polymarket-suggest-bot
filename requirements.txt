@@ -1,1 +1,3 @@
-requests>=2.31,<3
+# Pinned: a range lets a compromised or broken release in on the next run, and
+# this installs on a public runner with the repository token in the job.
+requests==2.34.2
