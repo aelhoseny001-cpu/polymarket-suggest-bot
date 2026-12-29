@@ -58,10 +58,12 @@ jobs:
         run: python polymarket_suggest_bot.py slot
 
       - name: Self test (offline, no keys)
+        id: selftest
         if: steps.gate.outputs.run == 'true'
         run: python polymarket_suggest_bot.py selftest
 
       - name: Resolve markets that closed
+        id: resolve
         if: steps.gate.outputs.run == 'true'
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
@@ -81,10 +83,12 @@ jobs:
         run: python polymarket_suggest_bot.py resolve
 
       - name: Print the record into the run log
+        id: report
         if: steps.gate.outputs.run == 'true'
         run: python polymarket_suggest_bot.py report
 
       - name: Scan and write report
+        id: scan
         if: steps.gate.outputs.run == 'true'
         env:
           SANTIMENT_API_KEY: ${{ secrets.SANTIMENT_API_KEY }}
@@ -105,6 +109,7 @@ jobs:
         run: python polymarket_suggest_bot.py scan
 
       - name: Commit state and latest report
+        id: commit
         # Runs even when an earlier step failed, so a crash still commits the
         # note the bot writes at the top of reports/latest.md. It never runs on a
         # surplus slot: that slot did no work, so it has nothing to commit.
@@ -140,3 +145,18 @@ jobs:
               fi
             fi
           fi
+
+      - name: Tell him a run failed
+        # Only on failure. A surplus slot that did nothing fails nothing, so a
+        # quiet run stays quiet, and this step cannot fire on it. The job is
+        # already failing by the time this runs, so the command always exits 0:
+        # a Telegram outage must not turn one red run into two problems to read.
+        if: failure()
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          GITHUB_RUN_ID: ${{ github.run_id }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GITHUB_SERVER_URL: ${{ github.server_url }}
+          STEP_OUTCOMES: "self test=${{ steps.selftest.outcome }}; resolve=${{ steps.resolve.outcome }}; report=${{ steps.report.outcome }}; scan=${{ steps.scan.outcome }}; commit=${{ steps.commit.outcome }}"
+        run: python polymarket_suggest_bot.py notify-failure --outcomes "$STEP_OUTCOMES"
