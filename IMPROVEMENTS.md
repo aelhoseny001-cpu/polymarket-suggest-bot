@@ -4031,3 +4031,17 @@ setup, and no provider at all is. The full suite is 838 checks, all passing.
 
 **Measured cost.** 4 model calls per run at this market count, so a day of 48 runs
 is about 192 calls against the free tier's 500, and the 8-call cap is 384.
+
+## Round 108 - "about 1 scheduled runs did not reach this record"
+
+**What found it.** The security hunt, unchanged probe set, on the code from round
+107: no proven finding, three low leads, and one of them was a real plural bug in
+the line that explains a missed run.
+
+**What changed.** The missed-run count now goes through `_count()`, so the report
+says "about 1 scheduled run did not reach this record" instead of "1 scheduled
+runs". One regression check pins both forms. The suite is 839 checks, all passing.
+
+**What it fixes.** The line a reader sees when the schedule drops slots - the one
+that has to be trusted when the bot looks quiet - no longer reads like a machine
+wrote it. Same class as rounds 103 and 104, in the one place those rounds missed.
