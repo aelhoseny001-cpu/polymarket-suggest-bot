@@ -4500,3 +4500,13 @@ and a crash line scrubs all five secrets. The suite is 891 checks, all passing.
 **The change.** Open picks are sorted oldest first and a run checks at most 40 of them (`LEDGER_SCORED_PER_RUN`). Anything beyond that is left open for the next run, and the run log says how many of how many were checked, so a backlog is visible rather than silent.
 
 **Measured.** With 60 open picks and a stubbed lookup: 40 scored, 20 left open, and the 40 scored are the oldest - pinned by two checks. The suite is 983 checks, all passing.
+
+## Round 130 - The self test failed on the runner and passed here, and that was the bug
+
+**The fault.** The first pass under the new code (run 110, 17:38 UTC) died in the self test, 23 seconds in, before a single model call. The check that failed was one I wrote in round 128: it asserted that a naive `17:02` does not print as `2026-12-29 17:02 UTC`. That is true on a machine set to Cairo time, where 17:02 local is 15:02 UTC. The runner is UTC, so 17:02 local *is* 17:02 UTC, the stamp is correct, and the check fails anyway. The code was right and the test was wrong - and because the test sat in front of the scan step, a correct bot could not run at all.
+
+**The change.** The check now names its zone instead of assuming one: it sets `TZ=Africa/Cairo`, calls `time.tzset()`, asserts the exact converted value `2026-12-29 15:02 UTC`, and restores the previous zone in a `finally`. So it tests the conversion on any machine, whatever that machine's clock is set to.
+
+**Measured.** The full suite run under three zones - `Africa/Cairo`, `UTC`, `America/New_York` - passes in all three. Under `UTC` it is the same 983 checks that failed on the runner before the change. No other check in the suite depends on the local zone, which is what the three-zone run establishes.
+
+**What this changes for the reader of the record.** A test that passes only where it was written is not a test. This one blocked every scheduled pass for as long as it stood, and the run log was the only place it showed.
