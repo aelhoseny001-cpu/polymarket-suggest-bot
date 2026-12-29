@@ -4162,3 +4162,28 @@ the 111-market pool costs 222 to 278 calls a day. The free tier allows 10 reques
 a minute, so a single-run sweep would take 28 minutes against a 20-minute job
 timeout and would hit rate limits first: the sweep has to be a rotation across
 runs, not one pass.
+
+## Round 113 - A sweep across runs, and a daily budget that can stop a run
+
+**What changed.** The model stage is no longer "two markets, whatever order". Every
+run asks the top three of the ranking, and then takes the next five markets the
+day's sweep has not judged yet. The cursor, the day's call count and every verdict
+live in `state.json` under `coverage`, so a dropped slot resumes where the last run
+stopped, the report can say how far through the pool today's coverage got, and a
+market that produced "no view" is recorded as judged rather than asked again
+tomorrow's worth of times while others wait.
+
+**The daily budget.** `DAILY_CALL_BUDGET = 450`, counted in the state file and
+checked before the model stage. When it is spent the run says so in the report and
+in the message and asks nothing, rather than failing with a 429 halfway through a
+pass. That is what makes a busy day of runs and a sweep able to share one free key.
+
+**Why a rotation and not one pass.** The free tier allows 10 requests a minute. A
+111-market sweep at 2.5 calls a market is 278 calls, which is 28 minutes of asking
+against a 20-minute job timeout - it cannot finish, and it would hit the rate limit
+long before the timeout. Five markets a run covers the same pool once a day, never
+more than about 20 calls in a run, and survives a dropped slot by construction.
+
+**Tests.** The suite is green at 850 checks, including the report's own claim about
+how many markets may reach the model, which now reads the constant instead of a
+literal - the check that caught the change.
