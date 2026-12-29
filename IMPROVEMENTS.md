@@ -4485,4 +4485,10 @@ and a crash line scrubs all five secrets. The suite is 891 checks, all passing.
 
 **Verified closed.** Re-running the same probe against the fixed tree returns no findings. The rest of the frozen 29-probe set was run unchanged; the only other results were three low leads already known (two credential-in-url sites that build a URL from a variable the probe cannot prove is a secret, one `_count` call and one `int()` of an external value), none of which is a defect in this code.
 
-**Tests.** Three more: every market in the prompt is fenced with its own id, the fence note says the text is data and not an instruction, and the system message carries the same rule. The suite is 980 checks, all passing.
+**Tests.** Three more: every market in the prompt is fenced with its own id, the fence note says the text is data and not an instruction, and the system message carries the same rule. The suite is 978 checks, all passing.
+
+## Round 128 - A page that said UTC when it was not
+
+**Found while taking the health snapshot.** The committed `markets.html` carries the stamp `2026-12-29 17:02 UTC`, but that page was built at 17:02 local time - 15:02 UTC. The builder prints `when.strftime("... UTC")`, so whatever value it is handed is labelled UTC whether or not it is. The workflow's own pages are correct because `cmd_scan` hands it an aware UTC time; a hand-built page is not, and this one is public.
+
+**The fix.** One `utc_stamp()` converts before it labels: a naive value is read as local time and converted to UTC, an aware value is converted, and no value falls back to now. The page header uses it. Three checks pin it: a naive local time does not print as UTC, an aware UTC time prints unchanged, and a missing time still gets a stamp. The suite is 981 checks, all passing.
