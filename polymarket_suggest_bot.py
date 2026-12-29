@@ -192,7 +192,7 @@ MESSAGE_TOP_ROWS = 10
 PICK_MIN_GAP = 0.05
 ENTERABLE_SPREAD_MAX = 0.06
 ENTERABLE_LIQUIDITY_MIN = 5000.0
-LEDGER_KEPT = 1000
+LEDGER_KEPT = 400
 LEDGER_WINDOW = 100
 
 BATCH_SYSTEM = (
@@ -3629,6 +3629,11 @@ def _int_or_zero(value, default=0):
 # Per-key call counts for this run, and the keys that have no room left today.
 _PROVIDER_CALLS = [{}]
 _EXHAUSTED_KEYS = [set()]
+# Keys a provider has rejected outright today (401/403/404: a wrong or restricted
+# key). They are kept out of the rotation for the rest of the day instead of being
+# asked again on every call of every pass, which cost a request and a wait each
+# time and never once succeeded.
+_DEAD_KEYS = [{}]
 
 
 def fallback_key_names():
@@ -3661,6 +3666,10 @@ def prepare_key_budgets(coverage, today):
             keys[name] = {"day": today, "calls": 0}
         if _int_or_zero(keys[name].get("calls")) >= key_day_budget():
             _EXHAUSTED_KEYS[0].add(name)
+        # A key rejected outright earlier today is not offered again today: the
+        # reason is kept so the report can say why a configured key never served.
+        if _int_or_zero(keys[name].get("rejected")) and keys[name].get("rejected_day") == today:
+            _EXHAUSTED_KEYS[0].add(name)
     _PROVIDER_CALLS[0] = {}
     return keys
 
@@ -3671,6 +3680,10 @@ def record_key_calls(coverage):
     for name, count in (_PROVIDER_CALLS[0] or {}).items():
         entry = keys.setdefault(name, {"day": coverage.get("day"), "calls": 0})
         entry["calls"] = _int_or_zero(entry.get("calls")) + _int_or_zero(count)
+    for name, status in (_DEAD_KEYS[0] or {}).items():
+        entry = keys.setdefault(name, {"day": coverage.get("day"), "calls": 0})
+        entry["rejected"] = _int_or_zero(status)
+        entry["rejected_day"] = coverage.get("day")
 
 
 def keys_note(coverage):
@@ -4109,6 +4122,14 @@ def ask_model(prompt, system=SYSTEM_PROMPT, budget=None):
             if model_unavailable():
                 log(f"primary provider rejected the request (HTTP {status}); "
                     "that will not change this run, so the bot stops asking")
+        elif status in (401, 403, 404):
+            # A rejected fallback key stays rejected. Asking it again on the next
+            # market spends a request and a wait to hear the same answer, and with
+            # 84 batch calls in a pass that is 84 wasted requests.
+            _DEAD_KEYS[0][provider["name"]] = status
+            _EXHAUSTED_KEYS[0].add(provider["name"])
+            log(f"{provider['name']} rejected the key (HTTP {status}); "
+                "it is left out for the rest of the day")
         log(f"{provider['name']} model call rejected (HTTP {status}"
             + (f": {detail}" if detail else "") + ")")
     return None
@@ -4439,7 +4460,9 @@ def hourly_message(rows, coverage, when, provider_name="", budget_stopped=False,
             lines.append(tier_line)
     if budget_stopped:
         lines.append("The day's model budget is spent, so this is the record, not a fresh look.")
-    if not rows:
+    if not rows and not estimate_lines:
+        # With the batch stage on, "nothing reached the model" would be false: the
+        # whole feed was priced. Only say it when the model really was not asked.
         lines.append("Nothing reached the model this run.")
     for index, row in enumerate(rows, 1):
         market = row.get("market") or {}
@@ -6226,9 +6249,14 @@ def confidence_tier(estimate, item, news_read=False, agree=None):
     spread = spread_of(item)
     liquid = _float_or_zero(item.get("liquidity"))
     sound_book = spread is not None and spread <= HIGH_SPREAD_MAX and liquid >= HIGH_LIQUIDITY_MIN
+    # A medium tier only needs a book that could be entered, not a perfect one:
+    # otherwise the tier's 3-point book and the pick bar's 6-point book disagree,
+    # and a market with a 4-point spread could never be shown however real its gap.
+    enterable = (spread is not None and spread <= ENTERABLE_SPREAD_MAX
+                 and liquid >= ENTERABLE_LIQUIDITY_MIN)
     if news_read and agree and sound_book:
         return TIER_HIGH
-    if sound_book and (news_read or agree or estimate.get("why")):
+    if enterable and (news_read or agree or estimate.get("why")):
         return TIER_MEDIUM
     return TIER_LOW
 
@@ -6649,6 +6677,28 @@ def cmd_scan():
                 "the news stage is skipped again")
     _PROVIDER_SKIPPED[0] = skip_model_stage
 
+    skip = _recently_suggested(state)
+    eligible = [m for m in markets if m["condition_id"] not in skip]
+    # Order the pool by the arithmetic ranking before the slots are handed out,
+    # so the twelve that get looked at are the twelve worth looking at rather
+    # than the twelve with the most volume. The category rule inside
+    # pick_screening_slots still applies; the ranking only decides the order it
+    # chooses from.
+    ranked = rank_markets(eligible)
+    counts["ranked_pool"] = len(ranked)
+    if ranked:
+        counts["rank_top"] = [
+            {"question": m["question"][:90], "score": m["rank_score"],
+             "days": m.get("days_to_resolution"), "price": m.get("market_yes_price")}
+            for m in ranked[:5]
+        ]
+        log("ranked pool: " + "; ".join(
+            f"{m['rank_score']:.2f} {m['question'][:40]}" for m in ranked[:5]))
+    sweep = coverage_state(state, ranked, run_started.strftime("%Y-%m-%d"))
+    prepare_key_budgets(sweep, run_started.strftime("%Y-%m-%d"))
+    log("sweep: " + coverage_note(sweep))
+    counts["coverage"] = coverage_note(sweep)
+
     # Every open market gets a number this pass, in batches, before any gate
     # decides what earns the expensive analysis. The gates choose the deep
     # analysis; they no longer choose what the model is allowed to see.
@@ -6671,28 +6721,6 @@ def cmd_scan():
     if batch_stats:
         run_notes.append(batch_report_line(batch_stats).lstrip("- ").rstrip(".") + ".")
         log(f"estimates: {counts['tier_summary']}")
-
-    skip = _recently_suggested(state)
-    eligible = [m for m in markets if m["condition_id"] not in skip]
-    # Order the pool by the arithmetic ranking before the slots are handed out,
-    # so the twelve that get looked at are the twelve worth looking at rather
-    # than the twelve with the most volume. The category rule inside
-    # pick_screening_slots still applies; the ranking only decides the order it
-    # chooses from.
-    ranked = rank_markets(eligible)
-    counts["ranked_pool"] = len(ranked)
-    if ranked:
-        counts["rank_top"] = [
-            {"question": m["question"][:90], "score": m["rank_score"],
-             "days": m.get("days_to_resolution"), "price": m.get("market_yes_price")}
-            for m in ranked[:5]
-        ]
-        log("ranked pool: " + "; ".join(
-            f"{m['rank_score']:.2f} {m['question'][:40]}" for m in ranked[:5]))
-    sweep = coverage_state(state, ranked, run_started.strftime("%Y-%m-%d"))
-    prepare_key_budgets(sweep, run_started.strftime("%Y-%m-%d"))
-    log("sweep: " + coverage_note(sweep))
-    counts["coverage"] = coverage_note(sweep)
     _top = ranked[:TOP_MARKETS_PER_RUN]
     _slice = next_sweep_slice(sweep, ranked)
     pool, _seen = [], set()
@@ -6994,7 +7022,7 @@ def cmd_scan():
         elif provider_name == "primary":
             provider_name = f"primary {MODEL}"
         best = sorted(analysed_rows, key=lambda r: -r["rank_score"])
-        line = hourly_message(best, coverage_note(sweep), run_started, provider_name,
+        line = hourly_message(best, _coverage_text, run_started, provider_name,
                               budget_stopped=bool(counts.get("budget_stopped")),
                               estimate_lines=estimate_message_lines(estimate_rows_now),
                               tier_line=(counts.get("tier_summary") or "")
@@ -7014,19 +7042,26 @@ def cmd_scan():
     try:
         _tradable = {m.get("condition_id") for m in markets}
         _tail = untradable_tail(raw_markets, _tradable)
-        _page = write_markets_page(markets, analysed_rows, coverage_note(sweep),
+        _page = write_markets_page(markets, analysed_rows, _coverage_text,
                                    run_started, _ANSWERED_BY[0] or "", tail=_tail)
         counts["markets_csv"] = write_markets_csv(markets, _tail, run_started,
-                                                  coverage_note(sweep),
-                                                  estimates=estimates)
+                                                  _coverage_text, estimates=estimates)
         counts["markets_page"] = str(_page)
     except Exception as exc:
         counts["errors"] += 1
         log(f"markets page failed: {exc.__class__.__name__}")
     sweep["calls"] = _int_or_zero(sweep.get("calls")) + _int_or_zero(budget.used)
     record_key_calls(sweep)
+    # The coverage line used to describe the deep sweep alone, which now reads as
+    # a terrible coverage number on a pass that priced the entire feed. Say both
+    # facts on every surface: every market priced, and how much of the pool the
+    # deep analysis has reached today.
+    _coverage_text = coverage_note(sweep)
+    if estimates:
+        _coverage_text = (f"every market priced this pass ({len(estimates)}); "
+                          f"deep analysis: {_coverage_text}")
     counts["markets_analysed"] = analysed
-    counts["coverage_after"] = coverage_note(sweep)
+    counts["coverage_after"] = _coverage_text
     state["runs"].append({
         "at": run_started.isoformat(),
         "finished_at": now_utc().isoformat(),
@@ -15065,6 +15100,80 @@ def cmd_selftest():
         _PROVIDER_CALLS[0] = {}
         _KEY_LAST_CALL[0] = {}
 
+    # A rejected fallback key stays rejected for the day. Before this, a key
+    # Google had restricted was asked again on every call of every pass, which
+    # cost a request and a wait each time and never once answered.
+    _rk3 = {name: globals()[name] for name in
+            ("API_KEY", "FALLBACK_API_KEY", "FALLBACK_API_KEY_2")}
+    _real_request = globals()["_provider_request"]
+    try:
+        globals()["API_KEY"] = ""
+        globals()["FALLBACK_API_KEY"] = "k1"
+        globals()["FALLBACK_API_KEY_2"] = "k2"
+        _EXHAUSTED_KEYS[0] = set()
+        _DEAD_KEYS[0] = {}
+        _PROVIDER_CALLS[0] = {}
+        _KEY_LAST_CALL[0] = {}
+        _MODEL_FAIL_STREAK[0] = 0
+
+        def _rejecting(provider, prompt, system):
+            if provider["name"] == "fallback":
+                return None, 403, "restricted"
+            return "an answer", 200, ""
+
+        globals()["_provider_request"] = _rejecting
+        _answer = ask_model("a question", budget=None)
+        check("a fallback that rejects the key is dropped for the rest of the run",
+              "fallback" not in [p["name"] for p in configured_providers()]
+              and _DEAD_KEYS[0].get("fallback") == 403,
+              str([p["name"] for p in configured_providers()]) + str(_DEAD_KEYS[0]))
+        check("the next key in the rotation answers instead",
+              _answer == "an answer" and _ANSWERED_BY[0] == "fallback-2",
+              f"{_answer} / {_ANSWERED_BY[0]}")
+        _cov_dead = {"day": "2026-12-29", "calls": 0}
+        record_key_calls(_cov_dead)
+        check("the rejection is written into the day's record",
+              _cov_dead["keys"]["fallback"].get("rejected") == 403
+              and _cov_dead["keys"]["fallback"].get("rejected_day") == "2026-12-29",
+              str(_cov_dead["keys"]))
+        _EXHAUSTED_KEYS[0] = set()
+        prepare_key_budgets(_cov_dead, "2026-12-29")
+        check("a key rejected today is not offered on the next pass",
+              "fallback" not in [p["name"] for p in configured_providers()]
+              and "fallback" in _EXHAUSTED_KEYS[0], str(_EXHAUSTED_KEYS[0]))
+        _EXHAUSTED_KEYS[0] = set()
+        prepare_key_budgets(_cov_dead, "2026-12-30")
+        check("the rejection does not outlive its day",
+              "fallback" in [p["name"] for p in configured_providers()], "")
+    finally:
+        globals()["_provider_request"] = _real_request
+        for _name, _value in _rk3.items():
+            globals()[_name] = _value
+        _EXHAUSTED_KEYS[0] = set()
+        _DEAD_KEYS[0] = {}
+        _PROVIDER_CALLS[0] = {}
+        _KEY_LAST_CALL[0] = {}
+        _ANSWERED_BY[0] = ""
+        _MODEL_FAIL_STREAK[0] = 0
+
+    # A pass that priced the whole feed must not also claim the model was never
+    # asked: that line is true only when the batch stage did not run.
+    _quiet_when = datetime(2026, 12, 29, 18, 2, tzinfo=timezone.utc)
+    check("a pass with estimates does not claim nothing reached the model",
+          "Nothing reached the model" not in hourly_message(
+              [], "cov", _quiet_when, estimate_lines=["1. A? | bot 60% | price 50%"],
+              tier_line="2 markets: 0 high, 1 medium, 1 low, 0 unanswered"), "")
+    check("a pass with no estimates and no rows still says so",
+          "Nothing reached the model" in hourly_message([], "cov", _quiet_when), "")
+
+    # The batch stage spends the day's budget, so it has to run after the day's
+    # budgets are read: before that, a key that has spent its 450 is still offered.
+    _scan_src = open(os.path.abspath(__file__), "r", encoding="utf-8").read()
+    _scan_body = _scan_src[_scan_src.index("def cmd_scan"):]
+    check("the budgets are prepared before any batch is paid for",
+          _scan_body.index("prepare_key_budgets(") < _scan_body.index("estimate_all_markets("),
+          "")
+
     # The batch stage: every open market priced, matched back by the id the
     # prompt supplied, and never by position. The mapping is the load-bearing
     # part - a shuffled answer that attached one market's number to another
@@ -15102,6 +15211,12 @@ def cmd_selftest():
           confidence_tier(_est, _thin, news_read=True, agree=True) == TIER_LOW, "")
     check("an estimate with no book is low",
           confidence_tier(_est, {"price": 0.5}) == TIER_LOW, "")
+    check("a four-point spread can be medium but never high",
+          confidence_tier(_est, {"price": 0.5, "best_bid": 0.48, "best_ask": 0.52,
+                                 "liquidity": 50000}) == TIER_MEDIUM
+          and confidence_tier(_est, {"price": 0.5, "best_bid": 0.48, "best_ask": 0.52,
+                                     "liquidity": 50000}, news_read=True,
+                              agree=True) == TIER_MEDIUM, "")
     check("a market with no estimate is unanswered",
           confidence_tier(None, _sound) == TIER_UNANSWERED, "")
 
