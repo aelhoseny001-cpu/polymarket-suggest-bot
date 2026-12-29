@@ -4045,3 +4045,29 @@ runs". One regression check pins both forms. The suite is 839 checks, all passin
 **What it fixes.** The line a reader sees when the schedule drops slots - the one
 that has to be trusted when the bot looks quiet - no longer reads like a machine
 wrote it. Same class as rounds 103 and 104, in the one place those rounds missed.
+
+## Round 109 - One line per run, because he asked to hear from every one
+
+**What changed.** The once-a-day "nothing worth taking today" summary is gone. A
+run that finds nothing now sends one line, every run: the time, the markets
+listed, how many were screened, how many reached the model, how many were
+analysed, which provider actually served it, and the closest call with the gate
+that stopped it. Example, from the builder itself:
+
+`POLYMARKET 16:12 UTC - nothing to take. 2074 markets listed, 12 screened, 8 to the model, 2 analysed (fallback gemini-3.5-flash-lite). Closest: Will the Fed cut in January? - No reason given for the market being wrong.`
+
+The immediate suggestion message and the weekly summary are unchanged, and a
+send that fails still changes nothing about the run or the report.
+
+**What it fixes.** He was not hearing from the bot at all. The old rule sent one
+summary a day at most, so 47 of 48 runs were silent by design, and a run that
+found nothing looked like a bot that was down. The line is built by
+`quiet_run_line()`, which is a pure function with four checks: it says when and
+what it saw, it names the provider, it carries the closest call without inventing
+one, and it stays under 240 characters. No closing slogan and no comparison with
+yesterday, because a line that repeats itself stops being read. The suite is 843
+checks, all passing.
+
+**What it costs him.** At today's measured firing rate - five runs between 08:54
+and 12:32 UTC, about one every 55 minutes - this is roughly 26 messages a day,
+and no more than 48 if GitHub stops dropping slots.
