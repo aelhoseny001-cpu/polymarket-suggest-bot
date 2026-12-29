@@ -1,4 +1,4 @@
-# Polymarket suggestion bot (paper only)
+# Polymarket pick bot (paper only)
 
 A small Python program that finds political prediction markets on Polymarket,
 reads recent news about them, and writes suggestions to `reports/latest.md`. Telegram
@@ -15,6 +15,21 @@ opinion, not a signal.
 
 ---
 
+**One word for one thing.** Everything this bot records, shows and scores is a
+**pick**: a market whose estimate clears the bar (a high or medium tier, at least
+`PICK_MIN_GAP` points from the price, and a book that can be entered). The stored
+list is still called `suggestions` in `state.json` and in the code; the words you
+read in the message, the report and the page are picks, and the count in all three
+is the same number.
+
+**How numbers are shown.** A probability is a percentage everywhere a person reads
+it - the Telegram message and the page print `yes 62%`, `bot 71%`, `price 62%`.
+The CSV keeps decimals in its numeric columns, because a spreadsheet needs numbers,
+and carries the market's Polymarket link in its own `link` column. Every market on
+the page links to its own Polymarket page (`/event/<slug>`, or `/market/<slug>`
+when the feed gives only an outcome slug); a market the feed gives no slug for gets
+no link rather than a guessed one.
+
 ## Where the bot stands right now (25 December 2026)
 
 **The provider is down, and that is the only thing missing.** JarvisAI, the only
@@ -28,7 +43,7 @@ them, reads the order books, reads the news, prices arithmetic mispricings,
 refreshes the company watch and writes the full report. What it cannot do is ask
 a model for a probability, so it records `Model provider: primary
 (gpt-6.3-astra) refused every call`, quotes the provider's own message, and
-makes no suggestions. A zero-suggestion run in this state is a provider outage,
+makes no picks. A zero-pick run in this state is a provider outage,
 not a quiet market, and the report says exactly that.
 
 A base URL that is not HTTPS, a protocol that is not one of the two supported
@@ -102,14 +117,14 @@ broken run is visible in the repository instead of only in a log that expires.
    compares that effective cost to the model's probability. Below a 6-point gap
    after fees, nothing is sent.
 5. **Writes the report.** The main output is `reports/latest.md`, which opens with five lines: whether
-there is a suggestion, what the arithmetic check found, how much of the market
+there is a pick, what the arithmetic check found, how much of the market
 was covered, what the company watch saw, and the closest call when there is
 nothing. Under that comes the detail, with the market,
    model probability, edge after fees, reason, headlines and links, resolution date,
    run summary, and calibration record. If both Telegram secrets are configured, it
    also sends suggestions there. Quiet runs still write a report.
 
-It also logs every suggestion in `state.json` so it can be scored later, and it
+It also logs every pick in `state.json` so it can be scored later, and it
 records the market's own price for the markets that reach the analysis stage, so
 the calibration page can show what a forecast has to beat rather than only what
 the model scored.
@@ -150,11 +165,11 @@ record. The company part only tells you what happened.
 
 ## Who is on the other side
 
-A suggestion carries one line about positioning: the largest holder on each side
+A pick carries one line about positioning: the largest holder on each side
 and the largest trade in the last day, read from Polymarket's public data API
-with no key. It is context, not a signal - it never gates a suggestion and never
+with no key. It is context, not a signal - it never gates a pick and never
 changes the stake, because a large holder can be a market maker, a hedge, or
-someone who knows nothing. Recording it with every suggestion is what will let
+someone who knows nothing. Recording it with every pick is what will let
 the calibration record answer, later and with numbers, whether it predicts
 anything.
 
@@ -363,7 +378,7 @@ this list cannot quietly go out of date.
 | `MIN_EDGE` | `0.06` | Gap after fees before anything is sent. |
 | `MIN_MODEL_CONFIDENCE` | `low` | Raise to `medium` to hear less. |
 | `DEFAULT_FEE_RATE` | `0.05` | Fallback taker rate when a market publishes none. |
-| `PAPER_STAKE_USD` | `20.0` | Hard cap per suggestion (paper only). |
+| `PAPER_STAKE_USD` | `20.0` | Hard cap per pick (paper only). |
 | `KELLY_FRACTION` | `0.25` | Quarter Kelly, then capped. |
 | `RESUGGEST_COOLDOWN_DAYS` | `14` | Don't re-send the same market for two weeks. |
 | `MARKET_DEDUPE_SIMILARITY` | `0.65` | Question overlap that means "the same event". |
@@ -400,11 +415,11 @@ this list cannot quietly go out of date.
 | `EQUITY_MIN_INTERVAL_HOURS` | `3.0` | How often the company watch refreshes. |
 | `EQUITY_DIGEST_CALLS` | `1` | Model calls per company digest, hard cap. |
 | `GATE_HISTORY_RUNS` | `48` | Runs the gate table looks back over. |
-| `UNRESOLVED_GRACE_DAYS` | `14` | Days past the resolution date before a suggestion with no outcome is marked unresolved. |
+| `UNRESOLVED_GRACE_DAYS` | `14` | Days past the resolution date before a pick with no outcome is marked unresolved. |
 | `WEEKLY_INTERVAL_DAYS` | `7` | How often the report carries the weekly read of the record. |
 | `WEEKLY_MIN_RESOLVED` | `5` | Resolved suggestions before the weekly read attempts a score at all. |
 | `BENCHMARK_PER_RUN` | `2` | Market prices recorded per run as the baseline a forecast has to beat. |
-| `WHALES_ENABLED` | `True` | Show who holds the largest position on each side of a suggestion. Context only, never a gate. |
+| `WHALES_ENABLED` | `True` | Show who holds the largest position on each side of a pick. Context only, never a gate. |
 | `ADVERSARY_MODE` | `bull_bear` | `bull_bear` asks for a case for, a case against and a risk view in one call; `single` asks one reader to object. |
 | `CALIBRATION_MIN_RESOLVED` | `30` | Resolved suggestions needed before a calibration curve is fitted. |
 | `BASE_URL` | `https://jarvisai.to/v1` | OpenAI-compatible API base URL. |
@@ -439,7 +454,7 @@ These are the only suggestions in the project whose edge is arithmetic rather
 than opinion, which is why they go first in the report and why they are held to
 the same honesty rule: a small gap can disappear before anyone acts on it.
 
-## How a suggestion is produced
+## How a pick is produced
 
 Most runs produce nothing, and that is the design. A suggestion has to survive
 every gate below. The report shows, for each suggestion, which gates it passed
