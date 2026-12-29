@@ -2738,7 +2738,7 @@ def santiment_note(snapshot, now, reason):
     age = _santiment_age_hours(snap, now)
     if reason == "cached" and age is not None:
         return (f"Santiment: cached from {_santiment_last_good(snap)} "
-                f"({age:.0f} hours old); no call made this run.")
+                f"({_count(round(age), 'hour')} old); no call made this run.")
     if reason == "rate_limited":
         until = parse_iso(snap.get("parked_until"))
         when = until.strftime("%Y-%m-%d %H:%M UTC") if until else "later"
@@ -2872,7 +2872,7 @@ def santiment_block(market, snapshot, now=None, index=1):
     if age is None:
         return "", "no fetch recorded"
     if age > SANTIMENT_MAX_AGE_HOURS:
-        return "", f"{age:.0f} hours old"
+        return "", f"{_count(round(age), 'hour')} old"
     rows = []
     for slug in santiment_assets_in(market.get("question") or ""):
         values = (snap.get("assets") or {}).get(slug)
@@ -2919,7 +2919,7 @@ def cmd_santiment(force=False):
     print()
     print("Santiment cache")
     print(f"  last good fetch: {_santiment_last_good(snap)}"
-          + (f" ({age:.1f} hours old)" if age is not None else ""))
+          + (f" ({_count(round(age), 'hour')} old)" if age is not None else ""))
     print(f"  calls today: {santiment_calls_today(snap, now)} of {SANTIMENT_DAILY_CALL_CAP}")
     if snap.get("parked_until"):
         print(f"  parked until: {snap['parked_until']}")
@@ -4151,7 +4151,8 @@ def schedule_lines(state, run_started):
         return ["- Previous completed run: none in the record yet"]
     gap = int((run_started - previous).total_seconds() // 60)
     line = (f"- Previous completed run: "
-            f"{previous.strftime('%Y-%m-%d %H:%M UTC')} ({gap} minutes before this one)")
+            f"{previous.strftime('%Y-%m-%d %H:%M UTC')} "
+            f"({_count(gap, 'minute')} before this one)")
     if gap >= SCHEDULE_GAP_WARN_MINUTES:
         missed = max(1, gap // SCHEDULE_INTERVAL_MINUTES - 1)
         line += (f". The workflow asks for a run every {SCHEDULE_INTERVAL_MINUTES} minutes, "
@@ -9877,6 +9878,21 @@ def cmd_selftest():
     check("a record with nothing scorable says so instead of showing a table",
           reliability_table([{"model_probability_yes": "x", "outcome_yes": 1}])[0]
           .startswith("1 resolved suggestion could not be scored"), "")
+
+    # "1 hours old" is a program talking; the report is read by a person.
+    _now = datetime(2026, 12, 29, 9, 0, tzinfo=timezone.utc)
+    _one = {"last_good_at": "2026-12-29T08:00:00+00:00", "fetched_at": "2026-12-29T08:00:00+00:00",
+            "assets": {"a": 1}}
+    _four = dict(_one, last_good_at="2026-12-29T05:00:00+00:00",
+                 fetched_at="2026-12-29T05:00:00+00:00")
+    check("an age of one hour is written as one hour",
+          "1 hour old" in santiment_note(_one, _now, "cached"), santiment_note(_one, _now, "cached"))
+    check("an age of four hours keeps its plural",
+          "4 hours old" in santiment_note(_four, _now, "cached"), santiment_note(_four, _now, "cached"))
+    check("a gap of one minute is written as one minute",
+          "1 minute before this one" in schedule_lines(
+              {"runs": [{"at": "2026-12-29T08:59:00+00:00"}]}, _now)[0],
+          schedule_lines({"runs": [{"at": "2026-12-29T08:59:00+00:00"}]}, _now)[0])
 
     # The gates line renders on every report and reads a field the model wrote.
     check("a non-numeric article count is left out, not printed as zero",

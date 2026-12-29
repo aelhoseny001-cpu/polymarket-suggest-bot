@@ -3842,6 +3842,28 @@ zero, and a real count still prints. The bot's selftest is green.
 
 **Next.** Judge the cron experiment at 15:10.
 
+## Round 103 - "1 hours old" in the line that says how stale the data is
+
+**What was wrong.** The report said "Santiment: cached from 2026-12-29 05:00 UTC
+(1 hours old); no call made this run" - live, this morning. The codebase already
+has `_count(n, 'hour')` for exactly this, with a comment saying a count with the
+wrong word is a program talking; four places printed a fixed plural instead: the
+report's cache line, the reason string, the console line, and the gap line
+("(1 minutes before this one)"). It is a small thing to read and an easy one to
+miss, and it is the kind of small thing that makes a careful reader trust the
+larger numbers less.
+
+**What changed.** All four go through `_count`, so one hour reads "1 hour old",
+one minute reads "1 minute before this one", and four still reads "4 hours old".
+
+**What it can do now that it could not before.** Nothing it could not compute -
+it now says it in words that hold at one as well as at many.
+
+**Checks.** Three new: an age of one hour, an age of four hours, a gap of one
+minute. 826 total, green.
+
+**Next.** Judge the cron experiment at 15:10.
+
 ## Next
 
 - **Calibrate the model's own probabilities.** Once enough suggestions have
