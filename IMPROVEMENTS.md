@@ -4510,3 +4510,21 @@ and a crash line scrubs all five secrets. The suite is 891 checks, all passing.
 **Measured.** The full suite run under three zones - `Africa/Cairo`, `UTC`, `America/New_York` - passes in all three. Under `UTC` it is the same 983 checks that failed on the runner before the change. No other check in the suite depends on the local zone, which is what the three-zone run establishes.
 
 **What this changes for the reader of the record.** A test that passes only where it was written is not a test. This one blocked every scheduled pass for as long as it stood, and the run log was the only place it showed.
+
+## Round 131 - The file that was never sent, and the crash behind it
+
+**Two faults, found by running the path instead of reading it.**
+
+The first: the CSV was written eleven lines after the Telegram block, so `counts["markets_csv"]` was empty when the send looked at it and the file he asked for at 4:37 PM was never attached to any message. The second was underneath it and worse: `_coverage_text` was assigned only *after* the page and the message, so the first run that had both markets and Telegram credentials died with `UnboundLocalError: local variable '_coverage_text' referenced before assignment` - before sending anything, and before writing the page.
+
+**The change.** The run's own numbers are settled first: the sweep's call count, the key ledger, and the coverage line (every market priced, then the deep analysis) are computed before any surface prints them. The page, the CSV and the message then all read the same line. The page and the CSV are written in separate blocks from each other, because the page is a convenience and the file is a promise - a render error must not take the attachment with it. The CSV is written before the send, so the send has something to attach.
+
+**Measured, both directions.** The same harness runs `cmd_scan` with the market feed and the model stubbed and Telegram in dry-run mode, so the delivery path executes without spending a call. Against the tree as it was: `UnboundLocalError` at the message, no send events at all. Against the fixed tree: the message is sent (288 characters) and the document send is reached with `markets.csv` present at 415 bytes, in that order. The suite is 988 checks, all passing, in UTC and in Cairo time.
+
+## Round 132 - A failed run now says so in the chat
+
+**The fault.** A dead run reached him only as GitHub's own email, which says a job failed and never says which step, what the bot was doing, or that nothing was sent. The Telegram message lives inside the scan step, so any failure before it is complete silence.
+
+**The change.** A `notify-failure` command builds one short message - which step died, when, the run link, and "Nothing was sent from this pass" - and the workflow calls it from a step guarded by `if: failure()`. The step's outcomes are handed over as `label=outcome` pairs, so the message names the real step rather than guessing. The command always exits 0: the job is already failing, and a Telegram outage must not turn one red run into two problems to read. A surplus slot fails nothing, so a quiet run stays quiet, and a check pins that the notice is not tied to the gate.
+
+**Measured.** Five new checks: the list is written before it is sent (by source position, since order is the whole defect), the notice names the step, the run and the absence of a send, the failing step is picked from the outcomes and not guessed, the workflow carries the `failure()` notice, and that notice does not depend on the slot gate. Suite 988 green in UTC with no keys.
