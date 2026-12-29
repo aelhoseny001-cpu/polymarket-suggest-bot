@@ -7089,9 +7089,9 @@ def coverage_note(cov):
     # 2026-12-29 the line read "26 of 25 markets covered today". Say the count
     # without a denominator when the pool no longer bounds it.
     if covered > total:
-        return (f"deep analysis: {covered} markets covered today, "
+        return (f"deep analysis: {_count(covered, 'market')} covered today, "
                 f"{_int_or_zero(cov.get('calls'))} of {capacity} model calls used")
-    return (f"deep analysis: {covered} of {total} markets covered today, "
+    return (f"deep analysis: {covered} of {_count(total, 'market')} covered today, "
             f"{_int_or_zero(cov.get('calls'))} of {capacity} model calls used")
 
 
@@ -7589,7 +7589,7 @@ def tier_summary(rows):
     counts = {TIER_HIGH: 0, TIER_MEDIUM: 0, TIER_LOW: 0, TIER_UNANSWERED: 0}
     for row in rows:
         counts[row["tier"]] = counts.get(row["tier"], 0) + 1
-    return (f"{len(rows)} markets: {counts[TIER_HIGH]} high, "
+    return (f"{_count(len(rows), 'market')}: {counts[TIER_HIGH]} high, "
             f"{counts[TIER_MEDIUM]} medium, {counts[TIER_LOW]} low, "
             f"{counts[TIER_UNANSWERED]} unanswered")
 
@@ -17874,8 +17874,26 @@ def cmd_selftest():
 
     check("the coverage line says it is the deep analysis, not the whole feed",
           coverage_note({"pool": [1, 2, 3], "verdicts": {"a": 1}, "calls": 7})
-          .startswith("deep analysis: 1 of 3 markets covered today"), 
+          .startswith("deep analysis: 1 of 3 markets covered today"),
           coverage_note({"pool": [1, 2, 3], "verdicts": {"a": 1}, "calls": 7}))
+
+    # "1 markets" is a program talking: the number is right and the word is
+    # wrong, and a reader who sees it stops trusting the numbers beside it.
+    check("a coverage line of one market does not say one markets",
+          coverage_note({"pool": ["a"], "verdicts": {"a": "suggested"}, "calls": 3})
+          .startswith("deep analysis: 1 of 1 market covered today"),
+          coverage_note({"pool": ["a"], "verdicts": {"a": "suggested"}, "calls": 3}))
+    check("a tier line of one market does not say one markets",
+          tier_summary([{"tier": TIER_HIGH}]).startswith("1 market: 1 high"),
+          tier_summary([{"tier": TIER_HIGH}]))
+    check("a coverage line past its denominator keeps the right word too",
+          "2 markets covered today" in coverage_note(
+              {"pool": ["a"], "verdicts": {"a": "x", "b": "y"}, "calls": 3}),
+          coverage_note({"pool": ["a"], "verdicts": {"a": "x", "b": "y"}, "calls": 3}))
+    check("a pool of two reads as two markets, not one market",
+          coverage_note({"pool": ["a", "b"], "verdicts": {"a": "x"}, "calls": 3})
+          .startswith("deep analysis: 1 of 2 markets covered today"),
+          coverage_note({"pool": ["a", "b"], "verdicts": {"a": "x"}, "calls": 3}))
 
     # Four keys, eight batches: the rotation has to spread the calls, not just be
     # configured. A pass that quietly spends one key is the failure this pins.
