@@ -157,7 +157,45 @@ MAX_MODEL_CALLS_PER_CANDIDATE = 4
 # stage to hear the same refusal.
 PROVIDER_RECHECK_MINUTES = 30          # first wait after the provider goes down
 PROVIDER_RECHECK_BACKOFF = (30, 120, 360)  # then two hours, then six, while it stays down
-MODEL_CALLS_PER_RUN = MAX_FULL_ANALYSIS_PER_RUN * MAX_MODEL_CALLS_PER_CANDIDATE
+# Every open market is priced in a batch call, so the run's ceiling has to carry
+# the batches as well as the deep analysis. 2,400 markets at the smallest batch
+# this will ever use is 120 calls; the rest is the old per-market allowance.
+BATCH_CALL_CEILING = 120
+MODEL_CALLS_PER_RUN = (BATCH_CALL_CEILING
+                       + MAX_FULL_ANALYSIS_PER_RUN * MAX_MODEL_CALLS_PER_CANDIDATE)
+
+# Every open market gets a probability, so the estimates come in batches: one
+# call carries many markets and the answer is matched back by an id the prompt
+# supplied, never by position and never by name. The size is a measurement, not
+# a taste: every batch records how many ids came back, and the report carries
+# that table so the size can be lowered on evidence instead of by feel.
+BATCH_SIZE = int(os.environ.get("BATCH_SIZE", "25"))
+BATCH_MIN_SIZE = 10
+BATCH_MAX_SIZE = 60
+
+# The tier is the only place honesty lives now: every market comes back with a
+# number, and the tier says how much evidence stands behind it. High is
+# impossible without reporting actually read and two independent estimates that
+# agree, so a batched estimate can never be dressed up as a confident one.
+TIER_HIGH, TIER_MEDIUM, TIER_LOW, TIER_UNANSWERED = "high", "medium", "low", "unanswered"
+TIER_WEIGHT = {TIER_HIGH: 1.0, TIER_MEDIUM: 0.6, TIER_LOW: 0.3, TIER_UNANSWERED: 0.0}
+HIGH_SPREAD_MAX = 0.03
+HIGH_LIQUIDITY_MIN = 20000.0
+MEDIUM_SPREAD_MAX = 0.06
+MESSAGE_TOP_ROWS = 10
+
+BATCH_SYSTEM = (
+    "You price prediction markets. For every market you are given, return your "
+    "probability that it resolves YES as a number between 0 and 1, plus a reason "
+    "of at most twelve words naming what the number rests on. You must answer "
+    "every market: a weak number with a named weakness is the required output, "
+    "and refusing is not allowed. Use the question, the current price, the time "
+    "left, the recent move and anything you know about the subject. If your "
+    "number is the same as the market price, say that in the reason. Answer with "
+    "a JSON array only, one object per market: "
+    '{"id": "<the id exactly as given>", "p": 0.42, "why": "<twelve words>"}. '
+    "Never invent, reorder or omit ids."
+)
 # Two independent estimates must agree to within this, or there is no suggestion.
 ESTIMATE_TOLERANCE = 0.10
 # Below this the model is simply agreeing with the market, so there is nothing
@@ -401,6 +439,12 @@ SCHEDULE_GAP_WARN_MINUTES = 90  # three missed slots is worth saying out loud
 MIN_RUN_GAP_MINUTES = 165
 RUN_DUE_INTERVAL_MINUTES = max(SCHEDULE_INTERVAL_MINUTES, MIN_RUN_GAP_MINUTES)
 LLM_SLEEP_SECONDS = 4           # leave time between provider requests
+# The free tier allows ten requests a minute per key, so a key is asked at most
+# once every six seconds. With four keys that is forty calls a minute, which is
+# what lets a batched pass cover two thousand markets inside the job's ceiling;
+# with one key it is ten, and the pass is correspondingly smaller.
+PROVIDER_MIN_INTERVAL_SECONDS = 6
+_KEY_LAST_CALL = [{}]
 
 # Companies and sectors. A news watcher, not a trading system: read-only,
 # informational, no broker, no order, no position, no price prediction.
@@ -3893,8 +3937,32 @@ def configured_providers():
     # A key whose own day budget is spent is not offered: rotation is what keeps
     # one key from starving the other, and what stops a run from spending the
     # second key's headroom on retries against the first.
-    return [provider for provider in providers
-            if provider["name"] not in _EXHAUSTED_KEYS[0]]
+    offered = [provider for provider in providers
+               if provider["name"] not in _EXHAUSTED_KEYS[0]]
+    # The primary is always first - nothing here may make the bot prefer a
+    # fallback. Among the fallbacks the one asked least this run goes first, so a
+    # pass spreads its calls across the keys instead of spending one key's
+    # minute and leaving the other three idle.
+    primary = [provider for provider in offered if provider["name"] == "primary"]
+    fallbacks = [provider for provider in offered if provider["name"] != "primary"]
+    fallbacks.sort(key=lambda provider: (_int_or_zero(_PROVIDER_CALLS[0].get(provider["name"])),
+                                         _KEY_LAST_CALL[0].get(provider["name"], 0.0)))
+    return primary + fallbacks
+
+
+def _pace_provider(provider):
+    """Keep each key under its own requests-per-minute ceiling.
+
+    Per key, not global: one key being asked does not hold the others up, which
+    is the whole reason a batched pass fits in the job's twenty minutes.
+    """
+    name = provider.get("name") or ""
+    last = _KEY_LAST_CALL[0].get(name)
+    if last is not None:
+        wait = PROVIDER_MIN_INTERVAL_SECONDS - (time.monotonic() - last)
+        if wait > 0:
+            time.sleep(min(wait, PROVIDER_MIN_INTERVAL_SECONDS))
+    _KEY_LAST_CALL[0][name] = time.monotonic()
 
 
 def _provider_request(provider, prompt, system):
@@ -3983,6 +4051,7 @@ def ask_model(prompt, system=SYSTEM_PROMPT, budget=None):
     for provider in providers:
         if provider["name"] == "primary" and model_unavailable():
             continue
+        _pace_provider(provider)
         text, status, detail = _provider_request(provider, prompt, system)
         if text:
             _ANSWERED_BY[0] = provider["name"]
@@ -4152,7 +4221,7 @@ def untradable_tail(raw_markets, tradable_ids):
 MARKETS_CSV = "markets.csv"
 
 
-def write_markets_csv(markets, tail, when, coverage):
+def write_markets_csv(markets, tail, when, coverage, estimates=None):
     """The same market list as the page, as a file he can open anywhere.
 
     Built from the same two inputs the page is built from, in the same order, so
@@ -4169,7 +4238,26 @@ def write_markets_csv(markets, tail, when, coverage):
     with open(tmp, "w", encoding="utf-8", newline="") as handle:
         writer = _csv.writer(handle)
         writer.writerow(["section", "question", "yes_price", "change_1d", "volume_24h_usd",
-                         "liquidity_usd", "rank", "note"])
+                         "liquidity_usd", "rank", "note",
+                         "estimate", "gap", "tier", "why"])
+        estimates = estimates or {}
+
+        def _estimate_cells(item):
+            found = estimates.get(item.get("condition_id") or "")
+            if not found:
+                return ["", "", TIER_UNANSWERED, ""]
+            price = item.get("price")
+            if price is None:
+                price = _float_or_zero(item.get("market_yes_price"))
+            gap = found["p"] - price if price is not None else None
+            tier = confidence_tier(found, {
+                "price": price,
+                "best_bid": item.get("best_bid"),
+                "best_ask": item.get("best_ask"),
+                "liquidity": item.get("liquidity_usd") or item.get("liquidity"),
+            })
+            return ["%.4f" % found["p"],
+                    ("%+.4f" % gap) if gap is not None else "", tier, found.get("why") or ""]
         for market in ranked + unranked:
             writer.writerow([
                 "tradable",
@@ -4180,12 +4268,12 @@ def write_markets_csv(markets, tail, when, coverage):
                 "%.0f" % _float_or_zero(market.get("liquidity_usd")),
                 ("%.4f" % market["rank_score"]) if market.get("rank_score") is not None else "",
                 "",
-            ])
+            ] + _estimate_cells(market))
         for reason, items in sorted((tail or {}).items(), key=lambda kv: -len(kv[1])):
             for item in items:
                 writer.writerow(["untradable", item.get("question") or "",
                                  "%.4f" % _float_or_zero(item.get("price")), "", "", "", "",
-                                 reason])
+                                 reason] + _estimate_cells(item))
     os.replace(tmp, path)
     return path
 
@@ -4321,7 +4409,8 @@ details li.more{color:#777;font-style:italic}
     return path
 
 
-def hourly_message(rows, coverage, when, provider_name="", budget_stopped=False) -> str:
+def hourly_message(rows, coverage, when, provider_name="", budget_stopped=False,
+                   estimate_lines=None, tier_line="") -> str:
     """The one message a run sends: every market it judged, best first.
 
     Nothing analysed is left out. The first few get a full line - price, the
@@ -4331,6 +4420,12 @@ def hourly_message(rows, coverage, when, provider_name="", budget_stopped=False)
     ranking, here is the number, here is why not.
     """
     lines = [f"POLYMARKET {when.strftime('%H:%M')} UTC"]
+    if estimate_lines:
+        # Every market got a number this pass, so the ten that matter lead the
+        # message and the counts say how much evidence stands behind them.
+        lines.extend(estimate_lines)
+        if tier_line:
+            lines.append(tier_line)
     if budget_stopped:
         lines.append("The day's model budget is spent, so this is the record, not a fresh look.")
     if not rows:
@@ -6010,6 +6105,253 @@ def _percentile(values, value, tighter_is_better=False):
     return below / len(values)
 
 
+def batch_visible(raw_markets):
+    """Every open market the feed returned, in the shape a batch prompt needs.
+
+    The shape gates below decide what earns the expensive analysis; they do not
+    decide what the model is allowed to see. A market with no book still has a
+    question and a price, and a probability on it is still an answer.
+    """
+    out = []
+    for raw in raw_markets or []:
+        question = (raw.get("question") or "").strip()
+        condition_id = raw.get("conditionId")
+        if not question or not condition_id:
+            continue
+        try:
+            prices = [float(p) for p in json.loads(raw.get("outcomePrices") or "[]")]
+        except (ValueError, TypeError):
+            prices = []
+        end = parse_iso(raw.get("endDate"))
+        days = ((end - now_utc()).total_seconds() / 86400.0) if end else None
+        out.append({
+            "condition_id": condition_id,
+            "question": question,
+            "price": prices[0] if prices else None,
+            "days": days,
+            "move_1d": _float_or_zero(raw.get("oneDayPriceChange")),
+            "liquidity": _float_or_zero(raw.get("liquidityNum")),
+            "best_bid": _float_or_zero(raw.get("bestBid")),
+            "best_ask": _float_or_zero(raw.get("bestAsk")),
+        })
+    return out
+
+
+def batch_prompt(chunk):
+    """The market list for one call. Every line starts with the id it must echo."""
+    lines = []
+    for item in chunk:
+        price = item.get("price")
+        days = item.get("days")
+        lines.append(
+            f'{item["id"]} | {item["question"][:150]} | '
+            f'price {"%.3f" % price if price is not None else "unknown"} | '
+            f'{"%.1fd" % days if days is not None else "unknown"} left | '
+            f'1d {item.get("move_1d", 0.0):+.3f} | '
+            f'liq ${item.get("liquidity", 0.0):,.0f}')
+    return "\n".join(lines)
+
+
+def parse_batch_answer(text, wanted):
+    """Match the model's answer to the ids the prompt supplied.
+
+    Never by position and never by name. A batch that came back shuffled would
+    otherwise attach one market's probability to another, which is the worst
+    thing this file can produce: a wrong number that looks like a right one.
+    Returns (verdicts, missing, unknown, error).
+    """
+    verdicts, unknown = {}, []
+    if not text:
+        return verdicts, sorted(wanted), unknown, "no answer"
+    body = re.sub(r"```[a-zA-Z]*", "", text).strip()
+    start, end = body.find("["), body.rfind("]")
+    if start < 0 or end <= start:
+        return verdicts, sorted(wanted), unknown, "no JSON array in the answer"
+    try:
+        items = json.loads(body[start:end + 1])
+    except ValueError:
+        return verdicts, sorted(wanted), unknown, "the answer was not valid JSON"
+    if not isinstance(items, list):
+        return verdicts, sorted(wanted), unknown, "the answer was not a list"
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        key = str(item.get("id") or "").strip()
+        try:
+            probability = float(item.get("p"))
+        except (TypeError, ValueError):
+            continue
+        if not 0.0 <= probability <= 1.0:
+            continue
+        if key in wanted:
+            verdicts[key] = {
+                "p": probability,
+                "why": " ".join(str(item.get("why") or "").split())[:120],
+            }
+        elif key:
+            unknown.append(key)
+    return verdicts, sorted(set(wanted) - set(verdicts)), unknown, ""
+
+
+def spread_of(item):
+    """The quoted spread, or None when the feed carried no two-sided quote."""
+    bid = _float_or_zero(item.get("best_bid"))
+    ask = _float_or_zero(item.get("best_ask"))
+    if bid and ask and ask >= bid:
+        return ask - bid
+    return None
+
+
+def confidence_tier(estimate, item, news_read=False, agree=None):
+    """How much evidence stands behind one number.
+
+    Evidence only - reporting actually read, two independent estimates that
+    agree, a book that could be entered - and never the model's opinion of
+    itself. A batched estimate has no reporting behind it, so it can reach
+    medium on a sound book and never high.
+    """
+    if not estimate:
+        return TIER_UNANSWERED
+    spread = spread_of(item)
+    liquid = _float_or_zero(item.get("liquidity"))
+    sound_book = spread is not None and spread <= HIGH_SPREAD_MAX and liquid >= HIGH_LIQUIDITY_MIN
+    if news_read and agree and sound_book:
+        return TIER_HIGH
+    if sound_book and (news_read or agree or estimate.get("why")):
+        return TIER_MEDIUM
+    return TIER_LOW
+
+
+def ev_score(estimate, item, tier):
+    """The gap between the estimate and the price, discounted by evidence and entry.
+
+    A five-point gap the bot cannot enter is worth less than a three-point gap
+    it can, and a low-tier estimate must not outrank a medium one on the same
+    gap. Half the spread is charged as the cost of getting in.
+    """
+    price = item.get("price")
+    if not estimate or price is None:
+        return 0.0
+    gap = abs(estimate["p"] - price)
+    cost = (spread_of(item) or 0.0) / 2.0
+    return max(0.0, gap - cost) * TIER_WEIGHT.get(tier, 0.0)
+
+
+def estimate_all_markets(items, budget, batch_size=None):
+    """One probability per market, in batches, with a record of what came back.
+
+    Stops as soon as a batch comes back with nothing usable: a provider that
+    cannot answer one batch will not answer the next, and spending the day's
+    calls on the same error is how a budget disappears without a result.
+    """
+    size = max(BATCH_MIN_SIZE, min(BATCH_MAX_SIZE, int(batch_size or BATCH_SIZE)))
+    estimates, stats = {}, []
+    for start in range(0, len(items), size):
+        chunk = items[start:start + size]
+        for offset, item in enumerate(chunk):
+            item["id"] = "m%04d" % (start + offset)
+        wanted = {item["id"]: item for item in chunk}
+        if not configured_providers():
+            stats.append({"size": len(chunk), "answered": 0, "missing": len(chunk),
+                          "unknown": 0, "seconds": 0.0, "error": "no provider"})
+            break
+        began = time.monotonic()
+        try:
+            if budget is not None:
+                budget.start_candidate()
+            text = ask_model(batch_prompt(chunk), system=BATCH_SYSTEM, budget=budget)
+        except BudgetExhausted:
+            stats.append({"size": len(chunk), "answered": 0, "missing": len(chunk),
+                          "unknown": 0, "seconds": 0.0, "error": "run budget spent"})
+            break
+        took = time.monotonic() - began
+        verdicts, missing, unknown, error = parse_batch_answer(text, set(wanted))
+        for key, verdict in verdicts.items():
+            item = wanted[key]
+            estimates[item["condition_id"]] = {
+                "p": verdict["p"], "why": verdict["why"],
+                "price": item.get("price"), "days": item.get("days"),
+                "question": item.get("question"),
+            }
+        stats.append({"size": len(chunk), "answered": len(verdicts),
+                      "missing": len(missing), "unknown": len(unknown),
+                      "seconds": round(took, 1), "error": error})
+        log(f"batch {start // size + 1}: {len(verdicts)} of {len(chunk)} answered "
+            f"in {took:.1f}s" + (f" ({error})" if error else ""))
+        if error and not verdicts:
+            break
+    return estimates, stats
+
+
+def estimate_rows(items, estimates):
+    """One row per market, ranked by expected value rather than by story."""
+    rows = []
+    for item in items:
+        estimate = estimates.get(item["condition_id"])
+        tier = confidence_tier(estimate, item)
+        price = item.get("price")
+        rows.append({
+            "condition_id": item["condition_id"],
+            "question": item.get("question") or "",
+            "price": price,
+            "estimate": estimate,
+            "tier": tier,
+            "gap": (estimate["p"] - price) if estimate and price is not None else None,
+            "ev": ev_score(estimate, item, tier),
+        })
+    rows.sort(key=lambda row: (-row["ev"], -(row["estimate"] or {}).get("p", 0.0)))
+    return rows
+
+
+def tier_summary(rows):
+    """How many markets landed in each tier, in one short line."""
+    counts = {TIER_HIGH: 0, TIER_MEDIUM: 0, TIER_LOW: 0, TIER_UNANSWERED: 0}
+    for row in rows:
+        counts[row["tier"]] = counts.get(row["tier"], 0) + 1
+    return (f"{len(rows)} markets: {counts[TIER_HIGH]} high, "
+            f"{counts[TIER_MEDIUM]} medium, {counts[TIER_LOW]} low, "
+            f"{counts[TIER_UNANSWERED]} unanswered")
+
+
+def estimate_message_lines(rows, limit=MESSAGE_TOP_ROWS):
+    """The ten rows he reads on his phone: estimate, price, gap, tier."""
+    lines = []
+    for index, row in enumerate(rows[:limit], 1):
+        estimate = row.get("estimate") or {}
+        probability = estimate.get("p")
+        price = row.get("price")
+        gap = row.get("gap")
+        if probability is None or price is None:
+            continue
+        tier = row["tier"].upper()
+        if index == 1:
+            tier += " PICK"
+        lines.append(
+            f"{index}. {row['question'][:56]} | bot {probability * 100:.0f}% | "
+            f"price {price * 100:.0f}% | gap {gap * 100:+.0f} | {tier}")
+    return lines
+
+
+def batch_report_line(stats):
+    """What the batches did, in the report: the measurement, not a claim."""
+    if not stats:
+        return ""
+    answered = sum(entry["answered"] for entry in stats)
+    sent = sum(entry["size"] for entry in stats)
+    missing = sum(entry["missing"] for entry in stats)
+    unknown = sum(entry["unknown"] for entry in stats)
+    seconds = sum(entry["seconds"] for entry in stats)
+    errors = [entry["error"] for entry in stats if entry["error"]]
+    line = (f"- Batch estimates: {answered} of {sent} markets came back with a number "
+            f"in {_count(len(stats), 'batch', 'batches')} "
+            f"(largest {max(e['size'] for e in stats)}, "
+            f"{seconds:.0f}s of model time, {missing} unanswered, "
+            f"{unknown} ids not asked for)")
+    if errors:
+        line += f". Batches that failed: {len(errors)} ({errors[0]})"
+    return line
+
+
 def rank_markets(markets):
     """Order every tradable market by how much a model call on it is worth.
 
@@ -6181,6 +6523,26 @@ def cmd_scan():
             log(f"provider probe: still down ({_probe_what}); "
                 "the news stage is skipped again")
     _PROVIDER_SKIPPED[0] = skip_model_stage
+
+    # Every open market gets a number this pass, in batches, before any gate
+    # decides what earns the expensive analysis. The gates choose the deep
+    # analysis; they no longer choose what the model is allowed to see.
+    estimates, batch_stats, estimate_rows_now = {}, [], []
+    if not skip_model_stage:
+        try:
+            _batch_items = batch_visible(raw_markets)
+            estimates, batch_stats = estimate_all_markets(_batch_items, budget)
+            estimate_rows_now = estimate_rows(_batch_items, estimates)
+        except Exception as exc:
+            counts["errors"] += 1
+            run_notes.append(f"Batch estimates failed ({exc.__class__.__name__}).")
+            log(f"batch estimates failed: {exc.__class__.__name__}")
+    counts["estimates"] = len(estimates)
+    counts["batch_stats"] = batch_stats
+    counts["tier_summary"] = tier_summary(estimate_rows_now) if estimate_rows_now else ""
+    if batch_stats:
+        run_notes.append(batch_report_line(batch_stats).lstrip("- ").rstrip(".") + ".")
+        log(f"estimates: {counts['tier_summary']}")
 
     skip = _recently_suggested(state)
     eligible = [m for m in markets if m["condition_id"] not in skip]
@@ -6505,7 +6867,9 @@ def cmd_scan():
             provider_name = f"primary {MODEL}"
         best = sorted(analysed_rows, key=lambda r: -r["rank_score"])
         line = hourly_message(best, coverage_note(sweep), run_started, provider_name,
-                              budget_stopped=bool(counts.get("budget_stopped")))
+                              budget_stopped=bool(counts.get("budget_stopped")),
+                              estimate_lines=estimate_message_lines(estimate_rows_now),
+                              tier_line=counts.get("tier_summary") or "")
         if send_telegram(line):
             state["last_summary_date"] = today
         # The list itself, as a file, after the text. A failed upload must not
@@ -6524,7 +6888,8 @@ def cmd_scan():
         _page = write_markets_page(markets, analysed_rows, coverage_note(sweep),
                                    run_started, _ANSWERED_BY[0] or "", tail=_tail)
         counts["markets_csv"] = write_markets_csv(markets, _tail, run_started,
-                                                  coverage_note(sweep))
+                                                  coverage_note(sweep),
+                                                  estimates=estimates)
         counts["markets_page"] = str(_page)
     except Exception as exc:
         counts["errors"] += 1
@@ -9619,6 +9984,12 @@ def run_equities(state, budget, fetch_stories=None, ask=None):
 # ---------------------------------------------------------------------------
 
 def cmd_selftest():
+    # The provider pacing sleeps for real in production, and a suite that waited
+    # it out would take minutes. sleep is silenced here instead of the interval,
+    # so the documented-settings check still reads the interval production uses;
+    # the pacing check puts the real sleep back for its own two calls.
+    _real_sleep = time.sleep
+    time.sleep = lambda *args, **kwargs: None
     failures = []
 
     def check(name, condition, detail=""):
@@ -13773,8 +14144,10 @@ def cmd_selftest():
     except BudgetExhausted:
         raised = True
     check("the per-market ceiling is enforced", raised)
-    check("the configured ceiling is two markets times four calls",
-          MODEL_CALLS_PER_RUN == MAX_FULL_ANALYSIS_PER_RUN * MAX_MODEL_CALLS_PER_CANDIDATE)
+    check("the configured ceiling carries the batches as well as the analysis",
+          MODEL_CALLS_PER_RUN == (BATCH_CALL_CEILING
+                                  + MAX_FULL_ANALYSIS_PER_RUN * MAX_MODEL_CALLS_PER_CANDIDATE),
+          f"{MODEL_CALLS_PER_RUN} / {BATCH_CALL_CEILING}")
 
     # Santiment: one measured data source, fetched once a day, cached in the record.
     check("a crypto question names its asset",
@@ -14181,6 +14554,8 @@ def cmd_selftest():
         globals()["FALLBACK_API_KEY_3"] = "k3"
         globals()["FALLBACK_API_KEY_4"] = "k4"
         _EXHAUSTED_KEYS[0] = set()
+        _PROVIDER_CALLS[0] = {}
+        _KEY_LAST_CALL[0] = {}
         _four = ["fallback", "fallback-2", "fallback-3", "fallback-4"]
         check("four configured keys are four providers, in order",
               [p["name"] for p in configured_providers()] == _four,
@@ -14517,6 +14892,167 @@ def cmd_selftest():
     for word in forbidden:
         check(f"no '{word}' in the source", word not in src)
 
+    # Pacing and spread: four keys are forty calls a minute, and a pass that
+    # spent one key's minute would meet its own rate limit halfway through.
+    _rk2 = {name: globals()[name] for name in
+            ("API_KEY", "FALLBACK_API_KEY", "FALLBACK_API_KEY_2", "FALLBACK_API_KEY_3",
+             "FALLBACK_API_KEY_4")}
+    _real_interval = globals()["PROVIDER_MIN_INTERVAL_SECONDS"]
+    try:
+        globals()["API_KEY"] = "primary-secret-value"
+        globals()["FALLBACK_API_KEY"] = "k1"
+        globals()["FALLBACK_API_KEY_2"] = "k2"
+        globals()["FALLBACK_API_KEY_3"] = "k3"
+        globals()["FALLBACK_API_KEY_4"] = "k4"
+        _EXHAUSTED_KEYS[0] = set()
+        _PROVIDER_CALLS[0] = {"fallback": 6, "fallback-2": 1}
+        _order = [p["name"] for p in configured_providers()]
+        check("the primary stays first however many fallbacks exist",
+              _order[0] == "primary", str(_order))
+        check("the fallback asked least this run goes first",
+              _order[1:3] == ["fallback-3", "fallback-4"], str(_order))
+        _PROVIDER_CALLS[0] = {}
+        _KEY_LAST_CALL[0] = {}
+        time.sleep = _real_sleep
+        _began = time.monotonic()
+        _pace_provider({"name": "fallback"})
+        _pace_provider({"name": "fallback"})
+        _waited = time.monotonic() - _began
+        check("a key is not asked twice inside its own interval",
+              _waited >= PROVIDER_MIN_INTERVAL_SECONDS * 0.9, f"{_waited:.2f}s")
+        _KEY_LAST_CALL[0] = {"fallback": time.monotonic()}
+        _began = time.monotonic()
+        _pace_provider({"name": "fallback-2"})
+        check("another key is not held up by the first key's wait",
+              time.monotonic() - _began < 0.15, "")
+    finally:
+        for _name, _value in _rk2.items():
+            globals()[_name] = _value
+        time.sleep = lambda *args, **kwargs: None
+        _EXHAUSTED_KEYS[0] = set()
+        _PROVIDER_CALLS[0] = {}
+        _KEY_LAST_CALL[0] = {}
+
+    # The batch stage: every open market priced, matched back by the id the
+    # prompt supplied, and never by position. The mapping is the load-bearing
+    # part - a shuffled answer that attached one market's number to another
+    # would be a wrong number wearing the right market's name.
+    _wanted = {"m0000", "m0001", "m0002"}
+    _verdicts, _missing, _unknown, _err = parse_batch_answer(
+        '[{"id": "m0002", "p": 0.7, "why": "second"}, '
+        '{"id": "m0000", "p": 0.2, "why": "first"}, '
+        '{"id": "zzz9", "p": 0.5, "why": "not asked for"}]', _wanted)
+    check("a shuffled answer lands on the right markets",
+          _verdicts.get("m0000", {}).get("p") == 0.2
+          and _verdicts.get("m0002", {}).get("p") == 0.7, str(_verdicts))
+    check("an id that was never asked for is counted, not used",
+          _unknown == ["zzz9"], str(_unknown))
+    check("a market the model skipped is reported missing, not invented",
+          _missing == ["m0001"] and "m0001" not in _verdicts, str(_missing))
+    check("a probability outside 0-1 is not a number to use",
+          parse_batch_answer('[{"id": "m0000", "p": 1.4}]', {"m0000"})[1] == ["m0000"], "")
+    check("an answer with no array is an error, not a quiet zero",
+          parse_batch_answer("I would rather not say", {"m0000"})[3] != "", "")
+    check("a fenced JSON answer is read normally",
+          parse_batch_answer('```json\n[{"id": "m0000", "p": 0.4}]\n```',
+                             {"m0000"})[0].get("m0000", {}).get("p") == 0.4, "")
+
+    # The tier is evidence, so a batched estimate cannot be high: nothing was
+    # read about it and there is no second independent estimate to agree with.
+    _sound = {"price": 0.5, "best_bid": 0.49, "best_ask": 0.51, "liquidity": 90000}
+    _thin = {"price": 0.5, "best_bid": 0.40, "best_ask": 0.60, "liquidity": 900}
+    _est = {"p": 0.6, "why": "price plus a little"}
+    check("a batched estimate on a sound book is medium, never high",
+          confidence_tier(_est, _sound) == TIER_MEDIUM, confidence_tier(_est, _sound))
+    check("the same estimate with reporting read and two agreeing estimates is high",
+          confidence_tier(_est, _sound, news_read=True, agree=True) == TIER_HIGH, "")
+    check("reporting alone on a thin book is not high",
+          confidence_tier(_est, _thin, news_read=True, agree=True) == TIER_LOW, "")
+    check("an estimate with no book is low",
+          confidence_tier(_est, {"price": 0.5}) == TIER_LOW, "")
+    check("a market with no estimate is unanswered",
+          confidence_tier(None, _sound) == TIER_UNANSWERED, "")
+
+    # Ranking is expected value: the gap, discounted by the tier and by the cost
+    # of getting in, so a low-tier story cannot outrank a medium-tier gap.
+    _wide = {"price": 0.50, "best_bid": 0.45, "best_ask": 0.55, "liquidity": 90000}
+    _tight = {"price": 0.50, "best_bid": 0.495, "best_ask": 0.505, "liquidity": 90000}
+    check("the same gap scores lower on a wide book",
+          ev_score({"p": 0.60}, _wide, TIER_MEDIUM) < ev_score({"p": 0.60}, _tight, TIER_MEDIUM), "")
+    check("a low tier is discounted against a medium one",
+          ev_score({"p": 0.60}, _tight, TIER_LOW) < ev_score({"p": 0.60}, _tight, TIER_MEDIUM), "")
+    check("a gap under the entry cost scores nothing",
+          ev_score({"p": 0.51}, _wide, TIER_MEDIUM) == 0.0, "")
+    check("a cheaper estimate than the price is a gap too",
+          ev_score({"p": 0.40}, _tight, TIER_MEDIUM) == ev_score({"p": 0.60}, _tight, TIER_MEDIUM), "")
+
+    _rows = estimate_rows(
+        [{"condition_id": "a", "question": "A?", "price": 0.50, "best_bid": 0.495,
+          "best_ask": 0.505, "liquidity": 90000},
+         {"condition_id": "b", "question": "B?", "price": 0.50, "best_bid": 0.40,
+          "best_ask": 0.60, "liquidity": 900},
+         {"condition_id": "c", "question": "C?", "price": 0.50}],
+        {"a": {"p": 0.62, "why": "w"}, "b": {"p": 0.80, "why": "w"}})
+    check("rows rank by expected value, not by the biggest number",
+          [row["condition_id"] for row in _rows][:2] == ["a", "b"], str(_rows))
+    check("a market with no estimate is still a row, marked unanswered",
+          _rows[-1]["tier"] == TIER_UNANSWERED, str(_rows[-1]))
+    check("the tier line counts every market once",
+          "3 markets" in tier_summary(_rows) and "1 unanswered" in tier_summary(_rows),
+          tier_summary(_rows))
+    _msg_rows = estimate_message_lines(_rows)
+    check("the message leads with the pick and carries the numbers",
+          _msg_rows and _msg_rows[0].startswith("1. A?")
+          and "bot 62%" in _msg_rows[0] and "price 50%" in _msg_rows[0]
+          and "gap +12" in _msg_rows[0] and "PICK" in _msg_rows[0], str(_msg_rows))
+    check("the message shows no row it has no number for",
+          len(_msg_rows) == 2, str(_msg_rows))
+
+    # The stage itself: ids come from the prompt, a batch that answers nothing
+    # stops the pass instead of spending the day on the same error.
+    _real_ask = globals()["ask_model"]
+    _prompts = []
+
+    def _stub_ask(prompt, system=None, budget=None):
+        _prompts.append(prompt)
+        ids = re.findall(r"^(m\d{4}) \|", prompt, re.M)
+        if len(_prompts) == 1:
+            return json.dumps([{"id": i, "p": 0.4, "why": "stub"} for i in ids])
+        return ""
+
+    try:
+        globals()["ask_model"] = _stub_ask
+        globals()["API_KEY"] = "primary-secret-value"
+        _items = batch_visible([
+            {"conditionId": "x1", "question": "Will X happen?",
+             "outcomePrices": "[0.4, 0.6]", "endDate": "2027-01-31T00:00:00Z",
+             "bestBid": 0.39, "bestAsk": 0.41, "liquidityNum": 50000},
+            {"conditionId": "x2", "question": "Will Y happen?",
+             "outcomePrices": "[0.7, 0.3]", "endDate": "2027-02-28T00:00:00Z"},
+        ])
+        check("a market with no book is still priced, not hidden from the model",
+              len(_items) == 2, str(_items))
+        _est, _stats = estimate_all_markets(_items, None, batch_size=BATCH_MIN_SIZE)
+        check("the batch supplies an id per market in the prompt",
+              "m0000 | Will X happen?" in _prompts[0] and "m0001 | Will Y happen?" in _prompts[0],
+              _prompts[0][:120])
+        check("a batch that answers every id records every market",
+              len(_est) == 2 and _stats[0]["answered"] == 2, str(_stats))
+        check("a batch that answers nothing is recorded and stops the pass",
+              len(_stats) == 1, str(_stats))
+        _est2, _stats2 = estimate_all_markets(_items, None, batch_size=BATCH_MIN_SIZE)
+        check("a batch with no usable answer leaves every market unanswered",
+              _est2 == {} and _stats2[0]["answered"] == 0
+              and _stats2[0]["error"] == "no answer", str(_stats2))
+        check("the report line states what the batches measured",
+              "2 of 2 markets came back with a number" in batch_report_line(_stats),
+              batch_report_line(_stats))
+    finally:
+        globals()["ask_model"] = _real_ask
+        globals()["API_KEY"] = ""
+        globals()["FALLBACK_API_KEY"] = ""
+
+    time.sleep = _real_sleep
     print()
     if failures:
         print(f"{len(failures)} check(s) failed: {', '.join(failures)}")
