@@ -4624,3 +4624,22 @@ Suite is 1,022 checks, all passing.
 **Measured.** On realistic rows with ten estimate lines: 10 rows 1,910 characters, 40 rows 3,513, 120 rows 3,513 - and at every size the page link, the coverage line and the provider line are present, and the text is already under the send limit (no cut). Before the change, 40 rows measured 4,550 and the link was gone.
 
 **Tests.** Ten new: three sizes (10, 40, 120 rows) each asserting the message fits, keeps its link, coverage and provider, and is not cut in transit; the two larger sizes asserting the "...and N more on the page" line; and a body that is too long being cut at a line boundary with the visible marker. Suite is 1,031 checks, all passing.
+
+## Round 141 - The tier ladder was decorative, and a percent answer cost the feed
+
+**The high tier could never be reached in production.** `confidence_tier` only returns high when it is told `news_read=True` and `agree=True`, and the two production call sites - the CSV writer and `estimate_rows` - passed neither, because the only thing they had was the batch estimate, which carries a number and a sentence and no news. So the tier summary could only ever print "0 high", the pick bar was medium-only in practice, and the ledger could never score a high pick.
+
+**The change: the tier is decided once, where the evidence is.** `run_estimates` - the deep stage, which is the only place that has reporting read and two independent estimates - now stores `news_read`, `agree` and the resulting `tier` on the estimate. `estimate_rows` and the CSV read that stored value instead of recomputing one; a batch estimate has no stored tier, so it falls back to the same function with no news, which caps it at medium by construction. When the deep stage analyses a market, its verdict now replaces the batch number for that market in every surface - the message rows, the page, the file and the ledger - and the rows, the tier summary and the picks are settled after the deep stage rather than before it, so nothing prints a tier that the evidence has since outgrown.
+
+**Measured, same three markets, before (the old recompute) and after (the stored tier):**
+- deep market, reporting read, two estimates agree: **medium -> high**
+- deep market, reporting read, they disagree: medium -> medium
+- batch only, sound book: medium -> medium
+
+**A percent answer used to cost the whole feed.** `parse_batch_answer` returned an empty error for every probability outside 0-1 while counting every id as missing, so a model that answered `70` for `0.70` produced `answered 0, error ""` - no retry, no reason in the log, and the loop moved on to burn the next call. Over a real feed that is 84 calls spent to end in a "nothing was priced" notice with an empty reason.
+
+**The change.** An unambiguous percent - a whole number above 1 and at most 100 - is read as a probability and the run log says so ("accepted 25 percent-scale probabilities (70 read as 0.70)"). Anything else outside 0-1, and a null, is counted and named: "the answer gave 25 probability value(s) outside 0-1", which makes the batch retry once and puts the reason in the log, in the batch line and in the notice.
+
+**Measured:** a percent answer over 50 markets in two batches of 25 now gives 2 calls, 50 estimates, both batches logged as percent-scaled. An answer of 1.4 over 25 markets gives 2 attempts, 0 estimates, the error named in the batch stat, and the reply's first 200 characters in the log.
+
+**Tests.** Six new: a deep market with reporting and agreement reaches high through `estimate_rows`; a batch estimate cannot exceed medium however good its book; the file prints the same tier the row carries; a percent answer is accepted and logged; and above-1, negative, above-100 and null each produce a named error and one retry. Suite is 1,040 checks, all passing.
