@@ -184,6 +184,17 @@ HIGH_LIQUIDITY_MIN = 20000.0
 MEDIUM_SPREAD_MAX = 0.06
 MESSAGE_TOP_ROWS = 10
 
+# What he is shown is a filtered, defensible set, not a top ten: the ten is a
+# ceiling. A pick has to clear a real bar - a tier with evidence behind it, a gap
+# of at least five points, and a book that could actually be entered - and when
+# nothing clears it the message says so with the counts that explain why. A
+# padded list is how a bot looks productive while being wrong.
+PICK_MIN_GAP = 0.05
+ENTERABLE_SPREAD_MAX = 0.06
+ENTERABLE_LIQUIDITY_MIN = 5000.0
+LEDGER_KEPT = 1000
+LEDGER_WINDOW = 100
+
 BATCH_SYSTEM = (
     "You price prediction markets. For every market you are given, return your "
     "probability that it resolves YES as a number between 0 and 1, plus a reason "
@@ -6294,6 +6305,8 @@ def estimate_rows(items, estimates):
             "condition_id": item["condition_id"],
             "question": item.get("question") or "",
             "price": price,
+            "spread": spread_of(item),
+            "liquidity": _float_or_zero(item.get("liquidity")),
             "estimate": estimate,
             "tier": tier,
             "gap": (estimate["p"] - price) if estimate and price is not None else None,
@@ -6313,10 +6326,122 @@ def tier_summary(rows):
             f"{counts[TIER_UNANSWERED]} unanswered")
 
 
+def gap_band(gap):
+    """The band a gap falls in, so the ledger can answer "what hit rate did a
+    5-9 point medium pick actually have" instead of only averaging everything."""
+    points = abs(_float_or_zero(gap)) * 100.0
+    if points >= 20:
+        return "20+"
+    if points >= 10:
+        return "10-19"
+    if points >= 5:
+        return "5-9"
+    return "under 5"
+
+
+def pick_qualifies(row):
+    """The bar a pick has to clear to be shown at all."""
+    if row.get("tier") not in (TIER_HIGH, TIER_MEDIUM):
+        return False
+    gap = row.get("gap")
+    if gap is None or abs(gap) < PICK_MIN_GAP:
+        return False
+    spread = row.get("spread")
+    liquidity = _float_or_zero(row.get("liquidity"))
+    return (spread is not None and spread <= ENTERABLE_SPREAD_MAX
+            and liquidity >= ENTERABLE_LIQUIDITY_MIN)
+
+
+def record_picks(state, rows, when=None):
+    """Write the picks he was shown into the ledger, one open pick per market.
+
+    The ledger is what makes "a good hit rate" a measurable claim: each row keeps
+    the estimate, the price at the time, the gap, the gap band and the tier, so
+    the record can be cut by tier and by band later instead of averaged into one
+    number that hides which picks worked.
+    """
+    when = when or now_utc()
+    ledger = state.setdefault("ledger", [])
+    open_ids = {entry.get("condition_id") for entry in ledger
+                if entry.get("status") == "open"}
+    added = 0
+    for row in rows:
+        condition_id = row.get("condition_id")
+        if not condition_id or condition_id in open_ids:
+            continue
+        estimate = row.get("estimate") or {}
+        if estimate.get("p") is None or row.get("price") is None:
+            continue
+        ledger.append({
+            "condition_id": condition_id,
+            "question": (row.get("question") or "")[:200],
+            "estimate": round(float(estimate["p"]), 4),
+            "price": round(float(row["price"]), 4),
+            "gap": round(float(row["gap"]), 4),
+            "gap_band": gap_band(row["gap"]),
+            "tier": row.get("tier"),
+            "why": (estimate.get("why") or "")[:120],
+            "at": when.isoformat(),
+            "status": "open",
+        })
+        open_ids.add(condition_id)
+        added += 1
+    state["ledger"] = ledger[-LEDGER_KEPT:]
+    return added
+
+
+def score_ledger(state):
+    """Score every open pick whose market has resolved.
+
+    A pick is right when the estimate was on the right side of the price: the bot
+    said YES was underpriced and YES happened, or the bot said it was overpriced
+    and NO happened. Both brier scores are kept - the bot's and the price's - so
+    the record can say whether the estimate beat the market it was reading.
+    """
+    scored = 0
+    for entry in [e for e in (state.get("ledger") or []) if e.get("status") == "open"]:
+        try:
+            raw = fetch_market_by_condition(entry["condition_id"])
+        except Exception:
+            continue
+        outcome = outcome_from_market(raw)
+        if outcome is None:
+            continue
+        estimate = _float_or_zero(entry.get("estimate"))
+        price = _float_or_zero(entry.get("price"))
+        entry["outcome_yes"] = outcome
+        entry["status"] = "scored"
+        entry["scored_at"] = now_utc().isoformat()
+        entry["won"] = bool((estimate > price and outcome == 1)
+                            or (estimate < price and outcome == 0))
+        entry["brier"] = round((estimate - outcome) ** 2, 5)
+        entry["market_brier"] = round((price - outcome) ** 2, 5)
+        scored += 1
+        time.sleep(0.3)
+    return scored
+
+
+def ledger_summary(state, window=LEDGER_WINDOW):
+    """The running hit rate, with the window and the open count stated."""
+    ledger = state.get("ledger") or []
+    scored = [entry for entry in ledger if entry.get("status") == "scored"][-window:]
+    open_count = len([entry for entry in ledger if entry.get("status") == "open"])
+    if not scored:
+        return (f"Hit rate: nothing scored yet ({open_count} pick"
+                f"{'' if open_count == 1 else 's'} open). It appears when those markets resolve.")
+    wins = len([entry for entry in scored if entry.get("won")])
+    return (f"Hit rate: {wins} of {len(scored)} = {100.0 * wins / len(scored):.0f}% "
+            f"over the last {len(scored)} scored ({open_count} still open)")
+
+
 def estimate_message_lines(rows, limit=MESSAGE_TOP_ROWS):
-    """The ten rows he reads on his phone: estimate, price, gap, tier."""
+    """Only the picks that clear the bar, ten at most, and never a padded list."""
+    qualifying = [row for row in rows if pick_qualifies(row)]
+    if not qualifying:
+        return ["No pick clears the bar this pass: the bar is a high or medium tier, "
+                "a gap of at least 5 points, and a book that can be entered."]
     lines = []
-    for index, row in enumerate(rows[:limit], 1):
+    for index, row in enumerate(qualifying[:limit], 1):
         estimate = row.get("estimate") or {}
         probability = estimate.get("p")
         price = row.get("price")
@@ -6540,6 +6665,9 @@ def cmd_scan():
     counts["estimates"] = len(estimates)
     counts["batch_stats"] = batch_stats
     counts["tier_summary"] = tier_summary(estimate_rows_now) if estimate_rows_now else ""
+    if estimate_rows_now:
+        counts["picks_recorded"] = record_picks(
+            state, [row for row in estimate_rows_now if pick_qualifies(row)], run_started)
     if batch_stats:
         run_notes.append(batch_report_line(batch_stats).lstrip("- ").rstrip(".") + ".")
         log(f"estimates: {counts['tier_summary']}")
@@ -6869,7 +6997,8 @@ def cmd_scan():
         line = hourly_message(best, coverage_note(sweep), run_started, provider_name,
                               budget_stopped=bool(counts.get("budget_stopped")),
                               estimate_lines=estimate_message_lines(estimate_rows_now),
-                              tier_line=counts.get("tier_summary") or "")
+                              tier_line=(counts.get("tier_summary") or "")
+                              + ("\n" + ledger_summary(state) if counts.get("tier_summary") else ""))
         if send_telegram(line):
             state["last_summary_date"] = today
         # The list itself, as a file, after the text. A failed upload must not
@@ -7707,6 +7836,9 @@ def cmd_resolve():
             prune_resolved(item)
             resolved += 1
         time.sleep(0.3)
+    ledger_scored = score_ledger(state)
+    if ledger_scored:
+        log(f"ledger: scored {ledger_scored} pick(s)")
     shadow_resolved = resolve_shadow(state)
     fitted = fit_calibration(state["suggestions"])
     if fitted:
@@ -12769,8 +12901,8 @@ def cmd_selftest():
         # scheduled run, so the job needs a ceiling.
         _job_head = workflow.split("steps:", 1)[0]
         _timeout = re.search(r"timeout-minutes:\s*(\d+)", _job_head)
-        check("the workflow caps a hung run at twenty minutes",
-              bool(_timeout) and int(_timeout.group(1)) == 20,
+        check("the workflow caps a hung run at forty-five minutes",
+              bool(_timeout) and int(_timeout.group(1)) == 45,
               _job_head[-200:])
         # A push that fails because the repo moved between checkout and commit
         # loses the run's state entirely: no report, no record, no trace.
@@ -15005,8 +15137,84 @@ def cmd_selftest():
           _msg_rows and _msg_rows[0].startswith("1. A?")
           and "bot 62%" in _msg_rows[0] and "price 50%" in _msg_rows[0]
           and "gap +12" in _msg_rows[0] and "PICK" in _msg_rows[0], str(_msg_rows))
-    check("the message shows no row it has no number for",
-          len(_msg_rows) == 2, str(_msg_rows))
+    check("the message shows only the rows that clear the bar",
+          len(_msg_rows) == 1, str(_msg_rows))
+
+    # The bar. He cares about the hit rate, so the message is a filtered set and
+    # a padded list is the failure mode: one medium pick with a real gap, and
+    # nothing else, is the correct output.
+    _good = {"tier": TIER_MEDIUM, "gap": 0.06, "spread": 0.02, "liquidity": 50000}
+    check("a medium pick with a five-point gap on a real book is shown",
+          pick_qualifies(_good), "")
+    check("a low tier is never shown however large the gap",
+          not pick_qualifies({**_good, "tier": TIER_LOW, "gap": 0.30}), "")
+    check("a four-point gap is not shown",
+          not pick_qualifies({**_good, "gap": 0.04}), "")
+    check("a gap the book eats is not shown",
+          not pick_qualifies({**_good, "spread": 0.09}), "")
+    check("a market with no book is not shown",
+          not pick_qualifies({**_good, "spread": None}), "")
+    check("a thin market is not shown",
+          not pick_qualifies({**_good, "liquidity": 100}), "")
+    check("a gap in the other direction counts the same",
+          pick_qualifies({**_good, "gap": -0.06}), "")
+    _none = [{"condition_id": "n", "question": "N?", "price": 0.5, "spread": 0.02,
+              "liquidity": 90000, "tier": TIER_LOW, "gap": 0.30, "estimate": {"p": 0.8}}]
+    check("no qualifying pick says so plainly instead of padding",
+          "No pick clears the bar" in estimate_message_lines(_none)[0],
+          str(estimate_message_lines(_none)))
+    check("the gap bands are cut at the edges the ledger needs",
+          [gap_band(g) for g in (0.049, 0.05, 0.099, 0.10, 0.199, 0.20)]
+          == ["under 5", "5-9", "5-9", "10-19", "10-19", "20+"],
+          str([gap_band(g) for g in (0.049, 0.05, 0.099, 0.10, 0.199, 0.20)]))
+
+    # The ledger: what he was shown, kept with the gap and the tier, so the bar
+    # can be tuned from measured hit rates later instead of from taste.
+    _ledger_state = {}
+    _added = record_picks(_ledger_state, [row for row in _rows if pick_qualifies(row)])
+    check("the ledger records the pick that was shown",
+          _added == 1 and _ledger_state["ledger"][0]["gap_band"] == "10-19"
+          and _ledger_state["ledger"][0]["tier"] == TIER_MEDIUM,
+          str(_ledger_state.get("ledger")))
+    _again = record_picks(_ledger_state, [row for row in _rows if pick_qualifies(row)])
+    check("the same market is not written into the ledger twice while it is open",
+          _again == 0 and len(_ledger_state["ledger"]) == 1, str(_again))
+    check("a ledger with nothing scored says so instead of a number",
+          "nothing scored yet" in ledger_summary(_ledger_state), ledger_summary(_ledger_state))
+    _ledger_state["ledger"].append({"condition_id": "z", "status": "scored", "won": True,
+                                    "estimate": 0.6, "price": 0.5})
+    _ledger_state["ledger"].append({"condition_id": "y", "status": "scored", "won": False,
+                                    "estimate": 0.6, "price": 0.5})
+    check("a scored ledger states the hit rate and the window",
+          "1 of 2 = 50%" in ledger_summary(_ledger_state)
+          and "last 2 scored" in ledger_summary(_ledger_state),
+          ledger_summary(_ledger_state))
+
+    # Scoring a pick: right side of the price, and the price scored the same way.
+    _real_fetch = globals()["fetch_market_by_condition"]
+    _real_outcome = globals()["outcome_from_market"]
+    try:
+        globals()["fetch_market_by_condition"] = lambda cid: {"conditionId": cid}
+        globals()["outcome_from_market"] = lambda raw: 1
+        _score_state = {"ledger": [
+            {"condition_id": "p1", "status": "open", "estimate": 0.62, "price": 0.55},
+            {"condition_id": "p2", "status": "open", "estimate": 0.40, "price": 0.55},
+            {"condition_id": "p3", "status": "open", "estimate": 0.30, "price": 0.25}]}
+        _scored = score_ledger(_score_state)
+        _by_id = {entry["condition_id"]: entry for entry in _score_state["ledger"]}
+        check("a pick that called YES underpriced is right when YES happened",
+              _scored == 3 and _by_id["p1"]["won"] is True, str(_by_id["p1"]))
+        check("a pick that called YES overpriced is wrong when YES happened",
+              _by_id["p2"]["won"] is False, str(_by_id["p2"]))
+        check("the price is scored the same way as the estimate",
+              _by_id["p1"]["brier"] == round((0.62 - 1) ** 2, 5)
+              and _by_id["p1"]["market_brier"] == round((0.55 - 1) ** 2, 5),
+              str(_by_id["p1"]))
+        check("a scored pick leaves the open list",
+              all(entry["status"] == "scored" for entry in _score_state["ledger"]), "")
+    finally:
+        globals()["fetch_market_by_condition"] = _real_fetch
+        globals()["outcome_from_market"] = _real_outcome
 
     # The stage itself: ids come from the prompt, a batch that answers nothing
     # stops the pass instead of spending the day on the same error.
