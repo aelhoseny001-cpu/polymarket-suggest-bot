@@ -4538,6 +4538,36 @@ def failure_message(step, run_url="", outcomes="", when=None):
     return "\n".join(lines)
 
 
+def run_url():
+    """The link to this run, when the workflow gives one."""
+    server = (os.environ.get("GITHUB_SERVER_URL") or "https://github.com").rstrip("/")
+    repo = (os.environ.get("GITHUB_REPOSITORY") or "").strip()
+    run_id = (os.environ.get("GITHUB_RUN_ID") or "").strip()
+    return f"{server}/{repo}/actions/runs/{run_id}" if repo and run_id else ""
+
+
+def delivery_kind(estimates):
+    """Results only when something was actually priced.
+
+    A pass that priced nothing must not send two thousand questions with no
+    answers: that is not a result, it is a wall, and it reads as if the bot had
+    looked at every market and found nothing to say. It sends a one-line notice
+    instead, and the list stays where it belongs - in the run.
+    """
+    return "results" if estimates else "notice"
+
+
+def nothing_priced_message(when, reason, log_url=""):
+    """The short notice a pass sends when no market got a number."""
+    clause = (reason or "no usable answer from the model").strip().rstrip(".")
+    lines = [f"POLYMARKET {when.strftime('%H:%M')} UTC - nothing was priced",
+             f"No market got a number this pass: {clause}.",
+             "The market list was not sent, because it would be prices without verdicts."]
+    if log_url:
+        lines.append(f"log: {log_url}")
+    return "\n".join(lines)
+
+
 def first_failed_step(outcomes):
     """Which step died, read from the outcomes the workflow hands over.
 
@@ -7543,28 +7573,30 @@ def cmd_scan():
         elif provider_name == "primary":
             provider_name = f"primary {MODEL}"
         best = sorted(analysed_rows, key=lambda r: -r["rank_score"])
-        _batch_note = ""
-        if batch_stats and not estimates:
-            _why = (batch_stats[0].get("error") or "no usable answer")
-            _batch_note = ("Nothing was priced this pass: the model's answer could not be "
-                           f"read ({_why}), so every number below is the market's price, "
-                           "not an estimate.")
-        line = hourly_message(best, _coverage_text, run_started, provider_name,
-                              budget_stopped=bool(counts.get("budget_stopped")),
-                              estimate_lines=estimate_message_lines(estimate_rows_now),
-                              tier_line=(counts.get("tier_summary") or "")
-                              + ("\n" + ledger_summary(state) if counts.get("tier_summary") else ""),
-                              batch_note=_batch_note)
-        if send_telegram(line):
-            state["last_summary_date"] = today
-        # The list itself, as a file, after the text. A failed upload must not
-        # take the message or the report with it.
-        try:
-            if counts.get("markets_csv"):
-                send_telegram_document(counts["markets_csv"],
-                                       caption=f"Every open market, {run_started.strftime('%H:%M')} UTC")
-        except Exception as exc:
-            log(f"telegram file step failed: {exc.__class__.__name__}")
+        if delivery_kind(estimates) == "notice":
+            # Nothing was priced, so there is no results message and no list to
+            # send: a one-line notice, the same shape as the failure notice.
+            _why = (batch_stats[0].get("error") if batch_stats else "") or ""
+            if send_telegram(nothing_priced_message(run_started, _why, run_url())):
+                state["last_summary_date"] = today
+        else:
+            line = hourly_message(best, _coverage_text, run_started, provider_name,
+                                  budget_stopped=bool(counts.get("budget_stopped")),
+                                  estimate_lines=estimate_message_lines(estimate_rows_now),
+                                  tier_line=(counts.get("tier_summary") or "")
+                                  + ("\n" + ledger_summary(state)
+                                     if counts.get("tier_summary") else ""))
+            if send_telegram(line):
+                state["last_summary_date"] = today
+            # The list itself, as a file, after the text. A failed upload must not
+            # take the message or the report with it.
+            try:
+                if counts.get("markets_csv"):
+                    send_telegram_document(
+                        counts["markets_csv"],
+                        caption=f"Every open market, {run_started.strftime('%H:%M')} UTC")
+            except Exception as exc:
+                log(f"telegram file step failed: {exc.__class__.__name__}")
 
     state["runs"].append({
         "at": run_started.isoformat(),
@@ -16374,6 +16406,24 @@ def cmd_selftest():
         globals()["_provider_request"] = _real_req4
         globals()["_pace_provider"] = _real_pace4
         _EXHAUSTED_KEYS[0] = set(); _DEAD_KEYS[0] = {}; _PROVIDER_CALLS[0] = {}
+
+    # The boundary he asked for: a pass that priced nothing sends the notice, not
+    # the list. This is structural, so it cannot drift back to a wall of questions.
+    _notice = nothing_priced_message(_qr_when, "no JSON array in the answer",
+                                     "https://github.com/o/r/actions/runs/1")
+    check("a pass that priced nothing sends a notice, not the market list",
+          delivery_kind({}) == "notice" and delivery_kind({"c": {"p": 0.5}}) == "results",
+          f"{delivery_kind({})} / {delivery_kind({'c': {'p': 0.5}})}")
+    check("the notice says nothing was priced, why, and where the log is",
+          "nothing was priced" in _notice and "no JSON array" in _notice
+          and "runs/1" in _notice and "not sent" in _notice, _notice)
+    _src_notice = open(os.path.abspath(__file__), "r", encoding="utf-8").read()
+    _notice_branch = _src_notice.find('if delivery_kind(estimates) == "notice":')
+    _csv_send = _src_notice.find('send_telegram_document(\n                        counts["markets_csv"]')
+    _results_send = _src_notice.find("if send_telegram(line):")
+    check("the list is only sent on the results branch",
+          _notice_branch != -1 and _results_send > _notice_branch
+          and _csv_send > _results_send, f"{_notice_branch} {_results_send} {_csv_send}")
 
     time.sleep = _real_sleep
     print()
