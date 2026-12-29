@@ -3985,3 +3985,49 @@ thirty, which is the schedule that will actually run.
 - **Lowering the recency gate to keep more markets.** That would mean chasing
   news the price has already absorbed, which is exactly the failure Ahmed
   complained about.
+
+## Round 107 - A working fallback that the bot would not try, and a line that contradicted the run
+
+**What was tested.** The free fallback provider was wired in and a real run was
+made against it, not a dry one: 2,087 open markets, 128 through the hard filters,
+63 distinct events, 12 screened without a model call, 8 through to the full stage,
+2 analysed, **4 model calls, 0 suggestions, no rate limit**. The model answered
+every call (`gemini-3.5-flash-lite`, 0.830 and 0.830 on the Fed market, no view on
+the Israel-Iran ceasefire), so the provider path works.
+
+**What it found.** Two defects, both in the case that matters this week, a paused
+primary with a working fallback:
+
+1. Adding a provider changed nothing until the backoff expired. The state file
+   remembered "provider down, checked at 12:33, next check 18:33", and every run
+   before that skipped the model stage without probing. The bot had a model that
+   answers and would not ask it for six hours. The recheck fired on a clock only,
+   never because the set of configured providers had changed.
+2. The report said two opposite things on the same page. Line 31 read "Model
+   provider: fallback (gemini-3.5-flash-lite), because the primary refused" while
+   line 55 read "Model setup issue: `API_KEY` is not configured, so no model
+   probabilities could be produced" on a run where four model calls had produced
+   estimates. The second line was keyed to the missing primary key alone, not to
+   whether anything answered.
+
+**What changed.**
+- `provider_recheck()` takes the providers configured this run and reports the
+  check as due when one of them is not in the record's own list, so a newly
+  configured provider is tried at the next run rather than at the end of a backoff
+  that can reach six hours. The record now stores that list (`providers`) in both
+  branches of `provider_state_after_run()`.
+- `model_setup_missing()` is the one place that decides the setup note: it is true
+  only when no provider at all is configured. Both the report line and the log line
+  use it, so a fallback that answered can no longer be described as a missing model.
+- The README's `SCHEDULE_INTERVAL_MINUTES` default said 15; the code says 30 after
+  round 106. The selftest caught it, and the table now matches the code.
+
+**What it fixes.** A run during an outage now uses the fallback as soon as it is
+configured, and the report stops claiming no probabilities were produced while
+printing the probabilities it produced. Five regression checks were added: a
+provider the record has never seen is due now, the same providers still wait, a
+skipped run keeps the configured list, a configured fallback is not a missing
+setup, and no provider at all is. The full suite is 838 checks, all passing.
+
+**Measured cost.** 4 model calls per run at this market count, so a day of 48 runs
+is about 192 calls against the free tier's 500, and the 8-call cap is 384.
