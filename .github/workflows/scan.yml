@@ -92,6 +92,7 @@ jobs:
             git config user.email "actions@users.noreply.github.com"
             if [ -s state.json ]; then git add state.json; fi
             if [ -s reports/latest.md ]; then git add reports/latest.md; fi
+            if [ -s markets.html ]; then git add markets.html; fi
             if ! git diff --cached --quiet; then
               git commit -m "update: paper suggestions and report"
               # The repo can move between checkout and push (a person commits,
