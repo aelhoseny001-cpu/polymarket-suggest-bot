@@ -135,10 +135,12 @@ MIN_EDGE = 0.06                 # 6 points after fees, before we bother him
 # two markets per run get the full treatment, and no market may ever spend more
 # than four calls on itself.
 # Every run asks the top few of the ranking, and takes the next slice of the
-# sweep, so the whole tradable pool is covered once a day without any single run
-# coming near the provider's rate limit.
-TOP_MARKETS_PER_RUN = 3
-SWEEP_PER_RUN = 5
+# sweep, so the whole tradable pool is covered across the day without any single
+# run coming near the provider's rate limit. Six markets a run is what one free
+# key carries at 24 runs a day (about 15 calls a run, 360 of the 450 guard); a
+# second key doubles the ceiling and the slice grows with it.
+TOP_MARKETS_PER_RUN = 2
+SWEEP_PER_RUN = 4
 MAX_FULL_ANALYSIS_PER_RUN = TOP_MARKETS_PER_RUN + SWEEP_PER_RUN
 # The free tier allows 500 requests a day. This stops well short of it so a busy
 # day of runs, a retry or a manual run cannot spend the ceiling by accident.
@@ -3919,6 +3921,88 @@ def quiet_run_line(counts, analysed, closest, provider_name, when, skipped_model
     return line
 
 
+MARKETS_PAGE = "markets.html"
+MARKETS_PAGE_URL = "https://aelhoseny001-cpu.github.io/polymarket-suggest-bot/markets.html"
+
+
+def _html_escape(value):
+    return (str(value).replace("&", "&amp;").replace("<", "&lt;")
+            .replace(">", "&gt;").replace('"', "&quot;"))
+
+
+def write_markets_page(markets, analysed_rows, coverage, when, provider_name=""):
+    """Every open market on one page he can open on his phone.
+
+    The model can judge six to ten markets an hour; this page is the other side
+    of that limit. It lists every market the run saw - name, price, the day's
+    move, volume, liquidity and rank where the ranking covers it - so "every
+    market" is a page he can scroll rather than a claim in a message. No model
+    call is involved, so it costs nothing and covers the whole feed.
+    """
+    verdicts = {row["market"].get("condition_id"): row for row in analysed_rows or []}
+    ranked = [m for m in markets if m.get("rank_score") is not None]
+    rest = [m for m in markets if m.get("rank_score") is None]
+    rest.sort(key=lambda m: -_float_or_zero(m.get("volume_24h_usd")))
+    ordered = sorted(ranked, key=lambda m: -_float_or_zero(m.get("rank_score"))) + rest
+
+    rows = []
+    for index, market in enumerate(ordered, 1):
+        cid = market.get("condition_id")
+        judged = verdicts.get(cid)
+        price = _float_or_zero(market.get("market_yes_price"))
+        move = _float_or_zero(market.get("change_1d"))
+        score = market.get("rank_score")
+        verdict = ""
+        if judged:
+            verdict = ("PICK" if judged.get("suggested")
+                       else GATE_LABELS.get(judged.get("reason"), judged.get("reason") or ""))
+        rows.append(
+            "<tr%s><td class=n>%d</td><td class=q>%s%s</td><td>%.2f</td><td>%s</td>"
+            "<td class=vol>%s</td><td class=liq>%s</td><td class=rk>%s</td></tr>" % (
+                " class=pick" if judged and judged.get("suggested") else "",
+                index, _html_escape(market.get("question") or "")[:120],
+                ("<span class=v>%s</span>" % _html_escape(verdict)) if verdict else "",
+                price,
+                ("%+.2f" % move) if move else "0.00",
+                "%.0f" % _float_or_zero(market.get("volume_24h_usd")),
+                "%.0f" % _float_or_zero(market.get("liquidity_usd")),
+                ("%.2f" % score) if score is not None else "-"))
+
+    html = """<!doctype html><html lang=en><meta charset=utf-8>
+<meta name=viewport content="width=device-width,initial-scale=1">
+<title>Polymarket, every open market</title>
+<style>
+body{font:15px/1.45 -apple-system,system-ui,sans-serif;margin:0;padding:12px;background:#fafafa;color:#111}
+h1{font-size:19px;margin:0 0 4px}
+p.meta{margin:0 0 12px;color:#555;font-size:13px}
+table{border-collapse:collapse;width:100%%}
+th,td{padding:6px 4px;border-bottom:1px solid #e5e5e5;text-align:left;vertical-align:top}
+th{position:sticky;top:0;background:#fafafa;font-size:12px;color:#555}
+td.n{color:#888;width:2.2em}
+td.q{min-width:12em}
+tr.pick{background:#eef7ee}
+span.v{display:block;color:#666;font-size:12px}
+@media(max-width:520px){td.vol,th.vol,td.liq,th.liq{display:none}}
+</style>
+<h1>Polymarket, every open market</h1>
+<p class=meta>%s &middot; %s%s</p>
+<table><thead><tr><th>#</th><th>market</th><th>yes</th><th>1d</th>
+<th class=vol>vol 24h</th><th class=liq>liquidity</th><th>rank</th></tr></thead><tbody>
+%s
+</tbody></table>
+</html>""" % (_html_escape(when.strftime("%Y-%m-%d %H:%M UTC")),
+             _html_escape(coverage or ""),
+             (" &middot; " + _html_escape(provider_name)) if provider_name else "",
+             "\n".join(rows))
+
+    path = os.path.join(os.getcwd(), MARKETS_PAGE)
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as handle:
+        handle.write(html)
+    os.replace(tmp, path)
+    return path
+
+
 def hourly_message(rows, coverage, when, provider_name="", budget_stopped=False) -> str:
     """The one message a run sends: every market it judged, best first.
 
@@ -3956,6 +4040,7 @@ def hourly_message(rows, coverage, when, provider_name="", budget_stopped=False)
             lines.append(f"{index}. {question[:64]} {price:.2f} ({move_text}) {label}")
     if coverage:
         lines.append(coverage)
+    lines.append(f"All markets: {MARKETS_PAGE_URL}")
     if provider_name:
         lines.append(f"({provider_name})")
     return "\n".join(lines)
@@ -6097,6 +6182,14 @@ def cmd_scan():
         if send_telegram(line):
             state["last_summary_date"] = today
 
+    _page = None
+    try:
+        _page = write_markets_page(markets, analysed_rows, coverage_note(sweep),
+                                   run_started, _ANSWERED_BY[0] or "")
+        counts["markets_page"] = str(_page)
+    except Exception as exc:
+        counts["errors"] += 1
+        log(f"markets page failed: {exc.__class__.__name__}")
     sweep["calls"] = _int_or_zero(sweep.get("calls")) + _int_or_zero(budget.used)
     counts["markets_analysed"] = analysed
     counts["coverage_after"] = coverage_note(sweep)
@@ -10297,14 +10390,14 @@ def cmd_selftest():
         return {"runs": [{"at": (base + timedelta(minutes=minutes_between * i)).isoformat()}
                          for i in range(8)]}
 
-    _interval, _measured = measured_run_interval_minutes(_runs(57))
-    check("the run cadence is measured off the record", (_interval, _measured) == (57.0, 7),
+    _interval, _measured = measured_run_interval_minutes(_runs(90))
+    check("the run cadence is measured off the record", (_interval, _measured) == (90.0, 7),
           str((_interval, _measured)))
     _mixed = {"runs": [{"at": (datetime(2026, 12, 1, tzinfo=timezone.utc)
                                + timedelta(minutes=gap)).isoformat()}
-                       for gap in (0, 30, 120, 150, 180, 210, 240, 270)]}
+                       for gap in (0, 90, 180, 270, 360, 480, 600, 720)]}
     check("an uneven schedule is measured by the middle of it",
-          measured_run_interval_minutes(_mixed)[0] == 30.0,
+          measured_run_interval_minutes(_mixed)[0] == 90.0,
           str(measured_run_interval_minutes(_mixed)))
     check("too few runs means no cadence, not a guessed one",
           measured_run_interval_minutes({"runs": []}) == (None, 0))
@@ -12017,7 +12110,7 @@ def cmd_selftest():
     check("a long gap does not blame GitHub alone",
           "a run whose commit failed" in _late[0], str(_late))
     check("the gap count is the slots that never ran",
-          f"about {140 // SCHEDULE_INTERVAL_MINUTES - 1} scheduled runs" in _late[0],
+          f"about {_count(140 // SCHEDULE_INTERVAL_MINUTES - 1, 'scheduled run')}" in _late[0],
           str(_late))
     _edge = schedule_lines({"runs": [{"at": "2026-12-25T07:30:00+00:00"}]}, _run_at)
     check("the warning starts at the threshold",
@@ -12032,12 +12125,12 @@ def cmd_selftest():
         base = datetime(2026, 12, 25, 5, 0, tzinfo=timezone.utc)
         return {"runs": [{"at": (base + timedelta(minutes=minutes_between * i)).isoformat()}
                          for i in range(count)]}
-    _slow = schedule_lines(_steady(57), _run_at)
+    _slow = schedule_lines(_steady(90), _run_at)
     check("a steady loss of scheduled runs is named even under the gap threshold",
-          f"every 57 minutes against this {SCHEDULE_INTERVAL_MINUTES}-minute schedule" in _slow[0],
+          f"every 90 minutes against this {SCHEDULE_INTERVAL_MINUTES}-minute schedule" in _slow[0],
           str(_slow))
     check("the loss is given as the share of slots that produced no run",
-          f"about {round(100 * (1 - SCHEDULE_INTERVAL_MINUTES / 57))}% of the slots" in _slow[0],
+          f"about {round(100 * (1 - SCHEDULE_INTERVAL_MINUTES / 90))}% of the slots" in _slow[0],
           str(_slow))
     check("a schedule that keeps up says nothing about lost slots",
           "produced no run" not in schedule_lines(_steady(SCHEDULE_INTERVAL_MINUTES), _run_at)[0],
@@ -13598,6 +13691,40 @@ def cmd_selftest():
           "12 of 58 markets covered today" in _hm, _hm)
     check("a run that judged nothing says so instead of sending a bare header",
           "Nothing reached the model this run." in hourly_message([], "", _qr_when), "")
+
+    # The page he opens on his phone: every market, the pick marked, readable.
+    import tempfile as _tf, os as _os
+    _cwd = _os.getcwd()
+    _tmpdir = _tf.mkdtemp()
+    _os.chdir(_tmpdir)
+    try:
+        _mk = [{"condition_id": "a", "question": "Will the Fed cut?", "market_yes_price": 0.62,
+                "change_1d": 0.04, "volume_24h_usd": 90000, "liquidity_usd": 400000,
+                "rank_score": 0.81},
+               {"condition_id": "b", "question": "Will Bitcoin reach 52k?", "market_yes_price": 0.07,
+                "change_1d": -0.02, "volume_24h_usd": 60000, "liquidity_usd": 200000,
+                "rank_score": 0.77},
+               {"condition_id": "c", "question": "Untradable, no quote", "market_yes_price": 0.5,
+                "change_1d": 0.0, "volume_24h_usd": 500000, "liquidity_usd": 10000}]
+        _rows = [{"market": _mk[0], "reason": "suggested", "suggested": True, "rank_score": 0.81},
+                 {"market": _mk[1], "reason": "no_view", "suggested": False, "rank_score": 0.77}]
+        _path = write_markets_page(_mk, _rows, "12 of 111 covered today", _qr_when, "fallback gemini")
+        _html = open(_path, encoding="utf-8").read()
+        check("the page lists every market, ranked first and the unquoted tail after",
+              "Will the Fed cut?" in _html and "Will Bitcoin reach 52k?" in _html
+              and "Untradable, no quote" in _html
+              and _html.index("Will the Fed cut?") < _html.index("Untradable, no quote"), "")
+        check("the pick is marked on the page and the verdict is shown",
+              "class=pick" in _html
+              and GATE_LABELS["no_view"].lower() in _html.lower(), "")
+        check("the page is readable on a phone",
+              'name=viewport' in _html and "max-width:520px" in _html, "")
+        check("the page says how much of the pool the day has covered",
+              "12 of 111 covered today" in _html, "")
+    finally:
+        _os.chdir(_cwd)
+        import shutil as _sh
+        _sh.rmtree(_tmpdir, ignore_errors=True)
 
     check("a missed run is written as one run, not one runs",
           _count(1, "scheduled run") == "1 scheduled run"
