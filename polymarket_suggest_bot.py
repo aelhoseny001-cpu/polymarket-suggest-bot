@@ -204,6 +204,10 @@ HIGH_SPREAD_MAX = 0.03
 HIGH_LIQUIDITY_MIN = 20000.0
 MEDIUM_SPREAD_MAX = 0.06
 MESSAGE_TOP_ROWS = 10
+# The message lists the best rows only: this many, by expected value, and only
+# markets the bot actually has a view on (medium or high tier). Low and
+# unanswered markets belong on the page, not in a message.
+MESSAGE_PICK_ROWS = 20
 # A link is ~50 characters, so the message carries them only where they are
 # worth the room: every pick, and the ten rows a reader actually reads. The rest
 # are one tap away on the page, and the tail line says so.
@@ -5021,34 +5025,39 @@ def hourly_message(rows, coverage, when, provider_name="", budget_stopped=False,
         # With the batch stage on, "nothing reached the model" would be false: the
         # whole feed was priced. Only say it when the model really was not asked.
         header.append("Nothing reached the model this run.")
+    # One line per row, the same shape for every row: the question, the bot's
+    # number, the price, the gap, the tier, one clause of why, and the market's
+    # own link. Twenty of these with links is about 3,100 characters, so the
+    # budget decides how many rows survive - the tail never does.
     row_lines = []
     for index, row in enumerate(rows, 1):
         market = row.get("market") or {}
-        verdict = row.get("reason") or ""
         question = (market.get("question") or "").strip()
-        price = _float_or_zero(market.get("market_yes_price"))
-        move = _float_or_zero(market.get("change_1d"))
-        label = "PICK" if row.get("suggested") else GATE_LABELS.get(verdict, verdict).lower()
-        # A probability is a percentage wherever it is shown: "yes 0.62" next to
-        # "bot 62%" was two notations for one number in the same message.
-        link = market_link(market)
-        if index <= FULL_LINES_PER_MESSAGE:
-            parts = [f"{index}. {question[:90]}", f"yes {price * 100:.0f}%"]
-            if move:
-                parts.append(f"1d {move:+.2f}")
-            parts.append(f"rank {row.get('rank_score', 0):.2f}")
-            if row.get("model_probability") is not None:
-                parts.append(f"model {row['model_probability'] * 100:.0f}%")
-            if label:
-                parts.append(label)
-            if link and (index <= LINKED_ROWS or row.get("suggested")):
-                parts.append(link)
-            row_lines.append(" | ".join(parts))
-        else:
-            # Compact, but still the market, its price and why it was dropped.
-            move_text = f"{move:+.2f}" if move else "0.00"
-            row_lines.append(f"{index}. {question[:64]} {price * 100:.0f}% "
-                             f"({move_text}) {label}")
+        price = row.get("price")
+        if price is None:
+            price = market.get("market_yes_price")
+        probability = row.get("model_probability")
+        if probability is None:
+            probability = (row.get("estimate") or {}).get("p")
+        gap = row.get("gap")
+        tier = str(row.get("tier") or "").upper()
+        reason = (row.get("reason") or "").strip()
+        link = market_link(market) or str(row.get("link") or "")
+        parts = [f"{index}. {question[:40]}"]
+        if probability is not None:
+            parts.append(f"bot {_float_or_zero(probability) * 100:.0f}%")
+        if price is not None:
+            parts.append(f"price {_float_or_zero(price) * 100:.0f}%")
+        if gap is not None:
+            parts.append(f"gap {_float_or_zero(gap) * 100:+.0f}")
+        if tier:
+            parts.append(tier)
+        # A row with no argument says so in the row. A blank reads as "no need
+        # to explain", and that is the opposite of what it means.
+        parts.append(_one_clause(reason) if reason else "no reason given")
+        if link:
+            parts.append(link)
+        row_lines.append(" | ".join(parts))
     # The tail is what makes the message usable, so it is reserved before the
     # rows are laid out and it is never the part that gets cut.
     tail = []
@@ -5065,6 +5074,24 @@ def hourly_message(rows, coverage, when, provider_name="", budget_stopped=False,
         tail.append(f"({provider_name})")
     return "\n".join(header + fit_rows(header, row_lines, tail) + tail)
 
+
+def _one_clause(text, limit=34):
+    """The first clause of a sentence, short enough to sit in a row.
+
+    One clause, not a truncation with an ellipsis: a reason cut mid-word reads as
+    a broken message, and a reason cut at a full stop reads as a reason.
+    """
+    text = " ".join(str(text or "").split())
+    if not text:
+        return ""
+    for separator in ("; ", ". ", ", ", " - "):
+        if separator in text[:limit + 20]:
+            text = text.split(separator)[0]
+            break
+    if len(text) > limit:
+        cut = text[:limit].rsplit(" ", 1)[0]
+        text = cut if cut else text[:limit]
+    return text.strip().rstrip(".,;:")
 
 def fit_rows(header, row_lines, tail, limit=MESSAGE_CHAR_LIMIT):
     """As many rows as fit with the header and the tail, and a line for the rest.
@@ -8245,9 +8272,27 @@ def cmd_scan():
                                                     kept=len(estimates))):
                 state["last_summary_date"] = today
         else:
-            line = hourly_message(best, _coverage_text, run_started, provider_name,
+            # The rows the message carries: markets the bot has a view on, best
+            # expected value first. Low and unanswered markets are on the page.
+            _suggested_ids = {s.get("condition_id") for s in (state.get("suggestions") or [])
+                              if s.get("status") == "open"}
+            _message_rows = []
+            for _row in sorted([r for r in estimate_rows_now
+                                if r.get("tier") in (TIER_HIGH, TIER_MEDIUM)],
+                               key=lambda r: -_float_or_zero(r.get("ev")))[:MESSAGE_PICK_ROWS]:
+                _estimate = _row.get("estimate") or {}
+                _message_rows.append({
+                    **_row,
+                    "market": next((m for m in markets
+                                    if m.get("condition_id") == _row.get("condition_id")), {}),
+                    "reason": estimate_why(_estimate),
+                    "model_probability": _estimate.get("p"),
+                    "suggested": _row.get("condition_id") in _suggested_ids,
+                })
+            line = hourly_message(_message_rows, _coverage_text, run_started, provider_name,
                                   budget_stopped=bool(counts.get("budget_stopped")),
-                                  estimate_lines=estimate_message_lines(estimate_rows_now),
+                                  estimate_lines=(estimate_message_lines(estimate_rows_now)
+                                                  if not _message_rows else []),
                                   page_failed=not counts.get("markets_page"),
                                   tier_line=(counts.get("tier_summary") or "")
                                   + ("\n" + "\n".join(
@@ -16019,17 +16064,20 @@ def cmd_selftest():
     # The hourly message: best three, with the numbers that got them there.
     _hm_rows = [
         {"market": {"question": "Will the Fed cut in January?", "market_yes_price": 0.62,
-                    "change_1d": 0.04}, "reason": "no_edge_reason", "suggested": False,
-         "model_probability": 0.55, "rank_score": 0.81},
+                    "change_1d": 0.04, "slug": "will-the-fed-cut",
+                    "event_slug": "will-the-fed-cut"},
+         "reason": "the January meeting has no cut priced and two members said so; more",
+         "suggested": True, "model_probability": 0.71, "price": 0.62, "gap": 0.09,
+         "tier": "high"},
         {"market": {"question": "Will Bitcoin reach $52,500?", "market_yes_price": 0.07,
-                    "change_1d": -0.02}, "reason": "no_view", "suggested": False,
-         "model_probability": None, "rank_score": 0.77},
+                    "change_1d": -0.02}, "reason": "", "suggested": False,
+         "model_probability": 0.12, "price": 0.07, "gap": 0.05, "tier": "medium"},
         {"market": {"question": "Third market", "market_yes_price": 0.31,
-                    "change_1d": 0.0}, "reason": "already_priced", "suggested": False,
-         "model_probability": None, "rank_score": 0.70},
+                    "change_1d": 0.0}, "reason": "already priced in", "suggested": False,
+         "model_probability": 0.30, "price": 0.31, "gap": -0.01, "tier": "medium"},
         {"market": {"question": "Fourth, must not appear", "market_yes_price": 0.5,
-                    "change_1d": 0.0}, "reason": "no_view", "suggested": False,
-         "model_probability": None, "rank_score": 0.60},
+                    "change_1d": 0.0}, "reason": "no view", "suggested": False,
+         "model_probability": None, "price": 0.5, "gap": None, "tier": "low"},
     ]
     _hm = hourly_message(_hm_rows, "12 of 58 markets covered today, 40 of 450 model calls used",
                          _qr_when, "fallback gemini-3.5-flash-lite")
@@ -16040,9 +16088,17 @@ def cmd_selftest():
     check("the tail of the list is compact but still names the market and the price",
           "50%" in _hm.split("4. Fourth")[1].split("\n")[0],
           _hm.split("4. Fourth")[1].split("\n")[0])
-    check("each line carries the rank, the price and the model's number as percentages",
-          "rank 0.81" in _hm and "yes 62%" in _hm and "model 55%" in _hm
-          and "1d +0.04" in _hm and "0.62" not in _hm, _hm)
+    check("each row carries the bot's number, the price, the gap, the tier and the link",
+          "bot 71%" in _hm and "price 62%" in _hm and "gap +9" in _hm and "HIGH" in _hm
+          and "https://polymarket.com/event/will-the-fed-cut" in _hm
+          and "0.62" not in _hm and "0.71" not in _hm, _hm)
+    check("a row with no reason says so instead of leaving it blank",
+          "no reason given" in _hm, _hm)
+    check("a reason is cut at one clause and never mid-word",
+          _one_clause("the filing says the date moved; nobody read it") == "the filing says the date moved"
+          and len(_one_clause("word " * 40)) <= 34
+          and not _one_clause("word " * 40).endswith(" ")
+          and "more" not in _hm.split("| HIGH")[1].split("\n")[0], _one_clause("a; b"))
     check("the hourly message always says how far the sweep got",
           "12 of 58 markets covered today" in _hm, _hm)
     check("a run that judged nothing says so instead of sending a bare header",
