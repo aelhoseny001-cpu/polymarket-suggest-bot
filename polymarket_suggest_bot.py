@@ -193,6 +193,10 @@ PICK_MIN_GAP = 0.05
 ENTERABLE_SPREAD_MAX = 0.06
 ENTERABLE_LIQUIDITY_MIN = 5000.0
 LEDGER_KEPT = 400
+# Each scored pick costs one market lookup plus a pause, so the ledger is checked
+# oldest first and a run checks a bounded number of them: an unbounded loop here
+# would grow into minutes of the run's budget as the ledger fills.
+LEDGER_SCORED_PER_RUN = 40
 LEDGER_WINDOW = 100
 
 BATCH_FENCE_OPEN = "<<<MARKET"
@@ -6640,7 +6644,13 @@ def score_ledger(state):
     the record can say whether the estimate beat the market it was reading.
     """
     scored = 0
-    for entry in [e for e in (state.get("ledger") or []) if e.get("status") == "open"]:
+    waiting = sorted([e for e in (state.get("ledger") or []) if e.get("status") == "open"],
+                     key=lambda entry: entry.get("at") or "")
+    _checked = waiting[:LEDGER_SCORED_PER_RUN]
+    if len(waiting) > len(_checked):
+        log(f"ledger: {len(_checked)} of {len(waiting)} open picks checked this run; "
+            "the rest are checked oldest first on the next runs")
+    for entry in _checked:
         try:
             raw = fetch_market_by_condition(entry["condition_id"])
         except Exception:
@@ -15617,6 +15627,28 @@ def cmd_selftest():
           utc_stamp(datetime(2026, 12, 29, 15, 2, tzinfo=timezone.utc)))
     check("a missing time is now, labelled UTC",
           utc_stamp(None).endswith("UTC"), utc_stamp(None))
+
+    # The ledger is scored oldest first and a bounded number per run: an
+    # unbounded loop would grow into minutes of the resolve step as it fills.
+    _real_fetch2 = globals()["fetch_market_by_condition"]
+    _real_outcome2 = globals()["outcome_from_market"]
+    try:
+        globals()["fetch_market_by_condition"] = lambda cid: {"conditionId": cid}
+        globals()["outcome_from_market"] = lambda raw: 1
+        _many = {"ledger": [{"condition_id": "q%03d" % i, "status": "open",
+                             "estimate": 0.6, "price": 0.5,
+                             "at": "2026-12-29T10:%02d:00+00:00" % (i % 60)}
+                            for i in range(60)]}
+        _n = score_ledger(_many)
+        _still_open = [e for e in _many["ledger"] if e["status"] == "open"]
+        check("a run scores at most the ledger cap and leaves the rest open",
+              _n == LEDGER_SCORED_PER_RUN and len(_still_open) == 60 - LEDGER_SCORED_PER_RUN,
+              f"scored {_n}, open {len(_still_open)}")
+        check("the oldest picks are the ones scored first",
+              all(e["status"] == "scored" for e in _many["ledger"][:LEDGER_SCORED_PER_RUN]), "")
+    finally:
+        globals()["fetch_market_by_condition"] = _real_fetch2
+        globals()["outcome_from_market"] = _real_outcome2
 
     # The classifier, on real questions from the live feed. The labels are the
     # seven a reader sees, and "Other" is the number that shows the rules going
