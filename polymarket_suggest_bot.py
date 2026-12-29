@@ -147,7 +147,7 @@ SWEEP_PER_RUN = 9
 # The deep stage runs on the markets that already passed the gate - the tradable
 # pool, about forty of them - not on two. Two estimates each, one follow-up when
 # they disagree, one adversary: four calls a market, the per-candidate ceiling.
-DEEP_POOL_MAX = 40
+DEEP_POOL_MAX = 110
 MAX_FULL_ANALYSIS_PER_RUN = DEEP_POOL_MAX
 # The free tier allows 500 requests a day. This stops well short of it so a busy
 # day of runs, a retry or a manual run cannot spend the ceiling by accident.
@@ -186,6 +186,10 @@ BATCH_MAX_SIZE = 60
 # the whole feed, and a provider that is genuinely down still stops the stage
 # after the second attempt.
 BATCH_ATTEMPTS = 2
+# How many batches in a row may come back with nothing usable before the stage
+# stops. One is a bad reply; two in a row is a provider that cannot answer, and
+# the pass should stop spending calls on it rather than walk the whole feed.
+BATCH_DEAD_STREAK = 2
 # How many probabilities this batch had to be rescaled from a percent. Reset per
 # batch and logged, so a formatting slip is visible rather than silent.
 _PERCENT_SCALED = [0]
@@ -492,7 +496,12 @@ SCHEDULE_GAP_WARN_MINUTES = 90  # three missed slots is worth saying out loud
 # Asking hourly and ignoring the surplus turns a dropped slot into a delay of
 # minutes instead of a lost pass, which is the failure this repo kept showing at
 # every cadence.
-MIN_RUN_GAP_MINUTES = 165
+# The floor between passes. Four a day, and the arithmetic that pays for it:
+# 84 batch calls for the whole feed plus 110 deep markets at up to 4 calls each
+# is 524 calls in the worst case for one pass; four passes is 2,096 of the 2,250
+# five keys carry in a day, leaving 154 for retries and probes. A longer interval
+# buys the deeper pool, and the deeper pool is what raises the hit rate.
+MIN_RUN_GAP_MINUTES = 360
 RUN_DUE_INTERVAL_MINUTES = max(SCHEDULE_INTERVAL_MINUTES, MIN_RUN_GAP_MINUTES)
 LLM_SLEEP_SECONDS = 4           # leave time between provider requests
 # The free tier allows ten requests a minute per key, so a key is asked at most
@@ -6815,12 +6824,19 @@ def parse_batch_answer(text, wanted):
             }
         elif key:
             unknown.append(key)
-    if not verdicts and rejected:
-        # The answer arrived and every number in it was unusable. That is not
-        # "no error": it is the one case a retry helps, and the reason has to
-        # reach the log and the notice instead of an empty clause.
+    if not verdicts:
+        # Zero usable verdicts is a failed batch whatever the JSON looked like.
+        # An empty array parses cleanly and used to come back with an empty error,
+        # which meant no retry, no reason, and no stop: 84 batches of nothing in
+        # one pass. Each case gets its own sentence so the log and the notice can
+        # say which one happened.
+        if rejected:
+            return (verdicts, sorted(wanted), unknown,
+                    f"the answer gave {rejected} probability value(s) outside 0-1")
+        if not items:
+            return verdicts, sorted(wanted), unknown, "the answer carried no usable verdicts"
         return (verdicts, sorted(wanted), unknown,
-                f"the answer gave {rejected} probability value(s) outside 0-1")
+                "no id in the answer matched the batch")
     return verdicts, sorted(set(wanted) - set(verdicts)), unknown, ""
 
 
@@ -6885,6 +6901,7 @@ def estimate_all_markets(items, budget, batch_size=None):
     """
     size = max(BATCH_MIN_SIZE, min(BATCH_MAX_SIZE, int(batch_size or BATCH_SIZE)))
     estimates, stats = {}, []
+    dead_streak = 0
     for start in range(0, len(items), size):
         chunk = items[start:start + size]
         for offset, item in enumerate(chunk):
@@ -6936,6 +6953,12 @@ def estimate_all_markets(items, budget, batch_size=None):
             log(f"batch {start // size + 1}: the answer began: "
                 + redact(" ".join((text or "").split()))[:200])
         if error and not verdicts:
+            dead_streak += 1
+        else:
+            dead_streak = 0
+        if dead_streak >= BATCH_DEAD_STREAK:
+            log(f"stopping the batch stage: {dead_streak} batches in a row came back "
+                "with nothing usable")
             break
     return estimates, stats
 
@@ -13840,10 +13863,12 @@ def cmd_selftest():
                           - timedelta(minutes=RUN_DUE_INTERVAL_MINUTES)).isoformat()}]}, _run_at)
     check("one floor between passes is the bot working, not a lost pass",
           "did not reach this record" not in _on_time[0], str(_on_time))
-    _late = schedule_lines({"runs": [{"at": "2026-12-24T22:00:00+00:00"}]}, _run_at)
+    _late_prev = _run_at - timedelta(minutes=3 * RUN_DUE_INTERVAL_MINUTES + 40)
+    _late = schedule_lines({"runs": [{"at": _late_prev.isoformat()}]}, _run_at)
+    _late_gap = int((_run_at - _late_prev).total_seconds() // 60)
     check("a gap that could have held another pass names the lost one",
           "did not reach this record" in _late[0]
-          and f"about {_count(660 // RUN_DUE_INTERVAL_MINUTES - 1, 'pass', 'passes')}"
+          and f"about {_count(_late_gap // RUN_DUE_INTERVAL_MINUTES - 1, 'pass', 'passes')}"
           in _late[0],
           str(_late))
     check("the lost-pass line names the floor and the cron that offers more",
@@ -13875,21 +13900,27 @@ def cmd_selftest():
     # The gate. Both directions matter: a gate stuck closed is a bot that never
     # runs, and one stuck open spends the day's calls on surplus slots.
     _now = datetime(2026, 12, 25, 11, 0, tzinfo=timezone.utc)
-    _recent = {"runs": [{"at": "2026-12-25T09:00:00+00:00",
-                         "finished_at": "2026-12-25T09:12:00+00:00"}]}
+    # Derived from the floor, never hard-coded: these checks broke the moment the
+    # cadence moved from 165 minutes to 360, which is a test that measured the
+    # constant instead of the behaviour.
+    _inside = _now - timedelta(minutes=MIN_RUN_GAP_MINUTES - 30)
+    _recent = {"runs": [{"at": (_inside - timedelta(minutes=12)).isoformat(),
+                         "finished_at": _inside.isoformat()}]}
     _gate_run, _gate_line = slot_verdict(_recent, _now)
     check("a slot inside the floor is refused", _gate_run is False, _gate_line)
     check("the refusal says how long ago the last pass finished and the floor",
-          "108 minutes ago" in _gate_line and f"{MIN_RUN_GAP_MINUTES}-minute floor" in _gate_line,
+          f"{MIN_RUN_GAP_MINUTES - 30} minutes ago" in _gate_line
+          and f"{MIN_RUN_GAP_MINUTES}-minute floor" in _gate_line,
           _gate_line)
-    _due = {"runs": [{"at": "2026-12-25T06:00:00+00:00",
-                      "finished_at": "2026-12-25T06:20:00+00:00"}]}
-    _gate_run, _gate_line = slot_verdict(_due, datetime(2026, 12, 25, 12, 0,
-                                                        tzinfo=timezone.utc))
+    _past = _now - timedelta(minutes=MIN_RUN_GAP_MINUTES + 175)
+    _due = {"runs": [{"at": (_past - timedelta(minutes=20)).isoformat(),
+                      "finished_at": _past.isoformat()}]}
+    _gate_run, _gate_line = slot_verdict(_due, _now)
     check("a slot past the floor does the work", _gate_run is True, _gate_line)
-    check("the gate reads the finish, not the start", "340 minutes ago" in _gate_line, _gate_line)
+    check("the gate reads the finish, not the start",
+          f"{MIN_RUN_GAP_MINUTES + 175} minutes ago" in _gate_line, _gate_line)
     check("a slot at the floor exactly is due, not surplus",
-          slot_verdict(_due, datetime(2026, 12, 25, 9, 5, tzinfo=timezone.utc))[0] is True, "")
+          slot_verdict(_due, _past + timedelta(minutes=MIN_RUN_GAP_MINUTES))[0] is True, "")
     check("a record with no pass at all runs",
           slot_verdict({"runs": []}, _now)[0] is True, "")
     _future = {"runs": [{"at": "2026-12-25T13:00:00+00:00",
@@ -13897,7 +13928,8 @@ def cmd_selftest():
     check("a record stamped in the future runs instead of going quiet",
           slot_verdict(_future, _now)[0] is True, slot_verdict(_future, _now)[1])
     check("a run recorded without a finish still counts",
-          slot_verdict({"runs": [{"at": "2026-12-25T06:00:00+00:00"}]}, _now)[0] is True, "")
+          slot_verdict({"runs": [{"at": (_now - timedelta(
+              minutes=MIN_RUN_GAP_MINUTES + 60)).isoformat()}]}, _now)[0] is True, "")
     # A surplus slot must leave the record exactly as it found it: no state write,
     # no report, no page, no CSV, and the workflow flag says false.
     _gate_dir = tempfile.mkdtemp()
@@ -17040,6 +17072,36 @@ def cmd_selftest():
               _b_est == {} and _b_stats[0]["error"] != ""
               and _b_stats[0]["attempts"] == BATCH_ATTEMPTS and len(_b_calls) == BATCH_ATTEMPTS,
               str(_b_stats))
+
+    # A well-formed empty answer used to look like success: no error, no retry,
+    # no stop, and 84 batches of nothing in one pass.
+    _ea_items = [{"condition_id": f"e{i}", "question": f"E{i}?", "price": 0.5,
+                  "days": 5, "move_1d": 0.0, "liquidity": 1000} for i in range(100)]
+    _ea_calls = []
+    _real_ask_ea = globals()["ask_model"]
+    try:
+        globals()["ask_model"] = lambda prompt, system=None, budget=None, max_tokens=None: (
+            _ea_calls.append(1) or "[]")
+        globals()["API_KEY"] = "k"
+        _ea_est, _ea_stats = estimate_all_markets(_ea_items, None, batch_size=25)
+        check("an empty answer is a failed batch, not a quiet success",
+              _ea_est == {} and all(st["error"] == "the answer carried no usable verdicts"
+                                    for st in _ea_stats), str(_ea_stats[:1]))
+        check("an empty answer is retried once and then the stage stops",
+              len(_ea_stats) == BATCH_DEAD_STREAK
+              and all(st["attempts"] == BATCH_ATTEMPTS for st in _ea_stats)
+              and len(_ea_calls) == BATCH_DEAD_STREAK * BATCH_ATTEMPTS,
+              f"{len(_ea_stats)} batches, {len(_ea_calls)} calls")
+        _ea_calls.clear()
+        globals()["ask_model"] = lambda prompt, system=None, budget=None, max_tokens=None: (
+            _ea_calls.append(1) or json.dumps([{"id": "nope", "p": 0.5, "why": "w"}]))
+        _nm_est, _nm_stats = estimate_all_markets(_ea_items[:25], None, batch_size=25)
+        check("an answer whose ids match nothing is named as such",
+              _nm_est == {} and _nm_stats[0]["error"] == "no id in the answer matched the batch",
+              str(_nm_stats))
+    finally:
+        globals()["ask_model"] = _real_ask_ea
+        globals()["API_KEY"] = ""
 
     time.sleep = _real_sleep
     print()
