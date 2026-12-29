@@ -6868,6 +6868,7 @@ def score_ledger(state):
     the record can say whether the estimate beat the market it was reading.
     """
     scored = 0
+    excluded = 0
     waiting = sorted([e for e in (state.get("ledger") or []) if e.get("status") == "open"],
                      key=lambda entry: entry.get("at") or "")
     _checked = waiting[:LEDGER_SCORED_PER_RUN]
@@ -6879,11 +6880,21 @@ def score_ledger(state):
             raw = fetch_market_by_condition(entry["condition_id"])
         except Exception:
             continue
-        outcome = outcome_from_market(raw)
+        outcome, source, note = resolution_of(raw)
         if outcome is None:
             continue
         estimate = _float_or_zero(entry.get("estimate"))
         price = _float_or_zero(entry.get("price"))
+        entry["resolution_source"] = source
+        if outcome == "void":
+            # Excluded, not counted either way, and the reason is kept so the
+            # record says why a pick left the tally.
+            entry["status"] = "excluded"
+            entry["excluded_reason"] = note or "settled ambiguously"
+            entry["excluded_at"] = now_utc().isoformat()
+            excluded += 1
+            time.sleep(0.3)
+            continue
         entry["outcome_yes"] = outcome
         entry["status"] = "scored"
         entry["scored_at"] = now_utc().isoformat()
@@ -6893,7 +6904,47 @@ def score_ledger(state):
         entry["market_brier"] = round((price - outcome) ** 2, 5)
         scored += 1
         time.sleep(0.3)
+    if excluded:
+        log(f"ledger: {excluded} pick(s) excluded this run - settled ambiguously or voided")
     return scored
+
+
+def ledger_tally(state):
+    """The scorecard: per tier, how many picks, how many right, and the hit rate.
+
+    The question this answers is whether the tiers mean anything - whether HIGH
+    actually beats MEDIUM over the same record - so it is cut by tier rather than
+    averaged into one number that hides which picks worked.
+    """
+    tally = {}
+    for entry in (state.get("ledger") or []):
+        if entry.get("status") != "scored":
+            continue
+        tier = str(entry.get("tier") or "unknown")
+        slot = tally.setdefault(tier, {"count": 0, "right": 0, "wrong": 0})
+        slot["count"] += 1
+        slot["right" if entry.get("won") else "wrong"] += 1
+    for slot in tally.values():
+        slot["hit_rate"] = (round(slot["right"] / slot["count"], 4)
+                            if slot["count"] else None)
+    return tally
+
+
+def tally_line(state):
+    """One line per tier, only when there is something to say."""
+    tally = ledger_tally(state)
+    if not tally:
+        return ""
+    order = {"high": 0, "medium": 1, "low": 2}
+    parts = []
+    for tier in sorted(tally, key=lambda name: (order.get(name, 9), name)):
+        slot = tally[tier]
+        parts.append(f"{tier.upper()} {slot['right']}/{slot['count']} = "
+                     f"{100.0 * slot['hit_rate']:.0f}%")
+    excluded = len([entry for entry in (state.get("ledger") or [])
+                    if entry.get("status") == "excluded"])
+    tail = f" ({excluded} excluded as void or ambiguous)" if excluded else ""
+    return "By tier: " + ", ".join(parts) + tail
 
 
 def ledger_summary(state, window=LEDGER_WINDOW):
@@ -7584,7 +7635,9 @@ def cmd_scan():
                                   budget_stopped=bool(counts.get("budget_stopped")),
                                   estimate_lines=estimate_message_lines(estimate_rows_now),
                                   tier_line=(counts.get("tier_summary") or "")
-                                  + ("\n" + ledger_summary(state)
+                                  + ("\n" + "\n".join(
+                                      line for line in (ledger_summary(state),
+                                                        tally_line(state)) if line)
                                      if counts.get("tier_summary") else ""))
             if send_telegram(line):
                 state["last_summary_date"] = today
@@ -8273,21 +8326,41 @@ def fetch_market_by_condition(condition_id):
     return None
 
 
-def outcome_from_market(raw):
-    """1 = YES resolved, 0 = NO resolved, None = not settled yet."""
+def resolution_of(raw):
+    """What the market resolved to, where that came from, and why if it did not.
+
+    outcome is 1 for YES, 0 for NO, "void" when the market closed without
+    settling either way, None while it is still open. A closed market whose two
+    outcome prices are not near 0 and 1 has been voided or settled ambiguously,
+    and scoring it as a win or a loss would put a coin flip in the hit rate. The
+    source is the feed's own field when it has one, so the record can say where
+    the resolution came from rather than only that it happened.
+    """
     if not raw or not raw.get("closed"):
-        return None
+        return None, "", ""
     try:
         prices = [float(p) for p in json.loads(raw.get("outcomePrices") or "[]")]
     except (ValueError, TypeError):
-        return None
+        prices = []
+    source = str(raw.get("resolutionSource") or "").strip() or "gamma outcomePrices"
     if len(prices) != 2:
-        return None
+        return "void", source, "the feed closed it without two outcome prices"
     if prices[0] >= 0.99:
-        return 1
+        return 1, source, ""
     if prices[0] <= 0.01:
-        return 0
-    return None
+        return 0, source, ""
+    return "void", source, f"closed at {prices[0]:.2f}/{prices[1]:.2f}, neither side settled"
+
+
+def outcome_from_market(raw):
+    """1 = YES resolved, 0 = NO resolved, None = not settled yet.
+
+    The plain reading of resolution_of, for callers that only need the side. A
+    market that settled neither way reads as None here, and the ledger uses
+    resolution_of directly so it can record why it was excluded.
+    """
+    outcome, _source, _note = resolution_of(raw)
+    return outcome if outcome in (1, 0) else None
 
 
 RESOLVED_KEEP_FIELDS = (
@@ -15955,10 +16028,10 @@ def cmd_selftest():
     # The ledger is scored oldest first and a bounded number per run: an
     # unbounded loop would grow into minutes of the resolve step as it fills.
     _real_fetch2 = globals()["fetch_market_by_condition"]
-    _real_outcome2 = globals()["outcome_from_market"]
+    _real_resolution2 = globals()["resolution_of"]
     try:
         globals()["fetch_market_by_condition"] = lambda cid: {"conditionId": cid}
-        globals()["outcome_from_market"] = lambda raw: 1
+        globals()["resolution_of"] = lambda raw: (1, "test", "")
         _many = {"ledger": [{"condition_id": "q%03d" % i, "status": "open",
                              "estimate": 0.6, "price": 0.5,
                              "at": "2026-12-29T10:%02d:00+00:00" % (i % 60)}
@@ -15972,7 +16045,7 @@ def cmd_selftest():
               all(e["status"] == "scored" for e in _many["ledger"][:LEDGER_SCORED_PER_RUN]), "")
     finally:
         globals()["fetch_market_by_condition"] = _real_fetch2
-        globals()["outcome_from_market"] = _real_outcome2
+        globals()["resolution_of"] = _real_resolution2
 
     # The classifier, on real questions from the live feed. The labels are the
     # seven a reader sees, and "Other" is the number that shows the rules going
@@ -16176,10 +16249,10 @@ def cmd_selftest():
 
     # Scoring a pick: right side of the price, and the price scored the same way.
     _real_fetch = globals()["fetch_market_by_condition"]
-    _real_outcome = globals()["outcome_from_market"]
+    _real_resolution = globals()["resolution_of"]
     try:
         globals()["fetch_market_by_condition"] = lambda cid: {"conditionId": cid}
-        globals()["outcome_from_market"] = lambda raw: 1
+        globals()["resolution_of"] = lambda raw: (1, "test", "")
         _score_state = {"ledger": [
             {"condition_id": "p1", "status": "open", "estimate": 0.62, "price": 0.55},
             {"condition_id": "p2", "status": "open", "estimate": 0.40, "price": 0.55},
@@ -16198,7 +16271,7 @@ def cmd_selftest():
               all(entry["status"] == "scored" for entry in _score_state["ledger"]), "")
     finally:
         globals()["fetch_market_by_condition"] = _real_fetch
-        globals()["outcome_from_market"] = _real_outcome
+        globals()["resolution_of"] = _real_resolution
 
     # The stage itself: ids come from the prompt, a batch that answers nothing
     # stops the pass instead of spending the day on the same error.
@@ -16424,6 +16497,55 @@ def cmd_selftest():
     check("the list is only sent on the results branch",
           _notice_branch != -1 and _results_send > _notice_branch
           and _csv_send > _results_send, f"{_notice_branch} {_results_send} {_csv_send}")
+
+    # The scorecard: scored on the outcome, excluded when the market did not
+    # settle either way, and cut by tier so the tiers can be tested.
+    check("a closed market at 1/0 resolves YES and NO",
+          resolution_of({"closed": True, "outcomePrices": "[1, 0]"})[0] == 1
+          and resolution_of({"closed": True, "outcomePrices": "[0, 1]"})[0] == 0, "")
+    check("an open market has no resolution yet",
+          resolution_of({"closed": False, "outcomePrices": "[0.5, 0.5]"})[0] is None, "")
+    _void_outcome, _void_source, _void_note = resolution_of(
+        {"closed": True, "outcomePrices": "[0.5, 0.5]", "resolutionSource": "uma"})
+    check("a market that settled neither way is void with a reason",
+          _void_outcome == "void" and "neither side" in _void_note
+          and _void_source == "uma", f"{_void_outcome} {_void_source} {_void_note}")
+    check("the resolution records where it came from",
+          resolution_of({"closed": True, "outcomePrices": "[1, 0]"})[1]
+          == "gamma outcomePrices", "")
+    _sc_state = {"ledger": [
+        {"condition_id": "a", "status": "open", "estimate": 0.70, "price": 0.55, "tier": "high"},
+        {"condition_id": "b", "status": "open", "estimate": 0.30, "price": 0.55, "tier": "medium"},
+        {"condition_id": "c", "status": "open", "estimate": 0.60, "price": 0.50, "tier": "medium"}]}
+    _real_fetch = globals()["fetch_market_by_condition"]
+    try:
+        globals()["fetch_market_by_condition"] = lambda cid: {
+            "a": {"closed": True, "outcomePrices": "[1, 0]"},
+            "b": {"closed": True, "outcomePrices": "[1, 0]"},
+            "c": {"closed": True, "outcomePrices": "[0.5, 0.5]", "resolutionSource": "uma"}}[cid]
+        _sc_n = score_ledger(_sc_state)
+    finally:
+        globals()["fetch_market_by_condition"] = _real_fetch
+    _by_id = {e["condition_id"]: e for e in _sc_state["ledger"]}
+    check("a pick is scored on the outcome, not on the price moving",
+          _by_id["a"]["won"] is True and _by_id["b"]["won"] is False
+          and _by_id["a"]["resolution_source"] == "gamma outcomePrices",
+          f"{_by_id['a'].get('won')} {_by_id['b'].get('won')}")
+    check("a void market is excluded with its reason, not counted either way",
+          _by_id["c"]["status"] == "excluded"
+          and "neither side" in (_by_id["c"].get("excluded_reason") or "")
+          and _sc_n == 2, f"{_by_id['c'].get('status')} {_sc_n}")
+    _tally = ledger_tally(_sc_state)
+    check("the scorecard cuts the record by tier",
+          _tally["high"]["count"] == 1 and _tally["high"]["hit_rate"] == 1.0
+          and _tally["medium"]["count"] == 1 and _tally["medium"]["hit_rate"] == 0.0
+          and "c" not in [e["condition_id"] for e in _sc_state["ledger"]
+                          if e["status"] == "scored"],
+          str(_tally))
+    check("the tally line names every tier and the exclusions",
+          "HIGH 1/1 = 100%" in tally_line(_sc_state)
+          and "MEDIUM 0/1 = 0%" in tally_line(_sc_state)
+          and "1 excluded" in tally_line(_sc_state), tally_line(_sc_state))
 
     time.sleep = _real_sleep
     print()
