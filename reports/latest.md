@@ -1,21 +1,21 @@
 # Polymarket suggestions
 
-Updated: 2026-12-29 00:34 UTC
+Updated: 2026-12-29 02:59 UTC
 
 Paper only. No order was placed.
 
 **Nothing to take this run, and the model was never asked.** Nothing was evaluated with a model, so this is a broken run, not a quiet market: the counts below say where everything stopped.
-- Arithmetic mispricings: none, after checking 8 two-sided pairs and 83 multi-outcome sets.
-- Markets: 2,077 open markets listed, 119 passed the hard filters (58 distinct events after collapsing 61 duplicate markets of the same event), 0 reached the full analysis.
-- Companies: 10 watched, 19 stories, 19 new since the last check.
+- Arithmetic mispricings: none, after checking 8 two-sided pairs and 77 multi-outcome sets.
+- Markets: 2,078 open markets listed, 113 passed the hard filters (49 distinct events after collapsing 64 duplicate markets of the same event), 0 reached the full analysis.
+- Companies: 10 watched, 19 stories, unchanged since the last check.
 
 ## What one run of delay costs
 
-The bot decides at one price and could only act at another: the record shows a run every 60 minutes over the last 23 intervals (the workflow asks for 15). Across 12 markets it looked at, and 2,905 hour-long windows in their price paths, the YES price moved a median of 0.9 points in an hour, and moved at least the 6 points it needs as a minimum edge in 283 of 2,905 (9.7%).
+The bot decides at one price and could only act at another: the record shows a run every 60 minutes over the last 23 intervals (the workflow asks for 15). Across 12 markets it looked at, and 2,722 hour-long windows in their price paths, the YES price moved a median of 1.0 points in an hour, and moved at least the 6 points it needs as a minimum edge in 274 of 2,722 (10.1%).
 
 That drift is not a loss - it moves both ways - but it is the error the replay's "fill at the decision price" assumption introduces, and it is the size of the mistake when the edge is thin.
 
-- Price paths stored: 12 (asked as interval=1d at 300s, merged run over run so each covers the market's life so far, at full resolution for the first 6 hours)
+- Price paths stored: 12 (asked as interval=1d at 300s, merged run over run so each covers the market's life so far, kept at the 300s resolution they were fetched at)
 - Paths fetched this run: 12
 
 A backtest cannot make the hit rate rise. It can say which rule would have done better on the data already in the record, and it can be overfitted to that data.
@@ -24,38 +24,38 @@ A backtest cannot make the hit rate rise. It can say which rule would have done 
 
 These need no view about the future. If a set of outcomes that must pay exactly $1 can be bought for less than $1 after fees, the profit is arithmetic. It is still paper only: nothing is bought here.
 
-None found this run. Looked at 8 two-sided pairs (8 order books fetched, 8 second legs skipped as already too expensive) and 83 multi-outcome sets, and priced 0 of them at the real asks.
+None found this run. Looked at 8 two-sided pairs (8 order books fetched, 8 second legs skipped as already too expensive) and 77 multi-outcome sets, and priced 0 of them at the real asks.
 
 ## This run
-- Started: 2026-12-29 00:34 UTC
-- Previous completed run: 2026-12-28 23:40 UTC (53 minutes before this one). Over the last 23 intervals the record shows a run every 60 minutes against this 15-minute schedule: about 75% of the slots the cron asks for produced no run. GitHub drops scheduled runs under load, so a quiet report here can be the schedule rather than the market.
-- Open markets listed: 2077
-- Markets passing the hard filters: 119
-- Market feed health: ok (2077 of 2077 markets well formed)
-- Duplicate markets of the same event: 61
+- Started: 2026-12-29 02:59 UTC
+- Previous completed run: 2026-12-29 00:34 UTC (145 minutes before this one). The workflow asks for a run every 15 minutes, so about 8 scheduled runs did not reach this record in between. GitHub drops scheduled runs under load, and a run whose commit failed leaves no trace here either. A missing report is the schedule or a failed commit, not a quiet market.
+- Open markets listed: 2078
+- Markets passing the hard filters: 113
+- Market feed health: ok (2078 of 2078 markets well formed)
+- Duplicate markets of the same event: 64
 - Markets screened without a model call: 0
 - Markets that reached the full analysis: 0
-- Model calls spent: 1 (ceiling 8)
+- Model calls spent: 0 (ceiling 8)
 - Markets that reached the model: 0 (ceiling 2)
 - Suggestions: 0
-- Model provider: primary (gpt-6.3-astra) was unavailable (HTTP 503)
+- Model provider: not asked this run (unavailable at the last check)
 
-Markets passing the filters, by category: Other 29, Geopolitics 13, Crypto 8, Politics & Elections 3, Economy & Fed 2, Companies & Earnings 2, Sports 1
+Markets passing the filters, by category: Other 26, Crypto 8, Geopolitics 8, Politics & Elections 3, Economy & Fed 2, Companies & Earnings 1, Sports 1
 
 No market was screened this run, so no gate fired.
 
 The model provider was unavailable at the last check, so this run did not search for market news or ask it again: only the arithmetic scan and the company watch ran, and 12 markets were not screened. It is asked again at 2026-12-29 05:40 UTC, 6 hours after the last real check. The wait stretches while it stays down, so a week-long pause costs a handful of probes instead of one every half hour.
 
-The model provider was unavailable every time it was asked this run (HTTP 503: 贾维斯维护中，下个月初重新上线，余额和进度全部保留。通知见 t.me/jarvisai_do_group). A 5xx answer means the provider is down or in maintenance and never saw the question, so a run with no suggestions is a broken provider, not a quiet day.
-
 Run notes:
-- Santiment: cached from 2026\-12\-28 04:18 UTC \(20 hours old\); no call made this run\.
+- Santiment: cached from 2026\-12\-28 04:18 UTC \(23 hours old\); no call made this run\.
 
 ## Result
 
 Nothing to report: this run screened no market, because the model provider was unavailable at the last check. The arithmetic scan above is the part that ran.
 
 ## Companies and sectors
+
+(unchanged since 2026-12-29 00:34 UTC, 2 hours ago; the watch refreshes a few times a day, not every run. The NEW marks below are from that check.)
 
 Checked 2026-12-29 00:34 UTC. New since the last check is marked NEW.
 
@@ -110,7 +110,7 @@ This is a news watcher. It reports what happened and what it means for the busin
 **MSFT** Microsoft
 - **NEW** [Microsoft \(MSFT\) Down 0\.6%: GF Value $615\.94 vs $463\.73 \- GuruFocus](https://www.gurufocus.com/news/9273645/microsoft-msft-down-06-gf-value-61594-vs-46373) - GuruFocus (2026\-12\-29); headline only
 
-Company watch: 10 companies, 19 stories, 19 new since the last check, 1 model call.
+Company watch: 10 companies, 19 stories, cached from the last check, 0 model calls.
 
 ## Experiments
 
@@ -123,7 +123,7 @@ No market in the record has resolved yet, so no variant can be scored. The ledge
 
 A variant graduates only by beating the active one on the same resolved markets, by at least 0.01 Brier points, with at least 20 trades on both sides. A variant that loses is retired and named here; nothing is dropped quietly.
 
-Cost of the record so far: 182 model calls and 2772 seconds over 96 runs for no finding yet, so calls and seconds per finding have no denominator and no number is claimed.
+Cost of the record so far: 182 model calls and 2782 seconds over 97 runs for no finding yet, so calls and seconds per finding have no denominator and no number is claimed.
 
 ## The ones that were dropped
 
@@ -144,7 +144,7 @@ A gate that never fires is not necessarily a dead gate. It may be the reason a b
 ## Calibration so far
 
 POLYMARKET SUGGESTION BOT -- RECORD
-Generated: 2026-12-29 00:34 UTC
+Generated: 2026-12-29 02:59 UTC
 
 Suggestions made: 0
 Resolved: 0
