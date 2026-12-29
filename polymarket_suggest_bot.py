@@ -3986,6 +3986,77 @@ def untradable_tail(raw_markets, tradable_ids):
     return groups
 
 
+MARKETS_CSV = "markets.csv"
+
+
+def write_markets_csv(markets, tail, when, coverage):
+    """The same market list as the page, as a file he can open anywhere.
+
+    Built from the same two inputs the page is built from, in the same order, so
+    the file and the page cannot disagree: the tradable pool ranked first, then
+    every other open market with the reason it is not tradable.
+    """
+    import csv as _csv
+    path = os.path.join(os.getcwd(), MARKETS_CSV)
+    tmp = path + ".tmp"
+    ranked = sorted([m for m in markets if m.get("rank_score") is not None],
+                    key=lambda m: -_float_or_zero(m.get("rank_score")))
+    unranked = [m for m in markets if m.get("rank_score") is None]
+    unranked.sort(key=lambda m: -_float_or_zero(m.get("volume_24h_usd")))
+    with open(tmp, "w", encoding="utf-8", newline="") as handle:
+        writer = _csv.writer(handle)
+        writer.writerow(["section", "question", "yes_price", "change_1d", "volume_24h_usd",
+                         "liquidity_usd", "rank", "note"])
+        for market in ranked + unranked:
+            writer.writerow([
+                "tradable",
+                market.get("question") or "",
+                "%.4f" % _float_or_zero(market.get("market_yes_price")),
+                "%.4f" % _float_or_zero(market.get("change_1d")),
+                "%.0f" % _float_or_zero(market.get("volume_24h_usd")),
+                "%.0f" % _float_or_zero(market.get("liquidity_usd")),
+                ("%.4f" % market["rank_score"]) if market.get("rank_score") is not None else "",
+                "",
+            ])
+        for reason, items in sorted((tail or {}).items(), key=lambda kv: -len(kv[1])):
+            for item in items:
+                writer.writerow(["untradable", item.get("question") or "",
+                                 "%.4f" % _float_or_zero(item.get("price")), "", "", "", "",
+                                 reason])
+    os.replace(tmp, path)
+    return path
+
+
+def send_telegram_document(path, caption=""):
+    """Send one file. A failure is logged and returns False; it never raises."""
+    token = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
+    chat_id = os.environ.get("TELEGRAM_CHAT_ID", "").strip()
+    if not token or not chat_id:
+        return False
+    if DRY_RUN:
+        log(f"DRY RUN -- Telegram file not sent: {os.path.basename(path)}")
+        return True
+    try:
+        with open(path, "rb") as handle:
+            resp = requests.post(
+                f"{TELEGRAM}/bot{token}/sendDocument",
+                data={"chat_id": chat_id, "caption": caption[:1000]},
+                files={"document": (os.path.basename(path), handle, "text/csv")},
+                timeout=60,
+            )
+    except (requests.RequestException, OSError) as exc:
+        log(f"telegram file send failed: {exc.__class__.__name__}")
+        return False
+    if resp.status_code != 200:
+        try:
+            detail = resp.json().get("description", "")
+        except ValueError:
+            detail = ""
+        log(f"telegram file returned HTTP {resp.status_code}: {detail}")
+        return False
+    return True
+
+
 def write_markets_page(markets, analysed_rows, coverage, when, provider_name="", tail=None):
     """Every open market on one page he can open on his phone.
 
@@ -6265,13 +6336,23 @@ def cmd_scan():
                               budget_stopped=bool(counts.get("budget_stopped")))
         if send_telegram(line):
             state["last_summary_date"] = today
+        # The list itself, as a file, after the text. A failed upload must not
+        # take the message or the report with it.
+        try:
+            if counts.get("markets_csv"):
+                send_telegram_document(counts["markets_csv"],
+                                       caption=f"Every open market, {run_started.strftime('%H:%M')} UTC")
+        except Exception as exc:
+            log(f"telegram file step failed: {exc.__class__.__name__}")
 
     _page = None
     try:
         _tradable = {m.get("condition_id") for m in markets}
+        _tail = untradable_tail(raw_markets, _tradable)
         _page = write_markets_page(markets, analysed_rows, coverage_note(sweep),
-                                   run_started, _ANSWERED_BY[0] or "",
-                                   tail=untradable_tail(raw_markets, _tradable))
+                                   run_started, _ANSWERED_BY[0] or "", tail=_tail)
+        counts["markets_csv"] = write_markets_csv(markets, _tail, run_started,
+                                                  coverage_note(sweep))
         counts["markets_page"] = str(_page)
     except Exception as exc:
         counts["errors"] += 1
@@ -13811,6 +13892,27 @@ def cmd_selftest():
         _os.chdir(_cwd)
         import shutil as _sh
         _sh.rmtree(_tmpdir, ignore_errors=True)
+
+    # The same list as a file, built from the same two inputs as the page.
+    import tempfile as _tf2, os as _os2, csv as _csv2
+    _cwd2 = _os2.getcwd(); _tmp2 = _tf2.mkdtemp(); _os2.chdir(_tmp2)
+    try:
+        _csv_path = write_markets_csv(_mk, {"resolves in under a day": [
+            {"question": "Will Leeds win?", "price": 0.54, "volume": 1000}]},
+            _qr_when, "12 of 111 covered today")
+        _rows2 = list(_csv2.reader(open(_csv_path, encoding="utf-8")))
+        check("the file carries every market, tradable first, with the reason on the rest",
+              _rows2[0][0] == "section" and _rows2[1][0] == "tradable"
+              and _rows2[1][1] == "Will the Fed cut?"
+              and any(r[0] == "untradable" and r[7] == "resolves in under a day" for r in _rows2),
+              str(_rows2[1:3]))
+        check("the file names the numbers he needs to judge a market",
+              _rows2[0][2] == "yes_price" and _rows2[0][4] == "volume_24h_usd"
+              and _rows2[0][5] == "liquidity_usd" and _rows2[0][6] == "rank", str(_rows2[0]))
+    finally:
+        _os2.chdir(_cwd2)
+        import shutil as _sh2
+        _sh2.rmtree(_tmp2, ignore_errors=True)
 
     check("a missed run is written as one run, not one runs",
           _count(1, "scheduled run") == "1 scheduled run"
