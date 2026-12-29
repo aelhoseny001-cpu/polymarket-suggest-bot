@@ -53,6 +53,7 @@ jobs:
           PROTOCOL: responses
           FALLBACK_API_KEY: ${{ secrets.FALLBACK_API_KEY }}
           FALLBACK_API_KEY_2: ${{ secrets.FALLBACK_API_KEY_2 }}
+          FALLBACK_API_KEY_3: ${{ secrets.FALLBACK_API_KEY_3 }}
           FALLBACK_BASE_URL: https://generativelanguage.googleapis.com/v1beta/openai
           FALLBACK_MODEL: gemini-3.5-flash-lite
           FALLBACK_PROTOCOL: chat_completions
@@ -73,6 +74,7 @@ jobs:
           PROTOCOL: responses
           FALLBACK_API_KEY: ${{ secrets.FALLBACK_API_KEY }}
           FALLBACK_API_KEY_2: ${{ secrets.FALLBACK_API_KEY_2 }}
+          FALLBACK_API_KEY_3: ${{ secrets.FALLBACK_API_KEY_3 }}
           FALLBACK_BASE_URL: https://generativelanguage.googleapis.com/v1beta/openai
           FALLBACK_MODEL: gemini-3.5-flash-lite
           FALLBACK_PROTOCOL: chat_completions
