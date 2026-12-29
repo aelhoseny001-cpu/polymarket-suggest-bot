@@ -134,7 +134,15 @@ MIN_EDGE = 0.06                 # 6 points after fees, before we bother him
 # Model budget. The expensive path is capped in code, not by good intentions:
 # two markets per run get the full treatment, and no market may ever spend more
 # than four calls on itself.
-MAX_FULL_ANALYSIS_PER_RUN = 2
+# Every run asks the top few of the ranking, and takes the next slice of the
+# sweep, so the whole tradable pool is covered once a day without any single run
+# coming near the provider's rate limit.
+TOP_MARKETS_PER_RUN = 3
+SWEEP_PER_RUN = 5
+MAX_FULL_ANALYSIS_PER_RUN = TOP_MARKETS_PER_RUN + SWEEP_PER_RUN
+# The free tier allows 500 requests a day. This stops well short of it so a busy
+# day of runs, a retry or a manual run cannot spend the ceiling by accident.
+DAILY_CALL_BUDGET = 450
 MAX_MODEL_CALLS_PER_CANDIDATE = 4
 # A provider the record says is down is asked again on a clock, not on the
 # next run. A dead endpoint does not come back in ten minutes, and a run that
@@ -5467,6 +5475,63 @@ def reset_run_globals(state):
     _NEWS_FAILURES[0] = 0
     _NEWS_429_STREAK[0] = 0
     _NEWS_CLEAN_STREAK[0] = 0
+
+def coverage_state(state, ranked, today):
+    """Today's sweep: how far through the pool the runs have got.
+
+    The cursor lives in the state file, so a run that never fired, or one that
+    died half way, resumes where the last run stopped instead of starting the
+    sweep again. The day's call count lives here too: it is the only number that
+    can stop a run before the provider stops it with a 429.
+    """
+    cov = state.get("coverage") or {}
+    if cov.get("day") != today:
+        cov = {"day": today, "calls": 0, "cursor": 0, "pool": [], "verdicts": {}}
+    ids = [m.get("condition_id") for m in ranked]
+    if cov.get("pool") != ids:
+        # The pool moved (markets opened or closed). Keep the day's verdicts and
+        # the call count, rebuild the order, and let the cursor wrap.
+        cov["pool"] = ids
+        if int(cov.get("cursor") or 0) >= max(len(ids), 1):
+            cov["cursor"] = 0
+    cov.setdefault("verdicts", {})
+    state["coverage"] = cov
+    return cov
+
+
+def coverage_note(cov):
+    total = len(cov.get("pool") or [])
+    covered = len(cov.get("verdicts") or {})
+    return (f"{covered} of {total} markets covered today, "
+            f"{_int_or_zero(cov.get('calls'))} of {DAILY_CALL_BUDGET} model calls used")
+
+
+def next_sweep_slice(cov, ranked, limit=SWEEP_PER_RUN):
+    """The next markets the sweep has not judged today, in rank order."""
+    done = cov.get("verdicts") or {}
+    pool = ranked or []
+    if not pool:
+        return []
+    cursor = int(cov.get("cursor") or 0)
+    out, scanned = [], 0
+    while len(out) < limit and scanned < len(pool):
+        market = pool[cursor % len(pool)]
+        cursor += 1
+        scanned += 1
+        if market.get("condition_id") in done:
+            continue
+        out.append(market)
+    cov["cursor"] = cursor % len(pool)
+    return out
+
+
+def record_coverage(cov, condition_id, verdict):
+    """A verdict is a verdict even when it is "no view": the market is done for
+    today, so the sweep moves on to the ones that have not been looked at."""
+    if not condition_id:
+        return
+    cov.setdefault("verdicts", {})[condition_id] = verdict
+
 
 RANK_WEIGHTS = {
     "spread": 0.30,      # what execution costs before any edge exists
@@ -11425,7 +11490,8 @@ def cmd_selftest():
               {"suggestions": [], "shadow": [], "runs": [
                   {"at": now_utc().isoformat(), "model_calls": 3, "budget_hit": False}]}))
     check("the run report shows markets that reached the model",
-          "Markets that reached the model: 2 (ceiling 2)" in build_latest_report(
+          f"Markets that reached the model: 2 (ceiling {MAX_FULL_ANALYSIS_PER_RUN})"
+          in build_latest_report(
               now_utc(), {"markets_listed": 300, "markets_found": 0,
                           "markets_analysed": 2}, False, [], {}))
     ledger_budget = ModelBudget(total=2, per_candidate=1)
