@@ -346,7 +346,11 @@ this list cannot quietly go out of date.
 | `MAX_SUGGESTIONS_PER_RUN` | `3` | Never floods you. |
 | `MAX_FULL_ANALYSIS_PER_RUN` | `12` | Markets that may reach the model. |
 | `MAX_MODEL_CALLS_PER_CANDIDATE` | `4` | Hard ceiling per market; the pipeline uses three. |
-| `MODEL_CALLS_PER_RUN` | `48` | Hard ceiling on paid calls for one run; the run stops when it is reached. |
+| `MODEL_CALLS_PER_RUN` | `168` | Hard ceiling on paid calls for one run: 120 for the batch estimates that cover every open market, plus 48 for the deep analysis. The run stops when it is reached. |
+| `BATCH_SIZE` | `25` | Markets per estimate call. The answer is matched back by an id the prompt supplied, never by position; every batch records how many ids came back so the size can be lowered on evidence. |
+| `PROVIDER_MIN_INTERVAL_SECONDS` | `6` | Shortest gap between two calls on the same key: ten requests a minute, the free tier's own ceiling. |
+| `HIGH_SPREAD_MAX` / `HIGH_LIQUIDITY_MIN` | `0.03` / `20000` | The book a high-confidence tier needs. |
+| `MESSAGE_TOP_ROWS` | `10` | Rows in the Telegram message: estimate, price, gap and tier on one line each. |
 | `ESTIMATE_TOLERANCE` | `0.1` | Wider disagreement between the two estimates means no suggestion. |
 | `PRICE_DISAGREEMENT_FLOOR` | `0.03` | Below this the model is agreeing with the market. |
 | `MIN_PRICE` | `0.05` | Below this the upside is a few cents. |
