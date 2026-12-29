@@ -374,43 +374,10 @@
     {
       "at": "2026-12-27T00:17:30.419657+00:00",
       "finished_at": "2026-12-27T00:17:35.016818+00:00",
-      "counts": {
-        "markets_found": 107,
-        "duplicate_markets_dropped": 65,
-        "distinct_markets": 42,
-        "markets_listed": 2079,
-        "by_category": {
-          "Other": 21,
-          "Geopolitics": 12,
-          "Crypto": 4,
-          "Economy & Fed": 2,
-          "Politics & Elections": 2,
-          "Sports": 1
-        },
-        "screening_skipped": 12
-      },
-      "coverage": {
-        "pages": 21,
-        "markets_listed": 2079,
-        "truncated": false,
-        "page_size": 100,
-        "max_pages": 40,
-        "tags": []
-      },
-      "arbitrage": {
-        "complements_checked": 0,
-        "set_candidates": 62,
-        "sets_confirmed": 0,
-        "rechecked": 0,
-        "recheck_dropped": 0,
-        "found": 0
-      },
       "model_calls": 0,
-      "scan_calls": 0,
-      "equity_calls": 0,
-      "markets_analysed": 0,
       "budget_hit": false,
-      "quota_hit": false
+      "compacted": true,
+      "counts": {}
     },
     {
       "at": "2026-12-27T01:43:29.285937+00:00",
@@ -3863,6 +3830,116 @@
       "markets_analysed": 2,
       "budget_hit": false,
       "quota_hit": false
+    },
+    {
+      "at": "2026-12-29T18:42:57.294288+00:00",
+      "finished_at": "2026-12-29T18:43:21.230175+00:00",
+      "counts": {
+        "markets_found": 111,
+        "duplicate_markets_dropped": 55,
+        "distinct_markets": 56,
+        "markets_listed": 2091,
+        "ranked_pool": 56,
+        "rank_top": [
+          {
+            "question": "Will Bitcoin reach $50,000 December 28-January 3?",
+            "score": 0.8171,
+            "days": 5.43,
+            "price": 0.465
+          },
+          {
+            "question": "Will the Fed increase interest rates by 25 bps after the January 2027 meeting?",
+            "score": 0.7984,
+            "days": 29.43,
+            "price": 0.865
+          },
+          {
+            "question": "Will Georgia Bulldogs win the 2027 CFP National Championship?",
+            "score": 0.7948,
+            "days": 27.22,
+            "price": 0.4965
+          },
+          {
+            "question": "Will Chelsea FC win on 2026-12-30?",
+            "score": 0.7633,
+            "days": 1.06,
+            "price": 0.595
+          },
+          {
+            "question": "Will Newcastle United FC win on 2026-12-30?",
+            "score": 0.75,
+            "days": 1.03,
+            "price": 0.455
+          }
+        ],
+        "coverage": "0 of 56 markets covered today, 0 of 1800 model calls used",
+        "batch_stats": [
+          {
+            "size": 25,
+            "answered": 0,
+            "missing": 25,
+            "unknown": 0,
+            "seconds": 1.5,
+            "error": "no JSON array in the answer"
+          }
+        ],
+        "tier_summary": "2091 markets: 0 high, 0 medium, 0 low, 2091 unanswered",
+        "deep_selected_by": "expected value",
+        "by_category": {
+          "Sports": 20,
+          "Geopolitics": 16,
+          "Crypto": 6,
+          "Other": 6,
+          "Companies & Earnings": 3,
+          "Politics & Elections": 3,
+          "Economy & Fed": 2
+        },
+        "feed_category_line": "Sports 756, Other 668, Geopolitics 235, Crypto 170, Companies & Earnings 114, Politics & Elections 93, Economy & Fed 55 (Other 668 of 2091, 32%)",
+        "run_interval_minutes": 60,
+        "run_interval_gaps": 23,
+        "paths_stored": 12,
+        "fill_cost": {
+          "n": 0,
+          "median_abs_points": null,
+          "n_at_least_edge": 0,
+          "share_at_least_edge": null,
+          "edge_points": 6,
+          "window_seconds": 3600,
+          "runs_measured": 23
+        },
+        "paths_blocked": false,
+        "coverage_after": "0 of 56 markets covered today, 2 of 1800 model calls used",
+        "markets_page": "/home/runner/work/polymarket-suggest-bot/polymarket-suggest-bot/markets.html",
+        "markets_csv": "/home/runner/work/polymarket-suggest-bot/polymarket-suggest-bot/markets.csv"
+      },
+      "coverage": {
+        "pages": 21,
+        "markets_listed": 2091,
+        "truncated": false,
+        "stopped_on_error": "HTTPError",
+        "stopped_status": 422,
+        "stopped_clean": true,
+        "page_size": 100,
+        "max_pages": 40,
+        "tags": []
+      },
+      "arbitrage": {
+        "complements_checked": 0,
+        "set_candidates": 63,
+        "sets_confirmed": 0,
+        "rechecked": 0,
+        "recheck_dropped": 0,
+        "found": 0,
+        "pairs": 0,
+        "books": 0,
+        "second_leg_skipped": 0
+      },
+      "model_calls": 2,
+      "scan_calls": 1,
+      "equity_calls": 1,
+      "markets_analysed": 0,
+      "budget_hit": false,
+      "quota_hit": false
     }
   ],
   "last_summary_date": "2026-12-29",
@@ -3919,7 +3996,9 @@
       "1cb46871422437af",
       "1d85910d7d8071fe",
       "1d8bad56f56ad92b",
+      "1dd12ef4c42162f6",
       "1f6230dd2898051a",
+      "1fd2feb235107408",
       "1fd623108602e75e",
       "204b5350b9a8baa2",
       "21474c3d2ac7e324",
@@ -3980,6 +4059,7 @@
       "415e67f50ef4771d",
       "4234f8c37ad37452",
       "42d6564ac4d59498",
+      "4325ad557eda6385",
       "43410b08575a4224",
       "4355f7427f5eff36",
       "45e30b2f294ba238",
@@ -3999,10 +4079,12 @@
       "50d3a7152128b1a6",
       "524243572f5995c7",
       "52c2834536e781f7",
+      "532a25409a2638ab",
       "54bb3dfcf9eada5c",
       "56ba7909284d84c4",
       "5725e33381242073",
       "5754709f739447e3",
+      "57ba03ab3a2b74b9",
       "584324c42ffe14af",
       "58e56bfa17dd8cf9",
       "5aae27b15a52aa5e",
@@ -4034,6 +4116,7 @@
       "6bce20af6b70012f",
       "6ddc7be1a0f8a3fc",
       "6e2648a52d4fb020",
+      "6f5b7f1e0fb1a94c",
       "7024856c335bb192",
       "7075be701439fd49",
       "721dce59dca4c333",
@@ -4055,6 +4138,7 @@
       "7cb8795764c9f840",
       "7cc117d4d0c227f1",
       "7d44986110bfd8d5",
+      "7e52c6094ce8e40f",
       "7f2fb6419d7e2358",
       "807ea559cd29a654",
       "811a2d9fcd5bec6d",
@@ -4138,6 +4222,7 @@
       "b9b99738614f11c4",
       "b9d41df888d79111",
       "b9f40cc0b3a21ab6",
+      "b9fcd17c9eb31964",
       "ba3844c952cc3bbf",
       "bba72bf1036685d7",
       "bbae65c30877a6ec",
@@ -4155,6 +4240,7 @@
       "c3f7ddc2e2e8b6b9",
       "c4ff5d9badf11c9c",
       "c518bfac54cc183d",
+      "c57d0626e86a6c52",
       "c5933c13ae689595",
       "c5e9d594eec164f8",
       "c74d1ca8f39d075b",
@@ -4170,6 +4256,7 @@
       "cceac23f284b87f8",
       "ccf3c6479fed3cf8",
       "cd108da2062a1cf8",
+      "d02354177cb6f93c",
       "d035ea225ff98680",
       "d0654040598642be",
       "d0fa5c472e53c444",
@@ -4191,6 +4278,7 @@
       "d8ccd5c77e60c606",
       "d91a44931e162f43",
       "dad55e36734b6a2e",
+      "db59be4dc99f1254",
       "db8260053aa3be95",
       "dc0a37a383d88b14",
       "dc905ce30f672a8f",
@@ -4232,6 +4320,7 @@
       "f2634bd0d71b47f3",
       "f29708938470710c",
       "f3bce787337b93d3",
+      "f548c2c7f1e9b589",
       "f715305db35fecc4",
       "f72884792f3bb659",
       "f745ba13073cf74c",
@@ -4246,10 +4335,71 @@
       "fe2718d05c75e0cb",
       "ffd13fa386873309"
     ],
-    "last_run": "2026-12-29T12:33:23.267953+00:00",
-    "last_section": "## Companies and sectors\n\nChecked 2026-12-29 12:33 UTC. New since the last check is marked NEW.\n\nThis is a news watcher. It reports what happened and what it means for the business. It does not predict share prices and it does not place any order.\n\n### Autos and energy\n\n**TSLA** Tesla\n- **NEW** [NHTSA widens Tesla door handle probe to 3\\.7 million vehicles \\- qz\\.com](https://qz.com/tesla-door-handle-probe-nhtsa-widens-3-7-million-vehicles-122926) - qz\\.com (2026\\-12\\-29); article read\n\n### Banks\n\n**JPM** JPMorgan Chase\n- **NEW** [Could Credit Card Rate Cap Derail JPMorgan's NII Growth? \\- Yahoo Finance](https://news.google.com/rss/articles/CBMilgFBVV95cUxQdDBWTzRaMXJwMnlmM2pjM0t2Rk85aGtCMTZmNkhYcVd0Tk9PUDg5R3RaalQ4SmdJT1RrQVZSa09UX2M0czJkRDlFV0FJcWc1czV4SkdQeG8xVi1DcldaOEE1Mmtxcl91R2ZqblFLU2FaZ3FnTmRrM2thb1AzM3I4Nndwcy1qemEwMDNEQTVTRVJwcUJJYWc?oc=5) - Yahoo Finance (2026\\-12\\-29); headline only\n- **NEW** [Market Chatter: JPMorgan Facilitates $747 Million Zain Payment to Syria \\- Moomoo](https://news.google.com/rss/articles/CBMiswFBVV95cUxPWjhpTGRha2U0YTFFR3lrRnhZR0ljZ3ZJanpBLVRrQkFlbGUwbmctZG4tZXdzUFFfay1PNEFMOHpmTkRCaE56cENORFlsYUVMb3RBUURjcEU3cmZVcW50RVMxR1BLSFhrVERrWFY5ZmttT0gwdjRweWhybEdkSjZhc2hONDVQY0szS2QxUkdSY1hCcDQ5SnM5cW9oMjFGajdSbko1X2FCOXh3elZlN0ZIa3IwZw?oc=5) - Moomoo (2026\\-12\\-29); headline only\n\n### Consumer hardware\n\n**AAPL** Apple\n- **NEW** [Apple posts guidance as to how to return its products without a receipt \\- O’Grady’s PowerPage](https://news.google.com/rss/articles/CBMinwFBVV95cUxQM0x6ek9fMlgtNXdNS1NkYnQzZHoyLWJ6a2NKeHNqNmF0MDVsM2s2cVNlT3cyVmNNTXJYZ3lRUUR5aEM2RzM2cUpkRmY1MmxNb0dyYjRyTTdwd2RUN2RNQ2RlRzF2ckVPYnNud1QwTW8xbXB3N3B5czZiUUVaRXAzZnhEcE9fb1doSUNJQk03OHdFZEp6RkdzVV9EcnRUZTg?oc=5) - O’Grady’s PowerPage (2026\\-12\\-29); headline only\n\n### Energy\n\n**XOM** Exxon Mobil\n- **NEW** [An 8\\-Day Winning Streak Has Exxon Mobil Stock Up 10% \\- Trefis](https://news.google.com/rss/articles/CBMisAFBVV95cUxNMXROd0ZsWmZ6WHdGbGtIUG5ZYmNER0pJX2ViQXhsNXRKUC1GbzNRRkNrZjc4VG5LekZ6NHNUWEh0VHVITExXbUtmZm5CSE1KNWFsd09xcVBOUHhBU3VQWjQyRUxmZHlaUXE5UU1YbE1id1JsQkFVVVZ6LWZXSHY0eF9nZ29xQ3Nqa2RDM1YxVWEtVlFUTksyb3N1YjdXdnE5N1FPZ1E1S3BHVi1GbF83Sg?oc=5) - Trefis (2026\\-12\\-29); headline only\n- [Exxon Mobil için kritik vergi oylaması yapılacak \\- Borsatek](https://news.google.com/rss/articles/CBMid0FVX3lxTFBUV0NTbWJiSUhDaVFPTFMtekcxSmJES3ZOR2tzVDJfaTF4WGNVUFlMdmFUT2ZtSDFKOUlDVkFWMG5GZFpPbUo2V05uQ3Fzampaa2dFZk9yQ2tPSWt0Ry1GNTh0YV9ndzNFaUdicWh6eFAxM0pqNzZz?oc=5) - Borsatek (2026\\-12\\-29); headline only\n\n### Healthcare\n\n**LLY** Eli Lilly\n- **NEW** [Lilly says retatrutide outperformed Zepbound in a trial and plans to seek FDA approval in early 2027\\. \\- Pluang](https://pluang.com/en/news-feed/eli-lilly-prospek-obat-penurun-berat-retatrutide-2027) - Pluang (2026\\-12\\-29); headline only\n- **NEW** [$10,000 In Eli Lilly Became $79,700\\. In Peloton, It Became $382\\. \\- Yahoo Finance](https://news.google.com/rss/articles/CBMikgFBVV95cUxOR1AwQVBWUXZGZGpjUlZTVm5jZzZDa0VFMEhhcFhldHdVUEVSUVlqOVVlRnFlcjA2bGowQ1E1Zm9VYjh3Mkl6YVhMN2FuWHcwWXlIdW9CUjdGSzl0UVEtMENXeVA5VnBHVmx0NUpnOTI2RjJ5bHluSjlFWTJFWGZDeTNUWVpmWnBrYk9YVUtxQ3c5UQ?oc=5) - Yahoo Finance (2026\\-12\\-29); headline only\n\n### Internet and advertising\n\n**GOOGL** Alphabet\n- **NEW** [Google \\(Alphabet\\) Earnings Date 2027: No Date Found Yet \\- FourWeekMBA](https://news.google.com/rss/articles/CBMiWEFVX3lxTE5NOFM1QzFiTVd2bVFzMjZRbGoxcTBGMklodThlcVJnZEc3dmI4bEJxRVJhanhmdVhLOE5XZmx6S1pEeTZKMms0UndWbENoNHc4eGhjT0tBbDA?oc=5) - FourWeekMBA (2026\\-12\\-29); headline only\n\n**META** Meta\n- **NEW** [OpenAI, Anthropic, and Meta Face Court Bid to Suspend Advanced AI Models \\- CoinCodex](https://news.google.com/rss/articles/CBMiqwFBVV95cUxNN1RUUzFjcVg4XzNfSXhhZUswdUFFWkltbGkwVnp6UkZGSWR3blBFbWFYT2UzRUhYOXRsUW4xZlZzS3ZzQTUzY2F6ZUJTWmUxd1R4c2tFLXhqTnNHSUhEVEhaWlJ5TnhGRWk4TVZYMWI3RDZTTkliOTIxbjRobGxyamVvTEVTTHdwcHRtZjBUMXJwdmtpZ25NYm9WSHdyMU1VMUhXeGpvMzVnalk?oc=5) - CoinCodex (2026\\-12\\-29); headline only\n- **NEW** [Kingdom Holding sells $2 billion of stakes in Citigroup, Meta, Uber \\- Quartz](https://news.google.com/rss/articles/CBMihgFBVV95cUxPYzRIZmt1S0xPTF8xZTc5V3VUNG9ETFZxblRaUVg2cDJFVWIyZS1oWEtyR1dMdVlqUTYxdUQ4YVJtZEpXVkQ1VXEzc3BrMjRYNXJBSUQ4bTB4c2xWZ2pBd0t2Z0g4VG9DYjI4czFtTW8wdWVOYmtuNlBtOXhJU2dFeC1JaXhWZw?oc=5) - Quartz (2026\\-12\\-29); headline only\n\n### Retail and cloud\n\n**AMZN** Amazon\n- **NEW** [Amazon patches Health AI after researchers say they exposed its code \\- Quartz](https://qz.com/amazon-health-ai-assistant-researchers-code-patch-122926) - Quartz (2026\\-12\\-29); article read\n- **NEW** [How I'd Split $3,000 Between Amazon, Apple, and Coca\\-Cola \\- Nasdaq](https://news.google.com/rss/articles/CBMijAFBVV95cUxOX3pJeG44M1VmQlA1QW85bkxYYlZ6WlA0OFJSVlV4YWN1b1RvUUs1OVdkd3lRbGNqTjROWnpZbGJ0ZFZPVU9MMDdKTXNDZ0RWWG5KbVppN0F1ZmpJQ3ZCNkF1MTV2c0FpM2E5R1R4V0g2T3FuQ0V1NjdRMXhkdnVrUFdrTVR3eWdlT2dQOQ?oc=5) - Nasdaq (2026\\-12\\-29); headline only\n\n### Semiconductors\n\n**NVDA** Nvidia\n- **NEW** [Nvidia shares slide sharply as Jensen Huang scandal and federal probes rattle investors \\- Crypto Briefing](https://news.google.com/rss/articles/CBMid0FVX3lxTE8yRWJTaVBiZVAwOURKenlQcXhLV083eG81aTVrWDkwbmhacF8yaFpZM2dmR2duWlpEOUJHZU1jOW9GSU40aFNvMFhaem5Xc2JkZmtieWM0aTZnR3o2aU1IZGxHaU9VNlFfQXlqVHBOMFd0dWFFN3V3?oc=5) - Crypto Briefing (2026\\-12\\-29); headline only\n\n### Software\n\n**MSFT** Microsoft\n- **NEW** [MSFT Stock Dips 0\\.62% After White House Offshoring Memo \\- JournalArta](https://journalarta.com/en/2026/12/29/microsoft-stock-slips-0-62-after-white-house-memo-targets-contractor-offshoring/) - JournalArta (2026\\-12\\-29); article read\n- **NEW** [Microsoft Fell By 10% In 3 Months: Wells Fargo Expects 60% Growth From Here \\- 24/7 Wall St\\.](https://news.google.com/rss/articles/CBMitwFBVV95cUxOdGpUdV9hVjk5YlcwV2J3akhESkRzOXFBMmhxU2w5UktrRFgtTDgwSXZBX1BkbVBodWljaE5jSFJCa2pOV3RGSEJiMXFrNi1tN3pFaDkyWWlJNVlCX01aTF9SanI4aGhmN3FDQzlQUmwtQ09ObXNWN2s5b1lPMDU5anBtamF3ME0zcFRUeUZNMFEyZFFlSFZpWkRJeTJNdjBYendBbXhTYmRyNjJ5ZmRTbFh0d01LZTg?oc=5) - 24/7 Wall St\\. (2026\\-12\\-29); headline only\n",
-    "last_notes": {},
-    "last_story_count": 18
+    "last_run": "2026-12-29T18:43:00.016449+00:00",
+    "last_section": "## Companies and sectors\n\nChecked 2026-12-29 18:43 UTC. New since the last check is marked NEW.\n\nThis is a news watcher. It reports what happened and what it means for the business. It does not predict share prices and it does not place any order.\n\n### Autos and energy\n\n**TSLA** Tesla\n- What it means: nothing material (no story cited)\n- **NEW** [Tesla \\(TSLA\\) Would Be $8, Not $387, at Toyota’s Multiple \\- FourWeekMBA](https://fourweekmba.com/tesla-stock-tsla-value-at-toyota-profit-multiple/) - FourWeekMBA (2026\\-12\\-29); headline only\n\n### Banks\n\n**JPM** JPMorgan Chase\n- What it means: nothing material (no story cited)\n- **NEW** [JPM Breaks Below $313\\.50 Support \\- Stock Traders Daily](https://news.google.com/rss/articles/CBMixgFBVV95cUxQZWZjVERrU2xScGJjcWZRdGFYcGpMa2JtTUY2c0lGb2gxWGFESUk0VDY5ai1CVVNZX082OFg4X1FKOUNtVHo4REFsbnpxczUtZFh4WFRzRHZMOVFYeDVjVnBIdkdIOVRzdldIZEJsY2F2ZXBZbVZKUFE5b2F2UmlsZmx0ZlliaHpMMVBvXzFheUItM1F1SmlscjJLSDlRd1QzTHFzaW9JdUxkUm0tSFBISENlQXNTYWUtOE5tbWdlR2FpM3BnUGc?oc=5) - Stock Traders Daily (2026\\-12\\-29); headline only\n- **NEW** [JP Morgan Chase & \\(JPM\\): Auto\\-callable notes tied to lowest of S&P 500, Nasdaq\\-100, AMZN \\- Quantisnow](https://news.google.com/rss/articles/CBMiiwFBVV95cUxOZU5UYUdNYk5QMklQVmlocTRlVGFnNUtfbUhrMjB2MjJtOEVQMnRhSTNGY25iOGpnc3pjbVJ5ZnFPRHhDRG92Z2FvTW1FZzZtTXM3TGlrLTdRbE1TUU1jYW1RUDdYbUtMa20xa2g1cFpEY2ZSUVk4SVNhSHo5MWpwUlBseWQwZ3V3MHNj?oc=5) - Quantisnow (2026\\-12\\-29); headline only\n\n### Consumer hardware\n\n**AAPL** Apple\n- What it means: The Pentagon removed CXMT from its China military list, potentially easing component sourcing for Apple\\. (from story 1)\n- **NEW** [Apple Wants CXMT Chips, and The Pentagon Just Took It Off the China Military List \\- The Globe and Mail](https://news.google.com/rss/articles/CBMi-AFBVV95cUxOakpSXzBxMFA4THpDS3NyX3JZbTRoMnNIZzNTSHBFNjZxVE1SSzRwcUg4ZTY2TDQxY0Nva05uRksyc1A2Q0FnVTV4RklQMHlLNWlIc1pCX0d5eURTQkFQelR5dnUxckM0bzQwTTU5UGVWMGkwak5GZjBiZ3pvalBoY0NvdkNSY2RSbmpiU0FhamVQYjhsYUdySkRJaFJGNGdCd2xKQzA0d2FaYzlvUnFzRUVvVDBQdDBQR3FSd0J4cm1hNzRyTU1mdTVIWXpGWktNcF9SMjhQekdKSVZFYkV5OElBTC1uWklNa25ySWloazRpMjhtai1nTg?oc=5) - The Globe and Mail (2026\\-12\\-29); headline only\n\n### Healthcare\n\n**LLY** Eli Lilly\n- What it means: Updated guidance lifted the company's financial outlook\\. (from story 1)\n- **NEW** [Eli Lilly Stock Trades at $1,346 as Guidance Lifts Outlook \\- JournalArta](https://news.google.com/rss/articles/CBMitwFBVV95cUxOeFd0ZTRoR05Pd2NLV3oteVNUajd0X2pjWlJ0VS1LUjJNT1RKRFlEUnE3MGZlTHkyWVM4Vm0wMGt5MTBBeUJ6ZmZ4WWF1U0ExbTQyREZVdHZCcE5HN0s4SFJDc2FkREFMaEpIN0lCUU1HU0dPbVlSWFVNdlFNdDZWLTZWZFYxSUFuREV1NTN1SmVpMktTSG5fcS00QmRIU2pRdW1HZGdiMjhoQUR2ckdFNXkzVG5nRTQ?oc=5) - JournalArta (2026\\-12\\-29); headline only\n\n### Internet and advertising\n\n**GOOGL** Alphabet\n- What it means: Hackers stole code from two Gemini models without tampering with models or stealing customer data\\. (from story 1)\n- **NEW** [Alphabet stock falls as Google reveals theft of code from two Gemini AI models \\- Invezz](https://invezz.com/au/news/2026/12/29/alphabet-stock-falls-as-google-reveals-theft-of-code-from-two-gemini-ai-models/) - Invezz (2026\\-12\\-29); article read\n\n**META** Meta\n- What it means: Meta paid two hackers who demonstrated a Quest 3 radio beacon vulnerability during a conference\\. (from story 1)\n- **NEW** [Meta Paid Two Hackers in Full for a Quest 3 Attack That Crashed on Stage \\- https://vr\\.org/](https://vr.org/articles/quest-3-fake-controller-bug-patched-meta-paid) - https://vr\\.org/ (2026\\-12\\-29); article read\n- **NEW** [Meta spends a day with the troops, Sun Bowl Association \\- KVIA](https://news.google.com/rss/articles/CBMingFBVV95cUxQLWx0YTZ6UEE1bmRiWXdCdENlREw1eDZhUDdTZ1hXYmtLYVJSamxKV0R6QXAxWTdHSVc2UjVOdjZyY18xY2NnNThld1VjaHNGTGF5aGFWMjBhRWpCcWREYlRrU1lRVWFNbDdtR0NYX3hrbWZKNWw2aTRfOWExRHVlZ1R4TFlnT2doUExrdEV2ckk2X0oyTThITjJBb3QyUQ?oc=5) - KVIA (2026\\-12\\-29); headline only\n\n### Retail and cloud\n\n**AMZN** Amazon\n- What it means: nothing material (no story cited)\n- **NEW** [Wall Street’s Biggest Stock Bets for 2027: Amazon, Alphabet, Microsoft, Meta and Broadcom \\- FinanceFeeds](https://news.google.com/rss/articles/CBMirwFBVV95cUxNSTFUdjdxUjVVVzJ3blZ5SW84WENnTzJGNE9fVG5sd3Zrb2hING1YTnRoTVFHYUF0TUFpV2ZITWNqSmhid2duT0VzendDX0oxSXdCTG8wNXZ3NHBhLVN3VFk5eXV6NWVNMGREWmlKS09OVHRITzhvTjRRZzMxWlVaZzdqb0VGVUk3MVpRaXJGX2dEZzB2dU9HaEpadWVlbVhrRUlTRE5reXJ4OEdIaGVZ?oc=5) - FinanceFeeds (2026\\-12\\-29); headline only\n- **NEW** [Amazon options price in bigger swings as shares stabilize \\- Traders Union](https://news.google.com/rss/articles/CBMinAFBVV95cUxQTHJMRVc5WDNDcS1taHJ3UWloYmhadGFaTURDWHk0NHlMY25MZk1zNDJWcHoxZHZ0azlaUl8yVHVPYjRQZ3FjUzduNmt6b3pNQmthTk1sYTY1R0tIRUxnRHpOU0VOdnE3empZTTdGSjJkbmw5YkJJbVF1TjhVZVp4bjBnOFlDZEZqZnZOOUxZNjBuRWpEbHpySl9xSmc?oc=5) - Traders Union (2026\\-12\\-29); headline only\n\n### Semiconductors\n\n**NVDA** Nvidia\n- What it means: Customers are evaluating rival artificial intelligence chips, creating potential competitive pressures for the business\\. (from story 1)\n- **NEW** [Market Chatter: Nvidia Customers Eye Rival AI Chips \\- Moomoo](https://www.moomoo.com/news/post/1008771065/market-chatter-nvidia-customers-eye-rival-ai-chips) - Moomoo (2026\\-12\\-29); headline only\n\n### Software\n\n**MSFT** Microsoft\n- What it means: nothing material (no story cited)\n- **NEW** [Microsoft Shares Decline as Market Faces Broader AI Sentiment Jitters \\- 재경일보](https://news.google.com/rss/articles/CBMiYkFVX3lxTE9FbkIxekI2Z0pBTmlYbWJMYzN6bGIyM1YwRHZuZGM5ZEtJd1NjdXh0ZUxZWDF1YlplYWdtUER5SC1QTzVBNkJoRlR5a25PY24tckhmam9oc01TZXp3UDh6M0N3?oc=5) - 재경일보 (2026\\-12\\-29); headline only\n",
+    "last_notes": {
+      "NVDA": {
+        "line": "Customers are evaluating rival artificial intelligence chips, creating potential competitive pressures for the business.",
+        "sources": [
+          1
+        ],
+        "cited": true
+      },
+      "AAPL": {
+        "line": "The Pentagon removed CXMT from its China military list, potentially easing component sourcing for Apple.",
+        "sources": [
+          1
+        ],
+        "cited": true
+      },
+      "MSFT": {
+        "line": "nothing material",
+        "sources": [],
+        "cited": false
+      },
+      "GOOGL": {
+        "line": "Hackers stole code from two Gemini models without tampering with models or stealing customer data.",
+        "sources": [
+          1
+        ],
+        "cited": true
+      },
+      "AMZN": {
+        "line": "nothing material",
+        "sources": [],
+        "cited": false
+      },
+      "META": {
+        "line": "Meta paid two hackers who demonstrated a Quest 3 radio beacon vulnerability during a conference.",
+        "sources": [
+          1
+        ],
+        "cited": true
+      },
+      "TSLA": {
+        "line": "nothing material",
+        "sources": [],
+        "cited": false
+      },
+      "JPM": {
+        "line": "nothing material",
+        "sources": [],
+        "cited": false
+      },
+      "XOM": {
+        "line": "nothing material",
+        "sources": [],
+        "cited": false
+      },
+      "LLY": {
+        "line": "Updated guidance lifted the company's financial outlook.",
+        "sources": [
+          1
+        ],
+        "cited": true
+      }
+    },
+    "last_story_count": 12
   },
   "last_weekly_at": "2026-12-25T05:39:03.924209+00:00",
   "benchmark": [
@@ -4337,12 +4487,15 @@
   "provider": {
     "down": false,
     "status": 503,
-    "checked_at": "2026-12-29T14:22:09.728848+00:00",
+    "checked_at": "2026-12-29T18:43:21.231137+00:00",
     "skipped_runs": 0,
     "probe_failures": 0,
     "providers": [
       "primary",
-      "fallback"
+      "fallback-3",
+      "fallback-4",
+      "fallback",
+      "fallback-2"
     ]
   },
   "variants": [
@@ -9119,5 +9272,88 @@
     ],
     "fetched_at": "2026-12-29T05:00:20.548249+00:00",
     "last_error": ""
-  }
+  },
+  "coverage": {
+    "day": "2026-12-29",
+    "calls": 2,
+    "cursor": 0,
+    "pool": [
+      "0x011479623ec8e03e42238ba317d8c40b64000000000000000000000000000000",
+      "0x50642b28be893e8752649e9ae6d687558fc5dcfeeecd10713cf59ef6ea0edce4",
+      "0xd0d47637e25a2ddccb016ba469d6a7ec4be45a937f520faa23a8cbbd14a74759",
+      "0x026cae59002860dee1b3acb99f50eda1eb000300000000000000000000000200",
+      "0x02f5e02cd0d04594c4f0ba6209d4db54e2000300000000000000000000000000",
+      "0x59925ff5a84e6eaebd1ed1c6dd776ed27264fd9c52ba99c7020c630f3f720f75",
+      "0x1fa24fd286372c6889fe66b5f341c817c5bbca15ee59c01f6940bd9874e6c532",
+      "0x425d12906b78a9dd0b49540154d774ee6c651d693967d3c79169028bca0c49c4",
+      "0x779e9022514a2c7fd96cc7238e3cee653346c0ebc8597a76e34be8945b7a960e",
+      "0x0268529b6ef37686d06d9b1211b1024086000300000000000000000000000000",
+      "0x017c58fb0ecef4b298976085981a91db18000000000000000000000000000000",
+      "0x01aaf5f68c7d1793e7cdf45ce315851d49000000000000000000000000000000",
+      "0xccc84033ab481e4c1ed49fce3889e54a9f6c127b819a3bc17bbf2359d1e4c2bd",
+      "0x719da011baed5f543e28d07c9ce08dc8d0ea946b64f9a4609176b1c969bd4a45",
+      "0x02c5216626c53573787deb3eea9aefd307000300000000000000000000000200",
+      "0x028910885b060c71123e8389bda0b97e0c001e00000000000000000000001100",
+      "0x2d56426b7524b5eb199bdb43fbab943eff88f7b9370acf04acfc0b411929dddc",
+      "0x391f4acda9df8553e1dce23b45ef8d6d2cf7e2d16d1db5f87d923e4d2d3c1201",
+      "0x010a822cc990f120deb501d247a203f890000000000000000000000000000000",
+      "0x026fb7ea998a34a45515bcf98b22ce5669000300000000000000000000000000",
+      "0xaf9ff01ac4eabf94e08b712d07c23b8d01dc900dc23aa740fe665cc89d0ff050",
+      "0x02e81b805bd2e0074c62cda9b5798c6b63000300000000000000000000000200",
+      "0x0202ee56adf7baf86b8d767f54bc141302000300000000000000000000000000",
+      "0x49faf3ac1252c0e96f9b3d725f62cb5177bbaadea37e596f1bfa560ab901fff5",
+      "0x01afce5609cde621db9c3a706ee2dd0e89000000000000000000000000000000",
+      "0xeb52ebb2cab7ea7e27c4baa2a924566a8fe2cba8c69486b103f0fba4c2073e76",
+      "0x017ba7903519754f1bf6bfc8b1134f5500000000000000000000000000000000",
+      "0x01d0cd3fbc7d71d2acc5099390b66790a3000000000000000000000000000000",
+      "0x53a280561a220196cdbc9f01a3749ef2c7e389495a3261094f7dc1b583394d91",
+      "0x0261f1593a6cc151dc9600247197afec97000300000000000000000000000000",
+      "0x2babfad04bfc361eb85f62620b5cab6ffc8a0164e5a2b1ded9338d2ad156460f",
+      "0xc7334a00bbf453be823706e28ab00fcc192b802db9fa52d0c6d8ecdec8050508",
+      "0x014dfc8ac95ad36523793b21da2181d89e000000000000000000000000000000",
+      "0xe3d32e7b18873a33ba23d9ef9d07e2dbf188c5e829096a724e9dc8f5acb3fc91",
+      "0x02614ab948f1d89d143199ba44bc4c4209000300000000000000000000000200",
+      "0x4780145bd8b579906f94c4e06cc40229bfdfb20761b332d32602b9bf018f18ff",
+      "0x0273a76fb47fe83e9fc8c8449843a6c630002500000000000000000000000000",
+      "0x029a7a9e6f966ef396bcf0f789cef8392e000300000000000000000000000000",
+      "0x02140a6f6123a00f5c5af05024f56e6701002500000000000000000000000400",
+      "0x01aa691675ab176608c522e0e34763fa4d000000000000000000000000000000",
+      "0x5140e708dff8ac4b729688dfba4c02d653ab645c1f087738c529ad9e0c43120d",
+      "0x01752d91a9077d8c863b648856e417a705000000000000000000000000000000",
+      "0x0139bd67f453990a1740b08dcb5388d9d6000000000000000000000000000000",
+      "0xcee85d98e894da1f1252d2414e52075fc99b6c50b1a8560933c142d7e0799008",
+      "0xc15e7548d836a176ad5177c8910747b74f806d64805c10fc784aca80395bf9e4",
+      "0x0695207408de90e810b4fcf691fecaf894e2dadbfed6454d5ce517d0cb6e185b",
+      "0x014cf368c01a1d6c1ce9d95ca0c93fb92e000000000000000000000000000000",
+      "0x02792f3208ffbd8ce93aad91b533f50073008000000000000000000000000200",
+      "0x3ec7aa18ca38d799649c37550c296a04853eb6c90c1881ffea29f13c516affde",
+      "0x01724b6a1691c82e22a88a5b86ffdb833a000000000000000000000000000000",
+      "0x0198f6f0442a7f89debf0df74179bb6f8c000000000000000000000000000000",
+      "0x017181660dc1c0d00d6765ea006c1254e8000000000000000000000000000000",
+      "0x01bb6da73851f87d4173fe353e5825b2d8000000000000000000000000000000",
+      "0x01be2e2903976ff1be99e886c3f18dcd75000000000000000000000000000000",
+      "0x20f47f7380b8471aee32c62dd46dac71df912c32aec09a5ad295b1b175d04c98",
+      "0x01e58c7b2813a627c95fd85e98412286cc000000000000000000000000000000"
+    ],
+    "verdicts": {},
+    "keys": {
+      "fallback": {
+        "day": "2026-12-29",
+        "calls": 1
+      },
+      "fallback-2": {
+        "day": "2026-12-29",
+        "calls": 1
+      },
+      "fallback-3": {
+        "day": "2026-12-29",
+        "calls": 0
+      },
+      "fallback-4": {
+        "day": "2026-12-29",
+        "calls": 0
+      }
+    }
+  },
+  "ledger": []
 }
