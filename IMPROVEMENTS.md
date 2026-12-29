@@ -4192,3 +4192,39 @@ literal - the check that caught the change.
 covered today, 0 of 450 model calls used`, screened the top three plus the next
 five, and wrote back `cursor: 5` and three verdicts into the state - so the next
 run starts where this one stopped rather than at the top of the pool.
+
+## Round 114 - One message a run, and every market it judged is in it
+
+**What changed.** The message is now built by `hourly_message()` and sent once per
+run, whatever the run found. It carries every market the model judged, in rank
+order: the first three get a full line (price, the day's move, the rank, the
+model's number and its verdict), the rest get a compact line with the market, its
+price and why it was dropped. A suggestion is marked `PICK` inside that list
+instead of arriving as a second message. The sweep line - how much of the pool
+today has been covered, and how many of the day's calls are used - is always at
+the bottom, and the provider that served the run is named last.
+
+**Why.** The earlier shape carried the best three and nothing else, which hid
+every other market the run had paid to judge. The honest version of "everything
+this hour" is the whole list plus the coverage line, because a run judges six to
+ten markets and the pool is a hundred and eleven: the message can say what it
+looked at and how far through the pool the day is, and it cannot pretend those are
+the same number.
+
+**A sample, built by the function itself:**
+
+```
+POLYMARKET 17:02 UTC
+1. Will the Fed cut in January? | yes 0.62 | 1d +0.04 | rank 0.81 | model 0.55 | no reason given for the market being wrong
+2. Will Bitcoin reach $52,500? | yes 0.07 | 1d -0.02 | rank 0.77 | model had no view
+3. Third market here | yes 0.31 | rank 0.70 | news the market has already priced
+4. Fourth market, compact form 0.50 (+0.01) model had no view
+34 of 111 markets covered today, 210 of 450 model calls used
+(fallback gemini-3.5-flash-lite)
+```
+
+**Tests.** Five checks on the builder: every judged market appears and the best is
+first, the tail is compact but still names the market and the price, each full
+line carries rank, price and the model's number, the coverage line is always
+there, and a run that judged nothing says so rather than sending a bare header.
+The suite is 855 checks, all passing.
