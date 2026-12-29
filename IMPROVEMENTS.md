@@ -1,5 +1,12 @@
 # Improvement log
 
+**On the round numbers.** This file has three blocks written at different times,
+and they are not in one sequence: rounds 1-36 ascend, then a later block runs
+93 down to 37, and the rounds written on 28-29 December continue from 94. The
+numbers were duplicated once - two different rounds were both called 53 - so the
+eight most recent rounds were renumbered to 94-101 rather than leaving two
+answers to the same question. Nothing else in the file was changed by that.
+
 Ahmed asked for the bot to stop sending thin analysis that turns out wrong.
 This file is the running record: what changed, why, what is next, and what was
 rejected. It is written for him, not as a changelog.
@@ -3549,7 +3556,7 @@ careless.
 
 ---
 
-## Round 53 - Eight requests a run bought nothing
+## Round 94 - Eight requests a run bought nothing
 
 **What I measured, before changing anything.** I loaded the module, wrapped
 `fetch_book` in a counter, and ran the real path against the live market feed
@@ -3594,7 +3601,7 @@ URL, which is the Bot API's required shape. The failure path logs only the
 exception's class name, so the token cannot reach a log line from there. Left as
 is, and the reason is written down rather than "fixed" into something worse.
 
-## Round 54 - The summary said "checked 0" after fetching eight books
+## Round 95 - The summary said "checked 0" after fetching eight books
 
 **What round 53 left behind.** Skipping the second leg of a ruled-out pair was
 right, but it moved the number the summary reads. `counts["arbitrage_checked"]`
@@ -3615,7 +3622,7 @@ eight pairs.
 not call a pair a book. One existing check updated to the new wording - it had
 pinned the old sentence, which is what a check is for. 783 total, green.
 
-## Round 55 - The report described a schedule the workflow no longer had
+## Round 96 - The report described a schedule the workflow no longer had
 
 **What was wrong.** The cron was changed to every fifteen minutes as an
 experiment, and the report kept saying "the workflow asks for a run every 30
@@ -3653,7 +3660,7 @@ delivered cadence under the fifteen-minute cron is still about an hour, the
 loss is a share of the slots offered rather than a fixed delay, and the cron
 should go back to thirty minutes with the report saying why.
 
-## Round 56 - A provider that has been down for a week was asked every half hour
+## Round 97 - A provider that has been down for a week was asked every half hour
 
 **What was wrong.** JarvisAI is paused until the start of next month, and every
 run since has paid a probe: one short call asking "are you back?" The record
@@ -3687,7 +3694,7 @@ near an hour under a fifteen-minute cron, the loss is a share of the slots
 offered rather than a fixed delay, and the cron goes back to thirty with the
 report saying why.
 
-## Round 57 - A provider outage was counted as the busiest filter
+## Round 98 - A provider outage was counted as the busiest filter
 
 **What was wrong.** The report's "Which gates do the work" table said, this week:
 "News the market has already priced: 78 / The model provider could not answer: 40
@@ -3721,7 +3728,7 @@ outage says nothing. 808 total, green.
 
 **Next.** Judge the cron experiment at 15:10.
 
-## Round 58 - The report claimed a resolution it would stop having
+## Round 99 - The report claimed a resolution it would stop having
 
 **What was wrong.** The price-path line said the stored paths were kept "at full
 resolution for the first 6 hours". That came from a constant, not from the
@@ -3752,7 +3759,7 @@ spacing read off the store, and no spacing from an empty store. 813 total, green
 
 **Next.** Judge the cron experiment at 15:10.
 
-## Round 59 - One bad number in the record would have stopped every run after it
+## Round 100 - One bad number in the record would have stopped every run after it
 
 **What was wrong.** The provider block I added two rounds ago reads its counters
 off the saved record and adds one: `int(kept.get("skipped_runs") or 0) + 1`. If
@@ -3780,7 +3787,7 @@ corrupted record does not stop the run, and it does not stop the recheck either.
 
 **Next.** Judge the cron experiment at 15:10.
 
-## Round 60 - One unreadable suggestion would have stopped every report after it
+## Round 101 - One unreadable suggestion would have stopped every report after it
 
 **What was wrong.** The calibration table reads `float(s["model_probability_yes"])`
 off every resolved suggestion, and every report renders that table. A suggestion
