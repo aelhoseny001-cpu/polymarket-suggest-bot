@@ -10120,6 +10120,10 @@ def calibration_report(state):
             "",
             f"Mean Brier score: {brier:.4f}   (lower is better; 0.25 = always saying 50%)",
             f"Hit rate: {wins}/{len(resolved)} = {100.0 * wins / len(resolved):.0f}%",
+            # The scorecard the message carries, so the public report is not a
+            # weaker record than the chat: whether HIGH beats MEDIUM is the whole
+            # question the tiers exist to answer.
+            *([tally_line(state)] if tally_line(state) else []),
             f"Paper P&L: {_money(pnl, signed=True)} on {_money(staked)} staked "
             f"({100.0 * pnl / staked if staked else 0:+.1f}%)",
             "",
