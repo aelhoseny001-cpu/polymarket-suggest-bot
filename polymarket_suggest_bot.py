@@ -177,6 +177,10 @@ MODEL_CALLS_PER_RUN = (BATCH_CALL_CEILING
 BATCH_SIZE = int(os.environ.get("BATCH_SIZE", "25"))
 BATCH_MIN_SIZE = 10
 BATCH_MAX_SIZE = 60
+# One retry per batch, and no more: a transient failure costs one call instead of
+# the whole feed, and a provider that is genuinely down still stops the stage
+# after the second attempt.
+BATCH_ATTEMPTS = 2
 
 # The tier is the only place honesty lives now: every market comes back with a
 # number, and the tier says how much evidence stands behind it. High is
@@ -6714,9 +6718,12 @@ def ev_score(estimate, item, tier):
 def estimate_all_markets(items, budget, batch_size=None):
     """One probability per market, in batches, with a record of what came back.
 
-    Stops as soon as a batch comes back with nothing usable: a provider that
-    cannot answer one batch will not answer the next, and spending the day's
-    calls on the same error is how a budget disappears without a result.
+    Stops as soon as a batch comes back with nothing usable twice in a row: a
+    provider that cannot answer one batch will not answer the next, and spending
+    the day's calls on the same error is how a budget disappears without a
+    result. One retry is spent first, because a single 500 or one truncated
+    answer is not the same thing as a provider that is down, and on 2026-12-29
+    exactly one bad reply cost a pass every market it had.
     """
     size = max(BATCH_MIN_SIZE, min(BATCH_MAX_SIZE, int(batch_size or BATCH_SIZE)))
     estimates, stats = {}, []
@@ -6729,18 +6736,25 @@ def estimate_all_markets(items, budget, batch_size=None):
             stats.append({"size": len(chunk), "answered": 0, "missing": len(chunk),
                           "unknown": 0, "seconds": 0.0, "error": "no provider"})
             break
-        began = time.monotonic()
-        try:
-            if budget is not None:
-                budget.start_candidate()
-            text = ask_model(batch_prompt(chunk), system=BATCH_SYSTEM, budget=budget,
-                             max_tokens=batch_output_tokens(len(chunk)))
-        except BudgetExhausted:
-            stats.append({"size": len(chunk), "answered": 0, "missing": len(chunk),
-                          "unknown": 0, "seconds": 0.0, "error": "run budget spent"})
-            break
-        took = time.monotonic() - began
-        verdicts, missing, unknown, error = parse_batch_answer(text, set(wanted))
+        attempts = 0
+        while True:
+            attempts += 1
+            began = time.monotonic()
+            try:
+                if budget is not None:
+                    budget.start_candidate()
+                text = ask_model(batch_prompt(chunk), system=BATCH_SYSTEM, budget=budget,
+                                 max_tokens=batch_output_tokens(len(chunk)))
+            except BudgetExhausted:
+                stats.append({"size": len(chunk), "answered": 0, "missing": len(chunk),
+                              "unknown": 0, "seconds": 0.0, "error": "run budget spent"})
+                return estimates, stats
+            took = time.monotonic() - began
+            verdicts, missing, unknown, error = parse_batch_answer(text, set(wanted))
+            if not error or verdicts or attempts >= BATCH_ATTEMPTS:
+                break
+            log(f"batch {start // size + 1}: nothing usable, asking once more "
+                f"({error})")
         for key, verdict in verdicts.items():
             item = wanted[key]
             estimates[item["condition_id"]] = {
@@ -6750,7 +6764,8 @@ def estimate_all_markets(items, budget, batch_size=None):
             }
         stats.append({"size": len(chunk), "answered": len(verdicts),
                       "missing": len(missing), "unknown": len(unknown),
-                      "seconds": round(took, 1), "error": error})
+                      "seconds": round(took, 1), "error": error,
+                      "attempts": attempts})
         log(f"batch {start // size + 1}: {len(verdicts)} of {len(chunk)} answered "
             f"in {took:.1f}s" + (f" ({error})" if error else ""))
         if error:
@@ -16550,6 +16565,36 @@ def cmd_selftest():
           "HIGH 1/1 = 100%" in tally_line(_sc_state)
           and "MEDIUM 0/1 = 0%" in tally_line(_sc_state)
           and "1 excluded" in tally_line(_sc_state), tally_line(_sc_state))
+
+    # One bad reply must not cost the pass every market: one retry, then stop.
+    _real_ask_rt = globals()["ask_model"]
+    _rt_calls = []
+    _rt_items = [{"condition_id": f"b{i}", "question": f"B{i}?", "price": 0.5,
+                  "days": 5, "move_1d": 0.0, "liquidity": 1000} for i in range(20)]
+    def _ask_flaky(prompt, system=None, budget=None, max_tokens=None):
+        _rt_calls.append(1)
+        ids = sorted(set(re.findall(r"m\d{4}", prompt)))
+        if len(_rt_calls) == 1:
+            return "I could not answer that one."
+        return json.dumps([{"id": i, "p": 0.55, "why": "w"} for i in ids])
+    try:
+        globals()["ask_model"] = _ask_flaky
+        globals()["API_KEY"] = "k"
+        _rt_est, _rt_stats = estimate_all_markets(_rt_items, None, batch_size=20)
+        check("one bad reply costs one retry, not the whole feed",
+              len(_rt_est) == 20 and _rt_stats[0]["attempts"] == 2
+              and len(_rt_stats) == 1, str(_rt_stats))
+        _rt_calls.clear()
+        globals()["ask_model"] = lambda prompt, system=None, budget=None, max_tokens=None: (
+            _rt_calls.append(1) or "still nothing")
+        _rt_est2, _rt_stats2 = estimate_all_markets(_rt_items, None, batch_size=20)
+        check("a provider that answers nothing twice still stops the stage",
+              _rt_est2 == {} and len(_rt_stats2) == 1
+              and _rt_stats2[0]["attempts"] == BATCH_ATTEMPTS
+              and len(_rt_calls) == BATCH_ATTEMPTS, str(_rt_stats2))
+    finally:
+        globals()["ask_model"] = _real_ask_rt
+        globals()["API_KEY"] = ""
 
     time.sleep = _real_sleep
     print()
