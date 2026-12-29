@@ -15617,11 +15617,25 @@ def cmd_selftest():
     # a wrong time on a public page, which is the defect class this file keeps
     # closing.
     from datetime import datetime as _dt
-    _naive_local = _dt(2026, 12, 29, 17, 2)
-    _stamp = utc_stamp(_naive_local)
-    check("a naive local time is converted before it is labelled UTC",
-          _stamp.endswith("UTC") and _stamp != "2026-12-29 17:02 UTC",
-          _stamp)
+    # The check has to name a zone, or it passes on this machine and fails on a
+    # runner that is already UTC - which is exactly what happened: the first pass
+    # under the new code died in the self test with this check failing, because a
+    # naive 17:02 is 15:02 UTC here and 17:02 UTC there.
+    _tz_before = os.environ.get("TZ")
+    try:
+        if hasattr(time, "tzset"):
+            os.environ["TZ"] = "Africa/Cairo"
+            time.tzset()
+            check("a naive local time is converted before it is labelled UTC",
+                  utc_stamp(_dt(2026, 12, 29, 17, 2)) == "2026-12-29 15:02 UTC",
+                  utc_stamp(_dt(2026, 12, 29, 17, 2)))
+    finally:
+        if hasattr(time, "tzset"):
+            if _tz_before is None:
+                os.environ.pop("TZ", None)
+            else:
+                os.environ["TZ"] = _tz_before
+            time.tzset()
     check("an aware UTC time is printed as it is",
           utc_stamp(datetime(2026, 12, 29, 15, 2, tzinfo=timezone.utc)) == "2026-12-29 15:02 UTC",
           utc_stamp(datetime(2026, 12, 29, 15, 2, tzinfo=timezone.utc)))
