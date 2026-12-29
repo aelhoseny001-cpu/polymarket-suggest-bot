@@ -3923,6 +3923,33 @@ the date and the span, and an unknown start says nothing rather than guessing.
 
 **Next.** Judge the cron experiment at 15:10.
 
+## Round 106 - The fifteen-minute cron was judged, and lost
+
+**What was tested.** On 28 December the workflow's cron was moved from every
+thirty minutes to every fifteen (`2,17,32,47`), as an experiment: the delivered
+cadence was 57 minutes against a thirty-minute cron, so if the loss was a queue
+that clears sooner, asking twice as often should have landed nearer thirty.
+
+**The numbers, from the record rather than from the cron.** Over the 84 intervals
+before the change the median gap between runs was **57.2 minutes**. Over the 17
+intervals after it, **56.5 minutes** (mean 65.2, worst 146). Asking twice as often
+bought 0.7 minutes. The loss is a share of the slots offered that GitHub drops,
+not a queue that drains faster, so the extra slots were spent and never used.
+
+**What changed.** The cron is back to every thirty minutes (`2,32 * * * *`),
+committed through the GitHub upload page because the workflow token cannot touch
+`.github/workflows`. Verified: the blob on `origin/main` is `42f913a`, the same
+hash as the file here, and the tree is still the same eight files. The comment at
+the top of the workflow now carries the two medians, so the next person does not
+repeat the experiment.
+
+**What it fixes.** Nothing in the report - it fixes the schedule. The bot reads
+the interval out of this file (round 96), so from the next run the report says
+"the workflow asks for 30" again and the lost-slot share is computed against
+thirty, which is the schedule that will actually run.
+
+**Next.** Nothing scheduled. The map is drawn after this.
+
 ## Next
 
 - **Calibrate the model's own probabilities.** Once enough suggestions have
