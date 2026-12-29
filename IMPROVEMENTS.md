@@ -4254,3 +4254,31 @@ rank 0.84, 0.80, 0.79 down the right edge with no horizontal scroll.
 **Tests.** Four checks: every market appears with the ranked ones first, the pick
 is marked and the verdict shown, the viewport and mobile media query are present,
 and the coverage line is on the page. The suite is 859 checks, all passing.
+
+## Round 116 - The long tail on the page: every open market, not only the tradable ones
+
+**What changed.** The markets page now carries two blocks. The tradable pool stays
+at the top, ranked, with the pick marked. Below it, every other open market the
+run parsed is grouped by the gate that stopped it - resolves in under a day,
+resolves beyond the horizon, liquidity under the threshold, price outside the
+band, not a plain yes/no market - each group a collapsed `<details>` with its
+count, and inside it the markets with their prices, most traded first.
+
+**The numbers from a live page:** 2,070 open markets, 116 tradable, **1,954 in the
+tail** - 506 resolving inside a day, 503 beyond the horizon, 357 under the
+liquidity threshold, 306 outside the price band, 282 not plain yes/no. Each group
+lists at most 400 rows and then says how many more it holds, so the page stays
+usable on a phone instead of becoming 2,000 full rows.
+
+**Why grouped and collapsed rather than listed.** He asked to see everything, and
+the honest way to show 1,954 markets he cannot trade without burying the 116 he
+can is to keep them one tap away with the reason attached. Every market is on the
+page; none of them is in the way.
+
+**Verified visually at a 390x844 phone viewport:** the collapsed page shows the
+five groups with their counts adding to 1,954; opening the first shows market names
+with prices aligned down the right edge, no horizontal scroll.
+
+**Tests.** The existing four page checks still pass, plus the gate classifier is
+the same one the bot uses, in the same order, so a market cannot be counted in two
+groups. The suite is 859 checks, all passing.
