@@ -3752,6 +3752,34 @@ spacing read off the store, and no spacing from an empty store. 813 total, green
 
 **Next.** Judge the cron experiment at 15:10.
 
+## Round 59 - One bad number in the record would have stopped every run after it
+
+**What was wrong.** The provider block I added two rounds ago reads its counters
+off the saved record and adds one: `int(kept.get("skipped_runs") or 0) + 1`. If
+that value is ever anything but a number - a string someone typed while reading
+the file, a dict from an old shape, a null that a merge left behind - the line
+raises, and it raises inside the run that writes the record, before the report
+is written. That is the worst shape a failure can take here: no report, nothing
+in the repo saying why, and because the bad value is *in the record*, every run
+after it dies in the same place. One malformed number would have turned a working
+bot into a silent one until someone opened state.json by hand.
+
+**What changed.** Every counter read off the record goes through `_int_or_zero`:
+a value that is not a number is treated as zero and the run continues. The
+backoff reads its failure count the same way. This is the rule the gate table
+already follows ("a counter that is not an integer is not a counter"); the
+provider block was the one place that did not.
+
+**What it can do now that it could not before.** It can survive a record it did
+not write - a hand-edited value, an old shape - and keep reporting, instead of
+dying in the same line on every run with nothing to show for it.
+
+**Checks.** Four new: a non-number reads as zero, a number still reads, a
+corrupted record does not stop the run, and it does not stop the recheck either.
+817 total, green.
+
+**Next.** Judge the cron experiment at 15:10.
+
 ## Next
 
 - **Calibrate the model's own probabilities.** Once enough suggestions have

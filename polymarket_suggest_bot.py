@@ -3439,6 +3439,21 @@ def model_never_answered():
     return bool(_MODEL_ATTEMPTS[0] and not _ANSWERED_BY[0] and model_unavailable())
 
 
+def _int_or_zero(value, default=0):
+    """A counter read off the saved record, or the default when it is not one.
+
+    The record is a file that survives every run, so a value that is not a number
+    does not fail once: it fails every run after it, in the same place, before
+    the report is written. A dead bot that leaves no report is the worst shape
+    this can take, so a counter that cannot be read is treated as zero and the
+    run continues.
+    """
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return default
+
+
 def provider_state_after_run(skipped, previous=None, probed=False):
     """What to remember about the provider for the next run.
 
@@ -3452,8 +3467,8 @@ def provider_state_after_run(skipped, previous=None, probed=False):
     if skipped:
         kept = dict(previous or {})
         kept["down"] = True
-        kept["skipped_runs"] = int(kept.get("skipped_runs") or 0) + 1
-        kept["probe_failures"] = int(kept.get("probe_failures") or 0) + (1 if probed else 0)
+        kept["skipped_runs"] = _int_or_zero(kept.get("skipped_runs")) + 1
+        kept["probe_failures"] = _int_or_zero(kept.get("probe_failures")) + (1 if probed else 0)
         if probed:
             # A probe is a real check: it moves the window, so the next run does
             # not spend another one straight away.
@@ -3506,7 +3521,7 @@ def provider_recheck_minutes(provider_state) -> int:
     so the same week costs a handful, and a provider that comes back is still
     noticed within six hours rather than at the next scheduled run.
     """
-    tries = int((provider_state or {}).get("probe_failures") or 0)
+    tries = _int_or_zero((provider_state or {}).get("probe_failures"))
     steps = PROVIDER_RECHECK_BACKOFF
     return steps[min(max(tries, 0), len(steps) - 1)]
 
@@ -13095,6 +13110,25 @@ def cmd_selftest():
                                        probed=False)["probe_failures"] == 1, "")
         check("a run that really asked resets the wait",
               provider_state_after_run(False)["probe_failures"] == 0, "")
+        # The record survives every run: a value that is not a number would fail
+        # in the same place on every run after it, before the report is written.
+        check("a counter that is not a number reads as zero",
+              _int_or_zero("abc") == 0 and _int_or_zero(None) == 0
+              and _int_or_zero({"n": 1}) == 0,
+              f"{_int_or_zero('abc')} {_int_or_zero(None)} {_int_or_zero({'n': 1})}")
+        check("a counter that is a number still reads",
+              _int_or_zero("7") == 7 and _int_or_zero(2.7) == 2,
+              f"{_int_or_zero('7')} {_int_or_zero(2.7)}")
+        _bad_previous = {"down": True, "skipped_runs": "abc", "probe_failures": {"n": 1},
+                         "checked_at": "2026-12-29T00:00:00+00:00"}
+        _kept_bad = provider_state_after_run(True, _bad_previous, probed=True)
+        check("a corrupted counter does not stop the run",
+              _kept_bad["skipped_runs"] == 1 and _kept_bad["probe_failures"] == 1,
+              str(_kept_bad))
+        check("a corrupted counter does not stop the recheck either",
+              provider_recheck_minutes(_bad_previous) == PROVIDER_RECHECK_MINUTES,
+              str(provider_recheck_minutes(_bad_previous)))
+
         check("a long wait is written in hours, not in minutes",
               _wait_text(360) == "6 hours" and _wait_text(120) == "2 hours", _wait_text(360))
         check("a short wait stays in minutes", _wait_text(30) == "30 minutes", _wait_text(30))
