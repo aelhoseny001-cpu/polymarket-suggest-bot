@@ -4140,3 +4140,25 @@ checks, all passing.
 
 **Not wired in yet.** Selection and the message still use the old path. The
 ranking exists, is tested, and is proven on real data first, as asked.
+
+## Round 112 - The screening slots now come from the ranking, not from volume
+
+**What changed.** The twelve markets that get the free screening pass are now
+chosen from the ranked pool instead of the volume-sorted one: the ranking decides
+the order `pick_screening_slots()` chooses from, and the per-category rule still
+applies inside it, so sports and crypto cannot take every slot. Each run also
+logs the top five of its ranking with their scores, and stores them in the record,
+so the choice is visible after the fact rather than implied.
+
+**Why it is not a threshold change.** Nothing new passes or fails: the same
+markets are eligible, the same twelve get screened. What changed is which twelve,
+and the log now says why.
+
+**What it costs.** Nothing. The ranking reads fields the feed already carries, and
+the number of model calls is unchanged.
+
+**Measured, for the sweep that comes next.** 2 to 2.5 model calls per market, so
+the 111-market pool costs 222 to 278 calls a day. The free tier allows 10 requests
+a minute, so a single-run sweep would take 28 minutes against a 20-minute job
+timeout and would hit rate limits first: the sweep has to be a rotation across
+runs, not one pass.
