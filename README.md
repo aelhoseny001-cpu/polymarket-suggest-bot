@@ -339,9 +339,9 @@ this list cannot quietly go out of date.
 | `MAX_MARKETS_PER_RUN` | `12` | How many markets get the free screening pass. |
 | `SCREENING_PER_CATEGORY` | `3` | So twelve slots are not twelve sports markets. |
 | `MAX_SUGGESTIONS_PER_RUN` | `3` | Never floods you. |
-| `MAX_FULL_ANALYSIS_PER_RUN` | `2` | Markets that may reach the model. |
+| `MAX_FULL_ANALYSIS_PER_RUN` | `8` | Markets that may reach the model. |
 | `MAX_MODEL_CALLS_PER_CANDIDATE` | `4` | Hard ceiling per market; the pipeline uses three. |
-| `MODEL_CALLS_PER_RUN` | `8` | Hard ceiling on paid calls for one run; the run stops when it is reached. |
+| `MODEL_CALLS_PER_RUN` | `32` | Hard ceiling on paid calls for one run; the run stops when it is reached. |
 | `ESTIMATE_TOLERANCE` | `0.1` | Wider disagreement between the two estimates means no suggestion. |
 | `PRICE_DISAGREEMENT_FLOOR` | `0.03` | Below this the model is agreeing with the market. |
 | `MIN_PRICE` | `0.05` | Below this the upside is a few cents. |
@@ -478,11 +478,11 @@ number.
 Coverage comes before depth. Every run lists the whole open market set, applies
 the free filters to all of it, screens the twelve that look most promising, and
 then ranks them by how much the free pass already found: fresh news the price has
-not absorbed, a busy book, and more distinct stories to read. Only the top two
-reach the expensive stage.
+not absorbed, a busy book, and more distinct stories to read. The top three of that ranking reach the expensive stage, plus the next
+five markets the day's sweep has not judged yet.
 
-Spending is capped in code, not by intention: at most two markets per run reach
-the full analysis, and no market may spend more than four model calls on itself.
+Spending is capped in code, not by intention: at most eight markets per run reach
+the full analysis, and the day as a whole is capped at 450 model calls in the state file, and no market may spend more than four model calls on itself.
 Everything else is filtered out before a model is called at all.
 
 Every run also writes a ledger entry: calls spent, calls split between the market
