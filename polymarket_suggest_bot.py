@@ -132,8 +132,9 @@ RELIABILITY_MIN_RESOLVED = 10   # resolved suggestions before the table is shown
 MIN_EDGE = 0.06                 # 6 points after fees, before we bother him
 
 # Model budget. The expensive path is capped in code, not by good intentions:
-# two markets per run get the full treatment, and no market may ever spend more
-# than four calls on itself.
+# every market that passes the gate gets the full treatment - two independent
+# estimates, a follow-up when they disagree, one adversary - and no market may
+# ever spend more than four calls on itself.
 # Every run asks the top few of the ranking, and takes the next slice of the
 # sweep, so the whole tradable pool is covered across the day without any single
 # run coming near the provider's rate limit. Twelve markets a run at 24 runs a
@@ -143,7 +144,11 @@ MIN_EDGE = 0.06                 # 6 points after fees, before we bother him
 # a 429.
 TOP_MARKETS_PER_RUN = 3
 SWEEP_PER_RUN = 9
-MAX_FULL_ANALYSIS_PER_RUN = TOP_MARKETS_PER_RUN + SWEEP_PER_RUN
+# The deep stage runs on the markets that already passed the gate - the tradable
+# pool, about forty of them - not on two. Two estimates each, one follow-up when
+# they disagree, one adversary: four calls a market, the per-candidate ceiling.
+DEEP_POOL_MAX = 40
+MAX_FULL_ANALYSIS_PER_RUN = DEEP_POOL_MAX
 # The free tier allows 500 requests a day. This stops well short of it so a busy
 # day of runs, a retry or a manual run cannot spend the ceiling by accident.
 DAILY_CALL_BUDGET = 450
@@ -222,7 +227,9 @@ BATCH_SYSTEM = (
     "it and price the market."
 )
 # Two independent estimates must agree to within this, or there is no suggestion.
-ESTIMATE_TOLERANCE = 0.10
+# Two independent estimates agree only within five points. Ten was wide enough
+# that two readers who disagreed about the direction still counted as agreeing.
+ESTIMATE_TOLERANCE = 0.05
 # Below this the model is simply agreeing with the market, so there is nothing
 # to explain and nothing to act on.
 PRICE_DISAGREEMENT_FLOOR = 0.03
@@ -5664,6 +5671,62 @@ def _worse_risk_note(first, second):
             or second.get("resolution_note") or "")
 
 
+FOLLOWUP_PROMPT = """You are settling a disagreement, not forecasting from scratch.
+
+Two readers of the same reporting reached different probabilities for the same
+question. You are told both numbers. Read the reporting again and say which side
+it actually supports, and why.
+
+Answer with JSON only, one object, no prose around it:
+{"p": <probability of YES, 0 to 1>, "why": "<one sentence naming the evidence that decides it>"}
+
+If the reporting genuinely supports neither number, say so in the why and put
+your own probability anyway: a refusal is not an answer.
+"""
+
+
+def build_followup_prompt(market, evidence, low, high, market_price_yes):
+    """The disagreement, named, with the same reporting both readers saw."""
+    rules = market["description"][:1200] if market["description"] else "(no resolution rules published)"
+    return "\n".join([
+        market_fence(market, rules),
+        f"Resolves: {market['end_date'][:10]} ({market['days_to_resolution']} days from now)",
+        f"Market's own YES price: {market_price_yes:.2f}",
+        "",
+        f"One reader said the probability of YES is {low:.2f}.",
+        f"The other said {high:.2f}.",
+        f"They disagree by {round((high - low) * 100)} points. That is too far apart to act on.",
+        "",
+        "The same reporting both of them read:",
+        "",
+        evidence_block(evidence),
+    ])
+
+
+def parse_followup(text):
+    """The tie-break: one probability and the sentence that justifies it."""
+    if not text:
+        return None
+    body = re.sub(r"```[a-zA-Z]*", "", str(text)).strip()
+    start, end = body.find("{"), body.rfind("}")
+    if start < 0 or end <= start:
+        return None
+    try:
+        item = json.loads(body[start:end + 1])
+    except ValueError:
+        return None
+    if not isinstance(item, dict):
+        return None
+    try:
+        probability = float(item.get("p"))
+    except (TypeError, ValueError):
+        return None
+    if not 0.0 <= probability <= 1.0:
+        return None
+    return {"p": round(probability, 4),
+            "why": " ".join(str(item.get("why") or "").split())[:160]}
+
+
 def run_estimates(context, budget):
     """Two independent estimates of the same question, under different framings.
 
@@ -5711,7 +5774,25 @@ def run_estimates(context, budget):
     log(f"  estimates: {estimates['first']:.3f} and {estimates['second']:.3f} "
         f"(spread {spread:.3f}, tolerance {ESTIMATE_TOLERANCE:.2f})")
     if spread > ESTIMATE_TOLERANCE:
-        return estimates, "estimates_disagree"
+        # One call settles it: the disagreement is named, the same reporting is
+        # put in front of it, and the answer decides the number and the reason.
+        # It cannot earn the high tier - two readers who disagreed are not two
+        # readers who agreed, and one answer is still one answer.
+        followup = parse_followup(ask_model(
+            build_followup_prompt(market, evidence, low, high,
+                                  market["market_yes_price"]),
+            system=FOLLOWUP_PROMPT, budget=budget))
+        if not followup:
+            return estimates, "estimates_disagree"
+        estimates["followup"] = followup["p"]
+        estimates["combined"] = followup["p"]
+        estimates["why_price_is_wrong"] = followup["why"] or estimates["why_price_is_wrong"]
+        estimates["agreed_by_followup"] = True
+        log(f"  follow-up settles the {round(spread * 100)}-point gap at "
+            f"{followup['p']:.3f}")
+        if CONFIDENCE_RANK.get(confidence, 0) < CONFIDENCE_RANK.get(MIN_MODEL_CONFIDENCE, 0):
+            return estimates, "low_confidence"
+        return estimates, "agreed_after_followup"
     if CONFIDENCE_RANK.get(confidence, 0) < CONFIDENCE_RANK.get(MIN_MODEL_CONFIDENCE, 0):
         return estimates, "low_confidence"
     return estimates, "agreed"
@@ -5936,7 +6017,7 @@ def full_analysis(context, budget):
     refusals_before = _MODEL_REFUSALS[0]
     estimates, reason = run_estimates(context, budget)
     context["estimates"] = estimates
-    if reason != "agreed":
+    if reason not in ("agreed", "agreed_after_followup"):
         if reason == "bad_answer" and (_MODEL_REFUSALS[0] > refusals_before
                                        or model_unavailable()):
             # The provider refused the call. That is not the model answering
@@ -7103,7 +7184,8 @@ def cmd_scan():
         # is what can earn a high tier. It should go to the markets with the
         # largest defensible gap, not the ones with the most volume: otherwise
         # the high tier is earned by the wrong markets.
-        pool = deep_pool_by_ev(estimate_rows_now, markets)
+        pool = deep_pool_by_ev(estimate_rows_now, markets,
+                               per_category=MAX_FULL_ANALYSIS_PER_RUN)
         counts["deep_selected_by"] = "expected value"
         counts["sweep_slice"] = 0
     else:
@@ -13287,12 +13369,13 @@ def cmd_selftest():
     # from, so a later change to a threshold cannot leave the README lying.
     if os.path.exists(readme_path):
         prose_claims = [
-            ("at most two markets per run", MAX_FULL_ANALYSIS_PER_RUN == 2),
+            ("the gated pool, about forty markets",
+             MAX_FULL_ANALYSIS_PER_RUN == DEEP_POOL_MAX),
             ("no market may spend more than four model calls",
              MAX_MODEL_CALLS_PER_CANDIDATE == 4),
             ("Below a 6-point gap", round(MIN_EDGE * 100) == 6),
             ("Under a 6-point gap after fees", round(MIN_EDGE * 100) == 6),
-            ("(10 points)", round(ESTIMATE_TOLERANCE * 100) == 10),
+            ("(5 points)", round(ESTIMATE_TOLERANCE * 100) == 5),
             ("three points from the market's own price",
              round(PRICE_DISAGREEMENT_FLOOR * 100) == 3),
             ("a spread under 4 points", round(MAX_SPREAD * 100) == 4),
@@ -14555,7 +14638,49 @@ def cmd_selftest():
     suggestion, reason, calls, _b = _run([0.70, 0.45], {"defeats_thesis": False, "reason": "x"})
     check("wide disagreement produces no suggestion",
           suggestion is None and reason == "estimates_disagree", str(reason))
-    check("wide disagreement stops before the adversary", calls == 2, str(calls))
+    check("a wide disagreement asks one follow-up and stops before the adversary",
+          calls == 3, str(calls))
+
+    # The settling call itself: one question, naming both numbers, and its answer
+    # becomes the probability and the reason. Two agreeing estimates never ask it.
+    _fu_answers = [
+        json.dumps({"speaks_to_question": True, "probability_yes": 0.70, "confidence": "medium",
+                    "reason": "r", "base_rate": "b", "why_price_is_wrong": "first said so",
+                    "used_sources": [1]}),
+        json.dumps({"speaks_to_question": True, "probability_yes": 0.45, "confidence": "medium",
+                    "reason": "r", "base_rate": "b", "why_price_is_wrong": "second said so",
+                    "used_sources": [1]}),
+        json.dumps({"p": 0.30, "why": "the filing says no"})]
+    _real_ask_fu = globals()["ask_model"]
+    _asked_fu = []
+    def _ask_fu(prompt, system=None, budget=None, max_tokens=None):
+        _asked_fu.append((system, prompt))
+        return _fu_answers[min(len(_asked_fu) - 1, len(_fu_answers) - 1)]
+    try:
+        globals()["ask_model"] = _ask_fu
+        _fu_ctx = _test_context(0.55)
+        _fu_ctx["evidence"] = _stub_gather([])[0]
+        _fu_est, _fu_reason = run_estimates(_fu_ctx, ModelBudget())
+    finally:
+        globals()["ask_model"] = _real_ask_fu
+    check("a wide disagreement asks exactly one settling call",
+          len(_asked_fu) == 3 and _asked_fu[2][0] == FOLLOWUP_PROMPT, str(len(_asked_fu)))
+    check("the settling question names both numbers",
+          "0.70" in _asked_fu[2][1] and "0.45" in _asked_fu[2][1]
+          and "disagree" in _asked_fu[2][1], _asked_fu[2][1][-300:])
+    check("the settling answer becomes the number and the reason",
+          _fu_est and _fu_est["combined"] == 0.30
+          and "filing" in (_fu_est.get("why_price_is_wrong") or "")
+          and _fu_reason == "agreed_after_followup",
+          f"{_fu_est and _fu_est.get('combined')} / {_fu_reason}")
+    check("a settled disagreement can never reach the high tier",
+          confidence_tier({"p": 0.30, "why": "x"}, {"price": 0.55, "best_bid": 0.54,
+                                                    "best_ask": 0.56, "liquidity": 90000},
+                          news_read=True, agree=True) == TIER_HIGH
+          and confidence_tier({"p": 0.30, "why": "x"}, {"price": 0.55, "best_bid": 0.54,
+                                                        "best_ask": 0.56, "liquidity": 90000},
+                              news_read=True, agree=False) != TIER_HIGH, "")
+
 
     # How the question settles, read from the rules rather than the title.
     check("the model's resolution risk is read",
@@ -16215,6 +16340,40 @@ def cmd_selftest():
           coverage_note({"pool": [1, 2, 3], "verdicts": {"a": 1}, "calls": 7})
           .startswith("deep analysis: 1 of 3 markets covered today"), 
           coverage_note({"pool": [1, 2, 3], "verdicts": {"a": 1}, "calls": 7}))
+
+    # Four keys, eight batches: the rotation has to spread the calls, not just be
+    # configured. A pass that quietly spends one key is the failure this pins.
+    _rk4 = {n: globals()[n] for n in ("API_KEY", "FALLBACK_API_KEY", "FALLBACK_API_KEY_2",
+                                      "FALLBACK_API_KEY_3", "FALLBACK_API_KEY_4")}
+    _real_req4 = globals()["_provider_request"]
+    _real_pace4 = globals()["_pace_provider"]
+    _served4 = []
+    def _req4(provider, prompt, system, max_tokens=None):
+        _served4.append(provider["name"])
+        ids = sorted(set(re.findall(r"m\d{4}", prompt)))
+        return json.dumps([{"id": i, "p": 0.55, "why": "w"} for i in ids]), 200, ""
+    try:
+        globals()["API_KEY"] = ""
+        for _i4, _n4 in enumerate(("FALLBACK_API_KEY", "FALLBACK_API_KEY_2",
+                                   "FALLBACK_API_KEY_3", "FALLBACK_API_KEY_4"), 1):
+            globals()[_n4] = f"k{_i4}"
+        globals()["_provider_request"] = _req4
+        globals()["_pace_provider"] = lambda provider: None
+        _EXHAUSTED_KEYS[0] = set(); _DEAD_KEYS[0] = {}; _PROVIDER_CALLS[0] = {}
+        prepare_key_budgets({}, now_utc().strftime("%Y-%m-%d"))
+        _rot_items = [{"condition_id": f"r{i}", "question": f"R{i}?", "price": 0.5,
+                       "days": 5, "move_1d": 0.0, "liquidity": 1000} for i in range(200)]
+        _rot_est, _rot_stats = estimate_all_markets(_rot_items, None, batch_size=25)
+        _rot_counts = {name: _served4.count(name) for name in
+                       ("fallback", "fallback-2", "fallback-3", "fallback-4")}
+        check("a pass spreads its calls across every configured key",
+              len(_rot_est) == 200 and set(_rot_counts.values()) == {2}, str(_rot_counts))
+    finally:
+        for _n4, _v4 in _rk4.items():
+            globals()[_n4] = _v4
+        globals()["_provider_request"] = _real_req4
+        globals()["_pace_provider"] = _real_pace4
+        _EXHAUSTED_KEYS[0] = set(); _DEAD_KEYS[0] = {}; _PROVIDER_CALLS[0] = {}
 
     time.sleep = _real_sleep
     print()
