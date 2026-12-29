@@ -204,6 +204,10 @@ HIGH_SPREAD_MAX = 0.03
 HIGH_LIQUIDITY_MIN = 20000.0
 MEDIUM_SPREAD_MAX = 0.06
 MESSAGE_TOP_ROWS = 10
+# A link is ~50 characters, so the message carries them only where they are
+# worth the room: every pick, and the ten rows a reader actually reads. The rest
+# are one tap away on the page, and the tail line says so.
+LINKED_ROWS = 10
 
 # What he is shown is a filtered, defensible set, not a top ten: the ten is a
 # ceiling. A pick has to clear a real bar - a tier with evidence behind it, a gap
@@ -1988,7 +1992,7 @@ def render_morning_summary(stats):
     suggestions = int(stats.get("suggestions") or 0)
     lines = []
     if suggestions:
-        lines.append(f"**{suggestions} suggestion{'s' if suggestions != 1 else ''} below.** "
+        lines.append(f"**{suggestions} pick{'s' if suggestions != 1 else ''} below.** "
                      "Each one lists the gates it had to pass and the reporting it "
                      "rests on.")
     elif (stats.get("model_unavailable") or stats.get("model_skipped")
@@ -4559,6 +4563,31 @@ def untradable_reason(raw):
     return "passed every gate"
 
 
+POLYMARKET_EVENT_URL = "https://polymarket.com/event/%s"
+POLYMARKET_OUTCOME_URL = "https://polymarket.com/market/%s"
+
+
+def market_link(market):
+    """The market's own page on Polymarket, or "" when the feed gave no slug.
+
+    Checked against the live site before this shipped: /event/<event slug> opens
+    the event the question belongs to (three of them verified - a single-outcome
+    market, a two-outcome sports event and a politics market), and /market/<slug>
+    opens one outcome. The event slug is preferred because that is the page that
+    carries the question; the market slug is the fallback. No pattern is invented:
+    a market the feed gave no slug for gets no link, and the page and the file say
+    so by leaving the cell empty rather than by pointing somewhere plausible.
+    """
+    if not isinstance(market, dict):
+        return ""
+    for key, template in (("event_slug", POLYMARKET_EVENT_URL),
+                          ("slug", POLYMARKET_OUTCOME_URL)):
+        slug = str(market.get(key) or "").strip()
+        if slug:
+            return template % quote(slug, safe="")
+    return ""
+
+
 def untradable_tail(raw_markets, tradable_ids):
     """Every open market that is not tradable, grouped by the gate that stopped it."""
     groups = {}
@@ -4580,6 +4609,9 @@ def untradable_tail(raw_markets, tradable_ids):
         # the extra column, not a replacement for the numbers.
         groups.setdefault(reason, []).append(
             {"question": (raw.get("question") or "").strip(), "price": price,
+             "link": market_link({"slug": raw.get("slug") or "",
+                                  "event_slug": ((raw.get("events") or [{}])[0] or {}).get("slug")
+                                  if raw.get("events") else raw.get("slug") or ""}),
              "change_1d": _float_or_zero(raw.get("oneDayPriceChange")),
              "volume": _float_or_zero(raw.get("volume24hr")),
              "liquidity": _float_or_zero(raw.get("liquidity"))})
@@ -4616,8 +4648,8 @@ def write_markets_csv(markets, tail, when, coverage, estimates=None):
 
     with open(tmp, "w", encoding="utf-8", newline="") as handle:
         writer = _csv.writer(handle)
-        writer.writerow(["section", "question", "yes_price", "change_1d", "volume_24h_usd",
-                         "liquidity_usd", "rank", "note",
+        writer.writerow(["section", "question", "link", "yes_price", "change_1d",
+                         "volume_24h_usd", "liquidity_usd", "rank", "note",
                          "estimate", "gap", "tier", "why"])
         estimates = estimates or {}
 
@@ -4643,6 +4675,7 @@ def write_markets_csv(markets, tail, when, coverage, estimates=None):
             _row = [
                 "tradable",
                 market.get("question") or "",
+                market_link(market),
                 "%.4f" % _float_or_zero(market.get("market_yes_price")),
                 "%.4f" % _float_or_zero(market.get("change_1d")),
                 "%.0f" % _float_or_zero(market.get("volume_24h_usd")),
@@ -4651,12 +4684,13 @@ def write_markets_csv(markets, tail, when, coverage, estimates=None):
                 "",
             ] + _estimate_cells(market)
             _row[1] = _text_cell(_row[1])
-            _row[7] = _text_cell(_row[7])
-            _row[11] = _text_cell(_row[11])
+            _row[8] = _text_cell(_row[8])
+            _row[12] = _text_cell(_row[12])
             writer.writerow(_row)
         for reason, items in sorted((tail or {}).items(), key=lambda kv: -len(kv[1])):
             for item in items:
                 _row = ["untradable", item.get("question") or "",
+                        item.get("link") or "",
                         "%.4f" % _float_or_zero(item.get("price")),
                         "%.4f" % _float_or_zero(item.get("change_1d")),
                         "%.0f" % _float_or_zero(item.get("volume")),
@@ -4664,8 +4698,8 @@ def write_markets_csv(markets, tail, when, coverage, estimates=None):
                         ("%.4f" % item["rank_score"]) if item.get("rank_score") is not None else "",
                         reason] + _estimate_cells(item)
                 _row[1] = _text_cell(_row[1])
-                _row[7] = _text_cell(_row[7])
-                _row[11] = _text_cell(_row[11])
+                _row[8] = _text_cell(_row[8])
+                _row[12] = _text_cell(_row[12])
                 writer.writerow(_row)
     os.replace(tmp, path)
     return path
@@ -4875,13 +4909,17 @@ def write_markets_page(markets, analysed_rows, coverage, when, provider_name="",
         if judged:
             verdict = ("PICK" if judged.get("suggested")
                        else GATE_LABELS.get(judged.get("reason"), judged.get("reason") or ""))
+        link = market_link(market)
+        question_html = _html_escape(market.get("question") or "")[:120]
+        if link:
+            question_html = '<a href="%s">%s</a>' % (_html_escape(link), question_html)
         rows.append(
-            "<tr%s><td class=n>%d</td><td class=q>%s%s</td><td>%.2f</td><td>%s</td>"
+            "<tr%s><td class=n>%d</td><td class=q>%s%s</td><td>%s</td><td>%s</td>"
             "<td class=vol>%s</td><td class=liq>%s</td><td class=rk>%s</td></tr>" % (
                 " class=pick" if judged and judged.get("suggested") else "",
-                index, _html_escape(market.get("question") or "")[:120],
+                index, question_html,
                 ("<span class=v>%s</span>" % _html_escape(verdict)) if verdict else "",
-                price,
+                ("%.0f%%" % (price * 100.0)) if price else "0%",
                 ("%+.2f" % move) if move else "0.00",
                 "%.0f" % _float_or_zero(market.get("volume_24h_usd")),
                 "%.0f" % _float_or_zero(market.get("liquidity_usd")),
@@ -4899,8 +4937,11 @@ def write_markets_page(markets, analysed_rows, coverage, when, provider_name="",
                 "<details><summary>%s <span class=c>%d</span></summary><ul>" % (
                     _html_escape(reason), len(items)))
             for item in items[:400]:
-                tail_blocks.append("<li>%s <span class=p>%.2f</span></li>" % (
-                    _html_escape(item["question"][:100]), item["price"]))
+                _q = _html_escape(item["question"][:100])
+                if item.get("link"):
+                    _q = '<a href="%s">%s</a>' % (_html_escape(item["link"]), _q)
+                tail_blocks.append("<li>%s <span class=p>%.0f%%</span></li>" % (
+                    _q, _float_or_zero(item["price"]) * 100.0))
             if len(items) > 400:
                 tail_blocks.append("<li class=more>and %d more in this group</li>" % (len(items) - 400))
             tail_blocks.append("</ul></details>")
@@ -4988,20 +5029,26 @@ def hourly_message(rows, coverage, when, provider_name="", budget_stopped=False,
         price = _float_or_zero(market.get("market_yes_price"))
         move = _float_or_zero(market.get("change_1d"))
         label = "PICK" if row.get("suggested") else GATE_LABELS.get(verdict, verdict).lower()
+        # A probability is a percentage wherever it is shown: "yes 0.62" next to
+        # "bot 62%" was two notations for one number in the same message.
+        link = market_link(market)
         if index <= FULL_LINES_PER_MESSAGE:
-            parts = [f"{index}. {question[:90]}", f"yes {price:.2f}"]
+            parts = [f"{index}. {question[:90]}", f"yes {price * 100:.0f}%"]
             if move:
                 parts.append(f"1d {move:+.2f}")
             parts.append(f"rank {row.get('rank_score', 0):.2f}")
             if row.get("model_probability") is not None:
-                parts.append(f"model {row['model_probability']:.2f}")
+                parts.append(f"model {row['model_probability'] * 100:.0f}%")
             if label:
                 parts.append(label)
+            if link and (index <= LINKED_ROWS or row.get("suggested")):
+                parts.append(link)
             row_lines.append(" | ".join(parts))
         else:
             # Compact, but still the market, its price and why it was dropped.
             move_text = f"{move:+.2f}" if move else "0.00"
-            row_lines.append(f"{index}. {question[:64]} {price:.2f} ({move_text}) {label}")
+            row_lines.append(f"{index}. {question[:64]} {price * 100:.0f}% "
+                             f"({move_text}) {label}")
     # The tail is what makes the message usable, so it is reserved before the
     # rows are laid out and it is never the part that gets cut.
     tail = []
@@ -5013,7 +5060,7 @@ def hourly_message(rows, coverage, when, provider_name="", budget_stopped=False,
         tail.append(f"The market list could not be rebuilt this run; {MARKETS_PAGE_URL} "
                     "still shows the last one.")
     else:
-        tail.append(f"All markets: {MARKETS_PAGE_URL}")
+        tail.append(f"All markets, each linked to Polymarket: {MARKETS_PAGE_URL}")
     if provider_name:
         tail.append(f"({provider_name})")
     return "\n".join(header + fit_rows(header, row_lines, tail) + tail)
@@ -5397,7 +5444,7 @@ REPORT_SECTION_MARKERS = {
     "feed_health": "Market feed health:",
     "gates": "Where the others went:",
     "calibration": "## Calibration so far",
-    "suggestions": "## Suggestions",
+    "suggestions": "## Picks",
     "weekly": "## The week in the record",
     "equity": "## Companies and sectors",
     "arbitrage": "## Arithmetic mispricings",
@@ -5492,8 +5539,7 @@ def suggestion_section_lines(suggestions):
     Split out of build_latest_report so the report reads as sections. The lines
     are the same, and format_suggestion_markdown still does the writing.
     """
-    lines = ["", "## Suggestions", ""]
-    lines += ["", "## Suggestions", ""]
+    lines = ["", "## Picks", ""]
     grouped = {}
     for suggestion in suggestions:
         grouped.setdefault(suggestion.get("category") or "Other", []).append(suggestion)
@@ -5555,7 +5601,10 @@ def build_latest_report(run_started, counts, quota_hit, suggestions, state,
         f" (ceiling {MODEL_CALLS_PER_RUN})",
         f"- Markets that reached the model: {counts.get('markets_analysed', 0)}"
         f" (ceiling {MAX_FULL_ANALYSIS_PER_RUN})",
-        f"- Suggestions: {counts.get('suggested', 0)}",
+        # The same number the message carries and the ledger records: the rows
+        # this pass showed that cleared the bar. "Suggestions" was a second count
+        # of a second thing, and on 2026-12-29 it read 2 while the message read 3.
+        f"- Picks: {counts.get('picks', 0)}",
         f"- Model provider: {model_provider_line()}",
         *([f"- Model keys today: {keys_line}"] if keys_line else []),
         "",
@@ -6840,6 +6889,40 @@ def _percentile(values, value, tighter_is_better=False):
     return below / len(values)
 
 
+# A market that has already settled is not a market to have a view on. The feed
+# says so in its own fields (`closed`, and an end date in the past), and the model
+# sometimes says so in its own words. Both are signals; neither was checked, so on
+# 2026-12-29 "Exact Score: Everton FC 1 - 2 Manchester City FC?" - a match that had
+# already been played - was recorded as a pick with a 90.5-point gap and a why
+# reading "Market already resolved or past time." It would have sat in the
+# scorecard and scored as a win against an outcome known before the pick was made.
+_DEAD_WHY = re.compile(
+    r"already (been )?(resolved|settled|closed|decided)"
+    r"|past (its )?(resolution )?(time|date|deadline)"
+    r"|market (is |has )?(already )?(closed|resolved|settled)"
+    r"|no longer trading", re.I)
+
+
+def market_is_dead(raw):
+    """Whether the feed itself says this market is finished.
+
+    `closed` is the feed's own field. An end date in the past is the second
+    signal, because a market whose deadline has gone can sit in the feed
+    unclosed for a while, and a probability on it is a number about the past.
+    """
+    if not isinstance(raw, dict):
+        return False
+    if raw.get("closed") is True:
+        return True
+    end = parse_iso(raw.get("endDate") or raw.get("end_date"))
+    if end is not None:
+        if end.tzinfo is None:
+            end = end.replace(tzinfo=timezone.utc)
+        if end <= now_utc():
+            return True
+    return False
+
+
 def batch_visible(raw_markets):
     """Every open market the feed returned, in the shape a batch prompt needs.
 
@@ -6850,6 +6933,8 @@ def batch_visible(raw_markets):
     out = []
     seen = set()
     for raw in raw_markets or []:
+        if market_is_dead(raw):
+            continue
         question = (raw.get("question") or "").strip()
         condition_id = raw.get("conditionId")
         if not question or not condition_id:
@@ -7177,6 +7262,13 @@ def estimate_rows(items, estimates):
     rows = []
     for item in items:
         estimate = estimates.get(item["condition_id"])
+        # A second signal, independent of the feed's fields: the model saying the
+        # market is already resolved. The row is marked rather than trusted, so a
+        # stale market cannot earn a tier or a pick however large its gap looks.
+        dead = bool(item.get("dead")) or (item.get("days") is not None
+                                          and _float_or_zero(item.get("days")) < 0)
+        if not dead and _DEAD_WHY.search(estimate_why(estimate)):
+            dead = True
         # A tier decided where the evidence lived (the deep stage) wins; a batch
         # estimate has no reporting behind it, so it can only ever be medium.
         tier = (estimate.get("tier") if estimate and estimate.get("tier")
@@ -7189,7 +7281,8 @@ def estimate_rows(items, estimates):
             "spread": spread_of(item),
             "liquidity": _float_or_zero(item.get("liquidity")),
             "estimate": estimate,
-            "tier": tier,
+            "dead": dead,
+            "tier": TIER_UNANSWERED if dead else tier,
             "gap": (estimate["p"] - price) if estimate and price is not None else None,
             "ev": ev_score(estimate, item, tier),
         })
@@ -7221,7 +7314,13 @@ def gap_band(gap):
 
 
 def pick_qualifies(row):
-    """The bar a pick has to clear to be shown at all."""
+    """The bar a pick has to clear to be shown at all.
+
+    A dead market clears nothing: a market that has already settled, or whose
+    end date has passed, is a number about the past, not a pick.
+    """
+    if row.get("dead"):
+        return False
     if row.get("tier") not in (TIER_HIGH, TIER_MEDIUM):
         return False
     gap = row.get("gap")
@@ -7541,13 +7640,20 @@ def collect_markets(raw_markets, coverage, counts, run_notes):
     """
     seen = set()
     markets = []
+    _dead = 0
     for raw in raw_markets:
+        if market_is_dead(raw):
+            _dead += 1
+            continue
         market = parse_market(raw)
         if not market or market["condition_id"] in seen:
             continue
         seen.add(market["condition_id"])
         markets.append(market)
     markets.sort(key=lambda m: m["volume_24h_usd"], reverse=True)
+    counts["dead_markets_dropped"] = _dead
+    if _dead:
+        log(f"{_dead} closed or past-date markets dropped before any gate saw them")
     counts["markets_found"] = len(markets)
     markets, duplicate_markets = dedupe_markets(markets)
     counts["duplicate_markets_dropped"] = len(duplicate_markets)
@@ -8043,7 +8149,19 @@ def cmd_scan():
     if estimate_rows_now:
         _shown = [row for row in estimate_rows_now if pick_qualifies(row)][:MESSAGE_TOP_ROWS]
         counts["picks_shown"] = len(_shown)
+        # One number, one meaning: the picks this pass showed, each of which is
+        # in the ledger. The message prints it, the report prints it, and the
+        # ledger holds exactly those rows, so the three cannot drift apart.
+        counts["picks"] = len(_shown)
         counts["picks_recorded"] = record_picks(state, _shown, run_started)
+        counts["picks_in_ledger"] = len([
+            entry for entry in (state.get("ledger") or [])
+            if entry.get("status") == "open" and entry.get("pick", True)
+            and entry.get("condition_id") in {row.get("condition_id") for row in _shown}])
+        if counts["picks"] != counts["picks_in_ledger"]:
+            run_notes.append(
+                f"The message showed {counts['picks']} pick(s) and the ledger holds "
+                f"{counts['picks_in_ledger']} of them: that is a defect, not a count.")
         counts["deep_merged"] = deep_merged
 
     # The run's own numbers are settled here, before any surface prints them.
@@ -8184,7 +8302,7 @@ def cmd_scan():
         keys_line=keys_note(sweep),
         feed_health=health, weekly_section=weekly_section,
         morning=render_morning_summary({
-            "suggestions": counts.get("suggested", 0),
+            "suggestions": counts.get("picks", counts.get("suggested", 0)),
             "arbitrage_found": counts.get("arbitrage_found", 0),
             "arbitrage_checked": counts.get("arbitrage_checked", 0),
             "arbitrage_sets": (arb_stats or {}).get("set_candidates", 0),
@@ -9136,7 +9254,7 @@ def render_gate_history(state, runs=GATE_HISTORY_RUNS):
     else:
         lines.append("- Nothing was removed, which would be odd. Check the log.")
     if totals.get("suggested"):
-        lines.append(f"- Suggestions made: {totals['suggested']}")
+        lines.append(f"- Picks made: {totals['suggested']}")
     operational = operational_totals(state, runs)
     if any(operational.values()):
         named = ", ".join(f"{GATE_LABELS[key].lower()} {count}"
@@ -9186,7 +9304,7 @@ def reliability_table(resolved):
     finding.
     """
     buckets = [(0.0, 0.2), (0.2, 0.4), (0.4, 0.6), (0.6, 0.8), (0.8, 1.01)]
-    lines = ["| Predicted | Suggestions | Mean predicted | Resolved YES | Rate |",
+    lines = ["| Predicted | Picks | Mean predicted | Resolved YES | Rate |",
              "| --- | --- | --- | --- | --- |"]
     scored = [(record, _probability(record)) for record in (resolved or [])]
     unreadable = sum(1 for _, probability in scored if probability is None)
@@ -10448,7 +10566,7 @@ def weekly_summary(state, now=None):
     lines = ["## The week in the record", "",
              weekly_recap(state, start, now, resolved_period, made, still_open), "",
              f"Period: {start.strftime('%Y-%m-%d')} to {now.strftime('%Y-%m-%d')}",
-             f"- Suggestions made this week: {len(made)}",
+             f"- Picks made this week: {len(made)}",
              f"- Settled this week: {len(resolved_period)}"
              + (" (made before this week)" if resolved_period
                 and not any(item in made for item in resolved_period) else ""),
@@ -10593,7 +10711,7 @@ def calibration_report(state):
         "POLYMARKET SUGGESTION BOT -- RECORD",
         f"Generated: {now_utc().strftime('%Y-%m-%d %H:%M UTC')}",
         "",
-        f"Suggestions made: {len(items)}",
+        f"Picks made: {len(items)}",
         f"Resolved: {len(resolved)}",
         f"Still open: {len(open_items)}",
         f"Could not be judged: {len(unresolved)} "
@@ -14325,8 +14443,8 @@ def cmd_selftest():
         "equity_companies": 10, "equity_stories": 24, "equity_new": 0, "equity_cached": True,
         "closest": {"question": "Will X happen?", "stage": 11},
     })
-    check("a busy run leads with the suggestions",
-          busy.splitlines()[0].startswith("**2 suggestions below.**"))
+    check("a busy run leads with the picks",
+          busy.splitlines()[0].startswith("**2 picks below.**"))
     check("a found arbitrage is called out", "1 found" in busy)
     check("a cached company watch says so", "unchanged since the last check" in busy)
     check("no closest call when there are suggestions", "Closest call" not in busy)
@@ -14410,11 +14528,11 @@ def cmd_selftest():
           "That is the normal case" in _quiet_top, _quiet_top[:220])
 
     _one_sug = render_morning_summary({"suggestions": 1})
-    check("one suggestion is singular at the top of the report",
-          "1 suggestion below" in _one_sug and "(s)" not in _one_sug, _one_sug[:60])
+    check("one pick is singular at the top of the report",
+          "1 pick below" in _one_sug and "(s)" not in _one_sug, _one_sug[:60])
     _two_sug = render_morning_summary({"suggestions": 2})
-    check("two suggestions are plural at the top of the report",
-          "2 suggestions below" in _two_sug, _two_sug[:60])
+    check("two picks are plural at the top of the report",
+          "2 picks below" in _two_sug, _two_sug[:60])
     _edge_text = format_suggestion(
         {"question": "Q?", "event_slug": "e", "category": "Other", "end_date": "2027-01-31T00:00:00Z",
          "days_to_resolution": 36.37},
@@ -15920,10 +16038,11 @@ def cmd_selftest():
           and "4. Fourth, must not appear" in _hm
           and _hm.index("1. ") < _hm.index("4. Fourth"), _hm)
     check("the tail of the list is compact but still names the market and the price",
-          "0.50" in _hm.split("4. Fourth")[1].split("\n")[0], _hm.split("4. Fourth")[1].split("\n")[0])
-    check("each line carries the rank, the price and the model's number",
-          "rank 0.81" in _hm and "yes 0.62" in _hm and "model 0.55" in _hm
-          and "1d +0.04" in _hm, _hm)
+          "50%" in _hm.split("4. Fourth")[1].split("\n")[0],
+          _hm.split("4. Fourth")[1].split("\n")[0])
+    check("each line carries the rank, the price and the model's number as percentages",
+          "rank 0.81" in _hm and "yes 62%" in _hm and "model 55%" in _hm
+          and "1d +0.04" in _hm and "0.62" not in _hm, _hm)
     check("the hourly message always says how far the sweep got",
           "12 of 58 markets covered today" in _hm, _hm)
     check("a run that judged nothing says so instead of sending a bare header",
@@ -15937,7 +16056,7 @@ def cmd_selftest():
     try:
         _mk = [{"condition_id": "a", "question": "Will the Fed cut?", "market_yes_price": 0.62,
                 "change_1d": 0.04, "volume_24h_usd": 90000, "liquidity_usd": 400000,
-                "rank_score": 0.81},
+                "rank_score": 0.81, "slug": "will-the-fed-cut", "event_slug": "will-the-fed-cut"},
                {"condition_id": "b", "question": "Will Bitcoin reach 52k?", "market_yes_price": 0.07,
                 "change_1d": -0.02, "volume_24h_usd": 60000, "liquidity_usd": 200000,
                 "rank_score": 0.77},
@@ -15963,6 +16082,20 @@ def cmd_selftest():
         import shutil as _sh
         _sh.rmtree(_tmpdir, ignore_errors=True)
 
+    # Every market on the page is a link to that market, not a dead end.
+    check("a market with a slug gets a link to its own Polymarket page",
+          market_link({"slug": "will-x-happen", "event_slug": "will-x-happen"})
+          == "https://polymarket.com/event/will-x-happen"
+          and market_link({"slug": "one-outcome"})
+          == "https://polymarket.com/market/one-outcome"
+          and market_link({"slug": "", "event_slug": ""}) == ""
+          and market_link({}) == "", "")
+    check("the page row carries the market's own link",
+          'href="https://polymarket.com/event/will-the-fed-cut"' in _html,
+          _html[_html.find("will-the-fed-cut") - 60:_html.find("will-the-fed-cut") + 40])
+    check("a market with no slug is left without a link rather than a guessed one",
+          market_link({"slug": "", "event_slug": ""}) == "", "")
+
     # The same list as a file, built from the same two inputs as the page.
     import tempfile as _tf2, os as _os2, csv as _csv2
     _cwd2 = _os2.getcwd(); _tmp2 = _tf2.mkdtemp(); _os2.chdir(_tmp2)
@@ -15974,11 +16107,20 @@ def cmd_selftest():
         check("the file carries every market, tradable first, with the reason on the rest",
               _rows2[0][0] == "section" and _rows2[1][0] == "tradable"
               and _rows2[1][1] == "Will the Fed cut?"
-              and any(r[0] == "untradable" and r[7] == "resolves in under a day" for r in _rows2),
+              and any(r[0] == "untradable" and r[8] == "resolves in under a day" for r in _rows2),
               str(_rows2[1:3]))
-        check("the file names the numbers he needs to judge a market",
-              _rows2[0][2] == "yes_price" and _rows2[0][4] == "volume_24h_usd"
-              and _rows2[0][5] == "liquidity_usd" and _rows2[0][6] == "rank", str(_rows2[0]))
+        _linked = [r for r in _rows2[1:] if r[2]]
+        _unlinked = [r for r in _rows2[1:] if not r[2]]
+        check("the file carries a link for a market that has a slug",
+              bool(_linked) and all(r[2].startswith("https://polymarket.com/") for r in _linked),
+              str([r[2] for r in _rows2[1:4]]))
+        check("the file leaves the link empty for a market with no slug",
+              bool(_unlinked) and all(r[2] == "" for r in _unlinked),
+              str([(r[1], r[2]) for r in _unlinked[:2]]))
+        check("the file names the numbers he needs to judge a market, and the link",
+              _rows2[0][2] == "link" and _rows2[0][3] == "yes_price"
+              and _rows2[0][5] == "volume_24h_usd"
+              and _rows2[0][6] == "liquidity_usd" and _rows2[0][7] == "rank", str(_rows2[0]))
     finally:
         _os2.chdir(_cwd2)
         import shutil as _sh2
@@ -17209,10 +17351,10 @@ def cmd_selftest():
         import csv as _csv3
         _rows3 = list(_csv3.reader(open(_p3, encoding="utf-8")))
         check("the file carries the rank it computed",
-              _rows3[1][6] == "0.7700", str(_rows3[1]))
+              _rows3[1][7] == "0.7700", str(_rows3[1]))
         _tail_row = [r for r in _rows3 if r[0] == "untradable"][0]
         check("an untradable row carries movement, volume and liquidity, not blanks",
-              _tail_row[3] == "0.0700" and _tail_row[4] == "12345" and _tail_row[5] == "9999",
+              _tail_row[4] == "0.0700" and _tail_row[5] == "12345" and _tail_row[6] == "9999",
               str(_tail_row))
     finally:
         _os3.chdir(_cwd3)
@@ -17404,6 +17546,57 @@ def cmd_selftest():
         import shutil as _sh5
         _sh5.rmtree(_tmp5, ignore_errors=True)
 
+    # One number, one word: the message count, the ledger and the report.
+    _agree_rows = [{"condition_id": "p1", "question": "P1?", "estimate": {"p": 0.7, "why": "w"},
+                    "price": 0.5, "gap": 0.2, "spread": 0.02, "liquidity": 90000.0,
+                    "tier": TIER_MEDIUM},
+                   {"condition_id": "p2", "question": "P2?", "estimate": {"p": 0.2, "why": "w"},
+                    "price": 0.5, "gap": 0.3, "spread": 0.02, "liquidity": 90000.0,
+                    "tier": TIER_HIGH}]
+    _agree_state = {}
+    _agree_recorded = record_picks(_agree_state, _agree_rows)
+    _agree_open = len([e for e in _agree_state["ledger"]
+                       if e.get("status") == "open" and e.get("pick", True)])
+    check("the count the message shows, the ledger holds and the report prints is one number",
+          len(_agree_rows) == _agree_recorded == _agree_open,
+          f"{len(_agree_rows)} shown / {_agree_recorded} recorded / {_agree_open} open")
+    # The needles are built from parts so the check's own text cannot satisfy it.
+    _heading_needle = "## " + "Suggestions"
+    _count_needle = "- " + "Suggestions:"
+    check("the report calls them picks, not suggestions",
+          _heading_needle not in _src and _count_needle not in _src
+          and '"suggestions": "## Picks"' in _src, "")
+
+    # A market that has already settled is not a pick, however large the gap.
+    _dead_item = {"condition_id": "dead", "question": "Exact Score: Everton 1 - 2 City?",
+                  "price": 0.045, "days": -1.0, "move_1d": 0.0, "liquidity": 90000.0,
+                  "best_bid": 0.04, "best_ask": 0.05}
+    _dead_rows = estimate_rows([_dead_item],
+                               {"dead": {"p": 0.95, "why": "Market already resolved or past time."}})
+    check("a market past its end date cannot become a pick",
+          _dead_rows and _dead_rows[0]["dead"] is True
+          and _dead_rows[0]["tier"] == TIER_UNANSWERED
+          and not pick_qualifies(_dead_rows[0]),
+          str({k: _dead_rows[0][k] for k in ("dead", "tier", "gap")} if _dead_rows else None))
+    _live_item = {**_dead_item, "condition_id": "live", "days": 5.0}
+    _live_rows = estimate_rows([_live_item],
+                               {"live": {"p": 0.95, "why": "the filing says so"}})
+    check("the same gap on a live market is still a pick",
+          _live_rows and _live_rows[0]["dead"] is False
+          and pick_qualifies(_live_rows[0]), str(_live_rows[0]["tier"] if _live_rows else None))
+    check("a closed market is dead before any gate sees it",
+          market_is_dead({"closed": True}) and
+          market_is_dead({"closed": False,
+                          "endDate": (now_utc() - timedelta(hours=1)).isoformat()})
+          and not market_is_dead({"closed": False,
+                                  "endDate": (now_utc() + timedelta(days=3)).isoformat()}), "")
+    check("a closed market never reaches the batch prompt",
+          all(item["condition_id"] != "dead" for item in batch_visible([
+              {"conditionId": "dead", "question": "Old?", "closed": True},
+              {"conditionId": "live", "question": "New?", "closed": False,
+               "endDate": (now_utc() + timedelta(days=3)).isoformat(),
+               "outcomePrices": "[0.5, 0.5]"}])), "")
+
     _trim_state = {}
     _trim_rows = [{"condition_id": f"o{i}", "question": "Q?",
                    "estimate": {"p": 0.6, "why": "w"},
@@ -17460,7 +17653,7 @@ def cmd_selftest():
                              estimate_lines=["x"])
     check("the message says when the page it links was not rebuilt this run",
           "could not be rebuilt" in _msg_page and "could not be rebuilt" not in _msg_ok
-          and "All markets:" in _msg_ok, _msg_page)
+          and "All markets," in _msg_ok, _msg_page)
 
     # A 429 is one key out of capacity, not the run out of capacity.
     _q_keys = {n: globals()[n] for n in ("API_KEY", "FALLBACK_API_KEY", "FALLBACK_API_KEY_2")}
@@ -17518,11 +17711,11 @@ def cmd_selftest():
                                             for i in range(1, 11)])
         check(f"a {_n}-row message fits one send and keeps its link, coverage and provider",
               len(_m) <= MESSAGE_CHAR_LIMIT
-              and f"All markets: {MARKETS_PAGE_URL}" in _m
+              and f"each linked to Polymarket: {MARKETS_PAGE_URL}" in _m
               and "deep analysis: 0 of 56 markets covered today" in _m
               and "fallback gemini-3.5-flash-lite" in _m
               and len(_m) == len(_telegram_text(_m)),
-              f"{len(_m)} chars, link={'All markets:' in _m}")
+              f"{len(_m)} chars, link={MARKETS_PAGE_URL in _m}")
         if _n > 10:
             check(f"a {_n}-row message says how many rows it left on the page",
                   "more on the page" in _m, _m.splitlines()[-4:])
