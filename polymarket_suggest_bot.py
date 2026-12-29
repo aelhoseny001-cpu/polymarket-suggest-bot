@@ -421,6 +421,14 @@ MODEL = os.environ.get("MODEL", "gpt-6.3-astra").strip()
 PROTOCOL = os.environ.get("PROTOCOL", "responses").strip().lower()
 LLM_TIMEOUT = 60
 LLM_MAX_OUTPUT_TOKENS = 512
+# A batch answers one verdict per market, so its output budget has to grow with
+# the batch. At a flat 512 the answer to a 25-market batch was cut off mid-array;
+# the parser saw no closing bracket, reported "no JSON array", and the stage read
+# that as a dead provider and stopped - 2,091 markets left unanswered by one
+# truncated reply. These are the per-batch numbers.
+BATCH_OUTPUT_TOKENS_BASE = 256
+BATCH_OUTPUT_TOKENS_PER_MARKET = 96
+BATCH_OUTPUT_TOKENS_CAP = 4096
 # A provider that is down for maintenance answers every call with the same
 # error. Retrying it once per market wastes the run and reads, in the report,
 # exactly like a model that had nothing to say. After a few refusals in a row
@@ -4115,12 +4123,15 @@ def _pace_provider(provider):
     _KEY_LAST_CALL[0][name] = time.monotonic()
 
 
-def _provider_request(provider, prompt, system):
+def _provider_request(provider, prompt, system, max_tokens=None):
     """One HTTP call to one provider. Returns (text, status, detail).
 
     status 0 means the call never got an answer (unreachable, bad config). The
     caller treats 0 and 5xx the same way: the provider did not serve this run.
+    max_tokens lets a batch ask for the room its answer needs; every other caller
+    keeps the single-answer ceiling.
     """
+    tokens = int(max_tokens or LLM_MAX_OUTPUT_TOKENS)
     base = provider["base_url"]
     if not base.startswith("https://"):
         return None, 0, "base URL must use HTTPS"
@@ -4129,7 +4140,7 @@ def _provider_request(provider, prompt, system):
     if provider["protocol"] == "responses":
         url = f"{base}/responses"
         body = {"model": provider["model"], "instructions": system, "input": prompt,
-                "max_output_tokens": LLM_MAX_OUTPUT_TOKENS, "stream": True}
+                "max_output_tokens": tokens, "stream": True}
         headers = {"Authorization": f"Bearer {provider['api_key']}",
                    "Content-Type": "application/json", "Accept": "text/event-stream"}
         stream = True
@@ -4138,7 +4149,7 @@ def _provider_request(provider, prompt, system):
         body = {"model": provider["model"],
                 "messages": [{"role": "system", "content": system},
                              {"role": "user", "content": prompt}],
-                "temperature": 0.2, "max_tokens": LLM_MAX_OUTPUT_TOKENS}
+                "temperature": 0.2, "max_tokens": tokens}
         headers = {"Authorization": f"Bearer {provider['api_key']}",
                    "Content-Type": "application/json", "Accept": "application/json"}
         stream = False
@@ -4180,7 +4191,7 @@ def _provider_request(provider, prompt, system):
             response.close()
 
 
-def ask_model(prompt, system=SYSTEM_PROMPT, budget=None):
+def ask_model(prompt, system=SYSTEM_PROMPT, budget=None, max_tokens=None):
     """Ask the configured provider, and fall back to a second one if it refuses.
 
     The budget is charged once per logical answer, not once per HTTP attempt: a
@@ -4202,7 +4213,11 @@ def ask_model(prompt, system=SYSTEM_PROMPT, budget=None):
         if provider["name"] == "primary" and model_unavailable():
             continue
         _pace_provider(provider)
-        text, status, detail = _provider_request(provider, prompt, system)
+        if max_tokens:
+            text, status, detail = _provider_request(provider, prompt, system,
+                                                    max_tokens=max_tokens)
+        else:
+            text, status, detail = _provider_request(provider, prompt, system)
         # The provider's own words go into the run log and the committed report,
         # so a key fragment it echoes back is scrubbed before it is kept.
         detail = redact(detail)
@@ -4371,9 +4386,15 @@ def untradable_tail(raw_markets, tradable_ids):
             price = prices[0] if prices else 0.0
         except (ValueError, TypeError):
             price = 0.0
+        # Every field the feed gave, not only the price: the file is meant to be
+        # the whole market list, and a row with a blank movement, volume and
+        # liquidity is a row he cannot judge. The reason it is not tradable is
+        # the extra column, not a replacement for the numbers.
         groups.setdefault(reason, []).append(
             {"question": (raw.get("question") or "").strip(), "price": price,
-             "volume": _float_or_zero(raw.get("volume24hr"))})
+             "change_1d": _float_or_zero(raw.get("oneDayPriceChange")),
+             "volume": _float_or_zero(raw.get("volume24hr")),
+             "liquidity": _float_or_zero(raw.get("liquidity"))})
     for rows in groups.values():
         rows.sort(key=lambda r: -r["volume"])
     return groups
@@ -4447,7 +4468,11 @@ def write_markets_csv(markets, tail, when, coverage, estimates=None):
             for item in items:
                 _row = ["untradable", item.get("question") or "",
                         "%.4f" % _float_or_zero(item.get("price")),
-                        "", "", "", "", reason] + _estimate_cells(item)
+                        "%.4f" % _float_or_zero(item.get("change_1d")),
+                        "%.0f" % _float_or_zero(item.get("volume")),
+                        "%.0f" % _float_or_zero(item.get("liquidity")),
+                        ("%.4f" % item["rank_score"]) if item.get("rank_score") is not None else "",
+                        reason] + _estimate_cells(item)
                 _row[1] = _text_cell(_row[1])
                 _row[7] = _text_cell(_row[7])
                 _row[11] = _text_cell(_row[11])
@@ -4670,7 +4695,7 @@ details li.more{color:#777;font-style:italic}
 
 
 def hourly_message(rows, coverage, when, provider_name="", budget_stopped=False,
-                   estimate_lines=None, tier_line="") -> str:
+                   estimate_lines=None, tier_line="", batch_note="") -> str:
     """The one message a run sends: every market it judged, best first.
 
     Nothing analysed is left out. The first few get a full line - price, the
@@ -4680,12 +4705,16 @@ def hourly_message(rows, coverage, when, provider_name="", budget_stopped=False,
     ranking, here is the number, here is why not.
     """
     lines = [f"POLYMARKET {when.strftime('%H:%M')} UTC"]
-    if estimate_lines:
+    if batch_note:
+        # A pass that priced nothing must not read like a pass that priced
+        # everything and found no edge: the difference is the whole message.
+        lines.append(batch_note)
+    elif estimate_lines:
         # Every market got a number this pass, so the ten that matter lead the
         # message and the counts say how much evidence stands behind them.
         lines.extend(estimate_lines)
-        if tier_line:
-            lines.append(tier_line)
+    if tier_line and (estimate_lines or batch_note):
+        lines.append(tier_line)
     if budget_stopped:
         lines.append("The day's model budget is spent, so this is the record, not a fresh look.")
     if not rows and not estimate_lines:
@@ -6446,6 +6475,12 @@ def prompt_text(value, limit=150):
     return " ".join(text.split())[:limit]
 
 
+def batch_output_tokens(size):
+    """The output budget for one batch: a verdict per market plus the preamble."""
+    return min(BATCH_OUTPUT_TOKENS_CAP,
+               BATCH_OUTPUT_TOKENS_BASE + BATCH_OUTPUT_TOKENS_PER_MARKET * max(1, int(size)))
+
+
 def batch_prompt(chunk):
     """The market list for one call, each market fenced and carrying its id.
 
@@ -6481,6 +6516,10 @@ def parse_batch_answer(text, wanted):
         return verdicts, sorted(wanted), unknown, "no answer"
     body = re.sub(r"```[a-zA-Z]*", "", text).strip()
     start, end = body.find("["), body.rfind("]")
+    if start >= 0 and end <= start:
+        # An opening bracket and no closing one is a reply that was cut off, and
+        # the fix for it is the output budget, not a retry against the provider.
+        return verdicts, sorted(wanted), unknown, "the answer was cut off before the array closed"
     if start < 0 or end <= start:
         return verdicts, sorted(wanted), unknown, "no JSON array in the answer"
     try:
@@ -6580,7 +6619,8 @@ def estimate_all_markets(items, budget, batch_size=None):
         try:
             if budget is not None:
                 budget.start_candidate()
-            text = ask_model(batch_prompt(chunk), system=BATCH_SYSTEM, budget=budget)
+            text = ask_model(batch_prompt(chunk), system=BATCH_SYSTEM, budget=budget,
+                             max_tokens=batch_output_tokens(len(chunk)))
         except BudgetExhausted:
             stats.append({"size": len(chunk), "answered": 0, "missing": len(chunk),
                           "unknown": 0, "seconds": 0.0, "error": "run budget spent"})
@@ -6599,6 +6639,11 @@ def estimate_all_markets(items, budget, batch_size=None):
                       "seconds": round(took, 1), "error": error})
         log(f"batch {start // size + 1}: {len(verdicts)} of {len(chunk)} answered "
             f"in {took:.1f}s" + (f" ({error})" if error else ""))
+        if error:
+            # What the provider actually said, bounded and scrubbed, so the next
+            # failure can be diagnosed from the run log instead of guessed at.
+            log(f"batch {start // size + 1}: the answer began: "
+                + redact(" ".join((text or "").split()))[:200])
         if error and not verdicts:
             break
     return estimates, stats
@@ -7006,6 +7051,13 @@ def cmd_scan():
     # pick_screening_slots still applies; the ranking only decides the order it
     # chooses from.
     ranked = rank_markets(eligible)
+    # rank_markets returns its own rows, so the score never reached the market
+    # dicts the page and the file are built from: both printed an empty rank
+    # column for every row, on every run. Carry the score back onto the pool.
+    _rank_by_id = {row["condition_id"]: row["rank_score"] for row in ranked}
+    for _market in markets:
+        if _market.get("condition_id") in _rank_by_id:
+            _market["rank_score"] = _rank_by_id[_market["condition_id"]]
     counts["ranked_pool"] = len(ranked)
     if ranked:
         counts["rank_top"] = [
@@ -7406,11 +7458,18 @@ def cmd_scan():
         elif provider_name == "primary":
             provider_name = f"primary {MODEL}"
         best = sorted(analysed_rows, key=lambda r: -r["rank_score"])
+        _batch_note = ""
+        if batch_stats and not estimates:
+            _why = (batch_stats[0].get("error") or "no usable answer")
+            _batch_note = ("Nothing was priced this pass: the model's answer could not be "
+                           f"read ({_why}), so every number below is the market's price, "
+                           "not an estimate.")
         line = hourly_message(best, _coverage_text, run_started, provider_name,
                               budget_stopped=bool(counts.get("budget_stopped")),
                               estimate_lines=estimate_message_lines(estimate_rows_now),
                               tier_line=(counts.get("tier_summary") or "")
-                              + ("\n" + ledger_summary(state) if counts.get("tier_summary") else ""))
+                              + ("\n" + ledger_summary(state) if counts.get("tier_summary") else ""),
+                              batch_note=_batch_note)
         if send_telegram(line):
             state["last_summary_date"] = today
         # The list itself, as a file, after the text. A failed upload must not
@@ -13151,7 +13210,7 @@ def cmd_selftest():
     busy_budget = _CountingBudget(5)
     asked = []
 
-    def _fake_ask(prompt, system=None, budget=None):
+    def _fake_ask(prompt, system=None, budget=None, max_tokens=None):
         asked.append(prompt)
         if budget is not None:
             budget.spend()
@@ -14596,7 +14655,7 @@ def cmd_selftest():
     def _bb_run(answer, budget=None):
         real = globals()["ask_model"]
 
-        def _stub_ask(prompt, system=None, budget=None):
+        def _stub_ask(prompt, system=None, budget=None, max_tokens=None):
             if budget is not None:
                 budget.spend()
             return answer
@@ -15241,7 +15300,7 @@ def cmd_selftest():
 
     _probe_calls = []
 
-    def _probe_request(provider, prompt, system):
+    def _probe_request(provider, prompt, system, **kwargs):
         _probe_calls.append(prompt)
         return None, 503, "maintenance"
 
@@ -15315,7 +15374,7 @@ def cmd_selftest():
                                               "2026-12-28T05:00:00+00:00"})
               ["checked_at"] == "2026-12-28T05:00:00+00:00")
 
-        def _probe_ok(provider, prompt, system):
+        def _probe_ok(provider, prompt, system, **kwargs):
             return "ok", 200, ""
         globals()["_provider_request"] = _probe_ok
         check("a probe that answers says yes", probe_provider() is True)
@@ -15480,7 +15539,7 @@ def cmd_selftest():
         _KEY_LAST_CALL[0] = {}
         _MODEL_FAIL_STREAK[0] = 0
 
-        def _rejecting(provider, prompt, system):
+        def _rejecting(provider, prompt, system, **kwargs):
             if provider["name"] == "fallback":
                 return None, 403, "restricted"
             return "an answer", 200, ""
@@ -15582,7 +15641,7 @@ def cmd_selftest():
         _items25 = [{"condition_id": "q%02d" % i, "question": "Q%d?" % i, "price": 0.5,
                      "days": 10, "move_1d": 0.0, "liquidity": 50000,
                      "best_bid": 0.49, "best_ask": 0.51} for i in range(25)]
-        globals()["ask_model"] = lambda prompt, system=None, budget=None: json.dumps(
+        globals()["ask_model"] = lambda prompt, system=None, budget=None, max_tokens=None: json.dumps(
             [{"id": "m0000", "p": 0.6, "why": "a"},
              {"id": "m0001", "p": 0.4, "why": "b"},
              {"id": "m0002", "p": 0.5, "why": "c"}])
@@ -15592,7 +15651,7 @@ def cmd_selftest():
               len(_est25) == 3 and _stats25[0]["answered"] == 3
               and _stats25[0]["missing"] == 22, str(_stats25[0]))
         # Every key rate-limited: nothing is invented and the pass stops.
-        globals()["ask_model"] = lambda prompt, system=None, budget=None: None
+        globals()["ask_model"] = lambda prompt, system=None, budget=None, max_tokens=None: None
         _est429, _stats429 = estimate_all_markets(_items25, None, batch_size=25)
         check("a provider that answers nothing stops the pass after one batch",
               _est429 == {} and len(_stats429) == 1 and _stats429[0]["error"] == "no answer",
@@ -15986,7 +16045,7 @@ def cmd_selftest():
     _real_ask = globals()["ask_model"]
     _prompts = []
 
-    def _stub_ask(prompt, system=None, budget=None):
+    def _stub_ask(prompt, system=None, budget=None, max_tokens=None):
         _prompts.append(prompt)
         ids = re.findall(r"<<<MARKET (m\d{4}) >>>", prompt)
         if len(_prompts) == 1:
@@ -16063,6 +16122,91 @@ def cmd_selftest():
     check("the failure notice is not tied to the slot gate",
           bool(_notify_block) and "steps.gate.outputs.run" not in _notify_block,
           _notify_block[:120])
+
+    # The 18:42 pass on 2026-12-29 left 2,091 markets unanswered from one reply.
+    # These are the checks that keep that from being possible again.
+    check("a batch asks for the output room its answer needs",
+          batch_output_tokens(25) == BATCH_OUTPUT_TOKENS_BASE + BATCH_OUTPUT_TOKENS_PER_MARKET * 25
+          and batch_output_tokens(25) > LLM_MAX_OUTPUT_TOKENS
+          and batch_output_tokens(60) == BATCH_OUTPUT_TOKENS_CAP,
+          f"{batch_output_tokens(25)} for 25, {batch_output_tokens(60)} for 60")
+    _real_ask_b = globals()["ask_model"]
+    _seen_tokens = []
+    _items_b = [{"condition_id": f"c{i}", "id": f"m{i:04d}", "question": f"Q{i}?",
+                 "price": 0.5, "days": 10, "move_1d": 0.01, "liquidity": 50000}
+                for i in range(25)]
+    def _ask_spy(prompt, system=None, budget=None, max_tokens=None):
+        _seen_tokens.append(max_tokens)
+        ids = re.findall(r"m\d{4}", prompt)
+        return json.dumps([{"id": i, "p": 0.55, "why": "w"} for i in sorted(set(ids))])
+    try:
+        globals()["ask_model"] = _ask_spy
+        globals()["API_KEY"] = "k"
+        _est_b, _stats_b = estimate_all_markets(_items_b, None, batch_size=25)
+        check("the batch call is sent with that budget",
+              _seen_tokens == [batch_output_tokens(25)] and len(_est_b) == 25,
+              f"asked for {_seen_tokens}, {len(_est_b)} estimates")
+        _cut = '[{"id":"m0000","p":0.42,"why":"the answer stops right here'
+        globals()["ask_model"] = lambda prompt, system=None, budget=None, max_tokens=None: _cut
+        _log_lines = []
+        _real_log = globals()["log"]
+        globals()["log"] = lambda msg: _log_lines.append(str(msg))
+        try:
+            _est_c, _stats_c = estimate_all_markets(_items_b[:10], None, batch_size=10)
+        finally:
+            globals()["log"] = _real_log
+        check("a reply that was cut off is named as cut off, not as prose",
+              _stats_c[0]["error"] == "the answer was cut off before the array closed",
+              str(_stats_c[0]))
+        check("the run log shows what the provider actually said",
+              any("the answer began" in line and "m0000" in line for line in _log_lines),
+              str(_log_lines[:2]))
+    finally:
+        globals()["ask_model"] = _real_ask_b
+        globals()["API_KEY"] = ""
+
+    # The file he was sent had a movement, volume and liquidity on 56 of 2,036
+    # rows: the tail kept the price and dropped the rest.
+    _tail_rows = untradable_tail([{"conditionId": "x1", "question": "Resolves tomorrow?",
+                                   "outcomePrices": "[0.54, 0.46]",
+                                   "oneDayPriceChange": "0.07", "volume24hr": "12345",
+                                   "liquidity": "9999", "endDate": "2026-12-30T00:00:00Z"}],
+                                 set())
+    _tail_one = list(_tail_rows.values())[0][0]
+    check("an untradable market keeps the numbers the feed gave it",
+          _tail_one["change_1d"] == 0.07 and _tail_one["volume"] == 12345
+          and _tail_one["liquidity"] == 9999, str(_tail_one))
+    _os3 = globals()["os"]
+    _cwd3 = _os3.getcwd()
+    import tempfile as _tf3
+    _tmp3 = _tf3.mkdtemp()
+    try:
+        _os3.chdir(_tmp3)
+        _p3 = write_markets_csv(
+            [{"condition_id": "r1", "question": "Will the Fed cut?", "market_yes_price": 0.6,
+              "change_1d": 0.03, "volume_24h_usd": 100000, "liquidity_usd": 50000,
+              "rank_score": 0.77}],
+            _tail_rows, _qr_when, "12 of 111 covered today")
+        import csv as _csv3
+        _rows3 = list(_csv3.reader(open(_p3, encoding="utf-8")))
+        check("the file carries the rank it computed",
+              _rows3[1][6] == "0.7700", str(_rows3[1]))
+        _tail_row = [r for r in _rows3 if r[0] == "untradable"][0]
+        check("an untradable row carries movement, volume and liquidity, not blanks",
+              _tail_row[3] == "0.0700" and _tail_row[4] == "12345" and _tail_row[5] == "9999",
+              str(_tail_row))
+    finally:
+        _os3.chdir(_cwd3)
+        import shutil as _sh3
+        _sh3.rmtree(_tmp3, ignore_errors=True)
+
+    # A pass that priced nothing must say so, not read as a pass with no edge.
+    _quiet = hourly_message([], "0 of 56 covered", _qr_when, "fallback",
+                            estimate_lines=["No pick clears the bar this pass: ..."],
+                            batch_note="Nothing was priced this pass: the answer was cut off.")
+    check("a pass that priced nothing says why instead of implying a result",
+          "Nothing was priced this pass" in _quiet
+          and "No pick clears the bar" not in _quiet, _quiet)
 
     time.sleep = _real_sleep
     print()
