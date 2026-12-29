@@ -846,6 +846,13 @@ def feed_health(raw_markets):
     return {"listed": listed, "well_formed": well_formed, "problems": problems}
 
 
+def _float_or_zero(value):
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return 0.0
+
+
 def parse_market(raw):
     """Turn a Gamma market into the small dict the rest of the file uses."""
     try:
@@ -893,6 +900,14 @@ def parse_market(raw):
         "yes_token": tokens[0],
         "no_token": tokens[1],
         "market_yes_price": prices[0],
+        # The feed carries a two-sided quote and the recent moves with every
+        # market, so ranking all of them costs no extra request. parse_market
+        # used to throw these away and the ranking would have had to refetch
+        # them one market at a time.
+        "best_bid": _float_or_zero(raw.get("bestBid")),
+        "best_ask": _float_or_zero(raw.get("bestAsk")),
+        "change_1d": _float_or_zero(raw.get("oneDayPriceChange")),
+        "change_1h": _float_or_zero(raw.get("oneHourPriceChange")),
         "fee_rate": fee_rate,
         "fees_enabled": bool(raw.get("feesEnabled")),
         "resolution_source": (raw.get("resolutionSource") or "").strip(),
@@ -5452,6 +5467,73 @@ def reset_run_globals(state):
     _NEWS_FAILURES[0] = 0
     _NEWS_429_STREAK[0] = 0
     _NEWS_CLEAN_STREAK[0] = 0
+
+RANK_WEIGHTS = {
+    "spread": 0.30,      # what execution costs before any edge exists
+    "liquidity": 0.20,   # whether the size could be filled at all
+    "activity": 0.15,    # whether anyone is trading it today
+    "movement": 0.15,    # whether it is moving enough for news to matter
+    "horizon": 0.10,     # time for a thesis to play out, without waiting months
+    "room": 0.10,        # how far the price can still travel
+}
+
+
+def _percentile(values, value, tighter_is_better=False):
+    """Where one value sits in the pool, 0.0 to 1.0. Ranking, not a forecast."""
+    if not values:
+        return 0.0
+    if tighter_is_better:
+        below = sum(1 for other in values if other >= value)
+    else:
+        below = sum(1 for other in values if other <= value)
+    return below / len(values)
+
+
+def rank_markets(markets):
+    """Order every tradable market by how much a model call on it is worth.
+
+    This is arithmetic over the feed we already have - no model, no extra
+    request - and it answers one question: if only a few markets can be asked,
+    which few. It is a preference order, not a prediction: a high score says a
+    market is liquid, cheap to trade, moving, and has time and room, not that
+    its price is wrong. Whether the price is wrong is what the model is asked.
+
+    A market with no two-sided quote is left out: there is no price to act on,
+    whatever the rest of its numbers say.
+    """
+    pool = [m for m in markets
+            if _float_or_zero(m.get("best_bid")) > 0
+            and _float_or_zero(m.get("best_ask")) > _float_or_zero(m.get("best_bid"))]
+    if not pool:
+        return []
+    spreads = [m["best_ask"] - m["best_bid"] for m in pool]
+    liquidity = [math.log10(max(_float_or_zero(m.get("liquidity_usd")), 1)) for m in pool]
+    activity = [math.log10(max(_float_or_zero(m.get("volume_24h_usd")), 1)) for m in pool]
+    movement = [abs(_float_or_zero(m.get("change_1d"))) for m in pool]
+
+    ranked = []
+    for m in pool:
+        spread = m["best_ask"] - m["best_bid"]
+        days = _float_or_zero(m.get("days_to_resolution"))
+        price = _float_or_zero(m.get("market_yes_price"))
+        parts = {
+            "spread": _percentile(spreads, spread, tighter_is_better=True),
+            "liquidity": _percentile(liquidity, math.log10(max(_float_or_zero(m.get("liquidity_usd")), 1))),
+            "activity": _percentile(activity, math.log10(max(_float_or_zero(m.get("volume_24h_usd")), 1))),
+            "movement": _percentile(movement, abs(_float_or_zero(m.get("change_1d")))),
+            # Three to thirty days is where a news thesis can still play out;
+            # outside that it falls away rather than dropping to zero.
+            "horizon": 1.0 if 3 <= days <= 30 else max(0.0, 1 - min(abs(days - 3), abs(days - 30)) / 45),
+            "room": min(price, 1 - price) / 0.5,
+        }
+        score = sum(RANK_WEIGHTS[key] * value for key, value in parts.items())
+        entry = dict(m)
+        entry["rank_score"] = round(score, 4)
+        entry["rank_parts"] = {key: round(value, 3) for key, value in parts.items()}
+        ranked.append(entry)
+    ranked.sort(key=lambda m: -m["rank_score"])
+    return ranked
+
 
 def collect_markets(raw_markets, coverage, counts, run_notes):
     """Parse, dedupe and order the market list, recording what the feed gave.
@@ -13288,6 +13370,39 @@ def cmd_selftest():
     check("a run with no closest call does not invent one",
           "Closest:" not in quiet_run_line(_qr_counts, 0, {}, "", _qr_when),
           quiet_run_line(_qr_counts, 0, {}, "", _qr_when))
+
+    # The ranking: arithmetic over the feed, proven on a pool built to have one
+    # obviously tradable market and several that only look busy.
+    def _rm(name, bid, ask, liq, vol, chg, days, price):
+        return {"question": name, "best_bid": bid, "best_ask": ask, "liquidity_usd": liq,
+                "volume_24h_usd": vol, "change_1d": chg, "days_to_resolution": days,
+                "market_yes_price": price}
+    _ranked = rank_markets([
+        _rm("tight, deep, moving", 0.49, 0.50, 400000, 90000, 0.08, 10, 0.50),
+        _rm("wide spread", 0.30, 0.40, 400000, 90000, 0.08, 10, 0.35),
+        _rm("thin book", 0.49, 0.50, 5000, 900, 0.08, 10, 0.50),
+        _rm("asleep", 0.49, 0.50, 400000, 90000, 0.0, 10, 0.50),
+        _rm("resolves tomorrow", 0.49, 0.50, 400000, 90000, 0.08, 0.5, 0.50),
+        _rm("no quote at all", 0, 0, 900000, 900000, 0.5, 5, 0.50),
+    ])
+    check("the ranking puts a tight, deep, moving market first",
+          _ranked[0]["question"] == "tight, deep, moving",
+          str([(m["question"], m["rank_score"]) for m in _ranked]))
+    check("a market with no two-sided quote is not ranked at all",
+          all(m["question"] != "no quote at all" for m in _ranked), str(len(_ranked)))
+    _by_name = {m["question"]: m for m in _ranked}
+    check("a wide spread costs a market the most of any single part",
+          RANK_WEIGHTS["spread"] == max(RANK_WEIGHTS.values())
+          and _by_name["wide spread"]["rank_parts"]["spread"]
+          < _by_name["tight, deep, moving"]["rank_parts"]["spread"]
+          and _by_name["wide spread"]["rank_score"] < _by_name["tight, deep, moving"]["rank_score"],
+          str(_by_name["wide spread"]["rank_parts"]))
+    check("a market that has not moved ranks below one that has",
+          [m["question"] for m in _ranked].index("asleep")
+          > [m["question"] for m in _ranked].index("tight, deep, moving"))
+    check("the score is a preference order with all six parts visible",
+          set(_ranked[0]["rank_parts"]) == set(RANK_WEIGHTS)
+          and abs(sum(RANK_WEIGHTS.values()) - 1.0) < 1e-9, str(_ranked[0]["rank_parts"]))
 
     check("a missed run is written as one run, not one runs",
           _count(1, "scheduled run") == "1 scheduled run"
