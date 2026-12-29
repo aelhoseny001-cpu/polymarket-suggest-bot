@@ -4071,3 +4071,28 @@ checks, all passing.
 **What it costs him.** At today's measured firing rate - five runs between 08:54
 and 12:32 UTC, about one every 55 minutes - this is roughly 26 messages a day,
 and no more than 48 if GitHub stops dropping slots.
+
+## Round 110 - A message that made a working bot look dead
+
+**What was wrong.** The daily summary said "Markets screened: 0" on a run that had
+listed 2,074 markets, passed 126 through the hard filters and read 10 companies.
+"Screened" there counted markets that reached the model, not markets that were
+read, so a healthy run read as a dead one. And a run whose model stage was
+skipped for a down provider sent the same nine rows of zeros as a genuinely quiet
+day, so the two could not be told apart - the failure mode that keeps coming back.
+
+**What changed.** The per-run line now names what each number counts, and it has
+three shapes instead of one:
+- a normal quiet run: `POLYMARKET 16:12 UTC - nothing to take. 2074 markets listed, 12 passed the filters, 8 to the model, 2 analysed (fallback gemini-3.5-flash-lite). Closest: ...`
+- a run whose model stage was skipped: `POLYMARKET 16:12 UTC - no model was asked: the provider was down. 2074 markets listed, 12 passed the filters, nothing analysed.`
+- a feed that returned nothing: `POLYMARKET 16:12 UTC - the market feed returned nothing, so nothing was screened. This is a broken run, not a quiet market.`
+
+The listed count comes first in every shape, so a reader sees that reading
+happened before seeing that nothing reached the model. Three new checks pin the
+three shapes; the suite is 845 checks, all passing.
+
+**On the two messages thirteen minutes apart.** The once-a-day guard held: the
+committed state carries `last_summary_date: 2026-12-29` from the 05:00 UTC run
+onward and never changed, so the quiet-day branch could not have fired twice. The
+new rule removes the question: every run sends exactly one line, so the number of
+messages equals the number of runs, and a duplicate would be visible as one.
