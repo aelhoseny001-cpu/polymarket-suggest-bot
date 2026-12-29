@@ -4224,7 +4224,8 @@ def schedule_lines(state, run_started):
     if gap >= SCHEDULE_GAP_WARN_MINUTES:
         missed = max(1, gap // SCHEDULE_INTERVAL_MINUTES - 1)
         line += (f". The workflow asks for a run every {SCHEDULE_INTERVAL_MINUTES} minutes, "
-                 f"so about {missed} scheduled runs did not reach this record in between. "
+                 f"so about {_count(missed, 'scheduled run')} did not reach this "
+                 "record in between. "
                  "GitHub drops scheduled runs under load, and a run whose commit failed "
                  "leaves no trace here either. A missing report is the schedule or a "
                  "failed commit, not a quiet market.")
@@ -13231,6 +13232,11 @@ def cmd_selftest():
 
     # Adding a working provider during an outage must be noticed now, not when
     # the backoff happens to expire.
+    check("a missed run is written as one run, not one runs",
+          _count(1, "scheduled run") == "1 scheduled run"
+          and _count(3, "scheduled run") == "3 scheduled runs",
+          _count(1, "scheduled run") + " / " + _count(3, "scheduled run"))
+
     _pr_with_primary = dict(_pr_down, providers=["primary"])
     check("a provider the record has never seen is asked straight away",
           provider_recheck(_pr_with_primary, _pr_now, ["primary", "fallback"]) == (True, None))
