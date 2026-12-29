@@ -4995,6 +4995,37 @@ details li.more{color:#777;font-style:italic}
     return path
 
 
+def message_row(estimate_row, raw=None, suggested_ids=None):
+    """One row for the message, built from the estimate row and the raw feed.
+
+    The market the message prints cannot come from the filtered list: the batch
+    stage prices every open market, and most of them never pass the hard filters,
+    so looking the market up there gave an empty dict - no question, no link. The
+    raw feed entry is the one that carries the question and the slug.
+    """
+    raw = raw or {}
+    event_slug = raw.get("slug") or ""
+    events = raw.get("events") or []
+    if events and isinstance(events[0], dict) and events[0].get("slug"):
+        event_slug = events[0]["slug"]
+    estimate = estimate_row.get("estimate") or {}
+    market = {
+        "condition_id": estimate_row.get("condition_id"),
+        "question": estimate_row.get("question") or (raw.get("question") or ""),
+        "market_yes_price": estimate_row.get("price"),
+        "slug": raw.get("slug") or "",
+        "event_slug": event_slug,
+    }
+    return {
+        **estimate_row,
+        "market": market,
+        "reason": estimate_why(estimate),
+        "model_probability": estimate.get("p"),
+        "suggested": (estimate_row.get("condition_id") in (suggested_ids or set())),
+        "tier": estimate_row.get("tier") or estimate.get("tier") or "",
+    }
+
+
 def analysed_row(market, reason, suggestion=None, deep=None):
     """The row the message, the page and the file read for one judged market.
 
@@ -6549,6 +6580,10 @@ def full_analysis(context, budget):
         "vwap": round(evaluation["vwap"], 4),
         "fee_per_share": round(evaluation["fee_per_share"], 5),
         "effective_cost": round(evaluation["effective_cost"], 5),
+        # The tier the deep stage decided, carried on the suggestion itself.
+        # Without it every suggested market reached the message with no tier at
+        # all: the row builder looked for a key the suggestion never had.
+        "tier": estimates.get("tier") or "",
         "net_edge": round(evaluation["net_edge"], 4),
         "stake_usd": evaluation["stake_usd"],
         "shares": round(evaluation["shares"], 3),
@@ -8312,19 +8347,12 @@ def cmd_scan():
             # expected value first. Low and unanswered markets are on the page.
             _suggested_ids = {s.get("condition_id") for s in (state.get("suggestions") or [])
                               if s.get("status") == "open"}
-            _message_rows = []
-            for _row in sorted([r for r in estimate_rows_now
-                                if r.get("tier") in (TIER_HIGH, TIER_MEDIUM)],
-                               key=lambda r: -_float_or_zero(r.get("ev")))[:MESSAGE_PICK_ROWS]:
-                _estimate = _row.get("estimate") or {}
-                _message_rows.append({
-                    **_row,
-                    "market": next((m for m in markets
-                                    if m.get("condition_id") == _row.get("condition_id")), {}),
-                    "reason": estimate_why(_estimate),
-                    "model_probability": _estimate.get("p"),
-                    "suggested": _row.get("condition_id") in _suggested_ids,
-                })
+            _raw_by_id = {raw.get("conditionId"): raw for raw in (raw_markets or [])}
+            _message_rows = [
+                message_row(_row, _raw_by_id.get(_row.get("condition_id")), _suggested_ids)
+                for _row in sorted([r for r in estimate_rows_now
+                                    if r.get("tier") in (TIER_HIGH, TIER_MEDIUM)],
+                                   key=lambda r: -_float_or_zero(r.get("ev")))[:MESSAGE_PICK_ROWS]]
             line = hourly_message(_message_rows, _coverage_text, run_started, provider_name,
                                   budget_stopped=bool(counts.get("budget_stopped")),
                                   estimate_lines=(estimate_message_lines(estimate_rows_now)
@@ -16151,6 +16179,34 @@ def cmd_selftest():
           and "HIGH" in _cuba_line and "The reporting shows two carriers" in _cuba_line
           and "polymarket.com/event/will-the-us-invade-cuba-in-2026" in _cuba_line,
           _cuba_line)
+    # Built from a suggestion the deep stage actually produced, not from a dict
+    # with the right keys: the tier lives on the suggestion now, and a fixture
+    # that supplied it by hand hid the fact that production did not.
+    _real_sugg, _real_reason, _real_calls, _real_budget = _run(
+        [0.55, 0.53], {"defeats_thesis": False, "reason": "no objection"})
+    check("a suggestion carries the tier the deep stage decided",
+          bool(_real_sugg) and _real_sugg.get("tier") in (TIER_HIGH, TIER_MEDIUM, TIER_LOW),
+          str((_real_sugg or {}).get("tier")))
+    _real_row = analysed_row(_test_context(0.55)["market"], "suggested",
+                             suggestion=_real_sugg or {}, deep={})
+    _real_line = hourly_message([_real_row], "cov", _qr_when,
+                                "fallback-5 gemini-3.5-flash-lite").splitlines()[1]
+    check("the line rendered for a real suggestion carries the tier",
+          any(tier in _real_line for tier in ("HIGH", "MEDIUM", "LOW"))
+          and "gap " in _real_line and "https://polymarket.com/" in _real_line,
+          _real_line)
+    # And the message row for a market that never passed the filters: the batch
+    # stage prices all 2,078, the filtered list holds a fraction of them.
+    _mr = message_row({"condition_id": "0xnew", "question": "Will X happen?",
+                       "price": 0.40, "tier": "medium", "gap": 0.10, "ev": 0.1,
+                       "estimate": {"p": 0.50, "why": "the filing says so"}},
+                      {"conditionId": "0xnew", "question": "Will X happen?",
+                       "slug": "will-x-happen", "events": [{"slug": "will-x-event"}]})
+    _mr_line = hourly_message([_mr], "cov", _qr_when, "").splitlines()[1]
+    check("a row for a market outside the filtered list keeps its question and its link",
+          "Will X happen?" in _mr_line and "polymarket.com/event/will-x-event" in _mr_line
+          and "MEDIUM" in _mr_line and "bot 50%" in _mr_line, _mr_line)
+
     check("a gate label never stands in for a reason",
           "suggested" not in _cuba_line
           and "no_view" not in hourly_message([analysed_row(_cuba_market, "no_view")],
