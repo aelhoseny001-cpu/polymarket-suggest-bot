@@ -367,6 +367,9 @@ LLM_MAX_OUTPUT_TOKENS = 512
 FALLBACK_BASE_URL = os.environ.get(
     "FALLBACK_BASE_URL", "https://generativelanguage.googleapis.com/v1beta/openai").strip()
 FALLBACK_API_KEY = os.environ.get("FALLBACK_API_KEY", "").strip()
+# A second free key is the same provider on another account. Two keys double the
+# daily ceiling; the bot works exactly the same with one, and with none.
+FALLBACK_API_KEY_2 = os.environ.get("FALLBACK_API_KEY_2", "").strip()
 FALLBACK_MODEL = os.environ.get("FALLBACK_MODEL", "gemini-2.5-flash").strip()
 FALLBACK_PROTOCOL = os.environ.get("FALLBACK_PROTOCOL", "chat_completions").strip()
 
@@ -3484,6 +3487,56 @@ def _int_or_zero(value, default=0):
         return default
 
 
+# Per-key call counts for this run, and the keys that have no room left today.
+_PROVIDER_CALLS = [{}]
+_EXHAUSTED_KEYS = [set()]
+
+
+def key_day_budget():
+    """Calls a single key may spend in a day. Two keys, two budgets."""
+    return DAILY_CALL_BUDGET
+
+
+def prepare_key_budgets(coverage, today):
+    """Decide which keys may be used today, most headroom first.
+
+    Each key keeps its own count, so one exhausted account cannot stop the other
+    from working, and the run tries the key with the most room left rather than
+    always the first one.
+    """
+    keys = coverage.setdefault("keys", {})
+    for entry in keys.values():
+        if entry.get("day") != today:
+            entry["day"] = today
+            entry["calls"] = 0
+    _EXHAUSTED_KEYS[0] = set()
+    for name in ("fallback", "fallback-2"):
+        if name not in keys:
+            keys[name] = {"day": today, "calls": 0}
+        if _int_or_zero(keys[name].get("calls")) >= key_day_budget():
+            _EXHAUSTED_KEYS[0].add(name)
+    _PROVIDER_CALLS[0] = {}
+    return keys
+
+
+def record_key_calls(coverage):
+    """Add this run's per-key calls to the day's totals."""
+    keys = coverage.setdefault("keys", {})
+    for name, count in (_PROVIDER_CALLS[0] or {}).items():
+        entry = keys.setdefault(name, {"day": coverage.get("day"), "calls": 0})
+        entry["calls"] = _int_or_zero(entry.get("calls")) + _int_or_zero(count)
+
+
+def keys_note(coverage):
+    """Which keys have room left, by label only. Never the key itself."""
+    keys = coverage.get("keys") or {}
+    parts = []
+    for name in ("fallback", "fallback-2"):
+        entry = keys.get(name) or {}
+        parts.append(f"{name} {_int_or_zero(entry.get('calls'))}/{key_day_budget()}")
+    return "keys: " + ", ".join(parts)
+
+
 def model_setup_missing() -> bool:
     """True only when no model provider is configured at all.
 
@@ -3638,7 +3691,7 @@ def model_provider_line():
     answered = _ANSWERED_BY[0]
     if answered == "primary":
         return f"primary ({MODEL})"
-    if answered == "fallback":
+    if answered.startswith("fallback"):
         return f"fallback ({FALLBACK_MODEL}), because the primary refused"
     if not _MODEL_ATTEMPTS[0] and _PROVIDER_SKIPPED[0]:
         # The run did not ask because the last one was told the provider is down.
@@ -3666,7 +3719,7 @@ def model_provider_line():
 def model_provider_note():
     """Anything the reader needs to know about the provider that ran."""
     answered = _ANSWERED_BY[0]
-    if answered == "fallback":
+    if answered.startswith("fallback"):
         return (f"Model answers this run came from the fallback provider "
                 f"({FALLBACK_MODEL}). The primary "
                 f"{_failure_phrase(_MODEL_LAST_STATUS[0])}, so this is a different "
@@ -3733,7 +3786,14 @@ def configured_providers():
     if FALLBACK_API_KEY:
         providers.append(_provider("fallback", FALLBACK_BASE_URL, FALLBACK_API_KEY,
                                    FALLBACK_MODEL, FALLBACK_PROTOCOL))
-    return providers
+    if FALLBACK_API_KEY_2:
+        providers.append(_provider("fallback-2", FALLBACK_BASE_URL, FALLBACK_API_KEY_2,
+                                   FALLBACK_MODEL, FALLBACK_PROTOCOL))
+    # A key whose own day budget is spent is not offered: rotation is what keeps
+    # one key from starving the other, and what stops a run from spending the
+    # second key's headroom on retries against the first.
+    return [provider for provider in providers
+            if provider["name"] not in _EXHAUSTED_KEYS[0]]
 
 
 def _provider_request(provider, prompt, system):
@@ -3825,6 +3885,8 @@ def ask_model(prompt, system=SYSTEM_PROMPT, budget=None):
         text, status, detail = _provider_request(provider, prompt, system)
         if text:
             _ANSWERED_BY[0] = provider["name"]
+            _PROVIDER_CALLS[0][provider["name"]] = (
+                _PROVIDER_CALLS[0].get(provider["name"], 0) + 1)
             if provider["name"] == "primary":
                 _MODEL_FAIL_STREAK[0] = 0
             else:
@@ -5787,8 +5849,12 @@ def coverage_state(state, ranked, today):
 def coverage_note(cov):
     total = len(cov.get("pool") or [])
     covered = len(cov.get("verdicts") or {})
+    keys = [name for name in ("fallback", "fallback-2")
+            if (name == "fallback" and FALLBACK_API_KEY)
+            or (name == "fallback-2" and FALLBACK_API_KEY_2)]
+    capacity = DAILY_CALL_BUDGET * max(1, len(keys))
     return (f"{covered} of {total} markets covered today, "
-            f"{_int_or_zero(cov.get('calls'))} of {DAILY_CALL_BUDGET} model calls used")
+            f"{_int_or_zero(cov.get('calls'))} of {capacity} model calls used")
 
 
 def next_sweep_slice(cov, ranked, limit=SWEEP_PER_RUN):
@@ -6029,6 +6095,7 @@ def cmd_scan():
         log("ranked pool: " + "; ".join(
             f"{m['rank_score']:.2f} {m['question'][:40]}" for m in ranked[:5]))
     sweep = coverage_state(state, ranked, run_started.strftime("%Y-%m-%d"))
+    prepare_key_budgets(sweep, run_started.strftime("%Y-%m-%d"))
     log("sweep: " + coverage_note(sweep))
     counts["coverage"] = coverage_note(sweep)
     _top = ranked[:TOP_MARKETS_PER_RUN]
@@ -6158,12 +6225,12 @@ def cmd_scan():
         counts["errors"] += 1
         log(f"benchmark record failed: {exc.__class__.__name__}")
     _day_left = max(0, DAILY_CALL_BUDGET - _int_or_zero(sweep.get("calls")))
-    if _day_left <= 0 and shortlist:
+    if not configured_providers() and shortlist:
         shortlist = []
         counts["budget_stopped"] = True
         run_notes.append(
-            f"The day's model-call budget ({DAILY_CALL_BUDGET}) is spent, so this run "
-            "asked nothing. The sweep resumes tomorrow.")
+            "Every model key has spent its daily budget, so this run asked nothing. "
+            "The sweep resumes tomorrow.")
         log("the day's call budget is spent; this run asks no model")
     log(f"{len(shortlist)} markets reached the full stage "
         f"(budget {MODEL_CALLS_PER_RUN} calls, at most "
@@ -6327,8 +6394,8 @@ def cmd_scan():
         log("no markets came back from Gamma; latest report will record this run")
     elif telegram_configured():
         provider_name = _ANSWERED_BY[0] or ""
-        if provider_name == "fallback":
-            provider_name = f"fallback {FALLBACK_MODEL}"
+        if provider_name.startswith("fallback"):
+            provider_name = f"{provider_name} {FALLBACK_MODEL}"
         elif provider_name == "primary":
             provider_name = f"primary {MODEL}"
         best = sorted(analysed_rows, key=lambda r: -r["rank_score"])
@@ -6358,6 +6425,7 @@ def cmd_scan():
         counts["errors"] += 1
         log(f"markets page failed: {exc.__class__.__name__}")
     sweep["calls"] = _int_or_zero(sweep.get("calls")) + _int_or_zero(budget.used)
+    record_key_calls(sweep)
     counts["markets_analysed"] = analysed
     counts["coverage_after"] = coverage_note(sweep)
     state["runs"].append({
@@ -13913,6 +13981,45 @@ def cmd_selftest():
         _os2.chdir(_cwd2)
         import shutil as _sh2
         _sh2.rmtree(_tmp2, ignore_errors=True)
+
+    # Two keys: each with its own day budget, neither able to starve the other.
+    _mk_api, _mk_key, _mk_key2 = globals()["API_KEY"], globals()["FALLBACK_API_KEY"], globals()["FALLBACK_API_KEY_2"]
+    try:
+        globals()["API_KEY"] = ""
+        globals()["FALLBACK_API_KEY"] = "k1"
+        globals()["FALLBACK_API_KEY_2"] = "k2"
+        _EXHAUSTED_KEYS[0] = set()
+        check("two configured keys are two providers",
+              [p["name"] for p in configured_providers()] == ["fallback", "fallback-2"],
+              str([p["name"] for p in configured_providers()]))
+        _EXHAUSTED_KEYS[0] = {"fallback"}
+        check("a key that spent its day budget is not offered",
+              [p["name"] for p in configured_providers()] == ["fallback-2"],
+              str([p["name"] for p in configured_providers()]))
+        _EXHAUSTED_KEYS[0] = {"fallback", "fallback-2"}
+        check("with every key spent, no provider is offered at all",
+              configured_providers() == [], str(configured_providers()))
+        _EXHAUSTED_KEYS[0] = set()
+
+        _cov = {"day": "2026-12-29", "calls": 0}
+        _keys = prepare_key_budgets(_cov, "2026-12-29")
+        _PROVIDER_CALLS[0] = {"fallback": 3, "fallback-2": 1}
+        record_key_calls(_cov)
+        record_key_calls(_cov)
+        check("calls are counted per key, and a second run adds to the same key",
+              _cov["keys"]["fallback"]["calls"] == 6 and _cov["keys"]["fallback-2"]["calls"] == 2,
+              str(_cov["keys"]))
+        check("the day's capacity doubles with a second key",
+              "of 900 model calls used" in coverage_note({"pool": ["a"], "verdicts": {}, "calls": 5}),
+              coverage_note({"pool": ["a"], "verdicts": {}, "calls": 5}))
+        globals()["FALLBACK_API_KEY_2"] = ""
+        check("one key alone is still one budget",
+              "of 450 model calls used" in coverage_note({"pool": ["a"], "verdicts": {}, "calls": 5}),
+              coverage_note({"pool": ["a"], "verdicts": {}, "calls": 5}))
+    finally:
+        globals()["API_KEY"], globals()["FALLBACK_API_KEY"], globals()["FALLBACK_API_KEY_2"] = _mk_api, _mk_key, _mk_key2
+        _EXHAUSTED_KEYS[0] = set()
+        _PROVIDER_CALLS[0] = {}
 
     check("a missed run is written as one run, not one runs",
           _count(1, "scheduled run") == "1 scheduled run"
