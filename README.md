@@ -344,9 +344,9 @@ this list cannot quietly go out of date.
 | `MAX_MARKETS_PER_RUN` | `12` | How many markets get the free screening pass. |
 | `SCREENING_PER_CATEGORY` | `3` | So twelve slots are not twelve sports markets. |
 | `MAX_SUGGESTIONS_PER_RUN` | `3` | Never floods you. |
-| `MAX_FULL_ANALYSIS_PER_RUN` | `12` | Markets that may reach the model. |
+| `MAX_FULL_ANALYSIS_PER_RUN` | `40` | Markets that may reach the deep stage: the whole gated pool. |
 | `MAX_MODEL_CALLS_PER_CANDIDATE` | `4` | Hard ceiling per market; the pipeline uses three. |
-| `MODEL_CALLS_PER_RUN` | `168` | Hard ceiling on paid calls for one run: 120 for the batch estimates that cover every open market, plus 48 for the deep analysis. The run stops when it is reached. |
+| `MODEL_CALLS_PER_RUN` | `280` | Hard ceiling on paid calls for one run: 120 for the batch estimates that cover every open market, plus 160 for the deep analysis at four calls a market. The run stops when it is reached. |
 | `BATCH_SIZE` | `25` | Markets per estimate call. The answer is matched back by an id the prompt supplied, never by position; every batch records how many ids came back so the size can be lowered on evidence. |
 | `PROVIDER_MIN_INTERVAL_SECONDS` | `6` | Shortest gap between two calls on the same key: ten requests a minute, the free tier's own ceiling. |
 | `HIGH_SPREAD_MAX` / `HIGH_LIQUIDITY_MIN` | `0.03` / `20000` | The book a high-confidence tier needs. |
@@ -354,7 +354,7 @@ this list cannot quietly go out of date.
 | `PICK_MIN_GAP` | `0.05` | The smallest gap between the bot's estimate and the price that is shown as a pick. |
 | `ENTERABLE_SPREAD_MAX` / `ENTERABLE_LIQUIDITY_MIN` | `0.06` / `5000` | The book a pick must have: wider than this, or thinner, and it is not shown however good the number looks. |
 | `LEDGER_WINDOW` | `100` | Scored picks the running hit rate is stated over. |
-| `ESTIMATE_TOLERANCE` | `0.1` | Wider disagreement between the two estimates means no suggestion. |
+| `ESTIMATE_TOLERANCE` | `0.05` | Wider disagreement between the two estimates triggers one follow-up call that names both numbers and asks which side the reporting supports. |
 | `PRICE_DISAGREEMENT_FLOOR` | `0.03` | Below this the model is agreeing with the market. |
 | `MIN_PRICE` | `0.05` | Below this the upside is a few cents. |
 | `MAX_PRICE` | `0.95` | Above this the downside is a few cents. |
@@ -463,8 +463,12 @@ number.
 4. **Two independent estimates have to agree.** The same question is asked twice
    with different instructions: once as a careful forecaster, once as a
    price-setter starting from the base rate. A spread wider than
-   `ESTIMATE_TOLERANCE` (10 points) means the model does not know, and a model
-   that does not know is not a signal. The spread is recorded either way.
+   `ESTIMATE_TOLERANCE` (5 points) means the model does not know, and a model
+   that does not know is not a signal. When the two are wider apart than that,
+   one follow-up call names both numbers and asks which side the reporting
+   supports; that answer decides the tier and becomes the reason, and it can
+   never earn the high tier, because one answer is still one answer. The spread
+   is recorded either way.
 5. **The rules have to be readable too.** Both estimates are asked how the
    question would actually settle, not only what the answer is: which source
    decides it, and whether a technicality could settle it the other way. If
@@ -494,8 +498,11 @@ then ranks them by how much the free pass already found: fresh news the price ha
 not absorbed, a busy book, and more distinct stories to read. The top three of that ranking reach the expensive stage, plus the next
 nine markets the day's sweep has not judged yet.
 
-Spending is capped in code, not by intention: at most twelve markets per run reach
-the full analysis, and the day as a whole is capped at 450 model calls in the state file, and no market may spend more than four model calls on itself.
+Spending is capped in code, not by intention: every market that passes the gate
+reaches the full analysis, up to forty a pass, at four model calls each - two
+estimates, one follow-up when they disagree, one adversary. The day is capped at
+450 calls per key in the state file, and no market may spend more than four
+model calls on itself.
 Everything else is filtered out before a model is called at all.
 
 Every run also writes a ledger entry: calls spent, calls split between the market
