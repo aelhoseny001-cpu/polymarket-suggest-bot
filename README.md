@@ -339,9 +339,9 @@ this list cannot quietly go out of date.
 | `MAX_MARKETS_PER_RUN` | `12` | How many markets get the free screening pass. |
 | `SCREENING_PER_CATEGORY` | `3` | So twelve slots are not twelve sports markets. |
 | `MAX_SUGGESTIONS_PER_RUN` | `3` | Never floods you. |
-| `MAX_FULL_ANALYSIS_PER_RUN` | `8` | Markets that may reach the model. |
+| `MAX_FULL_ANALYSIS_PER_RUN` | `6` | Markets that may reach the model. |
 | `MAX_MODEL_CALLS_PER_CANDIDATE` | `4` | Hard ceiling per market; the pipeline uses three. |
-| `MODEL_CALLS_PER_RUN` | `32` | Hard ceiling on paid calls for one run; the run stops when it is reached. |
+| `MODEL_CALLS_PER_RUN` | `24` | Hard ceiling on paid calls for one run; the run stops when it is reached. |
 | `ESTIMATE_TOLERANCE` | `0.1` | Wider disagreement between the two estimates means no suggestion. |
 | `PRICE_DISAGREEMENT_FLOOR` | `0.03` | Below this the model is agreeing with the market. |
 | `MIN_PRICE` | `0.05` | Below this the upside is a few cents. |
@@ -376,7 +376,7 @@ this list cannot quietly go out of date.
 | `NEWS_SLEEP_FLOOR_SECONDS` | `0.5` | Fastest pace between searches, reached only after a clean stretch. |
 | `NEWS_CLEAN_CALLS_BEFORE_SPEEDUP` | `5` | Clean searches in a row before the pace tightens; any 429 resets it. |
 | `GDELT_MAX_CALLS` | `4` | Fallback news searches per run, used only when Google News refuses. |
-| `SCHEDULE_INTERVAL_MINUTES` | `30` | Read from the workflow's cron at startup, not typed into the code; used to say when scheduled runs were dropped. |
+| `SCHEDULE_INTERVAL_MINUTES` | `60` | Read from the workflow's cron at startup, not typed into the code; used to say when scheduled runs were dropped. |
 | `SCHEDULE_GAP_WARN_MINUTES` | `90` | A gap this long since the last run gets a line in the report naming the dropped slots. |
 | `REDIRECT_BLOCK_AFTER` | `3` | Consecutive redirect refusals before the article reader stops for the run. |
 | `MAX_MARKET_PAGES` | `40` | Page cap on the market enumeration (4,000 markets); hitting it is reported as incomplete. |
@@ -478,10 +478,10 @@ number.
 Coverage comes before depth. Every run lists the whole open market set, applies
 the free filters to all of it, screens the twelve that look most promising, and
 then ranks them by how much the free pass already found: fresh news the price has
-not absorbed, a busy book, and more distinct stories to read. The top three of that ranking reach the expensive stage, plus the next
-five markets the day's sweep has not judged yet.
+not absorbed, a busy book, and more distinct stories to read. The top two of that ranking reach the expensive stage, plus the next
+four markets the day's sweep has not judged yet.
 
-Spending is capped in code, not by intention: at most eight markets per run reach
+Spending is capped in code, not by intention: at most six markets per run reach
 the full analysis, and the day as a whole is capped at 450 model calls in the state file, and no market may spend more than four model calls on itself.
 Everything else is filtered out before a model is called at all.
 
