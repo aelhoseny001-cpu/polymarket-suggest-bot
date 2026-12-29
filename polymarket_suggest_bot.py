@@ -3456,6 +3456,21 @@ def _int_or_zero(value, default=0):
         return default
 
 
+def model_setup_missing() -> bool:
+    """True only when no model provider is configured at all.
+
+    A missing primary key is not a setup problem while a fallback can answer:
+    the run has a model, the report says which one served it, and a note saying
+    probabilities could not be produced would contradict the run's own numbers.
+    """
+    return not API_KEY and not FALLBACK_API_KEY
+
+
+def _configured_names():
+    """The provider names this run may use, in the order it would try them."""
+    return [provider.get("name") or "" for provider in configured_providers()]
+
+
 def provider_state_after_run(skipped, previous=None, probed=False):
     """What to remember about the provider for the next run.
 
@@ -3483,6 +3498,7 @@ def provider_state_after_run(skipped, previous=None, probed=False):
             kept["checked_at"] = now_utc().isoformat()
             if _PROVIDER_PROBE_STATUS[0]:
                 kept["status"] = _PROVIDER_PROBE_STATUS[0]
+        kept["providers"] = _configured_names()
         return kept
     down = bool(_MODEL_ATTEMPTS[0] and not _ANSWERED_BY[0] and model_unavailable())
     state = {
@@ -3491,6 +3507,7 @@ def provider_state_after_run(skipped, previous=None, probed=False):
         "checked_at": now_utc().isoformat(),
         "skipped_runs": 0,
         "probe_failures": 0,   # a run that really asked resets the wait
+        "providers": _configured_names(),
     }
     if down:
         state["down_since"] = (previous or {}).get("down_since") or state["checked_at"]
@@ -3539,11 +3556,21 @@ def provider_recheck_minutes(provider_state) -> int:
     return steps[min(max(tries, 0), len(steps) - 1)]
 
 
-def provider_recheck(provider_state, now):
-    """(due, when) for a provider the record says is down."""
+def provider_recheck(provider_state, now, configured=None):
+    """(due, when) for a provider the record says is down.
+
+    A provider the record has never seen counts as due now. Otherwise adding a
+    working fallback during an outage would change nothing until the backoff
+    expired - up to six hours of runs skipping the model stage while a model
+    that answers sat configured and unused.
+    """
     state = provider_state or {}
     if not state.get("down"):
         return True, None
+    if configured is not None:
+        unseen = [name for name in configured if name and name not in (state.get("providers") or [])]
+        if unseen:
+            return True, None
     checked = parse_iso(state.get("checked_at"))
     if not checked:
         return True, None
@@ -4342,7 +4369,7 @@ def build_latest_report(run_started, counts, quota_hit, suggestions, state,
     provider_note = model_provider_note()
     if provider_note:
         lines += ["", provider_note]
-    if api_key_missing:
+    if api_key_missing and model_setup_missing():
         lines += ["", "Model setup issue: `API_KEY` is not configured, so no model probabilities could be produced."]
     if quota_hit:
         lines += ["", "The model provider returned a rate or usage limit; this run may be incomplete."]
@@ -5495,7 +5522,7 @@ def cmd_scan():
     # the next run does the work that needs no model and asks again, so the
     # provider is still retried every second run while it is out.
     provider_last = state.get("provider") or {}
-    provider_due, provider_next_check = provider_recheck(provider_last, run_started)
+    provider_due, provider_next_check = provider_recheck(provider_last, run_started, _configured_names())
     skip_model_stage = bool(provider_last.get("down")) and not provider_due
     probed = False
     if bool(provider_last.get("down")) and provider_due:
@@ -5772,8 +5799,8 @@ def cmd_scan():
                          "a quiet news day, and it is worth checking the log.")
 
     today = now_utc().strftime("%Y-%m-%d")
-    if not API_KEY:
-        log("API_KEY missing; latest report will note that model evaluation could not run")
+    if model_setup_missing():
+        log("no model provider is configured; latest report will say so")
     elif counts["markets_found"] == 0:
         log("no markets came back from Gamma; latest report will record this run")
     elif sent == 0 and state.get("last_summary_date") != today and telegram_configured():
@@ -13201,6 +13228,32 @@ def cmd_selftest():
     check("a skipped run keeps the flag and the time of the last real ask",
           _pr_kept["down"] is True and _pr_kept["checked_at"] == _pr_down["checked_at"],
           str(_pr_kept))
+
+    # Adding a working provider during an outage must be noticed now, not when
+    # the backoff happens to expire.
+    _pr_with_primary = dict(_pr_down, providers=["primary"])
+    check("a provider the record has never seen is asked straight away",
+          provider_recheck(_pr_with_primary, _pr_now, ["primary", "fallback"]) == (True, None))
+    check("the same providers as last time still wait for the window",
+          provider_recheck(_pr_with_primary, _pr_now, ["primary"])[0] is False)
+    check("a run that skipped remembers which providers were configured",
+          provider_state_after_run(True, _pr_with_primary).get("providers") is not None,
+          str(provider_state_after_run(True, _pr_with_primary).get("providers")))
+
+    # A missing primary key is not a setup problem while a fallback answers:
+    # the report already says which provider served the run.
+    _rs_api, _rs_fb = globals()["API_KEY"], globals()["FALLBACK_API_KEY"]
+    try:
+        globals()["API_KEY"] = ""
+        globals()["FALLBACK_API_KEY"] = "fallback-key"
+        check("a configured fallback means the setup is not missing a model",
+              model_setup_missing() is False)
+        globals()["FALLBACK_API_KEY"] = ""
+        check("no provider at all is a setup problem",
+              model_setup_missing() is True)
+    finally:
+        globals()["API_KEY"] = _rs_api
+        globals()["FALLBACK_API_KEY"] = _rs_fb
     check("a skipped run counts itself", _pr_kept["skipped_runs"] == 1, str(_pr_kept))
     check("a skipped run with no earlier state still stays down",
           provider_state_after_run(True, None).get("down") is True)
