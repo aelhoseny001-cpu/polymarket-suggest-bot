@@ -59,7 +59,7 @@ If that decision changes, the two routes are:
 Two things to know about the schedule while it waits. GitHub delivers scheduled
 runs late or drops them under load, so the cron offers a slot every hour and the
 bot decides for itself whether that slot is due: a pass runs only if the last one
-finished at least 165 minutes ago, which is eight passes a day. A slot that
+finished at least 360 minutes ago, which is four passes a day. A slot that
 arrives sooner exits before reading a market and writes nothing at all, so the
 record, the message and the day's call count stay at the rate the bot actually
 delivered. Every report prints the gap since the previous pass and says when a
@@ -215,7 +215,7 @@ only one, which is the truth.
 
 Ahmed chose JarvisAI’s `gpt-6.3-astra` model. Its guide lists `https://jarvisai.to/v1` as the base URL and requires the Responses API with streaming. The project defaults to those settings; `API_KEY` is read from the environment.
 
-At most twelve markets reach the full analysis in a pass, and eight passes a day at 2-2.5 model calls a market is about 240 calls, well inside the four free keys' 1,800. The hourly cron is only the offer of a slot; the 165-minute floor in the code is what sets the delivered rate. JarvisAI’s Astra allowance and rate limits are account-controlled and can change; check its dashboard. The bot stops early when the provider returns a rate or usage-limit error.
+Up to 110 markets reach the full analysis in a pass - the whole gated pool - at four model calls each in the worst case, plus 84 batch calls to price the feed: 524 calls for a pass, four passes a day is 2,096 of the 2,250 that five free keys carry, leaving 154 for retries and probes. The hourly cron is only the offer of a slot; the 360-minute floor in the code is what sets the delivered rate. JarvisAI’s Astra allowance and rate limits are account-controlled and can change; check its dashboard. The bot stops early when the provider returns a rate or usage-limit error.
 
 Scope note: JarvisAI describes keys as for personal coding, while this bot sends market questions and headlines through the service, so the key could be restricted.
 Data note: JarvisAI says requests may be routed upstream and authorized inputs may be used for model training or data products. This bot sends public market/news text, not private information.
@@ -248,8 +248,8 @@ you do not keep anything open.
    workflow** once. After it finishes, open `reports/latest.md` in the Code tab
    to read the latest output on your phone.
 6. After that the cron offers a slot every hour at minute 2 UTC (`cron: "2 * * * *"`)
-   and the bot takes a slot only when the last pass finished 165 minutes ago or more,
-   so it runs about eight times a day. A slot inside that floor does nothing and
+   and the bot takes a slot only when the last pass finished 360 minutes ago or more,
+   so it runs about four times a day. A slot inside that floor does nothing and
    writes nothing, which is why a dropped slot costs minutes rather than a pass.
    A concurrency lock prevents overlap;
    GitHub may keep one pending run if a scan outlasts the next schedule.
