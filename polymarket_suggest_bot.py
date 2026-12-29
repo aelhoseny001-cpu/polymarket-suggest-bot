@@ -3856,7 +3856,7 @@ def telegram_configured():
                 and os.environ.get("TELEGRAM_CHAT_ID", "").strip())
 
 
-def quiet_run_line(counts, analysed, closest, provider_name, when) -> str:
+def quiet_run_line(counts, analysed, closest, provider_name, when, skipped_model=False) -> str:
     """One line per run for the owner: what happened, in a glance.
 
     He asked to hear from every run, quiet ones included. That is one line, not
@@ -3865,9 +3865,21 @@ def quiet_run_line(counts, analysed, closest, provider_name, when) -> str:
     carries no closing sentence and no comparison with yesterday, because a line
     that says the same thing every half hour stops being read.
     """
+    listed = _int_or_zero(counts.get("markets_found"))
+    screened = _int_or_zero(counts.get("candidates"))
+    if listed == 0:
+        # Nothing came back from the feed. That is not a quiet market and must
+        # never read like one: a reader has to be able to tell the two apart.
+        return (f"POLYMARKET {when.strftime('%H:%M')} UTC - the market feed returned "
+                "nothing, so nothing was screened. This is a broken run, not a quiet "
+                "market.")
+    if skipped_model:
+        return (f"POLYMARKET {when.strftime('%H:%M')} UTC - no model was asked: the "
+                f"provider was down. {_count(listed, 'market')} listed, "
+                f"{screened} passed the filters, nothing analysed.")
     line = (f"POLYMARKET {when.strftime('%H:%M')} UTC - nothing to take. "
-            f"{_count(_int_or_zero(counts.get('markets_found')), 'market')} listed, "
-            f"{_int_or_zero(counts.get('candidates'))} screened, "
+            f"{_count(listed, 'market')} listed, "
+            f"{screened} passed the filters, "
             f"{_int_or_zero(counts.get('shortlisted'))} to the model, "
             f"{_int_or_zero(analysed)} analysed")
     if provider_name:
@@ -5835,7 +5847,8 @@ def cmd_scan():
             provider_name = f"fallback {FALLBACK_MODEL}"
         elif provider_name == "primary":
             provider_name = f"primary {MODEL}"
-        line = quiet_run_line(counts, analysed, closest, provider_name, run_started)
+        line = quiet_run_line(counts, analysed, closest, provider_name, run_started,
+                              skipped_model=bool(_PROVIDER_SKIPPED[0]))
         if quota_hit:
             line = line.replace("nothing to take.", "nothing to take (provider limit hit).", 1)
         if send_telegram(line):
@@ -13257,13 +13270,21 @@ def cmd_selftest():
                          "fallback gemini-3.5-flash-lite", _qr_when)
     check("the per-run line says when, what it saw and which provider served it",
           _qr.startswith("POLYMARKET 16:12 UTC") and "2074 markets listed" in _qr
-          and "12 screened" in _qr and "2 analysed" in _qr
+          and "12 passed the filters" in _qr and "2 analysed" in _qr
           and "fallback gemini-3.5-flash-lite" in _qr, _qr)
     check("the per-run line carries the closest call, and no closing slogan",
           "Closest: Will the Fed cut in January?" in _qr
           and "Quiet days are the normal case" not in _qr, _qr)
     check("a per-run line stays short enough to read in one glance",
           len(_qr) < 240, str(len(_qr)))
+    _qr_skip = quiet_run_line(_qr_counts, 0, {}, "", _qr_when, skipped_model=True)
+    check("a run whose model stage was skipped says the provider was down",
+          "no model was asked" in _qr_skip and "nothing analysed" in _qr_skip and "passed the filters" in _qr_skip
+          and "nothing to take" not in _qr_skip, _qr_skip)
+    _qr_empty = quiet_run_line({"markets_found": 0, "candidates": 0}, 0, {}, "", _qr_when)
+    check("a feed that returned nothing is a broken run, not a quiet day",
+          "broken run" in _qr_empty and "nothing to take" not in _qr_empty, _qr_empty)
+
     check("a run with no closest call does not invent one",
           "Closest:" not in quiet_run_line(_qr_counts, 0, {}, "", _qr_when),
           quiet_run_line(_qr_counts, 0, {}, "", _qr_when))
