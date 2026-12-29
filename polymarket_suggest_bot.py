@@ -6368,7 +6368,10 @@ def coverage_note(cov):
     total = len(cov.get("pool") or [])
     covered = len(cov.get("verdicts") or {})
     capacity = DAILY_CALL_BUDGET * max(1, len(fallback_key_names()))
-    return (f"{covered} of {total} markets covered today, "
+    # Named for what it measures. Unlabelled, "0 of 56 markets covered today"
+    # next to "2091 markets" reads as a contradiction: 56 is the deep pool, not
+    # the feed, and the two numbers describe different things.
+    return (f"deep analysis: {covered} of {total} markets covered today, "
             f"{_int_or_zero(cov.get('calls'))} of {capacity} model calls used")
 
 
@@ -7413,7 +7416,7 @@ def cmd_scan():
         _priced = (f"every market priced this pass ({len(estimates)})"
                    if _sent and len(estimates) >= _sent
                    else f"{len(estimates)} of {_sent} markets priced this pass")
-        _coverage_text = f"{_priced}; deep analysis: {coverage_note(sweep)}"
+        _coverage_text = f"{_priced}; {coverage_note(sweep)}"
     counts["markets_analysed"] = analysed
     counts["coverage_after"] = _coverage_text
 
@@ -16207,6 +16210,11 @@ def cmd_selftest():
     check("a pass that priced nothing says why instead of implying a result",
           "Nothing was priced this pass" in _quiet
           and "No pick clears the bar" not in _quiet, _quiet)
+
+    check("the coverage line says it is the deep analysis, not the whole feed",
+          coverage_note({"pool": [1, 2, 3], "verdicts": {"a": 1}, "calls": 7})
+          .startswith("deep analysis: 1 of 3 markets covered today"), 
+          coverage_note({"pool": [1, 2, 3], "verdicts": {"a": 1}, "calls": 7}))
 
     time.sleep = _real_sleep
     print()
