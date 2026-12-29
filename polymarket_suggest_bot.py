@@ -6735,6 +6735,22 @@ def render_gate_history(state, runs=GATE_HISTORY_RUNS):
     return "\n".join(lines)
 
 
+def _probability(record):
+    """The model's probability off a saved suggestion, or None when it is not one.
+
+    A suggestion record outlives the run that wrote it, and every report renders
+    the whole record. A probability that is not a number - a hand edit, an old
+    shape - would raise here on every run after it, and the report that would
+    have shown the reader the problem is the one that never gets written. It is
+    left out of the table instead, and counted out loud.
+    """
+    try:
+        value = float((record or {}).get("model_probability_yes"))
+    except (TypeError, ValueError):
+        return None
+    return value if math.isfinite(value) else None
+
+
 def reliability_table(resolved):
     """Predicted versus observed, by probability bucket.
 
@@ -6746,19 +6762,30 @@ def reliability_table(resolved):
     buckets = [(0.0, 0.2), (0.2, 0.4), (0.4, 0.6), (0.6, 0.8), (0.8, 1.01)]
     lines = ["| Predicted | Suggestions | Mean predicted | Resolved YES | Rate |",
              "| --- | --- | --- | --- | --- |"]
+    scored = [(record, _probability(record)) for record in (resolved or [])]
+    unreadable = sum(1 for _, probability in scored if probability is None)
+    scored = [(record, probability) for record, probability in scored
+              if probability is not None]
     any_rows = False
     for low, high in buckets:
-        group = [s for s in resolved
-                 if low <= float(s.get("model_probability_yes") or 0.0) < high]
+        group = [(record, probability) for record, probability in scored
+                 if low <= probability < high]
         if not group:
             continue
         any_rows = True
-        predicted = sum(float(s["model_probability_yes"]) for s in group) / len(group)
-        yes = sum(1 for s in group if s.get("outcome_yes") == 1)
+        predicted = sum(probability for _, probability in group) / len(group)
+        yes = sum(1 for record, _ in group if record.get("outcome_yes") == 1)
         lines.append(f"| {low:.1f} to {high:.1f} | {len(group)} | {predicted:.2f} | "
                      f"{yes} | {100.0 * yes / len(group):.0f}% |")
     if not any_rows:
-        return []
+        return [] if not unreadable else [
+            f"{unreadable} resolved suggestion{'s' if unreadable != 1 else ''} could not "
+            "be scored: the record holds no usable probability for them, so they are "
+            "left out of the table rather than counted as zero."]
+    if unreadable:
+        lines += ["", f"{unreadable} resolved suggestion{'s' if unreadable != 1 else ''} "
+                  "could not be scored: the record holds no usable probability for "
+                  "them, so they are left out of the table rather than counted as zero."]
     lines += ["",
               "A bucket with one or two suggestions is noise, not a finding. The "
               "table is the raw evidence a calibration curve would be fitted to; "
@@ -9831,6 +9858,23 @@ def cmd_selftest():
           "full resolution" not in fill_cost_section(
               {"n": 10, "median_abs_points": 1.0, "n_at_least_edge": 1,
                "share_at_least_edge": 10.0, "edge_points": 6}, stored=4), "")
+    # A suggestion record outlives the run that wrote it, and every report renders
+    # the whole record: one unreadable probability must not stop the report.
+    _rel = reliability_table([{"model_probability_yes": 0.6, "outcome_yes": 1},
+                              {"model_probability_yes": "abc", "outcome_yes": 0},
+                              {"model_probability_yes": None, "outcome_yes": 1}])
+    check("an unreadable probability does not stop the table",
+          any("0.6 to 0.8" in line for line in _rel), str(_rel[:3]))
+    check("the table says how many records it could not score",
+          any("2 resolved suggestions could not be scored" in line for line in _rel),
+          str(_rel))
+    check("a numeric string still scores",
+          any("0.2 to 0.4" in line for line in reliability_table(
+              [{"model_probability_yes": "0.35", "outcome_yes": 0}])), "")
+    check("a record with nothing scorable says so instead of showing a table",
+          reliability_table([{"model_probability_yes": "x", "outcome_yes": 1}])[0]
+          .startswith("1 resolved suggestion could not be scored"), "")
+
     check("the spacing is read off the stored paths",
           stored_path_spacing({"price_paths": {"a": {"kept_seconds": 300},
                                                "b": {"kept_seconds": 900}}}) == 600, "")

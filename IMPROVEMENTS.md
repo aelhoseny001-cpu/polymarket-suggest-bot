@@ -3780,6 +3780,37 @@ corrupted record does not stop the run, and it does not stop the recheck either.
 
 **Next.** Judge the cron experiment at 15:10.
 
+## Round 60 - One unreadable suggestion would have stopped every report after it
+
+**What was wrong.** The calibration table reads `float(s["model_probability_yes"])`
+off every resolved suggestion, and every report renders that table. A suggestion
+record outlives the run that wrote it, so a probability that is not a number - a
+hand edit, an old shape, a value that came back as a string - raises there on
+every run after it. The report that would have shown the reader what was wrong
+is the one that never gets written, and the run before it looks exactly like the
+run after it: nothing in the repository, nothing on the page. The security probe
+for unguarded conversions found this class across the file; this was the one
+place where the value is ours, kept forever, and read by the report itself.
+
+**What changed.** The table reads each probability through `_probability`, which
+returns None when the record does not hold a number (and refuses NaN and
+infinity, which would silently poison a bucket's mean). Those records are left
+out of the buckets and counted out loud: "2 resolved suggestions could not be
+scored: the record holds no usable probability for them, so they are left out of
+the table rather than counted as zero." A numeric string still scores. The fit
+for the calibration curve already guarded itself; the table it is shown beside
+did not.
+
+**What it can do now that it could not before.** It can show a calibration table
+over a record it did not write - skipping the rows it cannot read and saying how
+many it skipped - instead of dying in the same line on every run.
+
+**Checks.** Four new: an unreadable probability does not stop the table, the
+count is stated, a numeric string still scores, and a record with nothing
+scorable says so instead of showing an empty table. 821 total, green.
+
+**Next.** Judge the cron experiment at 15:10.
+
 ## Next
 
 - **Calibrate the model's own probabilities.** Once enough suggestions have
