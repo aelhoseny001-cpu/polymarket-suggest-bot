@@ -13950,7 +13950,11 @@ def cmd_selftest():
     _inside = _now - timedelta(minutes=MIN_RUN_GAP_MINUTES - 30)
     _recent = {"runs": [{"at": (_inside - timedelta(minutes=12)).isoformat(),
                          "finished_at": _inside.isoformat()}]}
-    _gate_run, _gate_line = slot_verdict(_recent, _now)
+    # `manual` is passed explicitly everywhere in this block: on a manual
+    # dispatch GITHUB_EVENT_NAME is set, and a check that let slot_verdict read it
+    # would be testing the environment instead of the floor. That is how these
+    # four checks failed on a green tree the first time he pressed Run by hand.
+    _gate_run, _gate_line = slot_verdict(_recent, _now, manual=False)
     check("a slot inside the floor is refused", _gate_run is False, _gate_line)
     check("the refusal says how long ago the last pass finished and the floor",
           f"{MIN_RUN_GAP_MINUTES - 30} minutes ago" in _gate_line
@@ -13959,27 +13963,35 @@ def cmd_selftest():
     _past = _now - timedelta(minutes=MIN_RUN_GAP_MINUTES + 175)
     _due = {"runs": [{"at": (_past - timedelta(minutes=20)).isoformat(),
                       "finished_at": _past.isoformat()}]}
-    _gate_run, _gate_line = slot_verdict(_due, _now)
+    _gate_run, _gate_line = slot_verdict(_due, _now, manual=False)
     check("a slot past the floor does the work", _gate_run is True, _gate_line)
     check("the gate reads the finish, not the start",
           f"{MIN_RUN_GAP_MINUTES + 175} minutes ago" in _gate_line, _gate_line)
     check("a slot at the floor exactly is due, not surplus",
-          slot_verdict(_due, _past + timedelta(minutes=MIN_RUN_GAP_MINUTES))[0] is True, "")
+          slot_verdict(_due, _past + timedelta(minutes=MIN_RUN_GAP_MINUTES),
+                       manual=False)[0] is True, "")
     check("a record with no pass at all runs",
-          slot_verdict({"runs": []}, _now)[0] is True, "")
+          slot_verdict({"runs": []}, _now, manual=False)[0] is True, "")
     _future = {"runs": [{"at": "2026-12-25T13:00:00+00:00",
                          "finished_at": "2026-12-25T13:05:00+00:00"}]}
     check("a record stamped in the future runs instead of going quiet",
-          slot_verdict(_future, _now)[0] is True, slot_verdict(_future, _now)[1])
+          slot_verdict(_future, _now, manual=False)[0] is True,
+          slot_verdict(_future, _now, manual=False)[1])
     check("a run recorded without a finish still counts",
           slot_verdict({"runs": [{"at": (_now - timedelta(
-              minutes=MIN_RUN_GAP_MINUTES + 60)).isoformat()}]}, _now)[0] is True, "")
+              minutes=MIN_RUN_GAP_MINUTES + 60)).isoformat()}]}, _now,
+              manual=False)[0] is True, "")
     # A surplus slot must leave the record exactly as it found it: no state write,
     # no report, no page, no CSV, and the workflow flag says false.
     _gate_dir = tempfile.mkdtemp()
     _real_state = globals()["STATE_PATH"]
     _real_out = os.environ.get("GITHUB_OUTPUT")
+    _real_event = os.environ.get("GITHUB_EVENT_NAME")
     try:
+        # A surplus slot is what the cron gets, never what a person gets: clear
+        # the event name so cmd_slot reads this as a scheduled slot even when the
+        # suite itself is running inside a manual dispatch.
+        os.environ.pop("GITHUB_EVENT_NAME", None)
         globals()["STATE_PATH"] = os.path.join(_gate_dir, "state.json")
         _just_finished = {"runs": [{
             "at": (now_utc() - timedelta(minutes=12)).isoformat(),
@@ -14004,8 +14016,31 @@ def cmd_selftest():
             os.environ.pop("GITHUB_OUTPUT", None)
         else:
             os.environ["GITHUB_OUTPUT"] = _real_out
+        if _real_event is None:
+            os.environ.pop("GITHUB_EVENT_NAME", None)
+        else:
+            os.environ["GITHUB_EVENT_NAME"] = _real_event
         import shutil as _sh3
         _sh3.rmtree(_gate_dir, ignore_errors=True)
+    # The two checks below are the ones that were missing: the gate block must
+    # read the same with a manual dispatch in the environment, and a real manual
+    # dispatch must still run. Making the four checks pass by disabling the
+    # manual gate would pass the first and fail the second.
+    _real_event = os.environ.get("GITHUB_EVENT_NAME")
+    try:
+        os.environ["GITHUB_EVENT_NAME"] = "workflow_dispatch"
+        check("the gate checks do not inherit a manual dispatch from the environment",
+              slot_verdict(_recent, _now, manual=False)[0] is False,
+              str(slot_verdict(_recent, _now, manual=False)))
+        _hand_run, _hand_line = slot_verdict(_recent, _now)
+        check("a real manual dispatch still runs by hand, floor or not",
+              _hand_run is True and "manual request" in _hand_line, _hand_line)
+    finally:
+        if _real_event is None:
+            os.environ.pop("GITHUB_EVENT_NAME", None)
+        else:
+            os.environ["GITHUB_EVENT_NAME"] = _real_event
+
     _first = schedule_lines({"runs": []}, _run_at)
     check("a first run says there is no earlier run",
           "none in the record yet" in _first[0], str(_first))
