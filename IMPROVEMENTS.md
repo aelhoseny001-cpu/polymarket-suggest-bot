@@ -4824,3 +4824,13 @@ The drop happens in `collect_markets` and `batch_visible` alongside the dead-mar
 **Measured on the live feed:** the old parser dropped **24** markets for a deadline mismatch; the new one drops **1**, and **23 are recovered** - every one of them a window question whose end date the first-date read had pushed out of tolerance.
 
 **Tests.** Six new: a window question parses to its end; the three markets the old parser killed now pass; a single-date question behaves as before; a genuinely wrong date still fails; a recency drop keeps its three numbers; each way a book can fail has its own name. Suite is 1,121 checks.
+
+## Round 154 - The report opened with picks it did not have
+
+**The fault.** The 21:57 report's first line read "**2 picks below.** Each one lists the gates it had to pass and the reporting it rests on", its run block read "Picks: 2", and the report itself held no pick and ended with "Nothing worth taking today." The top line was given `counts["picks"]`, which is the rows the *message* listed that cleared the display bar on the batch numbers. A pick is earned in the deep stage, and that stage took none: `counts["suggested"]` was 0. One run, two answers, on the first line he reads.
+
+**The change.** `summary_counts` hands the report's top line two numbers with one meaning each: `suggestions`, the picks taken, and `picks_shown`, the rows the message listed. The top line counts the suggestions, so a run that took none opens "Nothing worth taking this run", and it names what the message did list instead of hiding it: "The message listed 2 markets that cleared the pick bar on the numbers it shows; the suggestion gate took none of them, so there is no pick below." The run block prints "Picks taken: N", and only when the two numbers differ, "Markets the message listed that cleared the pick bar: N". No threshold, gate or pick bar was touched.
+
+**Measured on the 21:57 run's own counts** (picks 2, suggested 0, both read from the record that run wrote): the old first line reads "2 picks below"; the new one reads "Nothing worth taking this run." followed by the line naming the 2 markets the message listed; the run block reads "Picks taken: 0" and "Markets the message listed that cleared the pick bar: 2", which is the pair the ledger recorded for that pass.
+
+**Tests.** Seven new: the mapping counts suggestions, not the rows listed; a run that took none does not open by promising picks; it still says what the message listed; a run that took two still leads with two; a run with nothing listed gains no extra line; the run block separates the two numbers; when they agree the second line is not printed. Suite is 1,128 checks.
