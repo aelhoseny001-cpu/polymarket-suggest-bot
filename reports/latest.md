@@ -1,45 +1,57 @@
 # Polymarket suggestions
 
-Updated: 2026-12-29 18:43 UTC
+Updated: 2026-12-29 20:34 UTC
 
 Paper only. No order was placed.
 
 **Nothing worth taking this run.** That is the normal case, and the counts below say where everything stopped.
-- Arithmetic mispricings: none, after checking 0 two-sided pairs and 63 multi-outcome sets.
-- Markets: 2,091 open markets listed, 111 passed the hard filters (56 distinct events after collapsing 55 duplicate markets of the same event), 0 reached the full analysis.
-- Companies: 10 watched companies, 12 stories, 12 new stories since the last check.
+- Arithmetic mispricings: none, after checking 0 two-sided pairs and 64 multi-outcome sets.
+- Markets: 2,044 open markets listed, 88 passed the hard filters (39 distinct events after collapsing 49 duplicate markets of the same event), 4 reached the full analysis.
+- Companies: 10 watched companies, 12 stories, unchanged since the last check.
+- Closest call: Will the Fed increase interest rates by 25 bps after the January 2027 meeting? (stopped because the edge was too small after fees).
+
+## What one run of delay costs
+
+The bot decides at one price and could only act at another: the record shows a run every 60 minutes over the last 23 intervals (the bot runs at most once every 360 minutes on a 60-minute cron). Across 4 markets it looked at, and 1,110 hour-long windows in their price paths, the YES price moved a median of 0.0 points in an hour, and moved at least the 6 points it needs as a minimum edge in 0 of 1,110 (0.0%).
+
+That drift is not a loss - it moves both ways - but it is the error the replay's "fill at the decision price" assumption introduces, and it is the size of the mistake when the edge is thin.
+
+- Price paths stored: 12 (asked as interval=1d at 300s, merged run over run so each covers the market's life so far, kept at the 300s resolution they were fetched at)
+- Paths fetched this run: 4
+
+A backtest cannot make the hit rate rise. It can say which rule would have done better on the data already in the record, and it can be overfitted to that data.
 
 ## Arithmetic mispricings
 
 These need no view about the future. If a set of outcomes that must pay exactly $1 can be bought for less than $1 after fees, the profit is arithmetic. It is still paper only: nothing is bought here.
 
-None found this run. Looked at 0 two-sided pairs (0 order books fetched) and 63 multi-outcome sets, and priced 0 of them at the real asks.
+None found this run. Looked at 0 two-sided pairs (0 order books fetched) and 64 multi-outcome sets, and priced 0 of them at the real asks.
 
 ## This run
-- Started: 2026-12-29 18:42 UTC
-- Previous completed run: 2026-12-29 14:21 UTC (261 minutes before this one)
-- Open markets listed: 2091
-- Markets passing the hard filters: 111
-- Market feed health: ok (2091 of 2091 markets well formed)
-- Duplicate markets of the same event: 55
-- Markets screened without a model call: 0
-- Markets that reached the full analysis: 0
-- Model calls spent: 2 (ceiling 168)
-- Markets that reached the model: 0 (ceiling 12)
+- Started: 2026-12-29 20:32 UTC
+- Previous completed run: 2026-12-29 18:42 UTC (109 minutes before this one)
+- Open markets listed: 2044
+- Markets passing the hard filters: 88
+- Market feed health: ok (2044 of 2044 markets well formed)
+- Duplicate markets of the same event: 49
+- Markets screened without a model call: 9
+- Markets that reached the full analysis: 4
+- Model calls spent: 18 (ceiling 560)
+- Markets that reached the model: 4 (ceiling 110)
 - Suggestions: 0
 - Model provider: fallback-2 (gemini-3.5-flash-lite), because the primary refused
-- Model keys today: keys: fallback 1/450, fallback-2 1/450, fallback-3 0/450, fallback-4 0/450
+- Model keys today: keys: fallback 5/450, fallback-2 5/450, fallback-3 3/450, fallback-4 3/450, fallback-5 3/450
 
-Markets passing the filters, by category: Sports 20, Geopolitics 16, Crypto 6, Other 6, Companies & Earnings 3, Politics & Elections 3, Economy & Fed 2 (Other 6 of 56, 11%)
-Whole feed, by category: Sports 756, Other 668, Geopolitics 235, Crypto 170, Companies & Earnings 114, Politics & Elections 93, Economy & Fed 55 (Other 668 of 2091, 32%)
+Markets passing the filters, by category: Geopolitics 16, Sports 8, Crypto 6, Companies & Earnings 3, Other 3, Economy & Fed 2, Politics & Elections 1 (Other 3 of 39, 8%)
+Whole feed, by category: Sports 844, Other 594, Geopolitics 220, Crypto 166, Companies & Earnings 99, Politics & Elections 71, Economy & Fed 50 (Other 594 of 2044, 29%)
 
 Where the others went:
 - Rules could not settle the question: 0
 - No usable news: 0
 - News search failed: 0
-- News already priced in: 0
+- News already priced in: 5
 - No article could be read: 0
-- Model had no view: 0
+- Model had no view: 1
 - Model answer unusable: 0
 - Model confidence too low: 0
 - Model provider could not answer: 0
@@ -47,21 +59,27 @@ Where the others went:
 - Stopped by the bot's own record: 0
 - Two estimates disagreed: 0
 - Rules could not be read with confidence: 0
-- No reason the market was wrong: 0
+- No reason the market was wrong: 2
 - Adversary defeated the thesis: 0
-- Edge too small after fees: 0
+- Edge too small after fees: 1
 
 Model answers this run came from the fallback provider (gemini-3.5-flash-lite). The primary was unavailable, so this is a different model from the one the prompts were written for.
 
 Run notes:
-- Santiment: cached from 2026\-12\-29 05:00 UTC \(14 hours old\); no call made this run\.
-- Batch estimates: 0 of 25 markets came back with a number in 1 batch \(largest 25, 2s of model time, 25 unanswered, 0 ids not asked for\)\. Batches that failed: 1 \(no JSON array in the answer\)\.
+- Santiment: cached from 2026\-12\-29 05:00 UTC \(16 hours old\); no call made this run\.
+- Batch estimates failed \(AttributeError\)\.
+
+## Closest call this run
+
+Will the Fed increase interest rates by 25 bps after the January 2027 meeting? (Economy & Fed) stopped here: edge too small after fees. That is the furthest any market got this run.
 
 ## Result
 
 Nothing worth taking today.
 
 ## Companies and sectors
+
+(unchanged since 2026-12-29 18:43 UTC, 2 hours ago; the watch refreshes a few times a day, not every run. The NEW marks below are from that check.)
 
 Checked 2026-12-29 18:43 UTC. New since the last check is marked NEW.
 
@@ -122,7 +140,7 @@ This is a news watcher. It reports what happened and what it means for the busin
 - What it means: nothing material (no story cited)
 - **NEW** [Microsoft Shares Decline as Market Faces Broader AI Sentiment Jitters \- 재경일보](https://news.google.com/rss/articles/CBMiYkFVX3lxTE9FbkIxekI2Z0pBTmlYbWJMYzN6bGIyM1YwRHZuZGM5ZEtJd1NjdXh0ZUxZWDF1YlplYWdtUER5SC1QTzVBNkJoRlR5a25PY24tckhmam9oc01TZXp3UDh6M0N3?oc=5) - 재경일보 (2026\-12\-29); headline only
 
-Company watch: 10 companies, 12 stories, 12 new since the last check, 1 model call.
+Company watch: 10 companies, 12 stories, cached from the last check, 0 model calls.
 
 ## Experiments
 
@@ -135,30 +153,34 @@ No market in the record has resolved yet, so no variant can be scored. The ledge
 
 A variant graduates only by beating the active one on the same resolved markets, by at least 0.01 Brier points, with at least 20 trades on both sides. A variant that loses is retired and named here; nothing is dropped quietly.
 
-Cost of the record so far: 192 model calls and 2989 seconds over 107 runs for no finding yet, so calls and seconds per finding have no denominator and no number is claimed.
+Cost of the record so far: 210 model calls and 3086 seconds over 108 runs for no finding yet, so calls and seconds per finding have no denominator and no number is claimed.
 
 ## The ones that were dropped
 
-Nothing has been dropped after a model probability yet, so there is nothing to judge the gates on.
+Dropped after a model probability: 3. Resolved since: 0.
+
+None of them have resolved yet. Until some do, there is no evidence either way about whether the gates were right to drop them.
 
 ## Which gates do the work
 
 Removals over the last 48 runs:
 
-- News the market has already priced: 50
-- Model had no view: 2
+- News the market has already priced: 51
+- Model had no view: 3
+- No reason given for the market being wrong: 2
 - Question date contradicts the resolution date: 1
+- Edge too small after fees: 1
 
-Not gates: the model provider could not answer 20. Those are runs that could not ask the model, so no candidate was judged - they are left out of the counts above rather than counted as filters.
+Not gates: the model provider could not answer 18. Those are runs that could not ask the model, so no candidate was judged - they are left out of the counts above rather than counted as filters.
 
-Gates that have not fired yet: Model answer unusable; Order book could not be read; Adversary defeated the thesis; Edge too small after fees; Two estimates disagreed; Model confidence too low; and 11 more.
+Gates that have not fired yet: Model answer unusable; Order book could not be read; Adversary defeated the thesis; Two estimates disagreed; Model confidence too low; The news search failed (rate limit or network); and 9 more.
 
 A gate that never fires is not necessarily a dead gate. It may be the reason a bad suggestion was never sent, and a gate that stays quiet costs nothing. The number worth watching is not how often a gate fires but whether the suggestions that survive it are right.
 
 ## Calibration so far
 
 POLYMARKET SUGGESTION BOT -- RECORD
-Generated: 2026-12-29 18:43 UTC
+Generated: 2026-12-29 20:34 UTC
 
 Suggestions made: 0
 Resolved: 0
