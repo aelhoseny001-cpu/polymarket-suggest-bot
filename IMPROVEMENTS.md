@@ -3864,6 +3864,36 @@ minute. 826 total, green.
 
 **Next.** Judge the cron experiment at 15:10.
 
+## Round 104 - Six more places where a count of one read as a count of many
+
+**What was wrong.** The probe from the last security round found thirteen report
+strings that print a number followed by a fixed plural. Round 103 fixed the four
+that had actually shown up in a report; this round went through the rest one by
+one, because a fixed plural is only wrong where the number can be one.
+
+**What changed, and where.** Six sites can print a one and now go through
+`_count`: the morning summary's companies/stories/new (a single watched company
+read "1 watched company" is the fix, and the sentence now says "1 new story"
+rather than "1 new"), the feed-health line ("1 of 1 market well formed"), the
+company-watch line in the run block, the measured cadence ("a run every 60
+minutes over the last 1 intervals" was possible and is now "the last interval"),
+and the record's cost line (calls, seconds, runs).
+
+**What I deliberately left.** Seven of the thirteen cannot print a one: the
+interval comes from a constant of 15, the calibration threshold is a constant of
+30, the gate window and the weekly window are guarded to two or more, and the
+grace period is a constant of 14 days. A plural guard on a number that is never
+one is noise in the diff, so they stay as they are.
+
+**What it can do now that it could not before.** It says a count of one in the
+singular, everywhere the number can actually be one.
+
+**Checks.** Three new: one company reads as a company, a one-market feed reads as
+one market, and the summary's new-story sentence. One existing check pinned the
+old wording and was updated to the new one. 828 total, green.
+
+**Next.** Judge the cron experiment at 15:10.
+
 ## Next
 
 - **Calibrate the model's own probabilities.** Once enough suggestions have

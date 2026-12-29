@@ -1651,11 +1651,13 @@ def render_morning_summary(stats):
             lines.append(f"- Companies: the news could not be fetched for any of the "
                          f"{companies} watched companies this run.")
         elif stats.get("equity_cached"):
-            lines.append(f"- Companies: {companies} watched, {stories} stories, "
+            lines.append(f"- Companies: {_count(companies, 'watched company', 'watched companies')}, "
+                         f"{_count(stories, 'story', 'stories')}, "
                          "unchanged since the last check.")
         else:
-            lines.append(f"- Companies: {companies} watched, {stories} stories, "
-                         f"{new} new since the last check.")
+            lines.append(f"- Companies: {_count(companies, 'watched company', 'watched companies')}, "
+                         f"{_count(stories, 'story', 'stories')}, "
+                         f"{_count(new, 'new story', 'new stories')} since the last check.")
 
     closest = stats.get("closest") or {}
     if closest.get("question") and not suggestions:
@@ -3987,7 +3989,7 @@ def _feed_health_line(health):
     problems = health.get("problems") or []
     if not problems:
         return (f"ok ({health.get('well_formed', 0)} of "
-                f"{health.get('listed', 0)} markets well formed)")
+                f"{_count(health.get('listed', 0), 'market')} well formed)")
     return (f"{len(problems)} problem(s): " + "; ".join(problems)
             + ". A run like this is a broken feed, not a quiet night.")
 
@@ -4338,8 +4340,9 @@ def build_latest_report(run_started, counts, quota_hit, suggestions, state,
                           f"{_count(stats.get('companies', 0), 'watched company', 'watched companies')} "
                           "this run."]
         elif stats:
-            lines += ["", f"Company watch: {stats.get('companies', 0)} companies, "
-                          f"{stats.get('stories', 0)} stories"
+            lines += ["", f"Company watch: "
+                          f"{_count(stats.get('companies', 0), 'company', 'companies')}, "
+                          f"{_count(stats.get('stories', 0), 'story', 'stories')}"
                           + (f", {stats.get('new', 0)} new since the last check"
                              if not stats.get("cached") else ", cached from the last check")
                           + f", {_count(stats.get('model_calls', 0), 'model call')}."]
@@ -7731,8 +7734,8 @@ def fill_cost_section(summary, stored=0, fetched=0, markets=0, refused=0, blocke
     window_long = "hour-long" if window_minutes == 60 else f"{window_minutes}-minute"
     window_phrase = "an hour" if window_minutes == 60 else f"{window_minutes} minutes"
     runs_measured = summary.get("runs_measured") or 0
-    cadence = (f"the record shows a run every {window_minutes} minutes over the last "
-               f"{runs_measured} intervals (the workflow asks for {SCHEDULE_INTERVAL_MINUTES})"
+    cadence = (f"the record shows a run every {_count(window_minutes, 'minute')} over the last "
+               f"{_count(runs_measured, 'interval')} (the workflow asks for {SCHEDULE_INTERVAL_MINUTES})"
                if runs_measured else
                f"this run's record carries no measured cadence, so the window used "
                f"is {window_phrase}, the fallback")
@@ -7927,8 +7930,10 @@ def render_experiments(state):
                   f"{efficiency['calls_per_finding']} calls and "
                   f"{efficiency['seconds_per_finding']} seconds per finding."]
     else:
-        lines += ["", f"Cost of the record so far: {efficiency['calls']} model calls and "
-                  f"{efficiency['seconds']:.0f} seconds over {efficiency['runs']} runs "
+        lines += ["", f"Cost of the record so far: "
+                  f"{_count(efficiency['calls'], 'model call')} and "
+                  f"{_count(round(efficiency['seconds']), 'second')} over "
+                  f"{_count(efficiency['runs'], 'run')} "
                   "for no finding yet, so calls and seconds per finding have no "
                   "denominator and no number is claimed."]
     return "\n".join(lines)
@@ -11719,7 +11724,14 @@ def cmd_selftest():
     check("the summary counts what was checked",
           "3 two-sided pairs and 80 multi-outcome sets" in quiet)
     check("the summary shows market coverage", "2,094 open markets listed" in quiet)
-    check("the summary shows the company watch", "6 new since the last check" in quiet)
+    check("the summary shows the company watch", "6 new stories since the last check" in quiet)
+    check("the summary counts one company as a company, not companies",
+          "1 watched company" in render_morning_summary(
+              {"equity_companies": 1, "equity_stories": 1, "equity_new": 0}),
+          render_morning_summary({"equity_companies": 1, "equity_stories": 1, "equity_new": 0}))
+    check("a feed of one market reads as one market",
+          "1 market well formed" in _feed_health_line({"listed": 1, "well_formed": 1}),
+          _feed_health_line({"listed": 1, "well_formed": 1}))
     check("the summary names the closest call",
           "(stopped because no article could be read)" in quiet, quiet)
     check("the summary is short", len(quiet.splitlines()) <= 6, str(len(quiet.splitlines())))
