@@ -4282,3 +4282,27 @@ with prices aligned down the right edge, no horizontal scroll.
 **Tests.** The existing four page checks still pass, plus the gate classifier is
 the same one the bot uses, in the same order, so a market cannot be counted in two
 groups. The suite is 859 checks, all passing.
+
+## Round 117 - The whole list, in the chat, as a file
+
+**What changed.** Every run now writes `markets.csv` and sends it to him as a
+Telegram document, one file per run, after the text message. Same columns as the
+page: section (tradable or untradable), question, yes price, the day's move, 24h
+volume, liquidity, rank, and for the untradable rows the gate that stopped them.
+
+**Built from the same two inputs as the page.** `write_markets_csv()` takes the
+same parsed markets and the same `untradable_tail()` result the page takes, in the
+same order, so the file and the page cannot disagree about a market or a reason.
+
+**Measured on a live run:** 2,081 open markets - 118 tradable, 1,963 in the tail -
+**224 KB**, against Telegram's 50 MB document limit. It arrives as one file, never
+split across messages.
+
+**A failed upload cannot hurt the run.** `send_telegram_document()` catches request
+errors and OS errors, logs the failure and returns False; it is called after the
+text message, inside its own try, so the message, the report and the commit all
+proceed without it. `DRY_RUN` logs the filename instead of sending.
+
+**Tests.** Two checks: the file carries every market with the tradable ones first
+and the reason on the rest, and the header names the numbers he needs to judge a
+market. The suite is 861 checks, all passing.
