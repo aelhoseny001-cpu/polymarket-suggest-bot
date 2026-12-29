@@ -4811,3 +4811,16 @@ The drop happens in `collect_markets` and `batch_visible` alongside the dead-mar
 **The change.** `normalize_ledger` marks an open entry not-a-pick unless it clears the gap **and** sits inside the 15-85 band, keeping its numbers. `coverage_note` drops the denominator when the covered count exceeds it and says "26 markets covered today" instead of a sentence that contradicts itself.
 
 **Tests.** Two new: an open entry outside the band stops counting while one inside it keeps counting; a coverage count never exceeds its own denominator. Suite is 1,115 checks.
+
+## Round 153 - Window questions were being killed by their own start date, and "no fill" was three things
+
+**The fault, three of them.**
+1. `deadline_matches_end` parsed the **first** date out of a question and compared it to the market's end date with a 3-day tolerance. "Will Ethereum reach $1,600 December 28-January 3?" parsed as December 28 against an end of 2027-01-04 - seven days apart - so a legitimate market was dropped as if the question and the rules disagreed. It killed three of his twenty-six candidates on the 21:57 pass, and all three were window questions.
+2. `no_fill` was one label for three different facts: the book cannot fill the paper stake, the fill would slip past `MAX_SLIPPAGE`, or the edge is thin enough that Kelly sizes the stake under a dollar. The report could not say which, and none of the three appeared in the report's "Where the others went" list at all - five markets were simply missing from it on the 21:03 pass.
+3. The recency gate decided "already priced in" with three numbers - when the newest story broke, when the market last moved, and the drift since - and kept none of them, so the question could only be answered by re-running the screen weeks later against a market that had moved on.
+
+**The change.** `question_window` finds the second date of a range ("December 28-January 3", "December 25 to January 1"), and a window question is compared against the end of its window; single-date questions behave exactly as before. `build_side_options` returns the reason alongside the options, and `no_fill_book`, `no_fill_slippage` and `no_fill_stake` are counted, labelled and listed in the report. `record_recency_drop` keeps the gate's numbers for every market it drops, in `state["screened_drops"]`.
+
+**Measured on the live feed:** the old parser dropped **24** markets for a deadline mismatch; the new one drops **1**, and **23 are recovered** - every one of them a window question whose end date the first-date read had pushed out of tolerance.
+
+**Tests.** Six new: a window question parses to its end; the three markets the old parser killed now pass; a single-date question behaves as before; a genuinely wrong date still fails; a recency drop keeps its three numbers; each way a book can fail has its own name. Suite is 1,121 checks.
