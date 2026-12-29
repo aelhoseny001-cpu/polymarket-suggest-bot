@@ -76,6 +76,14 @@ MAX_SUGGESTIONS_PER_RUN = 3
 
 # Filters on the market itself.
 MIN_PRICE = 0.05                # below/above these the upside is a few cents
+# The band a market has to be in to be shown in the message or recorded as a pick.
+# A 5-cent market has 95 points of headroom, so a gap alone puts long shots at the
+# top of the list - and a long shot is the opposite of a high hit rate: the number
+# is mostly the price being small. The same in reverse above 85. He asked for a
+# high hit rate, so the message and the bar stay inside the middle of the book;
+# the page and the file keep every market with its price, its link and its tier.
+PICK_PRICE_MIN = 0.15
+PICK_PRICE_MAX = 0.85
 MAX_PRICE = 0.95
 MAX_SPREAD = 0.04               # best ask - best bid, in probability points
 MAX_SLIPPAGE = 0.02             # vwap - best ask for the paper stake
@@ -4599,6 +4607,8 @@ def untradable_tail(raw_markets, tradable_ids):
         cid = raw.get("conditionId")
         if cid in tradable_ids:
             continue
+        if market_is_dead(raw) or market_out_of_band(raw):
+            continue
         reason = untradable_reason(raw)
         if reason == "passed every gate":
             continue
@@ -4681,9 +4691,7 @@ def write_markets_csv(markets, tail, when, coverage, estimates=None):
                 market.get("question") or "",
                 market_link(market),
                 ("%.4f" % market["market_yes_price"]
-                 if usable_price(market.get("market_yes_price")) is not None
-                 else ("" if market.get("market_yes_price") is None
-                       else "%.4f" % _float_or_zero(market.get("market_yes_price")))),
+                 if market.get("market_yes_price") is not None else ""),
                 "%.4f" % _float_or_zero(market.get("change_1d")),
                 "%.0f" % _float_or_zero(market.get("volume_24h_usd")),
                 "%.0f" % _float_or_zero(market.get("liquidity_usd")),
@@ -4950,9 +4958,9 @@ def write_markets_page(markets, analysed_rows, coverage, when, provider_name="",
 
 
     tail_blocks = []
-    if tail:
+    if tail and sum(len(v) for v in tail.values()):
         total = sum(len(v) for v in tail.values())
-        tail_blocks.append(f"<h2>Every other open market ({total})</h2>"
+        tail_blocks.append(f"<h2>Every other market in the band ({total})</h2>"
                            "<p class=meta>Not tradable right now, grouped by the gate that stopped it.</p>")
         for reason in sorted(tail, key=lambda r: -len(tail[r])):
             items = tail[reason]
@@ -4972,7 +4980,7 @@ def write_markets_page(markets, analysed_rows, coverage, when, provider_name="",
 
     html = """<!doctype html><html lang=en><meta charset=utf-8>
 <meta name=viewport content="width=device-width,initial-scale=1">
-<title>Polymarket, every open market</title>
+<title>Polymarket, the markets in the band</title>
 <style>
 body{font:15px/1.45 -apple-system,system-ui,sans-serif;margin:0;padding:12px;background:#fafafa;color:#111}
 h1{font-size:19px;margin:0 0 4px}
@@ -4994,14 +5002,15 @@ details li .p{color:#777;float:right;margin-left:8px}
 details li.more{color:#777;font-style:italic}
 @media(max-width:520px){td.vol,th.vol,td.liq,th.liq{display:none}}
 </style>
-<h1>Polymarket, every open market</h1>
+<h1>Polymarket, every market priced between %d%% and %d%%</h1>
 <p class=meta>%s &middot; %s%s</p>
 <table><thead><tr><th>#</th><th>market</th><th>yes</th><th>1d</th>
 <th class=vol>vol 24h</th><th class=liq>liquidity</th><th>rank</th></tr></thead><tbody>
 %s
 </tbody></table>
 %s
-</html>""" % (_html_escape(utc_stamp(when)),
+</html>""" % (round(PICK_PRICE_MIN * 100), round(PICK_PRICE_MAX * 100),
+             _html_escape(utc_stamp(when)),
              _html_escape(coverage or ""),
              (" &middot; " + _html_escape(provider_name)) if provider_name else "",
              "\n".join(rows), tail_html)
@@ -5124,7 +5133,7 @@ def hourly_message(rows, coverage, when, provider_name="", budget_stopped=False,
         price = usable_price(row.get("price"))
         if price is None:
             price = usable_price(market.get("market_yes_price"))
-        if price is None:
+        if price is None or not in_pick_band(price):
             continue
         shown += 1
         index = shown
@@ -7053,6 +7062,28 @@ def usable_price(price):
     return value
 
 
+def raw_price(raw):
+    """The feed's own YES price for a market, or None."""
+    try:
+        prices = [float(p) for p in json.loads(raw.get("outcomePrices") or "[]")]
+    except (ValueError, TypeError):
+        return None
+    return prices[0] if prices else None
+
+
+def market_out_of_band(raw):
+    """Whether the feed's price puts this market outside the pick band.
+
+    He asked for a high hit rate and said the weak ones carry risk without
+    telling him anything, so a market outside PICK_PRICE_MIN..PICK_PRICE_MAX does
+    not appear in anything he reads - message, page or file. It is dropped at the
+    source, so every count downstream describes what is actually shown.
+    """
+    if not isinstance(raw, dict):
+        return True
+    return not in_pick_band(raw_price(raw))
+
+
 def market_is_dead(raw):
     """Whether the feed itself says this market is finished.
 
@@ -7083,7 +7114,7 @@ def batch_visible(raw_markets):
     out = []
     seen = set()
     for raw in raw_markets or []:
-        if market_is_dead(raw):
+        if market_is_dead(raw) or market_out_of_band(raw):
             continue
         question = (raw.get("question") or "").strip()
         condition_id = raw.get("conditionId")
@@ -7463,6 +7494,14 @@ def gap_band(gap):
     return "under 5"
 
 
+def in_pick_band(price):
+    """Whether this price is inside the band the message and the pick bar use."""
+    value = usable_price(price)
+    if value is None:
+        return False
+    return PICK_PRICE_MIN <= value <= PICK_PRICE_MAX
+
+
 def pick_qualifies(row):
     """The bar a pick has to clear to be shown at all.
 
@@ -7472,7 +7511,7 @@ def pick_qualifies(row):
     """
     if row.get("dead"):
         return False
-    if usable_price(row.get("price")) is None:
+    if not in_pick_band(row.get("price")):
         return False
     if row.get("tier") not in (TIER_HIGH, TIER_MEDIUM):
         return False
@@ -7794,9 +7833,13 @@ def collect_markets(raw_markets, coverage, counts, run_notes):
     seen = set()
     markets = []
     _dead = 0
+    _band = 0
     for raw in raw_markets:
         if market_is_dead(raw):
             _dead += 1
+            continue
+        if market_out_of_band(raw):
+            _band += 1
             continue
         market = parse_market(raw)
         if not market or market["condition_id"] in seen:
@@ -7805,8 +7848,12 @@ def collect_markets(raw_markets, coverage, counts, run_notes):
         markets.append(market)
     markets.sort(key=lambda m: m["volume_24h_usd"], reverse=True)
     counts["dead_markets_dropped"] = _dead
+    counts["out_of_band_dropped"] = _band
     if _dead:
         log(f"{_dead} closed or past-date markets dropped before any gate saw them")
+    if _band:
+        log(f"{_band} markets outside the {PICK_PRICE_MIN:.0%}-{PICK_PRICE_MAX:.0%} price "
+            "band dropped: they are not shown, priced or picked")
     counts["markets_found"] = len(markets)
     markets, duplicate_markets = dedupe_markets(markets)
     counts["duplicate_markets_dropped"] = len(duplicate_markets)
@@ -8400,7 +8447,7 @@ def cmd_scan():
                 message_row(_row, _raw_by_id.get(_row.get("condition_id")), _suggested_ids)
                 for _row in sorted([r for r in estimate_rows_now
                                     if r.get("tier") in (TIER_HIGH, TIER_MEDIUM)
-                                    and usable_price(r.get("price")) is not None],
+                                    and in_pick_band(r.get("price"))],
                                    key=lambda r: -_float_or_zero(r.get("ev")))[:MESSAGE_PICK_ROWS]]
             line = hourly_message(_message_rows, _coverage_text, run_started, provider_name,
                                   budget_stopped=bool(counts.get("budget_stopped")),
@@ -16182,9 +16229,9 @@ def cmd_selftest():
          "reason": "the January meeting has no cut priced and two members said so; more",
          "suggested": True, "model_probability": 0.71, "price": 0.62, "gap": 0.09,
          "tier": "high"},
-        {"market": {"question": "Will Bitcoin reach $52,500?", "market_yes_price": 0.07,
+        {"market": {"question": "Will Bitcoin reach $52,500?", "market_yes_price": 0.22,
                     "change_1d": -0.02}, "reason": "", "suggested": False,
-         "model_probability": 0.12, "price": 0.07, "gap": 0.05, "tier": "medium"},
+         "model_probability": 0.30, "price": 0.22, "gap": 0.08, "tier": "medium"},
         {"market": {"question": "Third market", "market_yes_price": 0.31,
                     "change_1d": 0.0}, "reason": "already priced in", "suggested": False,
          "model_probability": 0.30, "price": 0.31, "gap": -0.01, "tier": "medium"},
@@ -16211,12 +16258,12 @@ def cmd_selftest():
     # gap and the tier.
     _cuba_market = {"condition_id": "0xcuba",
                     "question": "Will the U.S. invade Cuba in 2026?",
-                    "market_yes_price": 0.06, "change_1d": 0.0, "rank_score": 0.8,
+                    "market_yes_price": 0.25, "change_1d": 0.0, "rank_score": 0.8,
                     "slug": "will-the-us-invade-cuba-in-2026",
                     "event_slug": "will-the-us-invade-cuba-in-2026"}
     _cuba_row = analysed_row(
         _cuba_market, "suggested",
-        suggestion={"model_probability_yes": 0.12, "market_price_yes": 0.06,
+        suggestion={"model_probability_yes": 0.35, "market_price_yes": 0.25,
                     "tier": "high",
                     "why_price_is_wrong": "The reporting shows two carriers turning back; more",
                     "reason": "The reporting shows two carriers turning back"})
@@ -16224,7 +16271,7 @@ def cmd_selftest():
                                "fallback-5 gemini-3.5-flash-lite")
     _cuba_line = _cuba_msg.splitlines()[1]
     check("a row the run builds renders the gap, the tier, the reason and the link",
-          "bot 12%" in _cuba_line and "price 6%" in _cuba_line and "gap +6" in _cuba_line
+          "bot 35%" in _cuba_line and "price 25%" in _cuba_line and "gap +10" in _cuba_line
           and "HIGH" in _cuba_line and "The reporting shows two carriers" in _cuba_line
           and "polymarket.com/event/will-the-us-invade-cuba-in-2026" in _cuba_line,
           _cuba_line)
@@ -16279,6 +16326,29 @@ def cmd_selftest():
                               "liquidity": 90000.0, "price": None})
           and not pick_qualifies({"tier": TIER_HIGH, "gap": 0.30, "spread": 0.02,
                                   "liquidity": 90000.0, "price": 0.0}), "")
+
+    # The band: he wants a high hit rate, and a 5-cent market has 95 points of
+    # headroom, so gap alone would put long shots on top. Outside 15-85 a market
+    # is not shown, not picked, and not on the page or in the file either.
+    _band_row = {"tier": TIER_MEDIUM, "gap": 0.06, "spread": 0.02, "liquidity": 50000.0}
+    check("a 5% market is not shown and cannot be a pick",
+          not in_pick_band(0.05) and not pick_qualifies({**_band_row, "price": 0.05})
+          and not in_pick_band(0.149) and in_pick_band(0.15), "")
+    check("a 90% market likewise",
+          not in_pick_band(0.90) and not pick_qualifies({**_band_row, "price": 0.90})
+          and in_pick_band(0.85) and not in_pick_band(0.851), "")
+    check("a 42% market with a 6-point gap is still a pick",
+          in_pick_band(0.42) and pick_qualifies({**_band_row, "price": 0.42}), "")
+    check("an out-of-band market is dropped before the page and the file see it",
+          market_out_of_band({"outcomePrices": json.dumps([0.05, 0.95])})
+          and market_out_of_band({"outcomePrices": json.dumps([0.90, 0.10])})
+          and not market_out_of_band({"outcomePrices": json.dumps([0.42, 0.58])})
+          and market_out_of_band({"outcomePrices": "[]"}), "")
+    _band_mix = [{"conditionId": "lo", "question": "Cheap?", "outcomePrices": json.dumps([0.05, 0.95])},
+                 {"conditionId": "hi", "question": "Certain?", "outcomePrices": json.dumps([0.90, 0.10])},
+                 {"conditionId": "mid", "question": "Mid?", "outcomePrices": json.dumps([0.42, 0.58])}]
+    check("the batch stage never asks about a market outside the band",
+          [item["condition_id"] for item in batch_visible(_band_mix)] == ["mid"], "")
 
     check("a gate label never stands in for a reason",
           "suggested" not in _cuba_line
@@ -16913,14 +16983,18 @@ def cmd_selftest():
                          {"conditionId": "ok", "question": "Will X happen?"}])
           == batch_visible([{"conditionId": "ok", "question": "Will X happen?"}]), "")
     check("a repeated market in the feed is counted once",
-          len(batch_visible([{"conditionId": "dup", "question": "A?"},
-                             {"conditionId": "dup", "question": "A?"}])) == 1, "")
-    check("an absurd price is treated as no price, not as a huge gap",
+          len(batch_visible([{"conditionId": "dup", "question": "A?",
+                              "outcomePrices": json.dumps([0.5, 0.5])},
+                             {"conditionId": "dup", "question": "A?",
+                              "outcomePrices": json.dumps([0.5, 0.5])}])) == 1, "")
+    # An absurd or missing price is no longer a row with an empty price: the
+    # market is outside the band, so nothing he reads carries it at all.
+    check("an absurd price is dropped, not shown as a huge gap",
           batch_visible([{"conditionId": "p", "question": "A?",
-                          "outcomePrices": json.dumps([1.4, -0.4])}])[0]["price"] is None, "")
-    check("a negative price is not a cheap market either",
+                          "outcomePrices": json.dumps([1.4, -0.4])}]) == [], "")
+    check("a negative price is dropped too",
           batch_visible([{"conditionId": "n", "question": "A?",
-                          "outcomePrices": json.dumps([-0.2, 1.2])}])[0]["price"] is None, "")
+                          "outcomePrices": json.dumps([-0.2, 1.2])}]) == [], "")
 
     # A batch that answers 3 of 25: 22 markets are unanswered, not filled in.
     _real_ask3 = globals()["ask_model"]
@@ -17881,7 +17955,7 @@ def cmd_selftest():
                 "price": 0.065, "gap": 0.055, "spread": 0.02, "liquidity": 90000.0,
                 "tier": TIER_HIGH}
     _over_bar = {**_sub_bar, "condition_id": "over", "estimate": {"p": 0.12, "why": "w"},
-                 "price": 0.055, "gap": 0.065}
+                 "price": 0.45, "gap": 0.065}
     _added_sub = record_picks(_bar_state, [_sub_bar])
     check("a sub-bar market is not written to the ledger",
           _added_sub == 0 and _bar_state.get("ledger") == [], str(_bar_state.get("ledger")))
