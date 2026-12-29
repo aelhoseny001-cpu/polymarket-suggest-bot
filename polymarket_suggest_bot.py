@@ -13834,8 +13834,8 @@ def cmd_selftest():
         # scheduled run, so the job needs a ceiling.
         _job_head = workflow.split("steps:", 1)[0]
         _timeout = re.search(r"timeout-minutes:\s*(\d+)", _job_head)
-        check("the workflow caps a hung run at forty-five minutes",
-              bool(_timeout) and int(_timeout.group(1)) == 45,
+        check("the workflow caps a hung run at seventy-five minutes",
+              bool(_timeout) and int(_timeout.group(1)) == 75,
               _job_head[-200:])
         # A push that fails because the repo moved between checkout and commit
         # loses the run's state entirely: no report, no record, no trace.
