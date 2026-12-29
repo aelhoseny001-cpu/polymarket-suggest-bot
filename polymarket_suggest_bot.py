@@ -5743,7 +5743,18 @@ def cmd_scan():
         ]
         log("ranked pool: " + "; ".join(
             f"{m['rank_score']:.2f} {m['question'][:40]}" for m in ranked[:5]))
-    pool = pick_screening_slots(ranked or eligible)
+    sweep = coverage_state(state, ranked, run_started.strftime("%Y-%m-%d"))
+    log("sweep: " + coverage_note(sweep))
+    counts["coverage"] = coverage_note(sweep)
+    _top = ranked[:TOP_MARKETS_PER_RUN]
+    _slice = next_sweep_slice(sweep, ranked)
+    pool, _seen = [], set()
+    for _market in _top + _slice:
+        if _market["condition_id"] in _seen:
+            continue
+        _seen.add(_market["condition_id"])
+        pool.append(_market)
+    counts["sweep_slice"] = len(_slice)
     counts["candidates"] = 0 if skip_model_stage else len(pool)
     by_category = {}
     for market in markets:
@@ -5861,6 +5872,14 @@ def cmd_scan():
     except Exception as exc:
         counts["errors"] += 1
         log(f"benchmark record failed: {exc.__class__.__name__}")
+    _day_left = max(0, DAILY_CALL_BUDGET - _int_or_zero(sweep.get("calls")))
+    if _day_left <= 0 and shortlist:
+        shortlist = []
+        counts["budget_stopped"] = True
+        run_notes.append(
+            f"The day's model-call budget ({DAILY_CALL_BUDGET}) is spent, so this run "
+            "asked nothing. The sweep resumes tomorrow.")
+        log("the day's call budget is spent; this run asks no model")
     log(f"{len(shortlist)} markets reached the full stage "
         f"(budget {MODEL_CALLS_PER_RUN} calls, at most "
         f"{MAX_FULL_ANALYSIS_PER_RUN} markets reach the model)")
@@ -5903,6 +5922,8 @@ def cmd_scan():
             closest = {"reason": reason, "question": context["market"]["question"],
                        "category": context["market"].get("category", "Other"),
                        "stage": stage_of(reason)}
+        record_coverage(sweep, context["market"].get("condition_id"),
+                        "suggested" if suggestion else reason)
         if reason not in PRE_MODEL_DROPS:
             # This market reached the model, so it used one of the two slots.
             analysed += 1
@@ -6016,7 +6037,9 @@ def cmd_scan():
         if send_telegram(line):
             state["last_summary_date"] = today
 
+    sweep["calls"] = _int_or_zero(sweep.get("calls")) + _int_or_zero(budget.used)
     counts["markets_analysed"] = analysed
+    counts["coverage_after"] = coverage_note(sweep)
     state["runs"].append({
         "at": run_started.isoformat(),
         "finished_at": now_utc().isoformat(),
