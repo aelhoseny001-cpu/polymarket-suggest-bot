@@ -4578,3 +4578,5 @@ The first: the CSV was written eleven lines after the Telegram block, so `counts
 **The scorecard.** `ledger_tally()` cuts the scored record by tier - count, right, wrong, hit rate - and `tally_line()` prints it as "By tier: HIGH 4/6 = 67%, MEDIUM 5/11 = 45% (1 excluded as void or ambiguous)". It goes into the results message under the overall hit-rate line, so whether the tiers mean anything is a number rather than a belief.
 
 **Measured.** Eight new checks: YES and NO read from a closed market, an open market reading as unsettled, a 0.50/0.50 close reading as void with its reason and its source, the source recorded on a normal resolution, a pick scored on the outcome rather than the move, a void pick excluded and not scored, the per-tier tally arithmetic, and the tally line naming every tier and the exclusion count. Suite is 1,013 checks, all passing.
+
+**The report carries it too.** `reports/latest.md` now prints the same per-tier line under its hit rate, so the public record is not weaker than the chat: a reader of the report can see whether the high tier earns its name, not only the overall number. Suite still 1,013 checks, all passing.
