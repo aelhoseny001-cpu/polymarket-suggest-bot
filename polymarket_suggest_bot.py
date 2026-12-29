@@ -790,16 +790,29 @@ def last_finished_run(state):
     return newest
 
 
-def slot_verdict(state, now=None, gap_minutes=None):
-    """Whether this scheduled slot should do the work, and one line saying why.
+def manual_dispatch():
+    """Whether this run was asked for by hand rather than by the cron."""
+    return (os.environ.get("GITHUB_EVENT_NAME") or "").strip() == "workflow_dispatch"
+
+
+def slot_verdict(state, now=None, gap_minutes=None, manual=None):
+    """Whether this slot should do the work, and one line saying why.
 
     A slot inside the floor is surplus: the cron offers more slots than the bot
     means to deliver, and the honest answer is to do nothing at all rather than to
     run cheaply. Nothing is written - not the state, not the report, not the page,
     not the message - so a surplus slot cannot move the coverage numbers, the call
     ledger, or the cadence the record measures.
+
+    A run started by hand is not a slot: someone pressed the button and is waiting
+    for the answer, so the floor does not apply and the line says so.
     """
     now = now or now_utc()
+    if manual is None:
+        manual = manual_dispatch()
+    if manual:
+        return True, ("manual request: this run was started by hand, so the "
+                      f"{MIN_RUN_GAP_MINUTES}-minute floor does not apply")
     floor = MIN_RUN_GAP_MINUTES if gap_minutes is None else gap_minutes
     last = last_finished_run(state)
     if last is None:
@@ -17102,6 +17115,32 @@ def cmd_selftest():
     finally:
         globals()["ask_model"] = _real_ask_ea
         globals()["API_KEY"] = ""
+
+    # A run started by hand is a request, not a slot: the floor must not refuse it.
+    _man_now = datetime(2026, 12, 30, 1, 30, tzinfo=timezone.utc)
+    _recent_manual = {"runs": [{"at": (_man_now - timedelta(minutes=5)).isoformat(),
+                                "finished_at": (_man_now - timedelta(minutes=4)).isoformat()}]}
+    _m_run, _m_line = slot_verdict(_recent_manual, _man_now, manual=True)
+    check("a manual run always runs, whatever the floor says",
+          _m_run is True and "manual request" in _m_line, _m_line)
+    _s_run, _s_line = slot_verdict(_recent_manual, _man_now, manual=False)
+    check("a scheduled slot inside the floor is still refused",
+          _s_run is False and "surplus slot" in _s_line, _s_line)
+    _real_event = os.environ.get("GITHUB_EVENT_NAME")
+    try:
+        os.environ["GITHUB_EVENT_NAME"] = "workflow_dispatch"
+        check("the workflow's own event name marks a run as manual",
+              manual_dispatch() is True
+              and slot_verdict(_recent_manual, _man_now)[0] is True, "")
+        os.environ["GITHUB_EVENT_NAME"] = "schedule"
+        check("a scheduled event is not manual",
+              manual_dispatch() is False
+              and slot_verdict(_recent_manual, _man_now)[0] is False, "")
+    finally:
+        if _real_event is None:
+            os.environ.pop("GITHUB_EVENT_NAME", None)
+        else:
+            os.environ["GITHUB_EVENT_NAME"] = _real_event
 
     time.sleep = _real_sleep
     print()
