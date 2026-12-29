@@ -4350,3 +4350,63 @@ which is the honest behaviour rather than a 429 halfway through.
 keys are three providers in order; rotation skips the two spent keys and keeps the
 third; each key keeps its own count and none of them is shared; and the capacity
 line reads 1,350 with three keys. The suite is 871 checks, all passing.
+
+## Round 120 - A pass every three hours, on an hourly cron
+
+**What changed.** The bot now decides whether a scheduled slot is due before it
+does anything. `slot` reads the newest run in the record, compares its finish with
+now, and writes `run=false` to the workflow when the last pass finished under
+`MIN_RUN_GAP_MINUTES` ago (165 minutes, eight passes a day). Every step that costs
+something in the workflow waits on that answer, including the commit, so a surplus
+slot writes nothing: no state, no report, no page, no CSV, no message, no model
+call. The cron stays hourly, so a slot GitHub drops costs minutes instead of a
+pass.
+
+**What it fixes.** Two opposite failures. At fifteen minutes the cron asked for
+ninety-six slots a day and delivered about twenty-five, so the report kept
+announcing lost runs; at an hour it delivered a three-hour silence. Both are the
+same defect: the schedule the record measured was not the schedule the bot meant
+to keep. The floor is now in the code where it can be read and tested, and the
+cron is only the offer of a slot.
+
+**The arithmetic is counted against the floor, not the cron.** A gap of one floor
+is the bot working as designed, so it is no longer called a lost pass; a gap that
+could have held another whole pass is. The measured-cadence line and the drift
+window follow the same number, and `RUN_INTERVAL_MAX_MINUTES` went from 240 to 720
+because a five-hour cadence would otherwise have been clamped to a four-hour lie.
+
+**Tests.** Six checks on the gate itself, both directions: a slot inside the floor
+is refused and says how long ago the last pass finished; a slot at the floor
+exactly is due; a slot past it runs; a record with no pass runs; a record stamped
+in the future runs rather than going quiet; the gate reads the finish, not the
+start. Then the check that matters for the budget: a surplus slot leaves the
+record byte for byte, writes no report, page or csv, and tells the workflow
+`run=false`. Three more pin the workflow itself - it asks the bot, only the
+install and the gate run without its say, and a surplus slot commits nothing.
+
+## Round 121 - The fourth key, and every key scrubbed from a crash
+
+**What changed.** A fourth free key (`FALLBACK_API_KEY_4`, label `fallback-4`) joins
+the rotation with its own 450-call day budget, so the four keys are 1,800 calls a
+day. The provider list, the key labels and the capacity line are built from
+whichever keys are configured, so one, two, three or four all work without a
+branch per count. `model_setup_missing` now asks whether any key is configured
+rather than only the first two, and a key that has spent its own budget leaves the
+rotation on its own.
+
+**What it fixes.** Two lines that would have been wrong the moment a fourth key
+existed. The report said "both providers failed" when four could have tried, and
+the crash line - which is committed to a public repository - scrubbed only the
+primary and the first fallback key, so a crash that echoed the second, third or
+fourth key would have printed it. Every live key is redacted now.
+
+**The report names the key that served.** The provider line used to say "fallback
+(gemini-3.5-flash-lite)", which is true and says nothing about which account
+answered; it now says `fallback-3` or `fallback-4`, the label only, never the key.
+A `Model keys today` line carries each key's calls against its own 450.
+
+**Tests.** Nine more: four keys are four providers in order; rotation skips the
+spent two and keeps the other two; each key keeps its own count; the capacity line
+reads 1,800; a key that spent its own budget drops out; the provider line names
+the label; one key alone still works; a fourth key alone is not a missing setup;
+and a crash line scrubs all five secrets. The suite is 891 checks, all passing.
