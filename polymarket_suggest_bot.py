@@ -1333,6 +1333,31 @@ def question_deadline(question):
     return month, day
 
 
+_WINDOW_RE = re.compile(
+    r"\b(january|february|march|april|may|june|july|august|september|october|"
+    r"november|december)\s+(\d{1,2})(?:st|nd|rd|th)?\b"
+    r"\s*(?:-|to|through|until|thru)\s*"
+    r"(january|february|march|april|may|june|july|august|september|october|"
+    r"november|december)\s+(\d{1,2})(?:st|nd|rd|th)?\b")
+
+
+def question_window(question):
+    """The last date of a range the question names, or None.
+
+    "December 28-January 3" is a window, and the date that has to match the
+    market's end is the second one. Reading the first date dropped three of his
+    markets on 2026-12-29 for disagreeing with a date they never named.
+    """
+    match = _WINDOW_RE.search((question or "").lower())
+    if not match:
+        return None
+    month = _MONTHS[match.group(3)]
+    day = int(match.group(4))
+    if not 1 <= day <= 31:
+        return None
+    return month, day
+
+
 def deadline_matches_end(question, end_date):
     """Is the date in the question close to the market's resolution date?
 
@@ -1340,7 +1365,9 @@ def deadline_matches_end(question, end_date):
     gap is normal. A gap of weeks means the question and the rules disagree,
     and a forecast of one of them is a forecast of the wrong thing.
     """
-    deadline = question_deadline(question)
+    # A window question is compared against the end of its window, never its
+    # start: the market resolves when the window closes.
+    deadline = question_window(question) or question_deadline(question)
     end = parse_iso(end_date) if end_date else None
     if not deadline or not end:
         return True
@@ -5768,6 +5795,9 @@ def build_latest_report(run_started, counts, quota_hit, suggestions, state,
         f"- No reason the market was wrong: {counts.get('no_edge_reason', 0)}",
         f"- Adversary defeated the thesis: {counts.get('defeated_by_adversary', 0)}",
         f"- Edge too small after fees: {counts.get('edge_too_small', 0)}",
+        f"- Book could not fill the paper stake: {counts.get('no_fill_book', 0)}",
+        f"- Filling would slip past the limit: {counts.get('no_fill_slippage', 0)}",
+        f"- Edge too thin to size a stake: {counts.get('no_fill_stake', 0)}",
     ]
     if counts.get("screening_skipped") and not counts.get("screened", 0):
         # Sixteen zeros on a run that screened nothing is noise, not a record of
@@ -6124,7 +6154,10 @@ def cheap_screen(market):
     newest_news_ts = max((item.get("published_ts") or 0.0) for item in news)
     recency = evaluate_recency(move_state(market), newest_news_ts)
     if not recency["passes"]:
-        return None, "already_priced"
+        # The numbers that decided it travel with the reason: the report and the
+        # record can then say why the news was judged to be in the price instead
+        # of only that it was.
+        return None, ("already_priced", recency, newest_news_ts)
     try:
         yes_book = fetch_book(market["yes_token"])
         no_book = fetch_book(market["no_token"])
@@ -6486,26 +6519,35 @@ def build_side_options(p_yes, context, market):
     and the record's stake factor still scales the stake when the record is short.
     """
     options = []
+    why_not = ""
     for side, probability, book, asks in (
         ("yes", p_yes, context["yes_book"], book_levels(context["yes_book"], "asks")),
         ("no", 1.0 - p_yes, context["no_book"], book_levels(context["no_book"], "asks")),
     ):
+        # Three different things used to share the label "no_fill": the book
+        # cannot fill the stake, the fill would slip past MAX_SLIPPAGE, or the
+        # edge is so thin Kelly sizes the stake under a dollar. Each is a
+        # different fact about the market and each gets its own name now.
         first = evaluate_side(probability, asks, market["fee_rate"], PAPER_STAKE_USD)
         if not first:
+            why_not = why_not or "no_fill_book"
             continue
         if first["slippage"] is not None and first["slippage"] > MAX_SLIPPAGE:
+            why_not = why_not or "no_fill_slippage"
             continue
         stake = kelly_stake(probability, first["vwap"], first["fee_per_share"])
         if _RECORD_STAKE_FACTOR[0] < 1.0:
             stake = round(stake * _RECORD_STAKE_FACTOR[0], 2)
         if stake < 1.0:
+            why_not = why_not or "no_fill_stake"
             continue
         final = evaluate_side(probability, asks, market["fee_rate"], stake)
         if not final:
+            why_not = why_not or "no_fill_book"
             continue
         options.append({"side": side, "probability": probability,
                         "evaluation": final, "stake": stake})
-    return options
+    return options, why_not
 
 
 def full_analysis(context, budget):
@@ -6566,9 +6608,9 @@ def full_analysis(context, budget):
         log("  no reason given for the market being wrong")
         return None, "no_edge_reason"
 
-    options = build_side_options(p_yes, context, market)
+    options, _fill_reason = build_side_options(p_yes, context, market)
     if not options:
-        return None, "no_fill"
+        return None, _fill_reason or "no_fill"
     best = max(options, key=lambda option: option["evaluation"]["net_edge"])
     if best["evaluation"]["net_edge"] < MIN_EDGE:
         log(f"  best edge {best['evaluation']['net_edge']:+.3f} is under {MIN_EDGE:.2f}")
@@ -6673,6 +6715,42 @@ def full_analysis(context, budget):
         "positioning": whale_context(market),
     }
     return suggestion, "suggested"
+
+
+def record_recency_drop(state, market, recency, newest_story_ts):
+    """Keep the numbers behind an "already priced in" drop.
+
+    The gate decides with three numbers - when the newest story broke, when the
+    market last moved, and how far the price has drifted since the story - and
+    none of them used to be kept. Without them the only answer to "was that story
+    really in the price?" is to re-run the screen weeks later against a market
+    that has moved on.
+    """
+    recency = recency or {}
+    move = recency.get("move") or {}
+    drops = state.setdefault("screened_drops", [])
+    drops.append({
+        "condition_id": market.get("condition_id"),
+        "question": market.get("question"),
+        "category": market.get("category", "Other"),
+        "dropped_by": "already_priced",
+        "at": now_utc().isoformat(),
+        "recency": {
+            "gate": recency.get("gate"),
+            "newest_story_at": (
+                datetime.fromtimestamp(float(newest_story_ts), timezone.utc).isoformat()
+                if newest_story_ts else None),
+            "last_move_at": (
+                datetime.fromtimestamp(float(move["ts"]), timezone.utc).isoformat()
+                if move.get("ts") else None),
+            "last_move_size": move.get("delta"),
+            "drift_since_story": recency.get("drift"),
+            "price_then": recency.get("price_then"),
+            "price_now": recency.get("price_now"),
+        },
+    })
+    if len(drops) > 500:
+        del drops[:-500]
 
 
 def record_shadow(state, context, reason):
@@ -8096,6 +8174,10 @@ def cmd_scan():
             log(f"  error: {exc.__class__.__name__}")
             continue
         if not context:
+            _detail = None
+            if isinstance(reason, tuple):
+                reason, _detail, _newest = reason
+                record_recency_drop(state, market, _detail, _newest)
             counts[reason] = counts.get(reason, 0) + 1
             if stage_of(reason) > stage_of(closest.get("reason")):
                 closest = {"reason": reason, "question": market["question"],
@@ -9353,6 +9435,9 @@ GATE_LABELS = {
     "model_not_configured": "No model key was configured",
     "record_stopped": "The bot's own record stopped it",
     "no_fill": "Book could not fill the stake",
+    "no_fill_book": "The book could not fill the paper stake",
+    "no_fill_slippage": "Filling the stake would slip past the limit",
+    "no_fill_stake": "Edge too thin to size a stake",
     "edge_too_small": "Edge too small after fees",
     "defeated_by_adversary": "Adversary defeated the thesis",
     "suggested": "Reached the report",
@@ -15899,7 +15984,9 @@ def cmd_selftest():
 
     suggestion, reason, _c, _b = _run([0.40, 0.41], {"defeats_thesis": False, "reason": "x"}, price_yes=0.40)
     check("agreeing with the market produces no suggestion",
-          suggestion is None and reason in ("no_fill", "edge_too_small"), str(reason))
+          suggestion is None
+          and reason in ("no_fill", "edge_too_small", "no_fill_stake",
+                         "no_fill_book", "no_fill_slippage"), str(reason))
 
     # Budget ceilings are enforced in code.
     budget = ModelBudget(total=2, per_candidate=4)
@@ -17990,6 +18077,45 @@ def cmd_selftest():
           and "1 pick open" in _band_line, _band_line)
     _wide_cov = {"pool": list(range(25)),
                  "verdicts": {str(i): 1 for i in range(26)}}
+    # Window questions: the date that has to match is the end of the window.
+    check("a window question is compared against the end of its window",
+          question_window("Will Ethereum reach $1,600 December 28-January 3?") == (1, 3)
+          and question_window("Will Musk post 260-279 tweets from December 25 to January 1, 2027?")
+          == (1, 1)
+          and question_window("Cuban regime falls by January 31, 2027?") is None, "")
+    check("the three window markets the old parser killed now pass the deadline screen",
+          deadline_matches_end("Will Ethereum reach $1,600 December 28-January 3?",
+                               "2027-01-04T05:00:00+00:00")
+          and deadline_matches_end("Will Bitcoin reach $50,000 December 28-January 3?",
+                                   "2027-01-04T05:00:00+00:00")
+          and deadline_matches_end(
+              "Will Elon Musk post 260-279 tweets from December 25 to January 1, 2027?",
+              "2027-01-02T05:00:00+00:00"), "")
+    check("a single-date question behaves exactly as before",
+          deadline_matches_end("Cuban regime falls by January 31, 2027?",
+                               "2027-02-01T00:00:00+00:00")
+          and not deadline_matches_end("Cuban regime falls by January 31, 2027?",
+                                       "2027-03-15T00:00:00+00:00"), "")
+    check("a date that genuinely does not match still fails",
+          not deadline_matches_end("Will X happen by December 28?",
+                                   "2027-02-20T00:00:00+00:00"), "")
+    _rec_state = {}
+    record_recency_drop(_rec_state, {"condition_id": "c1", "question": "Q?"},
+                        {"gate": "moved_since_story", "drift": 0.07,
+                         "price_then": 0.40, "price_now": 0.47,
+                         "move": {"ts": 1798500000.0, "delta": 0.05}}, 1798400000.0)
+    _rec = (_rec_state.get("screened_drops") or [{}])[0].get("recency") or {}
+    check("a recency drop keeps the three numbers that decided it",
+          _rec.get("newest_story_at") and _rec.get("last_move_at")
+          and _rec.get("drift_since_story") == 0.07
+          and _rec.get("price_then") == 0.40 and _rec.get("price_now") == 0.47
+          and _rec.get("last_move_size") == 0.05, str(_rec))
+    check("each way a book can fail has its own name",
+          set(["no_fill_book", "no_fill_slippage", "no_fill_stake"]).issubset(GATE_LABELS)
+          and all(label in " ".join(
+              f"- {GATE_LABELS[k]}: 0" for k in ("no_fill_book", "no_fill_slippage",
+                                                "no_fill_stake")) for label in ("fill",)), "")
+
     check("a coverage count never exceeds its own denominator",
           "26 of 25" not in coverage_note(_wide_cov)
           and "26 markets covered today" in coverage_note(_wide_cov)
