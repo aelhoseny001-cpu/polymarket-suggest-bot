@@ -143,6 +143,9 @@ MAX_FULL_ANALYSIS_PER_RUN = TOP_MARKETS_PER_RUN + SWEEP_PER_RUN
 # The free tier allows 500 requests a day. This stops well short of it so a busy
 # day of runs, a retry or a manual run cannot spend the ceiling by accident.
 DAILY_CALL_BUDGET = 450
+# The first few markets in the message get a full line; the rest are compact but
+# are never dropped, because "the best three" hid everything else.
+FULL_LINES_PER_MESSAGE = 3
 MAX_MODEL_CALLS_PER_CANDIDATE = 4
 # A provider the record says is down is asked again on a clock, not on the
 # next run. A dead endpoint does not come back in ten minutes, and a run that
@@ -3916,6 +3919,48 @@ def quiet_run_line(counts, analysed, closest, provider_name, when, skipped_model
     return line
 
 
+def hourly_message(rows, coverage, when, provider_name="", budget_stopped=False) -> str:
+    """The one message a run sends: every market it judged, best first.
+
+    Nothing analysed is left out. The first few get a full line - price, the
+    day's move, the rank, the model's number and its verdict - and the rest get
+    a compact line, so the message stays readable without hiding the tail. A run
+    where nothing clears the edge gate still answers the question: here is the
+    ranking, here is the number, here is why not.
+    """
+    lines = [f"POLYMARKET {when.strftime('%H:%M')} UTC"]
+    if budget_stopped:
+        lines.append("The day's model budget is spent, so this is the record, not a fresh look.")
+    if not rows:
+        lines.append("Nothing reached the model this run.")
+    for index, row in enumerate(rows, 1):
+        market = row.get("market") or {}
+        verdict = row.get("reason") or ""
+        question = (market.get("question") or "").strip()
+        price = _float_or_zero(market.get("market_yes_price"))
+        move = _float_or_zero(market.get("change_1d"))
+        label = "PICK" if row.get("suggested") else GATE_LABELS.get(verdict, verdict).lower()
+        if index <= FULL_LINES_PER_MESSAGE:
+            parts = [f"{index}. {question[:90]}", f"yes {price:.2f}"]
+            if move:
+                parts.append(f"1d {move:+.2f}")
+            parts.append(f"rank {row.get('rank_score', 0):.2f}")
+            if row.get("model_probability") is not None:
+                parts.append(f"model {row['model_probability']:.2f}")
+            if label:
+                parts.append(label)
+            lines.append(" | ".join(parts))
+        else:
+            # Compact, but still the market, its price and why it was dropped.
+            move_text = f"{move:+.2f}" if move else "0.00"
+            lines.append(f"{index}. {question[:64]} {price:.2f} ({move_text}) {label}")
+    if coverage:
+        lines.append(coverage)
+    if provider_name:
+        lines.append(f"({provider_name})")
+    return "\n".join(lines)
+
+
 def send_telegram(text):
     """Optional Telegram delivery. Missing credentials never block the report."""
     token = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
@@ -5897,6 +5942,7 @@ def cmd_scan():
     # Stage two: the expensive path, on the few that earned it.
     sent = 0
     analysed = 0
+    analysed_rows = []
     budget_hit = False
     for context in shortlist:
         if analysed >= MAX_FULL_ANALYSIS_PER_RUN or sent >= MAX_SUGGESTIONS_PER_RUN or quota_hit:
@@ -5929,6 +5975,13 @@ def cmd_scan():
             analysed += 1
         if not suggestion:
             log(f"  -> {reason}")
+            analysed_rows.append({
+                "market": context["market"],
+                "reason": reason,
+                "suggested": False,
+                "model_probability": None,
+                "rank_score": _float_or_zero(context["market"].get("rank_score")),
+            })
             record_shadow(state, context, reason)
             continue
         if len(report_suggestions) < MANIFOLD_COMPARE_LIMIT:
@@ -5972,7 +6025,15 @@ def cmd_scan():
             suggestion["stake_usd"],
             suggestion["side_probability"],
         )
-        send_telegram(telegram_text)
+        # The message is sent once at the end of the run, carrying the best
+        # three markets, so a suggestion is not a second message on top of it.
+        analysed_rows.append({
+            "market": context["market"],
+            "reason": "suggested",
+            "suggested": True,
+            "model_probability": suggestion.get("model_probability_yes"),
+            "rank_score": _float_or_zero(context["market"].get("rank_score")),
+        })
 
     crowd_note = other_crowd_note()
     if crowd_note:
@@ -6024,16 +6085,15 @@ def cmd_scan():
         log("no model provider is configured; latest report will say so")
     elif counts["markets_found"] == 0:
         log("no markets came back from Gamma; latest report will record this run")
-    elif sent == 0 and telegram_configured():
+    elif telegram_configured():
         provider_name = _ANSWERED_BY[0] or ""
         if provider_name == "fallback":
             provider_name = f"fallback {FALLBACK_MODEL}"
         elif provider_name == "primary":
             provider_name = f"primary {MODEL}"
-        line = quiet_run_line(counts, analysed, closest, provider_name, run_started,
-                              skipped_model=bool(_PROVIDER_SKIPPED[0]))
-        if quota_hit:
-            line = line.replace("nothing to take.", "nothing to take (provider limit hit).", 1)
+        best = sorted(analysed_rows, key=lambda r: -r["rank_score"])
+        line = hourly_message(best, coverage_note(sweep), run_started, provider_name,
+                              budget_stopped=bool(counts.get("budget_stopped")))
         if send_telegram(line):
             state["last_summary_date"] = today
 
@@ -13507,6 +13567,37 @@ def cmd_selftest():
     check("the score is a preference order with all six parts visible",
           set(_ranked[0]["rank_parts"]) == set(RANK_WEIGHTS)
           and abs(sum(RANK_WEIGHTS.values()) - 1.0) < 1e-9, str(_ranked[0]["rank_parts"]))
+
+    # The hourly message: best three, with the numbers that got them there.
+    _hm_rows = [
+        {"market": {"question": "Will the Fed cut in January?", "market_yes_price": 0.62,
+                    "change_1d": 0.04}, "reason": "no_edge_reason", "suggested": False,
+         "model_probability": 0.55, "rank_score": 0.81},
+        {"market": {"question": "Will Bitcoin reach $52,500?", "market_yes_price": 0.07,
+                    "change_1d": -0.02}, "reason": "no_view", "suggested": False,
+         "model_probability": None, "rank_score": 0.77},
+        {"market": {"question": "Third market", "market_yes_price": 0.31,
+                    "change_1d": 0.0}, "reason": "already_priced", "suggested": False,
+         "model_probability": None, "rank_score": 0.70},
+        {"market": {"question": "Fourth, must not appear", "market_yes_price": 0.5,
+                    "change_1d": 0.0}, "reason": "no_view", "suggested": False,
+         "model_probability": None, "rank_score": 0.60},
+    ]
+    _hm = hourly_message(_hm_rows, "12 of 58 markets covered today, 40 of 450 model calls used",
+                         _qr_when, "fallback gemini-3.5-flash-lite")
+    check("the hourly message carries every market judged, best first",
+          _hm.count("\n1. ") == 1 and "2. Will Bitcoin" in _hm and "3. Third market" in _hm
+          and "4. Fourth, must not appear" in _hm
+          and _hm.index("1. ") < _hm.index("4. Fourth"), _hm)
+    check("the tail of the list is compact but still names the market and the price",
+          "0.50" in _hm.split("4. Fourth")[1].split("\n")[0], _hm.split("4. Fourth")[1].split("\n")[0])
+    check("each line carries the rank, the price and the model's number",
+          "rank 0.81" in _hm and "yes 0.62" in _hm and "model 0.55" in _hm
+          and "1d +0.04" in _hm, _hm)
+    check("the hourly message always says how far the sweep got",
+          "12 of 58 markets covered today" in _hm, _hm)
+    check("a run that judged nothing says so instead of sending a bare header",
+          "Nothing reached the model this run." in hourly_message([], "", _qr_when), "")
 
     check("a missed run is written as one run, not one runs",
           _count(1, "scheduled run") == "1 scheduled run"
