@@ -76,6 +76,7 @@ jobs:
           FALLBACK_API_KEY_2: ${{ secrets.FALLBACK_API_KEY_2 }}
           FALLBACK_API_KEY_3: ${{ secrets.FALLBACK_API_KEY_3 }}
           FALLBACK_API_KEY_4: ${{ secrets.FALLBACK_API_KEY_4 }}
+          FALLBACK_API_KEY_5: ${{ secrets.FALLBACK_API_KEY_5 }}
           FALLBACK_BASE_URL: https://generativelanguage.googleapis.com/v1beta/openai
           FALLBACK_MODEL: gemini-3.5-flash-lite
           FALLBACK_PROTOCOL: chat_completions
@@ -102,6 +103,7 @@ jobs:
           FALLBACK_API_KEY_2: ${{ secrets.FALLBACK_API_KEY_2 }}
           FALLBACK_API_KEY_3: ${{ secrets.FALLBACK_API_KEY_3 }}
           FALLBACK_API_KEY_4: ${{ secrets.FALLBACK_API_KEY_4 }}
+          FALLBACK_API_KEY_5: ${{ secrets.FALLBACK_API_KEY_5 }}
           FALLBACK_BASE_URL: https://generativelanguage.googleapis.com/v1beta/openai
           FALLBACK_MODEL: gemini-3.5-flash-lite
           FALLBACK_PROTOCOL: chat_completions
@@ -124,9 +126,6 @@ jobs:
             git config user.name "suggestion-bot"
             git config user.email "actions@users.noreply.github.com"
             if [ -s state.json ]; then git add state.json; fi
-            # The previous run's good record: the fallback that keeps the ledger
-            # when state.json itself cannot be read.
-            if [ -s state.json.bak ]; then git add state.json.bak; fi
             if [ -s reports/latest.md ]; then git add reports/latest.md; fi
             if [ -s markets.html ]; then git add markets.html; fi
             if ! git diff --cached --quiet; then
