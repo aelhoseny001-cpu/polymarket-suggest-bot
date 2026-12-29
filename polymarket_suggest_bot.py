@@ -2021,6 +2021,21 @@ def scan_arbitrage(raw_markets, screened_contexts):
     return survivors, stats
 
 
+def summary_counts(counts):
+    """The two pick numbers, each with one meaning, for the report's top line.
+
+    A pick is a suggestion the run took. The rows the message listed are a
+    different thing: a market can clear the display bar on the numbers the
+    message shows and still fail the suggestion gate after fees and the book.
+    On the 21:57 run the batch stage listed 2 such rows, the deep stage took
+    none, and the report opened "2 picks below" with no pick under it and
+    "Nothing worth taking today" at the end. The top line is a promise about
+    what the report contains, so it counts what the report contains.
+    """
+    return {"suggestions": int(counts.get("suggested") or 0),
+            "picks_shown": int(counts.get("picks") or 0)}
+
+
 def render_morning_summary(stats):
     """Five lines at the top, for someone who has ten seconds.
 
@@ -2046,6 +2061,15 @@ def render_morning_summary(stats):
     else:
         lines.append("**Nothing worth taking this run.** That is the normal case, "
                      "and the counts below say where everything stopped.")
+        shown = int(stats.get("picks_shown") or 0)
+        if shown:
+            # The message did list markets, and saying only "nothing worth
+            # taking" would hide that. Name the difference instead: these rows
+            # cleared the bar on the numbers the message shows, and the
+            # suggestion gate still took none of them.
+            lines.append(f"- The message listed {_count(shown, 'market')} that cleared the "
+                         "pick bar on the numbers it shows; the suggestion gate took "
+                         "none of them, so there is no pick below.")
 
     arb_found = int(stats.get("arbitrage_found") or 0)
     checked = int(stats.get("arbitrage_checked") or 0)
@@ -5765,10 +5789,14 @@ def build_latest_report(run_started, counts, quota_hit, suggestions, state,
         f" (ceiling {MODEL_CALLS_PER_RUN})",
         f"- Markets that reached the model: {counts.get('markets_analysed', 0)}"
         f" (ceiling {MAX_FULL_ANALYSIS_PER_RUN})",
-        # The same number the message carries and the ledger records: the rows
-        # this pass showed that cleared the bar. "Suggestions" was a second count
-        # of a second thing, and on 2026-12-29 it read 2 while the message read 3.
-        f"- Picks: {counts.get('picks', 0)}",
+        # Two numbers, two meanings: a pick is a suggestion the run took, and the
+        # rows the message listed are what cleared the display bar on the numbers
+        # it shows. On 2026-12-29 one line read "Picks: 2" on a run that took
+        # none, next to a result section that said nothing was worth taking.
+        f"- Picks taken: {counts.get('suggested', 0)}",
+        *([f"- Markets the message listed that cleared the pick bar: {counts['picks']}"]
+          if counts.get("picks") and counts.get("picks") != counts.get("suggested", 0)
+          else []),
         f"- Model provider: {model_provider_line()}",
         *([f"- Model keys today: {keys_line}"] if keys_line else []),
         "",
@@ -8600,7 +8628,7 @@ def cmd_scan():
         keys_line=keys_note(sweep),
         feed_health=health, weekly_section=weekly_section,
         morning=render_morning_summary({
-            "suggestions": counts.get("picks", counts.get("suggested", 0)),
+            **summary_counts(counts),
             "arbitrage_found": counts.get("arbitrage_found", 0),
             "arbitrage_checked": counts.get("arbitrage_checked", 0),
             "arbitrage_sets": (arb_stats or {}).get("set_candidates", 0),
@@ -13405,6 +13433,25 @@ def cmd_selftest():
     check("a genuine quiet day still lists where the markets went",
           "Where the others went:" in _quiet_result)
 
+    # One run, one answer: the run block must not call the rows the message
+    # listed "picks" on a run that took none.
+    _picks_report = build_latest_report(
+        now_utc(), {"markets_listed": 2098, "markets_found": 48, "candidates": 26,
+                    "screened": 26, "shortlisted": 11, "suggested": 0, "picks": 2},
+        False, [], {},
+        feed_health={"listed": 2098, "well_formed": 2098, "problems": []})
+    check("the run block separates the picks taken from the rows listed",
+          "- Picks taken: 0" in _picks_report
+          and "- Markets the message listed that cleared the pick bar: 2" in _picks_report,
+          _picks_report[:1400])
+    _one_pick_report = build_latest_report(
+        now_utc(), {"markets_listed": 2098, "markets_found": 48, "suggested": 1, "picks": 1},
+        False, [], {}, feed_health={"listed": 2098, "well_formed": 2098, "problems": []})
+    check("when the two numbers agree the report does not print the second",
+          "- Picks taken: 1" in _one_pick_report
+          and "Markets the message listed that cleared the pick bar" not in _one_pick_report,
+          _one_pick_report[:1400])
+
     # The experiment ledger: variants scored on the same resolved markets, a
     # challenger graduating only by beating the active one by number, and a
     # loser retired with the numbers that retired it.
@@ -14827,6 +14874,28 @@ def cmd_selftest():
         "suggestions": 0, "markets_listed": 2092, "markets_found": 114, "shortlisted": 6})
     check("a genuine quiet day still reads as the normal case",
           "That is the normal case" in _quiet_top, _quiet_top[:220])
+
+    # The top line is a promise about what the report contains, so it counts the
+    # suggestions. On the 21:57 run the message listed 2 rows that cleared the
+    # display bar and the deep stage took none, and the report opened "2 picks
+    # below" with nothing under it.
+    check("the top line counts suggestions, not the rows the message listed",
+          summary_counts({"picks": 2, "suggested": 0})
+          == {"suggestions": 0, "picks_shown": 2},
+          str(summary_counts({"picks": 2, "suggested": 0})))
+    _listed_not_taken = render_morning_summary(
+        {**summary_counts({"picks": 2, "suggested": 0}), "markets_listed": 2098,
+         "markets_found": 48, "shortlisted": 11})
+    check("a run that took none does not open by promising picks",
+          _listed_not_taken.splitlines()[0].startswith("**Nothing worth taking this run.**")
+          and "picks below" not in _listed_not_taken, _listed_not_taken[:300])
+    check("a run that took none still says what the message listed",
+          "The message listed 2 markets" in _listed_not_taken, _listed_not_taken[:400])
+    check("a run that took two still leads with two",
+          render_morning_summary({**summary_counts({"picks": 2, "suggested": 2})})
+          .splitlines()[0].startswith("**2 picks below.**"))
+    check("a run with nothing listed gains no extra line",
+          "The message listed" not in render_morning_summary({"suggestions": 0}))
 
     _one_sug = render_morning_summary({"suggestions": 1})
     check("one pick is singular at the top of the report",
