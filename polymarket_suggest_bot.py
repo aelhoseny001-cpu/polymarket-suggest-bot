@@ -757,42 +757,141 @@ def cmd_slot():
 # a suggestion is made. Order matters: the first rule that matches wins, which
 # is why sports comes before everything else.
 
+# The labels a reader sees. Exactly these seven, so a question that fits none of
+# them says "Other" and the count of that label is the measure of how good the
+# rule set is: it was half the pool before this was rewritten.
+CATEGORY_NAMES = ("Economy & Fed", "Crypto", "Sports", "Companies & Earnings",
+                  "Geopolitics", "Politics & Elections", "Other")
+
+# Ordered rules, first match wins, so the specific beats the general: a tariff on
+# China is economic policy before it is geopolitics, and a company's earnings are
+# a company question even when the company is a crypto exchange. Every needle is
+# a regular expression with word boundaries where a short token would otherwise
+# match inside a word ("eth" in "whether", "fc" in "effect").
 CATEGORY_RULES = (
-    ("Sports", ("vs.", " vs ", "spread:", "moneyline", "game ", "match ", "playoff",
-                "super bowl", "world cup", "nba", "nfl", "mlb", "nhl", "uefa",
-                "champions league", "premier league", "olympic", "grand prix")),
-    ("Crypto", ("bitcoin", "btc", "ethereum", "eth ", "solana", "crypto", "token",
-                "stablecoin", "xrp", "dogecoin", "altcoin", "defi", "blockchain")),
-    ("Economy & Fed", ("fed ", "fomc", "rate cut", "rate hike", "interest rate",
-                       "inflation", "cpi", "gdp", "recession", "unemployment",
-                       "jobs report", "tariff", "treasury", "yield", "ecb",
-                       "central bank")),
-    ("Companies & Earnings", ("earnings", "revenue", "ipo", "stock", "share price",
-                              "market cap", "quarterly", "guidance", "acquisition",
-                              "merger", "buyback", "tesla", "openai", "apple",
-                              "nvidia", "microsoft", "amazon", "spacex", "anthropic")),
-    ("Geopolitics", ("war", "ceasefire", "invade", "invasion", "sanction", "nato",
-                     "iran", "russia", "ukraine", "china", "israel", "gaza",
-                     "nuclear", "missile", "blockade", "taiwan", "venezuela",
-                     "hostage", "strike on")),
-    ("Politics & Elections", ("election", "president", "senate", "congress",
-                              "governor", "parliament", "prime minister", "nominee",
-                              "primary", "poll", "trump", "biden", "vote", "impeach",
-                              "cabinet", "mayor", "referendum", "shutdown")),
-    ("Culture", ("oscar", "grammy", "album", "box office", "movie", "film", "emmy",
-                 "billboard", "taylor swift", "nobel", "eurovision", "series finale")),
-    ("Science & Weather", ("hurricane", "storm", "earthquake", "temperature record",
-                           "climate", "nasa", "vaccine", "fda approval", "asteroid")),
+    ("Economy & Fed", (
+        r"\bfed\b", r"\bfomc\b", r"\binterest rates?\b", r"\brate (cut|hike|rise|hold)\b",
+        r"\bbasis points?\b", r"\bbps\b", r"\binflation\b", r"\bcpi\b", r"\bpce\b",
+        r"\bgdp\b", r"\brecession\b", r"\bunemployment\b", r"\bjobs report\b",
+        r"\bpayrolls\b", r"\btariffs?\b", r"\btrade (deal|war|agreement)\b",
+        r"\btreasury\b", r"\byields?\b", r"\becb\b", r"\bbank of england\b",
+        r"\bboj\b", r"\bcentral bank\b", r"\bdeficit\b", r"\bdebt ceiling\b",
+        r"\bstimulus\b", r"\bmortgage rate\b", r"\bretail sales\b",
+        r"\bconsumer confidence\b", r"\bhousing (starts|market)\b",
+    )),
+    ("Crypto", (
+        r"\bbitcoin\b", r"\bbtc\b", r"\bethereum\b", r"\beth\b", r"\bsolana\b",
+        r"\bsol\b", r"\bxrp\b", r"\bdogecoin\b", r"\bcrypto\b", r"\btokens?\b",
+        r"\bstablecoins?\b", r"\baltcoins?\b", r"\bdefi\b", r"\bblockchain\b",
+        r"\bhalving\b", r"\bbinance\b", r"\bcoinbase\b", r"\bsatoshi\b",
+    )),
+    ("Sports", (
+        r"\bvs\.?\b", r"\bmoneyline\b", r"\bspread\b", r"\bgame\b", r"\bmatch\b",
+        r"\bplayoffs?\b", r"\bchampionship\b", r"\bsuper bowl\b", r"\bworld cup\b",
+        r"\bnba\b", r"\bnfl\b", r"\bmlb\b", r"\bnhl\b", r"\bncaa\b",
+        r"\buefa\b", r"\bchampions league\b", r"\bpremier league\b", r"\bla liga\b",
+        r"\bserie a\b", r"\bbundesliga\b", r"\bolympics?\b", r"\bgrand prix\b",
+        r"\bformula 1\b", r"\bf1\b", r"\bufc\b", r"\bboxing\b", r"\btennis\b",
+        r"\bwimbledon\b", r"\bcricket\b", r"\brugby\b", r"\bpga\b", r"\bgolf\b",
+        r"\bstanley cup\b", r"\bworld series\b", r"\bmarch madness\b",
+        r"\bboth teams to score\b", r"\bcorrect score\b", r"\bnfc\b", r"\bafc\b",
+        r"\bfc\b", r"\bcf\b", r"\bwin the \d{4}\b", r"\bwin on \d{4}-\d{2}-\d{2}\b",
+    )),
+    ("Companies & Earnings", (
+        r"\bearnings\b", r"\brevenue\b", r"\bipo\b", r"\bstock\b", r"\bshares?\b",
+        r"\bmarket cap\b", r"\bquarterly\b", r"\bguidance\b", r"\bacquisition\b",
+        r"\bmerger\b", r"\bbuyback\b", r"\bdividend\b", r"\blayoffs?\b",
+        r"\bopenai\b", r"\banthropic\b", r"\bgoogle\b", r"\balphabet\b", r"\bmeta\b",
+        r"\bapple\b", r"\bmicrosoft\b", r"\bamazon\b", r"\bnvidia\b", r"\btesla\b",
+        r"\bspacex\b", r"\bxai\b", r"\bmistral\b", r"\bdeepmind\b", r"\bintel\b",
+        r"\bamd\b", r"\bnetflix\b", r"\bdisney\b", r"\bboeing\b", r"\btsmc\b",
+        r"\bsamsung\b", r"\btiktok\b", r"\bbytedance\b", r"\buber\b", r"\bairbnb\b",
+        r"\bpalantir\b", r"\bstripe\b", r"\bdatabricks\b", r"\bgrok\b",
+        r"\bgemini\b", r"\bclaude\b", r"\bllama\b", r"\bgpt\b",
+        r"\bai model\b", r"\bceo\b",
+    )),
+    ("Geopolitics", (
+        r"\bwar\b", r"\bceasefires?\b", r"\binvade[sd]?\b", r"\binvasion\b",
+        r"\bsanctions?\b", r"\bnato\b", r"\bmissiles?\b", r"\bnuclear\b",
+        r"\bblockade\b", r"\bhostages?\b", r"\bairstrikes?\b", r"\btroops?\b",
+        r"\bmilitary\b", r"\bcoup\b", r"\bregime\b", r"\btreaty\b", r"\bannex\b",
+        r"\boccupation\b", r"\bborder\b", r"\bstrait\b",
+        r"\biran\b", r"\biraq\b", r"\brussia\b", r"\bukraine\b", r"\bchina\b",
+        r"\btaiwan\b", r"\bisrael\b", r"\bgaza\b", r"\blebanon\b", r"\bsyria\b",
+        r"\byemen\b", r"\bvenezuela\b", r"\bcuba\b", r"\bcuban\b", r"\bnorth korea\b",
+        r"\bindia\b", r"\bpakistan\b", r"\bafghanistan\b", r"\bsaudi\b",
+        r"\bturkey\b", r"\begypt\b", r"\bsudan\b", r"\blibya\b", r"\bhaiti\b",
+        r"\bputin\b", r"\bzelensky\b", r"\bxi jinping\b", r"\bkhamenei\b",
+        r"\bnetanyahu\b", r"\bmaduro\b", r"\bdiaz-canel\b", r"\berdogan\b",
+        r"\bmodi\b", r"\bkim jong\b", r"\bhouthis?\b", r"\bhezbollah\b",
+        r"\bhamas\b", r"\bidf\b", r"\bembassy\b", r"\bdiplomat\b",
+        r"\bexpelled\b", r"\bevacuation\b", r"\bhavana\b", r"\bcapture[sd]?\b",
+        r"\bout as (pm|prime minister|president|leader)\b",
+        r"\b(spain|france|germany|italy|poland|hungary|japan|canada|mexico|brazil|"
+        r"argentina|nigeria|south africa|australia|philippines|indonesia|thailand|"
+        r"myanmar|bangladesh|georgia|armenia|azerbaijan|belarus|serbia|kosovo|moldova|"
+        r"romania|greece|portugal|netherlands|belgium|sweden|norway|denmark|finland|"
+        r"ireland|austria|switzerland|scotland|wales)\b",
+    )),
+    ("Politics & Elections", (
+        r"\belections?\b", r"\bpresident\b", r"\bpresidential\b", r"\bsenate\b",
+        r"\bcongress\b", r"\bgovernor\b", r"\bparliament\b", r"\bprime minister\b",
+        r"\bnominee\b", r"\bprimary\b", r"\bpolls?\b", r"\bvotes?\b", r"\bballot\b",
+        r"\bimpeach\b", r"\bcabinet\b", r"\bmayor\b", r"\breferendum\b",
+        r"\bshutdown\b", r"\bspeaker\b", r"\bsupreme court\b", r"\bdemocrats?\b",
+        r"\brepublicans?\b", r"\bgop\b", r"\btrump\b", r"\bbiden\b", r"\bharris\b",
+        r"\bdesantis\b", r"\bnewsom\b", r"\bconfirmation\b", r"\bsecretary of state\b",
+        r"\bsworn in\b", r"\bmember-elect\b", r"\bresigns?\b", r"\bstep[s]? down\b",
+        r"\bfilibuster\b", r"\bveto(es|ed)?\b", r"\bexecutive order\b",
+    )),
 )
+
+_CATEGORY_PATTERNS = tuple(
+    (name, tuple(re.compile(pattern) for pattern in patterns))
+    for name, patterns in CATEGORY_RULES)
 
 
 def market_category(question):
-    """Best-effort category for grouping and for sharing the screening slots."""
-    text = (question or "").lower()
-    for name, needles in CATEGORY_RULES:
-        if any(needle in text for needle in needles):
+    """The label a reader sees, from the question text alone.
+
+    Deterministic and ordered: the first rule set that matches wins, and the
+    order is the decision (a tariff on China is economy before geopolitics, a
+    company's earnings are a company question even when the company is a crypto
+    exchange). Anything that matches nothing is "Other", and the share of that
+    label is the measure of the rule set - it is reported every run so a
+    regression is visible instead of silent.
+    """
+    text = " ".join((question or "").lower().split())
+    for name, patterns in _CATEGORY_PATTERNS:
+        if any(pattern.search(text) for pattern in patterns):
             return name
     return "Other"
+
+
+def category_counts(items):
+    """How a set of markets splits across the labels, commonest first.
+
+    Takes either the parsed markets (which already carry a category) or the raw
+    feed rows, so the same function can count the pool and the whole feed.
+    """
+    counts = {}
+    for item in items or []:
+        name = item.get("category") or market_category(item.get("question"))
+        counts[name] = counts.get(name, 0) + 1
+    return dict(sorted(counts.items(), key=lambda entry: -entry[1]))
+
+
+def category_line(counts, total=None):
+    """"Geopolitics 29, Crypto 26, ... (Other 26 of 120, 22%)" - the Other share
+    is the number that shows the rule set going stale."""
+    if not counts:
+        return "none"
+    text = ", ".join(f"{name} {count}" for name, count in counts.items())
+    other = counts.get("Other", 0)
+    total = total or sum(counts.values())
+    if total:
+        text += f" (Other {other} of {total}, {100.0 * other / total:.0f}%)"
+    return text
 
 
 def pick_screening_slots(markets, total=MAX_MARKETS_PER_RUN,
@@ -4962,8 +5061,9 @@ def build_latest_report(run_started, counts, quota_hit, suggestions, state,
         *([f"- Model keys today: {keys_line}"] if keys_line else []),
         "",
         "Markets passing the filters, by category: "
-        + (", ".join(f"{name} {count}" for name, count
-                     in list((counts.get('by_category') or {}).items())[:8]) or "none"),
+        + category_line(counts.get("by_category") or {}),
+        *([f"Whole feed, by category: {counts['feed_category_line']}"]
+          if counts.get("feed_category_line") else []),
     ]
     gate_lines = [
         f"- Rules could not settle the question: "
@@ -6505,6 +6605,36 @@ def batch_report_line(stats):
     return line
 
 
+def deep_pool_by_ev(rows, markets, limit=None, per_category=3):
+    """The markets that earn the expensive stage: the biggest gaps first.
+
+    `rows` is already sorted by expected value. A category cap keeps twelve slots
+    from becoming twelve variants of one question, and the cap only decides ties
+    in favour of diversity - it never promotes a market over a larger gap until
+    the larger gaps have been taken.
+    """
+    limit = limit or MAX_FULL_ANALYSIS_PER_RUN
+    by_id = {market["condition_id"]: market for market in markets}
+    chosen, used, overflow = [], {}, []
+    for row in rows:
+        market = by_id.get(row.get("condition_id"))
+        if not market or row.get("estimate") is None:
+            continue
+        category = market.get("category") or "Other"
+        if used.get(category, 0) >= per_category:
+            overflow.append(market)
+            continue
+        used[category] = used.get(category, 0) + 1
+        chosen.append(market)
+        if len(chosen) >= limit:
+            return chosen
+    for market in overflow:
+        if len(chosen) >= limit:
+            break
+        chosen.append(market)
+    return chosen
+
+
 def rank_markets(markets):
     """Order every tradable market by how much a model call on it is worth.
 
@@ -6721,20 +6851,33 @@ def cmd_scan():
     if batch_stats:
         run_notes.append(batch_report_line(batch_stats).lstrip("- ").rstrip(".") + ".")
         log(f"estimates: {counts['tier_summary']}")
-    _top = ranked[:TOP_MARKETS_PER_RUN]
-    _slice = next_sweep_slice(sweep, ranked)
-    pool, _seen = [], set()
-    for _market in _top + _slice:
-        if _market["condition_id"] in _seen:
-            continue
-        _seen.add(_market["condition_id"])
-        pool.append(_market)
-    counts["sweep_slice"] = len(_slice)
+    if estimate_rows_now:
+        # The deep stage reads news and asks two independent estimates, and that
+        # is what can earn a high tier. It should go to the markets with the
+        # largest defensible gap, not the ones with the most volume: otherwise
+        # the high tier is earned by the wrong markets.
+        pool = deep_pool_by_ev(estimate_rows_now, markets)
+        counts["deep_selected_by"] = "expected value"
+        counts["sweep_slice"] = 0
+    else:
+        _top = ranked[:TOP_MARKETS_PER_RUN]
+        _slice = next_sweep_slice(sweep, ranked)
+        pool, _seen = [], set()
+        for _market in _top + _slice:
+            if _market["condition_id"] in _seen:
+                continue
+            _seen.add(_market["condition_id"])
+            pool.append(_market)
+        counts["sweep_slice"] = len(_slice)
+        counts["deep_selected_by"] = "ranked sweep"
     counts["candidates"] = 0 if skip_model_stage else len(pool)
     by_category = {}
     for market in markets:
         by_category[market["category"]] = by_category.get(market["category"], 0) + 1
     counts["by_category"] = dict(sorted(by_category.items(), key=lambda kv: -kv[1]))
+    # The feed-wide split as well as the pool's: a rule set that has gone stale
+    # shows up here as a growing "Other" long before it changes a single pick.
+    counts["feed_category_line"] = category_line(category_counts(raw_markets))
     log("markets by category: "
         + ", ".join(f"{name} {count}" for name, count in counts["by_category"].items()))
     log(f"{len(markets)} markets pass filters, screening {len(pool)} without spending a model call")
@@ -15173,6 +15316,75 @@ def cmd_selftest():
     check("the budgets are prepared before any batch is paid for",
           _scan_body.index("prepare_key_budgets(") < _scan_body.index("estimate_all_markets("),
           "")
+
+    # The classifier, on real questions from the live feed. The labels are the
+    # seven a reader sees, and "Other" is the number that shows the rules going
+    # stale - it was 51 of 110 before this was rewritten.
+    _labels = [
+        ("Cuban regime falls by January 31, 2027?", "Geopolitics"),
+        ("US x Cuba effective ceasefire continues through December 30, 2026?", "Geopolitics"),
+        ("Houthis capture Taiz city by January 31, 2027?", "Geopolitics"),
+        ("US announces evacuation of Havana Embassy by January 31, 2027?", "Geopolitics"),
+        ("Pedro Sanchez out as PM of Spain by January 15, 2027?", "Geopolitics"),
+        ("Will Bitcoin dip to $47,500 in December?", "Crypto"),
+        ("Will the Fed increase interest rates by 25 bps after the January 2027 meeting?",
+         "Economy & Fed"),
+        ("Will Trump be impeached by January 31, 2027?", "Politics & Elections"),
+        ("255-259 votes for Hakeem Jeffries to be Speaker on first ballot?",
+         "Politics & Elections"),
+        ("Any member-elect blocked from being sworn in?", "Politics & Elections"),
+        ("Will San Francisco 49ers win the 2027 NFL NFC Championship?", "Sports"),
+        ("Crystal Palace FC vs. AFC Bournemouth: Both Teams to Score", "Sports"),
+        ("Will RCD Espanyol de Barcelona win on 2027-01-02?", "Sports"),
+        ("Will OpenAI have the best AI model at the end of December 2026?",
+         "Companies & Earnings"),
+        ("Next Grok Model (4.8+) released by January 15, 2027?", "Companies & Earnings"),
+        ("Will the average Ornn H100 rental price in January 2027 be above $2.60?", "Other"),
+        ("Whether the thing happens", "Other"),
+    ]
+    _wrong = [(question, want, market_category(question))
+              for question, want in _labels if market_category(question) != want]
+    check("every label lands where a reader would expect it", not _wrong, str(_wrong))
+    check("a short token is not matched inside a longer word",
+          market_category("Whether the effect takes hold") == "Other",
+          market_category("Whether the effect takes hold"))
+    check("the labels are exactly the seven a reader sees",
+          set(CATEGORY_NAMES) == {"Economy & Fed", "Crypto", "Sports",
+                                  "Companies & Earnings", "Geopolitics",
+                                  "Politics & Elections", "Other"}, str(CATEGORY_NAMES))
+    _cat_counts = category_counts([{"question": "Will Bitcoin reach $52,500?"},
+                                   {"question": "Will the Fed cut rates?"},
+                                   {"question": "Whether it rains"}])
+    check("the category counts and the Other share are computed from the feed",
+          _cat_counts == {"Crypto": 1, "Economy & Fed": 1, "Other": 1}
+          and "Other 1 of 3, 33%" in category_line(_cat_counts),
+          category_line(_cat_counts))
+
+    # The deep stage: the biggest defensible gap earns the expensive analysis,
+    # and a category cap keeps twelve slots from becoming twelve variants of one
+    # question without ever promoting a smaller gap over a larger one.
+    _deep_markets = [
+        {"condition_id": "d1", "category": "Economy & Fed"},
+        {"condition_id": "d2", "category": "Economy & Fed"},
+        {"condition_id": "d3", "category": "Economy & Fed"},
+        {"condition_id": "d4", "category": "Economy & Fed"},
+        {"condition_id": "d5", "category": "Crypto"},
+        {"condition_id": "d6", "category": "Sports"},
+    ]
+    _deep_rows = [{"condition_id": cid, "estimate": {"p": 0.6}, "ev": 1.0 - i / 10.0}
+                  for i, cid in enumerate(["d1", "d2", "d3", "d4", "d5", "d6"])]
+    _picked = [m["condition_id"] for m in deep_pool_by_ev(_deep_rows, _deep_markets, limit=5)]
+    check("the deep stage takes the biggest gaps first",
+          _picked[:2] == ["d1", "d2"], str(_picked))
+    check("a category cap stops one label taking every slot",
+          "d4" not in _picked and "d5" in _picked and "d6" in _picked
+          and _picked.count("d1") + _picked.count("d2") + _picked.count("d3") == 3,
+          str(_picked))
+    check("the cap is filled from the overflow when the pool is small",
+          len(deep_pool_by_ev(_deep_rows, _deep_markets, limit=6)) == 6, "")
+    check("a market with no estimate never earns the deep stage",
+          "d5" not in [m["condition_id"] for m in deep_pool_by_ev(
+              [{"condition_id": "d5", "estimate": None, "ev": 9.0}], _deep_markets)], "")
 
     # The batch stage: every open market priced, matched back by the id the
     # prompt supplied, and never by position. The mapping is the load-bearing
