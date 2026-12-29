@@ -4680,7 +4680,10 @@ def write_markets_csv(markets, tail, when, coverage, estimates=None):
                 "tradable",
                 market.get("question") or "",
                 market_link(market),
-                "%.4f" % _float_or_zero(market.get("market_yes_price")),
+                ("%.4f" % market["market_yes_price"]
+                 if usable_price(market.get("market_yes_price")) is not None
+                 else ("" if market.get("market_yes_price") is None
+                       else "%.4f" % _float_or_zero(market.get("market_yes_price")))),
                 "%.4f" % _float_or_zero(market.get("change_1d")),
                 "%.0f" % _float_or_zero(market.get("volume_24h_usd")),
                 "%.0f" % _float_or_zero(market.get("liquidity_usd")),
@@ -4695,7 +4698,7 @@ def write_markets_csv(markets, tail, when, coverage, estimates=None):
             for item in items:
                 _row = ["untradable", item.get("question") or "",
                         item.get("link") or "",
-                        "%.4f" % _float_or_zero(item.get("price")),
+                        ("%.4f" % item["price"]) if item.get("price") is not None else "",
                         "%.4f" % _float_or_zero(item.get("change_1d")),
                         "%.0f" % _float_or_zero(item.get("volume")),
                         "%.0f" % _float_or_zero(item.get("liquidity")),
@@ -4887,6 +4890,22 @@ def utc_stamp(when):
     return when.astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
 
 
+def _price_cell(price):
+    """A price as a percentage, or an empty cell when there is no price.
+
+    A missing price printed as "0%" is a number the market never had; a price
+    under half a percent printed as "0%" is the same lie in a different place.
+    """
+    value = _float_or_zero(price)
+    if not price and price != 0:
+        return ""
+    if value <= 0:
+        return ""
+    if value < 0.005:
+        return "<1%"
+    return "%.0f%%" % (value * 100.0)
+
+
 def write_markets_page(markets, analysed_rows, coverage, when, provider_name="", tail=None):
     """Every open market on one page he can open on his phone.
 
@@ -4923,7 +4942,7 @@ def write_markets_page(markets, analysed_rows, coverage, when, provider_name="",
                 " class=pick" if judged and judged.get("suggested") else "",
                 index, question_html,
                 ("<span class=v>%s</span>" % _html_escape(verdict)) if verdict else "",
-                ("%.0f%%" % (price * 100.0)) if price else "0%",
+                _price_cell(price),
                 ("%+.2f" % move) if move else "0.00",
                 "%.0f" % _float_or_zero(market.get("volume_24h_usd")),
                 "%.0f" % _float_or_zero(market.get("liquidity_usd")),
@@ -5097,16 +5116,24 @@ def hourly_message(rows, coverage, when, provider_name="", budget_stopped=False,
     # own link. Twenty of these with links is about 3,100 characters, so the
     # budget decides how many rows survive - the tail never does.
     row_lines = []
-    for index, row in enumerate(rows, 1):
+    shown = 0
+    for row in rows:
         market = row.get("market") or {}
         question = (market.get("question") or "").strip()
-        price = row.get("price")
+        # No usable price, no row: a gap measured from nothing is not a finding.
+        price = usable_price(row.get("price"))
         if price is None:
-            price = market.get("market_yes_price")
+            price = usable_price(market.get("market_yes_price"))
+        if price is None:
+            continue
+        shown += 1
+        index = shown
         probability = row.get("model_probability")
         if probability is None:
             probability = (row.get("estimate") or {}).get("p")
         gap = row.get("gap")
+        if price is None:
+            gap = None
         tier = str(row.get("tier") or "").upper()
         # The argument, never the gate's name. A row's `reason` is a gate label
         # ("no_view", "suggested") unless it came from the estimate, and printing
@@ -7008,6 +7035,24 @@ _DEAD_WHY = re.compile(
     r"|no longer trading", re.I)
 
 
+def usable_price(price):
+    """The price the bot can actually enter at, or None.
+
+    Absent, zero, and anything outside the band the bot already calls tradable
+    are all "no usable price": a gap measured from them is arithmetic about
+    nothing. On 2026-12-29 a market with no usable price was shown as
+    "price 0% | gap +72" and took the top of the message, in front of every
+    market with a real book - a wrong number that looked like a finding.
+    """
+    try:
+        value = float(price)
+    except (TypeError, ValueError):
+        return None
+    if value != value or value < MIN_PRICE or value > MAX_PRICE:
+        return None
+    return value
+
+
 def market_is_dead(raw):
     """Whether the feed itself says this market is finished.
 
@@ -7265,7 +7310,7 @@ def ev_score(estimate, item, tier):
     it can, and a low-tier estimate must not outrank a medium one on the same
     gap. Half the spread is charged as the cost of getting in.
     """
-    price = item.get("price")
+    price = usable_price(item.get("price"))
     if not estimate or price is None:
         return 0.0
     gap = abs(estimate["p"] - price)
@@ -7422,9 +7467,12 @@ def pick_qualifies(row):
     """The bar a pick has to clear to be shown at all.
 
     A dead market clears nothing: a market that has already settled, or whose
-    end date has passed, is a number about the past, not a pick.
+    end date has passed, is a number about the past, not a pick. A market with no
+    usable price clears nothing either: there is nothing to enter at.
     """
     if row.get("dead"):
+        return False
+    if usable_price(row.get("price")) is None:
         return False
     if row.get("tier") not in (TIER_HIGH, TIER_MEDIUM):
         return False
@@ -8351,7 +8399,8 @@ def cmd_scan():
             _message_rows = [
                 message_row(_row, _raw_by_id.get(_row.get("condition_id")), _suggested_ids)
                 for _row in sorted([r for r in estimate_rows_now
-                                    if r.get("tier") in (TIER_HIGH, TIER_MEDIUM)],
+                                    if r.get("tier") in (TIER_HIGH, TIER_MEDIUM)
+                                    and usable_price(r.get("price")) is not None],
                                    key=lambda r: -_float_or_zero(r.get("ev")))[:MESSAGE_PICK_ROWS]]
             line = hourly_message(_message_rows, _coverage_text, run_started, provider_name,
                                   budget_stopped=bool(counts.get("budget_stopped")),
@@ -16207,6 +16256,30 @@ def cmd_selftest():
           "Will X happen?" in _mr_line and "polymarket.com/event/will-x-event" in _mr_line
           and "MEDIUM" in _mr_line and "bot 50%" in _mr_line, _mr_line)
 
+    # 2026-12-29, the local scan: a market with no usable price rendered as
+    # "price 0% | gap +72" and took the top of the message, in front of every
+    # market with a real book.
+    _mix = [
+        {"market": {"question": "No price at all", "market_yes_price": None},
+         "reason": "r", "model_probability": 0.72, "price": None, "gap": None, "tier": "medium"},
+        {"market": {"question": "Zero price", "market_yes_price": 0.0},
+         "reason": "r", "model_probability": 0.72, "price": 0.0, "gap": 0.72, "tier": "medium"},
+        {"market": {"question": "A real book", "market_yes_price": 0.42,
+                    "slug": "a-real-book", "event_slug": "a-real-book"},
+         "reason": "r", "model_probability": 0.55, "price": 0.42, "gap": 0.13, "tier": "medium"},
+    ]
+    _mix_msg = hourly_message(_mix, "cov", _qr_when, "")
+    check("a row with no usable price is not shown at all",
+          "No price at all" not in _mix_msg and "Zero price" not in _mix_msg
+          and "A real book" in _mix_msg, _mix_msg)
+    check("no row ever prints a price of zero or a gap measured from it",
+          "price 0%" not in _mix_msg and "gap +72" not in _mix_msg, _mix_msg)
+    check("a row with no usable price cannot be a pick",
+          not pick_qualifies({"tier": TIER_HIGH, "gap": 0.30, "spread": 0.02,
+                              "liquidity": 90000.0, "price": None})
+          and not pick_qualifies({"tier": TIER_HIGH, "gap": 0.30, "spread": 0.02,
+                                  "liquidity": 90000.0, "price": 0.0}), "")
+
     check("a gate label never stands in for a reason",
           "suggested" not in _cuba_line
           and "no_view" not in hourly_message([analysed_row(_cuba_market, "no_view")],
@@ -16240,7 +16313,10 @@ def cmd_selftest():
                 "change_1d": -0.02, "volume_24h_usd": 60000, "liquidity_usd": 200000,
                 "rank_score": 0.77},
                {"condition_id": "c", "question": "Untradable, no quote", "market_yes_price": 0.5,
-                "change_1d": 0.0, "volume_24h_usd": 500000, "liquidity_usd": 10000}]
+                "change_1d": 0.0, "volume_24h_usd": 500000, "liquidity_usd": 10000},
+               {"condition_id": "d", "question": "No price from the feed",
+                "market_yes_price": None, "change_1d": 0.0, "volume_24h_usd": 1000,
+                "liquidity_usd": 1000}]
         _rows = [{"market": _mk[0], "reason": "suggested", "suggested": True, "rank_score": 0.81},
                  {"market": _mk[1], "reason": "no_view", "suggested": False, "rank_score": 0.77}]
         _path = write_markets_page(_mk, _rows, "12 of 111 covered today", _qr_when, "fallback gemini")
@@ -16269,6 +16345,9 @@ def cmd_selftest():
           == "https://polymarket.com/market/one-outcome"
           and market_link({"slug": "", "event_slug": ""}) == ""
           and market_link({}) == "", "")
+    check("the page never prints a price the market does not have",
+          _price_cell(None) == "" and _price_cell(0.0) == "" and _price_cell(0.002) == "<1%"
+          and _price_cell(0.42) == "42%", _price_cell(0.002))
     check("the page row carries the market's own link",
           'href="https://polymarket.com/event/will-the-fed-cut"' in _html,
           _html[_html.find("will-the-fed-cut") - 60:_html.find("will-the-fed-cut") + 40])
@@ -16290,6 +16369,9 @@ def cmd_selftest():
               str(_rows2[1:3]))
         _linked = [r for r in _rows2[1:] if r[2]]
         _unlinked = [r for r in _rows2[1:] if not r[2]]
+        check("the file leaves the price cell empty when the market has no price",
+              any(r[3] == "" for r in _rows2[1:]) and not any(r[3] == "0.0000" for r in _rows2[1:]),
+              str([r[3] for r in _rows2[1:4]]))
         check("the file carries a link for a market that has a slug",
               bool(_linked) and all(r[2].startswith("https://polymarket.com/") for r in _linked),
               str([r[2] for r in _rows2[1:4]]))
@@ -17173,7 +17255,8 @@ def cmd_selftest():
     # The bar. He cares about the hit rate, so the message is a filtered set and
     # a padded list is the failure mode: one medium pick with a real gap, and
     # nothing else, is the correct output.
-    _good = {"tier": TIER_MEDIUM, "gap": 0.06, "spread": 0.02, "liquidity": 50000}
+    _good = {"tier": TIER_MEDIUM, "gap": 0.06, "spread": 0.02, "liquidity": 50000,
+             "price": 0.55}
     check("a medium pick with a five-point gap on a real book is shown",
           pick_qualifies(_good), "")
     check("a low tier is never shown however large the gap",
@@ -17757,7 +17840,7 @@ def cmd_selftest():
           and _dead_rows[0]["tier"] == TIER_UNANSWERED
           and not pick_qualifies(_dead_rows[0]),
           str({k: _dead_rows[0][k] for k in ("dead", "tier", "gap")} if _dead_rows else None))
-    _live_item = {**_dead_item, "condition_id": "live", "days": 5.0}
+    _live_item = {**_dead_item, "condition_id": "live", "days": 5.0, "price": 0.45}
     _live_rows = estimate_rows([_live_item],
                                {"live": {"p": 0.95, "why": "the filing says so"}})
     check("the same gap on a live market is still a pick",
