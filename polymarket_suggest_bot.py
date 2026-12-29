@@ -186,6 +186,9 @@ BATCH_MAX_SIZE = 60
 # the whole feed, and a provider that is genuinely down still stops the stage
 # after the second attempt.
 BATCH_ATTEMPTS = 2
+# How many probabilities this batch had to be rescaled from a percent. Reset per
+# batch and logged, so a formatting slip is visible rather than silent.
+_PERCENT_SCALED = [0]
 
 # The tier is the only place honesty lives now: every market comes back with a
 # number, and the tier says how much evidence stands behind it. High is
@@ -4519,7 +4522,9 @@ def write_markets_csv(markets, tail, when, coverage, estimates=None):
             if price is None:
                 price = _float_or_zero(item.get("market_yes_price"))
             gap = found["p"] - price if price is not None else None
-            tier = confidence_tier(found, {
+            # The file must print the same tier the message does: one value,
+            # decided once, read everywhere.
+            tier = found.get("tier") or confidence_tier(found, {
                 "price": price,
                 "best_bid": item.get("best_bid"),
                 "best_ask": item.get("best_ask"),
@@ -5927,6 +5932,18 @@ def run_estimates(context, budget):
     }
     log(f"  estimates: {estimates['first']:.3f} and {estimates['second']:.3f} "
         f"(spread {spread:.3f}, tolerance {ESTIMATE_TOLERANCE:.2f})")
+    # The tier is decided here, where the evidence actually is: reporting read,
+    # two independent estimates, a book that can be entered. Every surface reads
+    # this stored value instead of recomputing it from a batch number that never
+    # saw the news, which is why the high tier was unreachable in production.
+    estimates["news_read"] = bool(evidence)
+    estimates["agree"] = spread <= ESTIMATE_TOLERANCE
+    estimates["tier"] = confidence_tier(estimates, {
+        "price": market.get("market_yes_price"),
+        "best_bid": market.get("best_bid"),
+        "best_ask": market.get("best_ask"),
+        "liquidity": market.get("liquidity_usd") or market.get("liquidity"),
+    }, news_read=estimates["news_read"], agree=estimates["agree"])
     if spread > ESTIMATE_TOLERANCE:
         # One call settles it: the disagreement is named, the same reporting is
         # put in front of it, and the answer decides the number and the reason.
@@ -5942,6 +5959,13 @@ def run_estimates(context, budget):
         estimates["combined"] = followup["p"]
         estimates["why_price_is_wrong"] = followup["why"] or estimates["why_price_is_wrong"]
         estimates["agreed_by_followup"] = True
+        estimates["agree"] = False
+        estimates["tier"] = confidence_tier(estimates, {
+            "price": market.get("market_yes_price"),
+            "best_bid": market.get("best_bid"),
+            "best_ask": market.get("best_ask"),
+            "liquidity": market.get("liquidity_usd") or market.get("liquidity"),
+        }, news_read=estimates["news_read"], agree=False)
         log(f"  follow-up settles the {round(spread * 100)}-point gap at "
             f"{followup['p']:.3f}")
         if CONFIDENCE_RANK.get(confidence, 0) < CONFIDENCE_RANK.get(MIN_MODEL_CONFIDENCE, 0):
@@ -6766,6 +6790,7 @@ def parse_batch_answer(text, wanted):
         return verdicts, sorted(wanted), unknown, "the answer was not valid JSON"
     if not isinstance(items, list):
         return verdicts, sorted(wanted), unknown, "the answer was not a list"
+    rejected = 0
     for item in items:
         if not isinstance(item, dict):
             continue
@@ -6773,8 +6798,15 @@ def parse_batch_answer(text, wanted):
         try:
             probability = float(item.get("p"))
         except (TypeError, ValueError):
+            rejected += 1
             continue
+        if 1.0 < probability <= 100.0 and float(probability).is_integer():
+            # An unambiguous percent - 70 for 0.70 - is a formatting slip, not a
+            # wrong answer, and discarding a whole batch over it wastes the call.
+            probability = probability / 100.0
+            _PERCENT_SCALED[0] += 1
         if not 0.0 <= probability <= 1.0:
+            rejected += 1
             continue
         if key in wanted:
             verdicts[key] = {
@@ -6783,6 +6815,12 @@ def parse_batch_answer(text, wanted):
             }
         elif key:
             unknown.append(key)
+    if not verdicts and rejected:
+        # The answer arrived and every number in it was unusable. That is not
+        # "no error": it is the one case a retry helps, and the reason has to
+        # reach the log and the notice instead of an empty clause.
+        return (verdicts, sorted(wanted), unknown,
+                f"the answer gave {rejected} probability value(s) outside 0-1")
     return verdicts, sorted(set(wanted) - set(verdicts)), unknown, ""
 
 
@@ -6857,6 +6895,7 @@ def estimate_all_markets(items, budget, batch_size=None):
                           "unknown": 0, "seconds": 0.0, "error": "no provider"})
             break
         attempts = 0
+        _PERCENT_SCALED[0] = 0
         while True:
             attempts += 1
             began = time.monotonic()
@@ -6888,6 +6927,9 @@ def estimate_all_markets(items, budget, batch_size=None):
                       "attempts": attempts})
         log(f"batch {start // size + 1}: {len(verdicts)} of {len(chunk)} answered "
             f"in {took:.1f}s" + (f" ({error})" if error else ""))
+        if _PERCENT_SCALED[0]:
+            log(f"batch {start // size + 1}: accepted {_PERCENT_SCALED[0]} "
+                "percent-scale probabilities (70 read as 0.70)")
         if error:
             # What the provider actually said, bounded and scrubbed, so the next
             # failure can be diagnosed from the run log instead of guessed at.
@@ -6903,7 +6945,10 @@ def estimate_rows(items, estimates):
     rows = []
     for item in items:
         estimate = estimates.get(item["condition_id"])
-        tier = confidence_tier(estimate, item)
+        # A tier decided where the evidence lived (the deep stage) wins; a batch
+        # estimate has no reporting behind it, so it can only ever be medium.
+        tier = (estimate.get("tier") if estimate and estimate.get("tier")
+                else confidence_tier(estimate, item))
         price = item.get("price")
         rows.append({
             "condition_id": item["condition_id"],
@@ -7386,6 +7431,7 @@ def cmd_scan():
     # decides what earns the expensive analysis. The gates choose the deep
     # analysis; they no longer choose what the model is allowed to see.
     estimates, batch_stats, estimate_rows_now = {}, [], []
+    _batch_items = []
     if not skip_model_stage:
         try:
             _batch_items = batch_visible(raw_markets)
@@ -7398,10 +7444,6 @@ def cmd_scan():
     counts["estimates"] = len(estimates)
     counts["batch_stats"] = batch_stats
     counts["tier_summary"] = tier_summary(estimate_rows_now) if estimate_rows_now else ""
-    if estimate_rows_now:
-        _shown = [row for row in estimate_rows_now if pick_qualifies(row)][:MESSAGE_TOP_ROWS]
-        counts["picks_shown"] = len(_shown)
-        counts["picks_recorded"] = record_picks(state, _shown, run_started)
     if batch_stats:
         run_notes.append(batch_report_line(batch_stats).lstrip("- ").rstrip(".") + ".")
         log(f"estimates: {counts['tier_summary']}")
@@ -7571,6 +7613,7 @@ def cmd_scan():
     sent = 0
     analysed = 0
     analysed_rows = []
+    deep_merged = 0
     budget_hit = False
     for context in shortlist:
         if analysed >= MAX_FULL_ANALYSIS_PER_RUN or sent >= MAX_SUGGESTIONS_PER_RUN or quota_hit:
@@ -7592,6 +7635,21 @@ def cmd_scan():
             log(f"error on '{context['market']['question'][:50]}': {exc.__class__.__name__}")
             continue
         counts[reason] = counts.get(reason, 0) + 1
+        _deep = context.get("estimates") or {}
+        if _deep.get("tier"):
+            # This market's number now stands on reporting and two independent
+            # estimates, so it replaces the batch number in every surface: the
+            # message rows, the page, the file and the ledger.
+            _cid = context["market"].get("condition_id")
+            estimates[_cid] = {
+                "p": _deep.get("combined"), "why": _deep.get("why_price_is_wrong") or "",
+                "price": context["market"].get("market_yes_price"),
+                "days": context["market"].get("days_to_resolution"),
+                "question": context["market"].get("question"),
+                "news_read": _deep.get("news_read"), "agree": _deep.get("agree"),
+                "tier": _deep.get("tier"),
+            }
+            deep_merged += 1
         if stage_of(reason) > stage_of(closest.get("reason")):
             closest = {"reason": reason, "question": context["market"]["question"],
                        "category": context["market"].get("category", "Other"),
@@ -7707,6 +7765,19 @@ def cmd_scan():
         run_notes.append("No article could be read for any candidate this run. "
                          "That is more likely a fetching or rate-limit problem than "
                          "a quiet news day, and it is worth checking the log.")
+
+    # The deep stage is where a high tier is earned, so the rows and the picks are
+    # settled after it, not before: the message, the page, the file and the
+    # ledger all read one tier, decided where the evidence actually was.
+    if deep_merged and _batch_items:
+        estimate_rows_now = estimate_rows(_batch_items, estimates)
+        counts["tier_summary"] = tier_summary(estimate_rows_now)
+        log(f"after the deep stage: {counts['tier_summary']}")
+    if estimate_rows_now:
+        _shown = [row for row in estimate_rows_now if pick_qualifies(row)][:MESSAGE_TOP_ROWS]
+        counts["picks_shown"] = len(_shown)
+        counts["picks_recorded"] = record_picks(state, _shown, run_started)
+        counts["deep_merged"] = deep_merged
 
     # The run's own numbers are settled here, before any surface prints them.
     # This used to happen after the page and the message, so the message read a
@@ -16880,6 +16951,95 @@ def cmd_selftest():
     check("a long body is cut at a line boundary and says so",
           _telegram_text("x" * 50 + "\n" + "y" * 5000).endswith("...(cut at the message limit)")
           and len(_telegram_text("x\n" + "y" * 5000)) <= TELEGRAM_TEXT_LIMIT + 40, "")
+
+    # The tier ladder: a tier decided where the evidence was must survive into
+    # the rows, the file and the ledger, and a batch number must never claim it.
+    _sound = {"price": 0.55, "best_bid": 0.545, "best_ask": 0.555, "liquidity": 2000000}
+    _deep_est = {"p": 0.70, "why": "the filing says yes", "price": 0.55,
+                 "news_read": True, "agree": True,
+                 "tier": confidence_tier({"p": 0.70, "why": "x"}, _sound,
+                                         news_read=True, agree=True)}
+    _deep_rows = estimate_rows([{"condition_id": "d1", "question": "D?", "price": 0.55,
+                                 "best_bid": 0.545, "best_ask": 0.555, "liquidity": 2000000,
+                                 "days": 5}], {"d1": _deep_est})
+    check("a deep market with reporting read and two agreeing estimates reaches high",
+          _deep_rows[0]["tier"] == TIER_HIGH, _deep_rows[0]["tier"])
+    _batch_est = {"p": 0.70, "why": "the batch said so", "price": 0.55}
+    _batch_rows = estimate_rows([{"condition_id": "b1", "question": "B?", "price": 0.55,
+                                  "best_bid": 0.545, "best_ask": 0.555, "liquidity": 2000000,
+                                  "days": 5}], {"b1": _batch_est})
+    check("a batch estimate can never exceed medium however good the book",
+          _batch_rows[0]["tier"] == TIER_MEDIUM, _batch_rows[0]["tier"])
+    import tempfile as _tf7
+    _os7 = globals()["os"]
+    _cwd7 = _os7.getcwd()
+    _tmp7 = _tf7.mkdtemp()
+    try:
+        _os7.chdir(_tmp7)
+        import csv as _csv7
+        _p7 = write_markets_csv(
+            [{"condition_id": "d1", "question": "D?", "market_yes_price": 0.55,
+              "best_bid": 0.545, "best_ask": 0.555, "liquidity_usd": 2000000,
+              "rank_score": 0.5}], {}, _qr_when, "cov",
+            estimates={"d1": _deep_est, "b1": _batch_est})
+        _rows7 = {r["question"]: r for r in _csv7.DictReader(open(_p7, encoding="utf-8"))}
+        check("the file prints the same tier the row carries",
+              _rows7["D?"]["tier"] == _deep_rows[0]["tier"] == TIER_HIGH,
+              f"csv={_rows7['D?']['tier']} row={_deep_rows[0]['tier']}")
+    finally:
+        _os7.chdir(_cwd7)
+        import shutil as _sh7
+        _sh7.rmtree(_tmp7, ignore_errors=True)
+
+    # A realistic model slip - probabilities in percent, or out of range - must
+    # be named, retried and (for a percent) accepted, not silently discarded.
+    _real_ask_pp = globals()["ask_model"]
+    _pp_items = [{"condition_id": f"p{i}", "question": f"P{i}?", "price": 0.5,
+                  "days": 5, "move_1d": 0.0, "liquidity": 1000} for i in range(20)]
+    _pp_calls = []
+    def _ask_percent(prompt, system=None, budget=None, max_tokens=None):
+        _pp_calls.append(1)
+        ids = sorted(set(re.findall(r"m\d{4}", prompt)))
+        return json.dumps([{"id": i, "p": 70, "why": "percent slip"} for i in ids])
+    _pp_logs = []
+    _real_log_pp = globals()["log"]
+    try:
+        globals()["ask_model"] = _ask_percent
+        globals()["API_KEY"] = "k"
+        globals()["log"] = lambda msg: _pp_logs.append(str(msg))
+        try:
+            _pp_est, _pp_stats = estimate_all_markets(_pp_items, None, batch_size=20)
+        finally:
+            globals()["log"] = _real_log_pp
+        check("a percent answer is accepted as a probability",
+              len(_pp_est) == 20 and abs(_pp_est["p0"]["p"] - 0.70) < 1e-9,
+              str(_pp_stats))
+        check("accepting a percent answer is logged, not silent",
+              any("percent-scale" in line for line in _pp_logs), str(_pp_logs[:3]))
+    finally:
+        globals()["ask_model"] = _real_ask_pp
+        globals()["API_KEY"] = ""
+
+    for _bad, _label in ((70 * 100, "above 100"), (-0.2, "negative"), (1.4, "above 1"), (None, "null")):
+        _b_items = [{"condition_id": f"z{i}", "question": f"Z{i}?", "price": 0.5,
+                     "days": 5, "move_1d": 0.0, "liquidity": 1000} for i in range(20)]
+        _b_calls = []
+        def _ask_bad(prompt, system=None, budget=None, max_tokens=None, _v=_bad):
+            _b_calls.append(1)
+            ids = sorted(set(re.findall(r"m\d{4}", prompt)))
+            return json.dumps([{"id": i, "p": _v, "why": "slip"} for i in ids])
+        _real_ask_bad = globals()["ask_model"]
+        try:
+            globals()["ask_model"] = _ask_bad
+            globals()["API_KEY"] = "k"
+            _b_est, _b_stats = estimate_all_markets(_b_items, None, batch_size=20)
+        finally:
+            globals()["ask_model"] = _real_ask_bad
+            globals()["API_KEY"] = ""
+        check(f"a {_label} probability is named as an error and retried once",
+              _b_est == {} and _b_stats[0]["error"] != ""
+              and _b_stats[0]["attempts"] == BATCH_ATTEMPTS and len(_b_calls) == BATCH_ATTEMPTS,
+              str(_b_stats))
 
     time.sleep = _real_sleep
     print()
