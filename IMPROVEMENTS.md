@@ -4588,3 +4588,13 @@ The first: the CSV was written eleven lines after the Telegram block, so `counts
 **The change.** `BATCH_ATTEMPTS = 2`: a batch with nothing usable is asked once more before the stage gives up, and the second failure still stops it, so a genuinely dead provider costs one extra call rather than the day. The attempt count is recorded per batch, and the retry is logged in the run ("nothing usable, asking once more").
 
 **Measured.** Two new checks: a batch that fails once and then answers produces all 20 estimates with `attempts: 2` and the stage continues; a provider that answers nothing twice stops the stage after exactly two calls with one stat recorded. Suite is 1,015 checks, all passing.
+
+## Round 138 - A fifth free key, and the wiring that makes a sixth a one-line change
+
+**Why.** The bot's daily ceiling is per key: each Google account carries its own 450-call day, and a pass spreads its batches across whichever keys still have room. A fifth account raises the day's ceiling from 1,800 calls to 2,250 and spreads the same pass thinner, so no single account sits near its own limit. The owner supplied the account; the key is the same provider and model as the other four.
+
+**The change.** `FALLBACK_API_KEY_5` joins the four existing fallback keys. Nothing else needed a new code path, because everything downstream already reads one list: `fallback_key_names()`, `configured_providers()`, the per-key day budgets, the rotation order, `keys_note()`, the capacity line (`DAILY_CALL_BUDGET * len(fallback_key_names())`), `model_setup_missing()`, and both scrub lists (`_live_secrets`, `_crash_detail`) - so a key that is configured is also rotated, counted, reported by label, and scrubbed from anything written to the public repo. The workflow passes `FALLBACK_API_KEY_5` into both the resolve and the scan steps.
+
+**Measured.** The key answers the exact endpoint the bot uses - `POST generativelanguage.googleapis.com/v1beta/openai/chat/completions` with `gemini-3.5-flash-lite` - returning HTTP 200 and the reply "free tier ok", 11 total tokens; the native `GET /v1beta/models` returns 50 models on the same key, so the account is on the free tier and not restricted.
+
+**Tests.** Three more checks, all passing: five configured keys are five providers with the fifth last, five keys put five budgets in the day's capacity line (2,250), and the fifth key is scrubbed out of a crash line. Suite is 1,018 checks.
