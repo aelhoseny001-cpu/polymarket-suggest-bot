@@ -4752,3 +4752,13 @@ All three of tonight's high tiers are medium at best now, because none of them c
 **The message, re-cut (same round, after he said what he wanted to read).** The message no longer lists every market it judged: it carries the best twenty by expected value, and only markets the bot has a view on - medium and high tier. Low and unanswered markets live on the page. Every row is one line with the same shape: the question, the bot's number, the price, the gap in points, the tier, one clause of why, and the market's own link. A row with no reason says "no reason given" instead of leaving a blank that reads as "nothing to explain". The question is cut at 40 characters and the reason at one clause of 34, because the link is sixty characters and the whole message has to stay inside 3,600.
 
 Measured on twenty rows built from tonight's longest real questions, each with a real-length reason and a real link: **19 of the 20 fit** at 3,554 characters, with the coverage line, the page link and the provider line intact, and the message says "...and 1 more on the page." With shorter questions all twenty fit. The row count is not fixed by hand: `fit_rows` keeps as many as the budget allows and always keeps the tail, so a longer question set costs a row rather than the link.
+
+**The message row, wired to the row the run actually builds (same round, third cut).** The re-cut printed "| suggested |" in the reason column and dropped the gap and the tier for the row the deep stage appends: that row carried `market, reason (a gate label), suggested, model_probability, rank_score` and nothing else, so `hourly_message` found no gap, no tier and no argument. The row is now built by one function, `analysed_row`, used at both places the deep stage records a market, and it carries the tier, the gap, the price and the model's own why. The message reads the argument from `why` and will not print a gate label in the reason column; a row with no argument says "no reason given".
+
+Before and after, same market, same run shape:
+
+`1. Will the U.S. invade Cuba in 2026? | bot 12% | price 6% | suggested | https://polymarket.com/event/will-the-us-invade-cuba-in-2026`
+
+`1. Will the U.S. invade Cuba in 2026? | bot 12% | price 6% | gap +6 | HIGH | The reporting shows two carriers | https://polymarket.com/event/will-the-us-invade-cuba-in-2026`
+
+The check that pins it builds its row with `analysed_row` - the run's own function - instead of a hand-written dict, which is the second time tonight a fixture agreed with the code's mistake while production did something else.
