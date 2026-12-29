@@ -1,22 +1,23 @@
 # Polymarket suggestions
 
-Updated: 2026-12-29 12:33 UTC
+Updated: 2026-12-29 14:22 UTC
 
 Paper only. No order was placed.
 
-**Nothing to take this run, and the model was never asked.** Nothing was evaluated with a model, so this is a broken run, not a quiet market: the counts below say where everything stopped.
-- Arithmetic mispricings: none, after checking 8 two-sided pairs and 72 multi-outcome sets.
-- Markets: 2,074 open markets listed, 126 passed the hard filters (62 distinct events after collapsing 64 duplicate markets of the same event), 0 reached the full analysis.
-- Companies: 10 watched companies, 18 stories, 17 new stories since the last check.
+**Nothing worth taking this run.** That is the normal case, and the counts below say where everything stopped.
+- Arithmetic mispricings: none, after checking 0 two-sided pairs and 62 multi-outcome sets.
+- Markets: 2,088 open markets listed, 112 passed the hard filters (55 distinct events after collapsing 57 duplicate markets of the same event), 8 reached the full analysis.
+- Companies: 10 watched companies, 18 stories, unchanged since the last check.
+- Closest call: Israel x Iran ceasefire continues through January 31, 2027? (stopped because the model had no usable view).
 
 ## What one run of delay costs
 
-The bot decides at one price and could only act at another: the record shows a run every 56 minutes over the last 23 intervals (the workflow asks for 15). Across 12 markets it looked at, and 3,165 56-minute windows in their price paths, the YES price moved a median of 0.5 points in 56 minutes, and moved at least the 6 points it needs as a minimum edge in 154 of 3,165 (4.9%).
+The bot decides at one price and could only act at another: the record shows a run every 56 minutes over the last 23 intervals (the workflow asks for 30). Across 8 markets it looked at, and 2,208 56-minute windows in their price paths, the YES price moved a median of 0.0 points in 56 minutes, and moved at least the 6 points it needs as a minimum edge in 47 of 2,208 (2.1%).
 
 That drift is not a loss - it moves both ways - but it is the error the replay's "fill at the decision price" assumption introduces, and it is the size of the mistake when the edge is thin.
 
 - Price paths stored: 12 (asked as interval=1d at 300s, merged run over run so each covers the market's life so far, kept at the 300s resolution they were fetched at)
-- Paths fetched this run: 12
+- Paths fetched this run: 8
 
 A backtest cannot make the hit rate rise. It can say which rule would have done better on the data already in the record, and it can be overfitted to that data.
 
@@ -24,38 +25,58 @@ A backtest cannot make the hit rate rise. It can say which rule would have done 
 
 These need no view about the future. If a set of outcomes that must pay exactly $1 can be bought for less than $1 after fees, the profit is arithmetic. It is still paper only: nothing is bought here.
 
-None found this run. Looked at 8 two-sided pairs (9 order books fetched, 7 second legs skipped as already too expensive) and 72 multi-outcome sets, and priced 0 of them at the real asks.
+None found this run. Looked at 0 two-sided pairs (0 order books fetched) and 62 multi-outcome sets, and priced 0 of them at the real asks.
 
 ## This run
-- Started: 2026-12-29 12:33 UTC
-- Previous completed run: 2026-12-29 11:44 UTC (48 minutes before this one). Over the last 23 intervals the record shows a run every 56.5 minutes against this 15-minute schedule: about 73% of the slots the cron asks for produced no run. GitHub drops scheduled runs under load, so a quiet report here can be the schedule rather than the market.
-- Open markets listed: 2074
-- Markets passing the hard filters: 126
-- Market feed health: ok (2074 of 2074 markets well formed)
-- Duplicate markets of the same event: 64
-- Markets screened without a model call: 0
-- Markets that reached the full analysis: 0
-- Model calls spent: 1 (ceiling 8)
-- Markets that reached the model: 0 (ceiling 2)
+- Started: 2026-12-29 14:21 UTC
+- Previous completed run: 2026-12-29 12:33 UTC (108 minutes before this one). The workflow asks for a run every 30 minutes, so about 2 scheduled runs did not reach this record in between. GitHub drops scheduled runs under load, and a run whose commit failed leaves no trace here either. A missing report is the schedule or a failed commit, not a quiet market.
+- Open markets listed: 2088
+- Markets passing the hard filters: 112
+- Market feed health: ok (2088 of 2088 markets well formed)
+- Duplicate markets of the same event: 57
+- Markets screened without a model call: 12
+- Markets that reached the full analysis: 8
+- Model calls spent: 5 (ceiling 8)
+- Markets that reached the model: 2 (ceiling 2)
 - Suggestions: 0
-- Model provider: primary (gpt-6.3-astra) was unavailable (HTTP 503)
+- Model provider: fallback (gemini-3.5-flash-lite), because the primary refused
 
-Markets passing the filters, by category: Other 30, Geopolitics 14, Crypto 8, Sports 4, Economy & Fed 2, Companies & Earnings 2, Politics & Elections 2
+Markets passing the filters, by category: Other 28, Geopolitics 11, Crypto 8, Sports 3, Economy & Fed 2, Politics & Elections 2, Companies & Earnings 1
 
-No market was screened this run, so no gate fired.
+Where the others went:
+- Rules could not settle the question: 1
+- No usable news: 0
+- News search failed: 0
+- News already priced in: 3
+- No article could be read: 0
+- Model had no view: 2
+- Model answer unusable: 0
+- Model confidence too low: 0
+- Model provider could not answer: 0
+- No model key configured: 0
+- Stopped by the bot's own record: 0
+- Two estimates disagreed: 0
+- Rules could not be read with confidence: 0
+- No reason the market was wrong: 0
+- Adversary defeated the thesis: 0
+- Edge too small after fees: 0
 
-The model provider was unavailable at the last check, so this run did not search for market news or ask it again: only the arithmetic scan and the company watch ran, and 12 markets were not screened. It is asked again at 2026-12-29 18:33 UTC, 6 hours after the last real check. The wait stretches while it stays down, so a week-long pause costs a handful of probes instead of one every half hour.
-
-The model provider was unavailable every time it was asked this run (HTTP 503: 贾维斯维护中，下个月初重新上线，余额和进度全部保留。通知见 t.me/jarvisai_do_group). A 5xx answer means the provider is down or in maintenance and never saw the question, so a run with no suggestions is a broken provider, not a quiet day.
+Model answers this run came from the fallback provider (gemini-3.5-flash-lite). The primary was unavailable, so this is a different model from the one the prompts were written for.
 
 Run notes:
-- Santiment: cached from 2026\-12\-29 05:00 UTC \(8 hours old\); no call made this run\.
+- Santiment: cached from 2026\-12\-29 05:00 UTC \(9 hours old\); no call made this run\.
+
+## Closest call this run
+
+Israel x Iran ceasefire continues through January 31, 2027? (Geopolitics) stopped here: model had no view. That is the furthest any market got this run.
 
 ## Result
 
-Nothing to report: this run screened no market, because the model provider was unavailable at the last check. The arithmetic scan above is the part that ran.
+Nothing worth taking today.
 
 ## Companies and sectors
+
+(unchanged since 2026-12-29 12:33 UTC, 2 hours ago; the watch refreshes a few times a day, not every run. The NEW marks below are from that check.)
 
 Checked 2026-12-29 12:33 UTC. New since the last check is marked NEW.
 
@@ -115,7 +136,7 @@ This is a news watcher. It reports what happened and what it means for the busin
 - **NEW** [MSFT Stock Dips 0\.62% After White House Offshoring Memo \- JournalArta](https://journalarta.com/en/2026/12/29/microsoft-stock-slips-0-62-after-white-house-memo-targets-contractor-offshoring/) - JournalArta (2026\-12\-29); article read
 - **NEW** [Microsoft Fell By 10% In 3 Months: Wells Fargo Expects 60% Growth From Here \- 24/7 Wall St\.](https://news.google.com/rss/articles/CBMitwFBVV95cUxOdGpUdV9hVjk5YlcwV2J3akhESkRzOXFBMmhxU2w5UktrRFgtTDgwSXZBX1BkbVBodWljaE5jSFJCa2pOV3RGSEJiMXFrNi1tN3pFaDkyWWlJNVlCX01aTF9SanI4aGhmN3FDQzlQUmwtQ09ObXNWN2s5b1lPMDU5anBtamF3ME0zcFRUeUZNMFEyZFFlSFZpWkRJeTJNdjBYendBbXhTYmRyNjJ5ZmRTbFh0d01LZTg?oc=5) - 24/7 Wall St\. (2026\-12\-29); headline only
 
-Company watch: 10 companies, 18 stories, 17 new since the last check, 1 model call.
+Company watch: 10 companies, 18 stories, cached from the last check, 0 model calls.
 
 ## Experiments
 
@@ -128,7 +149,7 @@ No market in the record has resolved yet, so no variant can be scored. The ledge
 
 A variant graduates only by beating the active one on the same resolved markets, by at least 0.01 Brier points, with at least 20 trades on both sides. A variant that loses is retired and named here; nothing is dropped quietly.
 
-Cost of the record so far: 185 model calls and 2914 seconds over 105 runs for no finding yet, so calls and seconds per finding have no denominator and no number is claimed.
+Cost of the record so far: 190 model calls and 2965 seconds over 106 runs for no finding yet, so calls and seconds per finding have no denominator and no number is claimed.
 
 ## The ones that were dropped
 
@@ -138,18 +159,20 @@ Nothing has been dropped after a model probability yet, so there is nothing to j
 
 Removals over the last 48 runs:
 
-- News the market has already priced: 52
+- News the market has already priced: 50
+- Model had no view: 2
+- Question date contradicts the resolution date: 1
 
-Not gates: the model provider could not answer 22. Those are runs that could not ask the model, so no candidate was judged - they are left out of the counts above rather than counted as filters.
+Not gates: the model provider could not answer 20. Those are runs that could not ask the model, so no candidate was judged - they are left out of the counts above rather than counted as filters.
 
-Gates that have not fired yet: Model answer unusable; Order book could not be read; Question date contradicts the resolution date; Adversary defeated the thesis; Edge too small after fees; Two estimates disagreed; and 13 more.
+Gates that have not fired yet: Model answer unusable; Order book could not be read; Adversary defeated the thesis; Edge too small after fees; Two estimates disagreed; Model confidence too low; and 11 more.
 
 A gate that never fires is not necessarily a dead gate. It may be the reason a bad suggestion was never sent, and a gate that stays quiet costs nothing. The number worth watching is not how often a gate fires but whether the suggestions that survive it are right.
 
 ## Calibration so far
 
 POLYMARKET SUGGESTION BOT -- RECORD
-Generated: 2026-12-29 12:33 UTC
+Generated: 2026-12-29 14:22 UTC
 
 Suggestions made: 0
 Resolved: 0
