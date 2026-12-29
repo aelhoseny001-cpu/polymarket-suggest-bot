@@ -4492,3 +4492,11 @@ and a crash line scrubs all five secrets. The suite is 891 checks, all passing.
 **Found while taking the health snapshot.** The committed `markets.html` carries the stamp `2026-12-29 17:02 UTC`, but that page was built at 17:02 local time - 15:02 UTC. The builder prints `when.strftime("... UTC")`, so whatever value it is handed is labelled UTC whether or not it is. The workflow's own pages are correct because `cmd_scan` hands it an aware UTC time; a hand-built page is not, and this one is public.
 
 **The fix.** One `utc_stamp()` converts before it labels: a naive value is read as local time and converted to UTC, an aware value is converted, and no value falls back to now. The page header uses it. Three checks pin it: a naive local time does not print as UTC, an aware UTC time prints unchanged, and a missing time still gets a stamp. The suite is 981 checks, all passing.
+
+## Round 129 - The ledger is checked oldest first, and only so many per run
+
+**The fault.** `score_ledger` walked every open pick on every resolve, with one market lookup and a pause each. The ledger holds up to 400 entries, so as picks accumulate the resolve step would quietly grow from seconds into several minutes of every run - a cost that arrives slowly, which is the kind that never gets noticed until a run is late.
+
+**The change.** Open picks are sorted oldest first and a run checks at most 40 of them (`LEDGER_SCORED_PER_RUN`). Anything beyond that is left open for the next run, and the run log says how many of how many were checked, so a backlog is visible rather than silent.
+
+**Measured.** With 60 open picks and a stubbed lookup: 40 scored, 20 left open, and the 40 scored are the oldest - pinned by two checks. The suite is 983 checks, all passing.
