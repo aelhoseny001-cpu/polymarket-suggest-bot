@@ -136,11 +136,13 @@ MIN_EDGE = 0.06                 # 6 points after fees, before we bother him
 # than four calls on itself.
 # Every run asks the top few of the ranking, and takes the next slice of the
 # sweep, so the whole tradable pool is covered across the day without any single
-# run coming near the provider's rate limit. Six markets a run is what one free
-# key carries at 24 runs a day (about 15 calls a run, 360 of the 450 guard); a
-# second key doubles the ceiling and the slice grows with it.
-TOP_MARKETS_PER_RUN = 2
-SWEEP_PER_RUN = 4
+# run coming near the provider's rate limit. Twelve markets a run at 24 runs a
+# day is about 30 calls a run, 720 of the 1,350 the three free keys allow, and it
+# covers the whole tradable pool about two and a half times a day. With one key
+# the day budget stops the later runs, which is the honest behaviour rather than
+# a 429.
+TOP_MARKETS_PER_RUN = 3
+SWEEP_PER_RUN = 9
 MAX_FULL_ANALYSIS_PER_RUN = TOP_MARKETS_PER_RUN + SWEEP_PER_RUN
 # The free tier allows 500 requests a day. This stops well short of it so a busy
 # day of runs, a retry or a manual run cannot spend the ceiling by accident.
@@ -370,6 +372,7 @@ FALLBACK_API_KEY = os.environ.get("FALLBACK_API_KEY", "").strip()
 # A second free key is the same provider on another account. Two keys double the
 # daily ceiling; the bot works exactly the same with one, and with none.
 FALLBACK_API_KEY_2 = os.environ.get("FALLBACK_API_KEY_2", "").strip()
+FALLBACK_API_KEY_3 = os.environ.get("FALLBACK_API_KEY_3", "").strip()
 FALLBACK_MODEL = os.environ.get("FALLBACK_MODEL", "gemini-2.5-flash").strip()
 FALLBACK_PROTOCOL = os.environ.get("FALLBACK_PROTOCOL", "chat_completions").strip()
 
@@ -3492,6 +3495,13 @@ _PROVIDER_CALLS = [{}]
 _EXHAUSTED_KEYS = [set()]
 
 
+def fallback_key_names():
+    """The labels of the free keys that are configured, in order."""
+    pairs = (("fallback", FALLBACK_API_KEY), ("fallback-2", FALLBACK_API_KEY_2),
+             ("fallback-3", FALLBACK_API_KEY_3))
+    return [name for name, value in pairs if value]
+
+
 def key_day_budget():
     """Calls a single key may spend in a day. Two keys, two budgets."""
     return DAILY_CALL_BUDGET
@@ -3510,7 +3520,7 @@ def prepare_key_budgets(coverage, today):
             entry["day"] = today
             entry["calls"] = 0
     _EXHAUSTED_KEYS[0] = set()
-    for name in ("fallback", "fallback-2"):
+    for name in fallback_key_names():
         if name not in keys:
             keys[name] = {"day": today, "calls": 0}
         if _int_or_zero(keys[name].get("calls")) >= key_day_budget():
@@ -3531,7 +3541,7 @@ def keys_note(coverage):
     """Which keys have room left, by label only. Never the key itself."""
     keys = coverage.get("keys") or {}
     parts = []
-    for name in ("fallback", "fallback-2"):
+    for name in fallback_key_names():
         entry = keys.get(name) or {}
         parts.append(f"{name} {_int_or_zero(entry.get('calls'))}/{key_day_budget()}")
     return "keys: " + ", ".join(parts)
@@ -3788,6 +3798,9 @@ def configured_providers():
                                    FALLBACK_MODEL, FALLBACK_PROTOCOL))
     if FALLBACK_API_KEY_2:
         providers.append(_provider("fallback-2", FALLBACK_BASE_URL, FALLBACK_API_KEY_2,
+                                   FALLBACK_MODEL, FALLBACK_PROTOCOL))
+    if FALLBACK_API_KEY_3:
+        providers.append(_provider("fallback-3", FALLBACK_BASE_URL, FALLBACK_API_KEY_3,
                                    FALLBACK_MODEL, FALLBACK_PROTOCOL))
     # A key whose own day budget is spent is not offered: rotation is what keeps
     # one key from starving the other, and what stops a run from spending the
@@ -5849,10 +5862,7 @@ def coverage_state(state, ranked, today):
 def coverage_note(cov):
     total = len(cov.get("pool") or [])
     covered = len(cov.get("verdicts") or {})
-    keys = [name for name in ("fallback", "fallback-2")
-            if (name == "fallback" and FALLBACK_API_KEY)
-            or (name == "fallback-2" and FALLBACK_API_KEY_2)]
-    capacity = DAILY_CALL_BUDGET * max(1, len(keys))
+    capacity = DAILY_CALL_BUDGET * max(1, len(fallback_key_names()))
     return (f"{covered} of {total} markets covered today, "
             f"{_int_or_zero(cov.get('calls'))} of {capacity} model calls used")
 
@@ -13981,6 +13991,38 @@ def cmd_selftest():
         _os2.chdir(_cwd2)
         import shutil as _sh2
         _sh2.rmtree(_tmp2, ignore_errors=True)
+
+    # Three keys: each with its own day budget, neither able to starve another.
+    _k_api, _k1, _k2, _k3 = (globals()["API_KEY"], globals()["FALLBACK_API_KEY"],
+                             globals()["FALLBACK_API_KEY_2"], globals()["FALLBACK_API_KEY_3"])
+    try:
+        globals()["API_KEY"] = ""
+        globals()["FALLBACK_API_KEY"] = "k1"
+        globals()["FALLBACK_API_KEY_2"] = "k2"
+        globals()["FALLBACK_API_KEY_3"] = "k3"
+        _EXHAUSTED_KEYS[0] = set()
+        check("three configured keys are three providers, in order",
+              [p["name"] for p in configured_providers()] == ["fallback", "fallback-2", "fallback-3"],
+              str([p["name"] for p in configured_providers()]))
+        _EXHAUSTED_KEYS[0] = {"fallback", "fallback-2"}
+        check("rotation skips the two spent keys and keeps the third",
+              [p["name"] for p in configured_providers()] == ["fallback-3"],
+              str([p["name"] for p in configured_providers()]))
+        _cov3 = {"day": "2026-12-29", "calls": 0}
+        prepare_key_budgets(_cov3, "2026-12-29")
+        _PROVIDER_CALLS[0] = {"fallback": 2, "fallback-2": 3, "fallback-3": 4}
+        record_key_calls(_cov3)
+        check("each key keeps its own count, none of them shared",
+              [_cov3["keys"][n]["calls"] for n in ("fallback", "fallback-2", "fallback-3")] == [2, 3, 4],
+              str(_cov3["keys"]))
+        check("three keys triple the day's capacity line",
+              "of 1350 model calls used" in coverage_note({"pool": ["a"], "verdicts": {}, "calls": 5}),
+              coverage_note({"pool": ["a"], "verdicts": {}, "calls": 5}))
+    finally:
+        globals()["API_KEY"], globals()["FALLBACK_API_KEY"] = _k_api, _k1
+        globals()["FALLBACK_API_KEY_2"], globals()["FALLBACK_API_KEY_3"] = _k2, _k3
+        _EXHAUSTED_KEYS[0] = set()
+        _PROVIDER_CALLS[0] = {}
 
     # Two keys: each with its own day budget, neither able to starve the other.
     _mk_api, _mk_key, _mk_key2 = globals()["API_KEY"], globals()["FALLBACK_API_KEY"], globals()["FALLBACK_API_KEY_2"]
