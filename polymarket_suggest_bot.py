@@ -155,6 +155,11 @@ DAILY_CALL_BUDGET = 450
 # The first few markets in the message get a full line; the rest are compact but
 # are never dropped, because "the best three" hid everything else.
 FULL_LINES_PER_MESSAGE = 3
+# The body budget for one message. Telegram's own limit is 4,096 characters and
+# the old code cut at 4,000 with no notice; this leaves room for the tail so the
+# link, the coverage line and the provider always survive.
+MESSAGE_CHAR_LIMIT = 3600
+TELEGRAM_TEXT_LIMIT = 4000
 MAX_MODEL_CALLS_PER_CANDIDATE = 4
 # A provider the record says is down is asked again on a clock, not on the
 # next run. A dead endpoint does not come back in ten minutes, and a run that
@@ -4800,31 +4805,34 @@ details li.more{color:#777;font-style:italic}
 def hourly_message(rows, coverage, when, provider_name="", budget_stopped=False,
                    estimate_lines=None, tier_line="", batch_note="",
                    page_failed=False) -> str:
-    """The one message a run sends: every market it judged, best first.
+    """The one message a run sends: the markets it judged, best first.
 
-    Nothing analysed is left out. The first few get a full line - price, the
-    day's move, the rank, the model's number and its verdict - and the rest get
-    a compact line, so the message stays readable without hiding the tail. A run
-    where nothing clears the edge gate still answers the question: here is the
-    ranking, here is the number, here is why not.
+    The first few get a full line - price, the day's move, the rank, the model's
+    number and its verdict - and the rest get a compact line. The body is capped
+    so the message always fits one Telegram send: the rows give way, never the
+    coverage line, the page link or the provider. On 2026-12-29 the deep pool
+    grew to forty and a message of forty rows measured 4,550 characters, which
+    the old silent `text[:4000]` cut off before the link - a wall of markets
+    with no page and no coverage number, which is the shape he complained about.
     """
-    lines = [f"POLYMARKET {when.strftime('%H:%M')} UTC"]
+    header = [f"POLYMARKET {when.strftime('%H:%M')} UTC"]
     if batch_note:
         # A pass that priced nothing must not read like a pass that priced
         # everything and found no edge: the difference is the whole message.
-        lines.append(batch_note)
+        header.append(batch_note)
     elif estimate_lines:
-        # Every market got a number this pass, so the ten that matter lead the
-        # message and the counts say how much evidence stands behind them.
-        lines.extend(estimate_lines)
+        # Every market got a number this pass, so the ones that clear the bar
+        # lead the message and the counts say how much evidence stands behind them.
+        header.extend(estimate_lines)
     if tier_line and (estimate_lines or batch_note):
-        lines.append(tier_line)
+        header.append(tier_line)
     if budget_stopped:
-        lines.append("The day's model budget is spent, so this is the record, not a fresh look.")
+        header.append("The day's model budget is spent, so this is the record, not a fresh look.")
     if not rows and not estimate_lines:
         # With the batch stage on, "nothing reached the model" would be false: the
         # whole feed was priced. Only say it when the model really was not asked.
-        lines.append("Nothing reached the model this run.")
+        header.append("Nothing reached the model this run.")
+    row_lines = []
     for index, row in enumerate(rows, 1):
         market = row.get("market") or {}
         verdict = row.get("reason") or ""
@@ -4841,23 +4849,65 @@ def hourly_message(rows, coverage, when, provider_name="", budget_stopped=False,
                 parts.append(f"model {row['model_probability']:.2f}")
             if label:
                 parts.append(label)
-            lines.append(" | ".join(parts))
+            row_lines.append(" | ".join(parts))
         else:
             # Compact, but still the market, its price and why it was dropped.
             move_text = f"{move:+.2f}" if move else "0.00"
-            lines.append(f"{index}. {question[:64]} {price:.2f} ({move_text}) {label}")
+            row_lines.append(f"{index}. {question[:64]} {price:.2f} ({move_text}) {label}")
+    # The tail is what makes the message usable, so it is reserved before the
+    # rows are laid out and it is never the part that gets cut.
+    tail = []
     if coverage:
-        lines.append(coverage)
+        tail.append(coverage)
     if page_failed:
         # A link to a page this run could not rebuild points at the previous run
         # without saying so. Say it.
-        lines.append(f"The market list could not be rebuilt this run; {MARKETS_PAGE_URL} "
-                     "still shows the last one.")
+        tail.append(f"The market list could not be rebuilt this run; {MARKETS_PAGE_URL} "
+                    "still shows the last one.")
     else:
-        lines.append(f"All markets: {MARKETS_PAGE_URL}")
+        tail.append(f"All markets: {MARKETS_PAGE_URL}")
     if provider_name:
-        lines.append(f"({provider_name})")
-    return "\n".join(lines)
+        tail.append(f"({provider_name})")
+    return "\n".join(header + fit_rows(header, row_lines, tail) + tail)
+
+
+def fit_rows(header, row_lines, tail, limit=MESSAGE_CHAR_LIMIT):
+    """As many rows as fit with the header and the tail, and a line for the rest.
+
+    A dropped row is stated, never silent: "and N more on the page" says the
+    message is a selection and points at the place the whole list lives.
+    """
+    def size(rows):
+        return len("\n".join(header + rows + tail))
+    if size(row_lines) <= limit:
+        return row_lines
+    kept = []
+    for line in row_lines:
+        dropped = len(row_lines) - len(kept) - 1
+        note = [f"...and {dropped} more on the page."] if dropped else []
+        if size(kept + [line] + note) > limit:
+            break
+        kept.append(line)
+    dropped = len(row_lines) - len(kept)
+    return kept + ([f"...and {dropped} more on the page."] if dropped else [])
+
+
+def _telegram_text(text):
+    """The body that goes out, cut only at a line boundary and never silently.
+
+    hourly_message already fits its body, so this is the last line of defence:
+    if something else ever hands over more than Telegram accepts, the cut lands
+    between lines and says so, rather than slicing a link in half.
+    """
+    text = str(text or "")
+    if len(text) <= TELEGRAM_TEXT_LIMIT:
+        return text
+    log(f"the message was {len(text)} characters, over the {TELEGRAM_TEXT_LIMIT} limit; "
+        "cutting at a line boundary")
+    cut = text[:TELEGRAM_TEXT_LIMIT]
+    if "\n" in cut:
+        cut = cut[:cut.rfind("\n")]
+    return cut + "\n...(cut at the message limit)"
 
 
 def send_telegram(text):
@@ -4875,7 +4925,8 @@ def send_telegram(text):
     try:
         resp = requests.post(
             f"{TELEGRAM}/bot{token}/sendMessage",
-            json={"chat_id": chat_id, "text": text[:4000], "disable_web_page_preview": True},
+            json={"chat_id": chat_id, "text": _telegram_text(text),
+                  "disable_web_page_preview": True},
             timeout=30,
         )
     except requests.RequestException as exc:
@@ -16803,6 +16854,32 @@ def cmd_selftest():
         globals()["_pace_provider"] = _real_pace_q
         _EXHAUSTED_KEYS[0] = set()
         _PROVIDER_CALLS[0] = {}
+
+    # The message must fit one send with its tail intact, at the size the deep
+    # stage now produces: forty rows measured 4,550 characters before this.
+    def _mk_rows(n):
+        return [{"market": {"question": f"Will market number {i} resolve yes this week?",
+                            "market_yes_price": 0.42, "change_1d": 0.03},
+                 "reason": "no_edge_reason", "rank_score": 0.61,
+                 "model_probability": 0.5} for i in range(n)]
+    for _n in (10, 40, 120):
+        _m = hourly_message(_mk_rows(_n), "deep analysis: 0 of 56 markets covered today, 2 of 2250 model calls used",
+                            _qr_when, "fallback gemini-3.5-flash-lite",
+                            estimate_lines=[f"{i}. A question? | bot 60% | price 50% | gap +10 | MEDIUM"
+                                            for i in range(1, 11)])
+        check(f"a {_n}-row message fits one send and keeps its link, coverage and provider",
+              len(_m) <= MESSAGE_CHAR_LIMIT
+              and f"All markets: {MARKETS_PAGE_URL}" in _m
+              and "deep analysis: 0 of 56 markets covered today" in _m
+              and "fallback gemini-3.5-flash-lite" in _m
+              and len(_m) == len(_telegram_text(_m)),
+              f"{len(_m)} chars, link={'All markets:' in _m}")
+        if _n > 10:
+            check(f"a {_n}-row message says how many rows it left on the page",
+                  "more on the page" in _m, _m.splitlines()[-4:])
+    check("a long body is cut at a line boundary and says so",
+          _telegram_text("x" * 50 + "\n" + "y" * 5000).endswith("...(cut at the message limit)")
+          and len(_telegram_text("x\n" + "y" * 5000)) <= TELEGRAM_TEXT_LIMIT + 40, "")
 
     time.sleep = _real_sleep
     print()
