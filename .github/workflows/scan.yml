@@ -9,7 +9,7 @@ name: polymarket-suggest
 # delivered rate without spending slots that are never used.
 on:
   schedule:
-    - cron: "2,32 * * * *" # UTC; keeps the :02 stagger.
+    - cron: "2 * * * *" # UTC; hourly, keeps the :02 stagger.
   workflow_dispatch:          # lets you run it by hand from the Actions tab
 
 permissions:
