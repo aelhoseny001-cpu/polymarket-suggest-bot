@@ -5303,7 +5303,7 @@ def hourly_message(rows, coverage, when, provider_name="", budget_stopped=False,
         parts = [f"{index}. {side}"]
         if price is not None:
             parts.append(f"@ {_float_or_zero(price) * 100:.0f}%")
-        parts.append(question[:40])
+        parts.append(_short_market_name(question))
         if probability is not None:
             parts.append(f"bot {_float_or_zero(probability) * 100:.0f}%")
         if gap is not None:
@@ -5321,7 +5321,9 @@ def hourly_message(rows, coverage, when, provider_name="", budget_stopped=False,
             parts.append(tier)
         # A row with no argument says so in the row. A blank reads as "no need
         # to explain", and that is the opposite of what it means.
-        parts.append(_one_clause(reason) if reason else "no reason given")
+        short_reason = _short_reason(reason)
+        parts.append(short_reason or ("the reason is on the page" if reason
+                                      else "no reason given"))
         if link:
             parts.append(link)
         row_lines.append(" | ".join(parts))
@@ -5354,28 +5356,58 @@ _DANGLING_WORDS = frozenset({"the", "a", "an", "of", "in", "on", "at", "to", "an
                              "as", "by", "is", "was", "were", "shows", "says"})
 
 
-def _one_clause(text, limit=34):
-    """The first clause of a sentence, short enough to sit in a row.
+_CLAUSE_SPLIT = re.compile(r"(?<=[.;:!?])\s+|,\s+|\s+-\s+|\s+(?:because|but|while|after|"
+                           r"since|which|though|although|so)\s+")
 
-    One clause, not a truncation with an ellipsis: a reason cut mid-word reads as
-    a broken message, and a reason cut at a full stop reads as a reason.
+
+def _short_market_name(text, limit=44):
+    """The market name, cut at a word boundary and never mid-word.
+
+    "Will Washington Commanders win the 2026" is not a shorter question, it is a
+    question that stops. Cut at a space, drop the words that only work with the
+    next one, and mark the cut so the row does not pretend to be the whole name.
+    """
+    text = " ".join(str(text or "").split())
+    if len(text) <= limit:
+        return text
+    cut = text[:limit].rsplit(" ", 1)[0]
+    words = cut.split()
+    while words and words[-1].lower().strip(".,;:?!") in _DANGLING_WORDS:
+        words.pop()
+    return (" ".join(words) or cut).rstrip(" ,;:") + "\u2026"
+
+
+def _short_reason(text, limit=140):
+    """One finished thought, or nothing at all.
+
+    The row has room for one sentence, so it gets a whole one: the model's own
+    sentence when it fits, otherwise as many of its leading clauses as fit. When
+    not even one clause fits, this returns empty and the row says where the
+    reason is - a sentence cut in half reads as a broken message, and "The
+    reporting" is not a reason.
     """
     text = " ".join(str(text or "").split())
     if not text:
         return ""
-    for separator in ("; ", ". ", ", ", " - "):
-        if separator in text[:limit + 20]:
-            text = text.split(separator)[0]
+    if len(text) <= limit:
+        return text if text.endswith((".", "!", "?")) else text + "."
+    kept = ""
+    for clause in (part.strip() for part in _CLAUSE_SPLIT.split(text)):
+        if not clause:
+            continue
+        candidate = f"{kept} {clause}".strip() if kept else clause
+        if len(candidate) > limit:
             break
-    if len(text) > limit:
-        cut = text[:limit].rsplit(" ", 1)[0]
-        text = cut if cut else text[:limit]
-    # A clause that ends on "the" or "of" reads as a sentence that stopped, not
-    # as a short one: drop the words that only work with the next one.
-    words = text.split()
-    while words and words[-1].lower().strip(".,;:") in _DANGLING_WORDS:
-        words.pop()
-    return " ".join(words).strip().rstrip(".,;:")
+        kept = candidate
+        if len(kept.split()) >= 4:
+            # One thought with a verb in it is a reason; a three-word fragment
+            # like "according to the ministry" is not, so it keeps reading.
+            break
+    if not kept:
+        return ""
+    kept = kept.rstrip(" ,;:-")
+    return kept if kept.endswith((".", "!", "?")) else kept + "."
+
 
 def fit_rows(header, row_lines, tail, limit=MESSAGE_CHAR_LIMIT):
     """As many rows as fit with the header and the tail, and a line for the rest.
@@ -16641,14 +16673,31 @@ def cmd_selftest():
           bankroll_note([{"stake": 4.88}, {"stake": 15.12}]) ==
           "Recommended: $20.00 of the $20 bankroll, in the order above.",
           bankroll_note([{"stake": 4.88}, {"stake": 15.12}]))
-    check("a clause never ends on a word that needs the next one",
-          not any(_one_clause(text).split()[-1].lower() in _DANGLING_WORDS
-                  for text in ("the reporting shows the market has not repriced it yet",
-                               "two carriers turned back in the last hour of trading",
-                               "the filing says the date moved and nobody read it")),
-          str([_one_clause(t) for t in ("the reporting shows the market has not repriced it yet",
-                                        "two carriers turned back in the last hour of trading",
-                                        "the filing says the date moved and nobody read it")]))
+    check("a market name is cut at a word boundary, never mid-word",
+          _short_market_name("Will Washington Commanders win the 2026 NFC East?")
+          == "Will Washington Commanders win the 2026 NFC\u2026"
+          and _short_market_name("Short?") == "Short?"
+          and not _short_market_name("Will the price of Bitcoin be above $46,000 on January 1?")
+          .rstrip("\u2026").split()[-1].lower() in _DANGLING_WORDS,
+          str([_short_market_name("Will Washington Commanders win the 2026 NFC East?"),
+               _short_market_name("Will the price of Bitcoin be above $46,000 on January 1?")]))
+    _too_long = ("the filing moved the date and two carriers turned back, according to "
+                 "the ministry, and the market has not repriced it yet, which the desk "
+                 "noticed only after the close on Tuesday, so the gap is still there")
+    check("a reason too long for the row comes back as one finished sentence",
+          _short_reason(_too_long) == "the filing moved the date and two carriers turned back."
+          and len(_too_long) > 140, _short_reason(_too_long))
+    check("a reason that already fits is kept whole",
+          _short_reason("the January meeting has no cut priced") ==
+          "the January meeting has no cut priced.", "")
+    check("a reason with no clause that fits is not shipped as a fragment",
+          _short_reason("x" * 200) == "", _short_reason("x" * 200))
+    check("the row says where the reason is instead of cutting it",
+          "the reason is on the page" in hourly_message(
+              [{"market": {"question": "Q?", "market_yes_price": 0.4, "slug": "q",
+                           "event_slug": "q"}, "side": "YES", "price": 0.4,
+                "model_probability": 0.5, "gap": 0.1, "reason": "y" * 200}],
+              "cov", _qr_when, ""), "")
     check("the message states the total it recommends",
           "Recommended: $15.50 of the $20 bankroll" in _hm, _hm)
     check("a pick dropped because the bankroll was spent has its own name",
@@ -16798,11 +16847,16 @@ def cmd_selftest():
 
     check("a row with no reason says so instead of leaving it blank",
           "no reason given" in _bare_msg, _bare_msg)
-    check("a reason is cut at one clause and never mid-word",
-          _one_clause("the filing says the date moved; nobody read it") == "the filing says the date moved"
-          and len(_one_clause("word " * 40)) <= 34
-          and not _one_clause("word " * 40).endswith(" ")
-          and "more" not in _hm.split("| HIGH")[1].split("\n")[0], _one_clause("a; b"))
+    _reasons = []
+    for _line in _hm.splitlines():
+        if _line[:2] not in ("1.", "2."):
+            continue
+        _parts = _line.split(" | ")
+        # The reason is the last column before the link.
+        _reasons.append(_parts[-2] if _parts[-1].startswith("http") else _parts[-1])
+    check("every reason the message prints is a finished sentence",
+          _reasons and all(_reason.rstrip().endswith(".") for _reason in _reasons),
+          str(_reasons))
     check("the hourly message always says how far the sweep got",
           "12 of 58 markets covered today" in _hm, _hm)
     check("a run that judged nothing says so instead of sending a bare header",
