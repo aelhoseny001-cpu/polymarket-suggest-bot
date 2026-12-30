@@ -4938,3 +4938,18 @@ The drop happens in `collect_markets` and `batch_visible` alongside the dead-mar
 **Measured.** The record's two open suggestions: the Commanders at 20.95% (gap 15.9 points, a pick) and Russia-Ukraine at 10.6% (outside the band). Before: "2 picks still open". After: "1 pick still open". A resolved non-pick is likewise excluded from the hit rate: one real pick won and one non-pick won reads "Settled so far: 1 of 1 picks, 1 right (100%), $+4.00 on paper", not 2 of 2.
 
 **Tests.** Two new: an open suggestion outside the band is not counted as a pick; a resolved suggestion that was never a pick is not in the hit rate. Suite is 1,166 checks.
+
+## Round 164 - The high-tier table said "no side" with an empty edge, and blamed the wrong side's reason
+
+**The fault, two of them, both from his 01:08Z run.**
+1. The Edge after fees and Kelly columns were dashes on both high rows, and the side read "no side". The code that was meant to keep the furthest side (`_attempt`) was never written into `build_side_options` - the branch that returns it existed and nothing filled it - so every stopped market recorded nothing about the side it evaluated.
+2. The stop label was the *first* side's reason, not the side that got furthest. The 49ers: YES had no edge at all, NO cleared the dollar floor at $1.07 and was stopped by the exchange's $2.70 minimum - and the row said "Edge too thin to size a stake", which describes the wrong side.
+
+**The change.** `build_side_options` records each side's own stop as it goes, keeps the side with the largest edge after fees, and returns *its* reason rather than the first failure. `tier_row` reads the side, price, edge and Kelly from it, so a stopped market reads "NO, 54%, 65%, +11, +9.6, $1.09, Stake below the market's minimum order" instead of "no side, -, -".
+
+**Measured on the live books at 01:19Z, at the run's own probabilities:**
+- **49ers** (p 0.35): YES at the **47% ask** is -13.25 points, Kelly $0.00. **NO at the 54% ask** (not the 53.5% mid), vwap 54.19%, fee 1.24%: **+9.57 points**, Kelly **$1.07**, minimum order **$2.70**. So the NO side clears the dollar floor and is still not placeable: the exchange minimum is two and a half times the stake.
+- **Carlsen** (p 0.39): YES at 47% is -9.25 points, Kelly $0.00. NO at the 56% ask, fee 1.23%: **+3.77 points**, Kelly **$0.44**, minimum order $2.80 - under the floor and the minimum both.
+Neither should have been a pick, and now the row says why with the numbers.
+
+**Tests.** Three new: the reason is the one that stopped the side that got furthest; the stopped side still carries its price, edge and Kelly; a stopped high row names the side and the numbers rather than "no side". Suite is 1,169 checks.
