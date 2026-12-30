@@ -4894,3 +4894,13 @@ The drop happens in `collect_markets` and `batch_visible` alongside the dead-mar
 **Measured.** Before: "Will Washington Commanders win the 2026" and "The reporting". After: "Will Washington Commanders win the 2026 NFC…" and "The reporting shows the Commanders are just one game behind the Giants with the head-to-head tiebreaker in hand." - rendered from the real suggestion in the record.
 
 **Tests.** Five new: a market name is cut at a word boundary and never ends on a dangling word; a reason too long for the row comes back as one finished sentence; a reason that already fits is kept whole; a reason with no clause that fits is not shipped as a fragment; every reason the message prints ends with a full stop. Suite is 1,149 checks.
+
+## Round 160 - The run knew three markets reached the high tier and could not name one
+
+**The fault.** On his 00:44Z run the tier line read "701 markets: 3 high, 506 medium, 192 low" and the record held no row for any of the three. A row was only written when a market became a pick, so the answer to "which markets were high this run" was a count with no names - the one question he asked about that run and the bot could not answer it.
+
+**The change.** `tier_row` records every market that reaches the high or medium tier with the side it pointed at, the price of that side, the model's probability for it, the gap, the gate that stopped it by its label, whether it became a pick, and its Polymarket link. `full_analysis` remembers the side it chose on the context, so a market that was sized and then stopped still carries one. The rows are written to `state["tier_rows"]` (last 40) and the report prints a "Markets that reached the high tier" table naming each one with its gate.
+
+**Measured.** His 00:44Z run: 3 high, 0 named. After this change the same counts produce three named rows with side, price, bot number, gap, stop label and link. Verified on the run's own numbers through `tier_row` and `render_tier_rows`.
+
+**Tests.** Four new: a high market that never became a pick is still recorded with all seven fields; a medium market is recorded and says when no side was taken; the report names every high-tier market with the gate that stopped it; a run with no high market prints no section. Suite is 1,153 checks.
