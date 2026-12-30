@@ -9144,7 +9144,8 @@ def cmd_scan():
                                           blocked=counts.get("paths_blocked", False),
                                           gaps=counts.get("paths_with_gaps", 0),
                                           gaps_largest=counts.get("paths_gap_largest", 0),
-                                          spacing_seconds=stored_path_spacing(state)),
+                                          spacing_seconds=stored_path_spacing(state),
+                                          path_stats=price_path_stats(state)),
     )
     gaps = report_gaps(report, suggestions=report_suggestions,
                        weekly=bool(weekly_section), equity=bool(equity_section),
@@ -11047,6 +11048,33 @@ def record_price_paths(state, contexts, limit=PATH_FETCH_LIMIT, delay_seconds=FI
             "markets": markets_with_windows}
 
 
+def price_path_stats(state):
+    """What the stored paths cover, and how many were thinned to fit the record.
+
+    The report used to say each path "covers the market's life so far". It covers
+    from the first fetch of that market: on 2026-12-30 the twelve paths reached
+    back 23.8 to 28.7 hours, and a market open for a week was covered for one
+    day. Both numbers here are read off the record, so the line can be checked.
+    """
+    entries = [entry for entry in (state.get("price_paths") or {}).values()
+               if isinstance(entry, dict)]
+    covers = [float(entry.get("coverage_seconds") or 0) for entry in entries]
+    covers = [cover for cover in covers if cover > 0]
+    thinned = []
+    for entry in entries:
+        kept, bucket = entry.get("kept_seconds"), entry.get("bucket_seconds")
+        if (isinstance(kept, (int, float)) and isinstance(bucket, (int, float))
+                and kept > bucket):
+            thinned.append(float(kept))
+    return {
+        "coverage_hours": ((round(min(covers) / 3600.0, 1), round(max(covers) / 3600.0, 1))
+                           if covers else ()),
+        "thinned": len(thinned),
+        "thinned_min": min(thinned) if thinned else None,
+        "thinned_max": max(thinned) if thinned else None,
+    }
+
+
 def stored_path_spacing(state):
     """The middle spacing of the stored paths, in seconds, or None."""
     spacings = [entry.get("kept_seconds") for entry in (state.get("price_paths") or {}).values()
@@ -11054,7 +11082,8 @@ def stored_path_spacing(state):
     return statistics.median(spacings) if spacings else None
 
 
-def _resolution_phrase(spacing_seconds):
+def _resolution_phrase(spacing_seconds, thinned=0, thinned_min=None, thinned_max=None,
+                       stored=0):
     """The resolution the record actually holds, not the one it was asked for.
 
     A path is thinned to PATH_KEEP_POINTS once it outgrows the budget, and the
@@ -11062,7 +11091,17 @@ def _resolution_phrase(spacing_seconds):
     resolution for the first 6 hours" from the constant alone: true while every
     path was still short, false the first time one grew past the budget, and
     nothing would have said so. The stored spacing is what a reader can check.
+
+    The median spacing was the number this used to print, and it called every
+    path "kept at the 300s they were fetched at" while two of the twelve in the
+    record were at 600s. A count of the thinned paths is what the record holds.
     """
+    if thinned and thinned_max:
+        low = int(round(float(thinned_min or thinned_max)))
+        high = int(round(float(thinned_max)))
+        span = f"{high}s" if low == high else f"{low}s to {high}s"
+        return (f"{thinned} of {stored or thinned} thinned to one point every {span}, "
+                f"the rest kept at the {PATH_BUCKET_SECONDS}s they were fetched at")
     if not spacing_seconds:
         return f"kept at up to {PATH_BUCKET_SECONDS}s per point"
     spacing = int(round(float(spacing_seconds)))
@@ -11072,8 +11111,19 @@ def _resolution_phrase(spacing_seconds):
             f"{PATH_BUCKET_SECONDS}s they were fetched at")
 
 
+def _coverage_phrase(path_stats):
+    """How far back the stored paths reach, from the record, or nothing."""
+    hours = (path_stats or {}).get("coverage_hours") or ()
+    if len(hours) != 2 or not hours[1]:
+        return ""
+    low, high = hours
+    if low == high:
+        return f": {high:.1f} hours of it here"
+    return f": {low:.1f} to {high:.1f} hours of it here"
+
+
 def fill_cost_section(summary, stored=0, fetched=0, markets=0, refused=0, blocked=False,
-                      gaps=0, gaps_largest=0, spacing_seconds=None):
+                      gaps=0, gaps_largest=0, spacing_seconds=None, path_stats=None):
     """The report block: what one run of delay costs, and what it does not mean."""
     summary = summary or {}
     n = summary.get("n") or 0
@@ -11132,8 +11182,13 @@ def fill_cost_section(summary, stored=0, fetched=0, markets=0, refused=0, blocke
         "the size of the mistake when the edge is thin.",
         "",
         f"- Price paths stored: {stored} (asked as interval={PATH_INTERVAL} at "
-        f"{PATH_BUCKET_SECONDS}s, merged run over run so each covers the market's life "
-        f"so far, {_resolution_phrase(spacing_seconds)})",
+        f"{PATH_BUCKET_SECONDS}s, merged run over run so each reaches back to the first "
+        f"fetch of that market{_coverage_phrase(path_stats)}, "
+        + _resolution_phrase(spacing_seconds,
+                             thinned=(path_stats or {}).get("thinned") or 0,
+                             thinned_min=(path_stats or {}).get("thinned_min"),
+                             thinned_max=(path_stats or {}).get("thinned_max"),
+                             stored=stored) + ")",
         f"- Paths fetched this run: {fetched}"
         + (f" ({refused} refused, the rest skipped)" if blocked and refused else ""),
         *([gap_line] if gap_line else []),
@@ -13257,6 +13312,34 @@ def cmd_selftest():
           "full resolution" not in fill_cost_section(
               {"n": 10, "median_abs_points": 1.0, "n_at_least_edge": 1,
                "share_at_least_edge": 10.0, "edge_points": 6}, stored=4), "")
+
+    # 2026-12-30: the line said each path "covers the market's life so far" while
+    # the twelve paths reached back 23.8 to 28.7 hours, and it called every path
+    # "kept at the 300s" while two of the twelve were at 600s. Both are read off
+    # the record now.
+    _path_state = {"price_paths": {
+        "a": {"coverage_seconds": 86400, "kept_seconds": 300, "bucket_seconds": 300},
+        "b": {"coverage_seconds": 103320, "kept_seconds": 600, "bucket_seconds": 300},
+    }}
+    _stats = price_path_stats(_path_state)
+    check("the stored paths' coverage and thinning come from the record",
+          _stats == {"coverage_hours": (24.0, 28.7), "thinned": 1,
+                     "thinned_min": 600.0, "thinned_max": 600.0}, str(_stats))
+    _covered = fill_cost_section({"n": 10, "median_abs_points": 1.0, "n_at_least_edge": 1,
+                                  "share_at_least_edge": 10.0, "edge_points": 6},
+                                 stored=2, spacing_seconds=300, path_stats=_stats)
+    check("the report says how far back the paths reach, not the market's whole life",
+          "24.0 to 28.7 hours of it here" in _covered
+          and "life so far" not in _covered, _covered[:900])
+    check("a thinned path is counted, not hidden behind the median",
+          "1 of 2 thinned to one point every 600s" in _covered, _covered[:900])
+    _no_cover = fill_cost_section({"n": 10, "median_abs_points": 1.0, "n_at_least_edge": 1,
+                                   "share_at_least_edge": 10.0, "edge_points": 6},
+                                  stored=2, spacing_seconds=300,
+                                  path_stats={"thinned": 0, "coverage_hours": ()})
+    check("no coverage in the record means no coverage claim",
+          "hours of it here" not in _no_cover
+          and "reaches back to the first fetch" in _no_cover, _no_cover[:900])
     # A suggestion record outlives the run that wrote it, and every report renders
     # the whole record: one unreadable probability must not stop the report.
     _rel = reliability_table([{"model_probability_yes": 0.6, "outcome_yes": 1},
