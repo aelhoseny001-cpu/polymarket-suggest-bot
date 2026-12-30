@@ -4928,3 +4928,13 @@ The drop happens in `collect_markets` and `batch_visible` alongside the dead-mar
 **Measured on his 00:57Z rows.** Alcaraz, p 0.48 against a 55.5% market: YES at the 56% ask is **-9.23 points** and Kelly **$0.00**; NO at the **45%** ask (not the 44% mid) is **+5.76 points** after a 1.24% fee, Kelly **$0.54**, against a $1 floor and a $2.25 minimum order. So the NO side was evaluated, took the better edge, and was stopped by size - and the row now says exactly that. Bitcoin above $46,000, p 0.83: YES -1.13 points, NO -2.11 points, Kelly $0.00 on both; there was no edge on either side.
 
 **Tests.** Six new: the record line is above the rows, not at the end; a zero record prints the unmeasured line; a settled record prints its count, hit rate and P&L; a message with no pick carries no record line; the report's picks section carries it; the row keeps the side, edge and Kelly of a market that was stopped. Suite is 1,164 checks.
+
+## Round 163 - The record line counted a pick the bot would not take
+
+**The fault.** The record line added in round 162 said "2 picks still open". One of those two is the Russia-Ukraine diplomatic-meeting market at **10.6%**, outside the 15-85 band: the bot would not show it as a pick today, and it was being counted as one in the line that tells him what the pick stands on.
+
+**The change.** `suggestion_is_pick` applies the bar the message uses - a side, a price inside the band, and a gap of at least six points - and `record_line` counts only those, for the open count and for the hit rate alike. A resolved suggestion that was never a pick no longer enters the settled count either.
+
+**Measured.** The record's two open suggestions: the Commanders at 20.95% (gap 15.9 points, a pick) and Russia-Ukraine at 10.6% (outside the band). Before: "2 picks still open". After: "1 pick still open". A resolved non-pick is likewise excluded from the hit rate: one real pick won and one non-pick won reads "Settled so far: 1 of 1 picks, 1 right (100%), $+4.00 on paper", not 2 of 2.
+
+**Tests.** Two new: an open suggestion outside the band is not counted as a pick; a resolved suggestion that was never a pick is not in the hit rate. Suite is 1,166 checks.
