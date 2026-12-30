@@ -8721,6 +8721,7 @@ def cmd_scan():
         counts["fill_cost"] = drift_summary(path_report["rows"])
         counts["fill_cost"]["window_seconds"] = path_report["window_seconds"]
         counts["fill_cost"]["runs_measured"] = interval_gaps
+        counts["fill_cost"]["median_gap_minutes"] = measured_gap_median_minutes(state)[0]
         counts["path_markets"] = path_report["markets"]
         counts["paths_refused"] = path_report["refused"]
         counts["paths_blocked"] = path_report["blocked"]
@@ -10500,14 +10501,12 @@ def _throttle_price_path():
     _PATH_LAST_CALL[0] = time.time()
 
 
-def measured_run_interval_minutes(state, window=RUN_INTERVAL_WINDOW_RUNS):
-    """How often the bot actually ran, read off the record instead of the cron.
+def measured_gap_median_minutes(state, window=RUN_INTERVAL_WINDOW_RUNS):
+    """The middle gap between runs, before any clamp, and how many gaps it is.
 
-    The workflow asks for a run every SCHEDULE_INTERVAL_MINUTES, and GitHub drops
-    scheduled runs under load; the record shows the cadence that happened. A
-    delay-cost number priced over a window the bot never ran on is a number that
-    cannot say what it measured. Returns (minutes, intervals_measured); minutes is
-    None when the record holds too few runs to say.
+    Kept apart from the clamped interval so the report can say what the record
+    holds: on 2026-12-30 the median gap was 56.5 minutes and the delay was priced
+    at 60, and the report printed 60 under the words "the record shows".
     """
     ats = []
     for run in (state.get("runs") or [])[-window:]:
@@ -10527,7 +10526,22 @@ def measured_run_interval_minutes(state, window=RUN_INTERVAL_WINDOW_RUNS):
     gaps.sort()
     middle = len(gaps) // 2
     median = gaps[middle] if len(gaps) % 2 else (gaps[middle - 1] + gaps[middle]) / 2.0
-    return round(max(RUN_INTERVAL_MIN_MINUTES, min(RUN_INTERVAL_MAX_MINUTES, median)), 1), len(gaps)
+    return round(median, 1), len(gaps)
+
+
+def measured_run_interval_minutes(state, window=RUN_INTERVAL_WINDOW_RUNS):
+    """How often the bot actually ran, read off the record instead of the cron.
+
+    The workflow asks for a run every SCHEDULE_INTERVAL_MINUTES, and GitHub drops
+    scheduled runs under load; the record shows the cadence that happened. A
+    delay-cost number priced over a window the bot never ran on is a number that
+    cannot say what it measured. Returns (minutes, intervals_measured); minutes is
+    None when the record holds too few runs to say.
+    """
+    median, measured = measured_gap_median_minutes(state, window)
+    if median is None:
+        return None, measured
+    return round(max(RUN_INTERVAL_MIN_MINUTES, min(RUN_INTERVAL_MAX_MINUTES, median)), 1), measured
 
 
 def fetch_price_path(token_id, interval=PATH_INTERVAL,
@@ -11182,12 +11196,24 @@ def fill_cost_section(summary, stored=0, fetched=0, markets=0, refused=0, blocke
     window_long = "hour-long" if window_minutes == 60 else f"{window_minutes}-minute"
     window_phrase = "an hour" if window_minutes == 60 else f"{window_minutes} minutes"
     runs_measured = summary.get("runs_measured") or 0
-    cadence = (f"the record shows a run every {_count(window_minutes, 'minute')} over the last "
-               f"{_count(runs_measured, 'interval')} (the bot runs at most once every "
-               f"{RUN_DUE_INTERVAL_MINUTES} minutes on a {SCHEDULE_INTERVAL_MINUTES}-minute cron)"
-               if runs_measured else
-               f"this run's record carries no measured cadence, so the window used "
-               f"is {window_phrase}, the fallback")
+    median_gap = summary.get("median_gap_minutes")
+    floor_rule = (f"the floor skips any pass within {RUN_DUE_INTERVAL_MINUTES} minutes of "
+                  "the last one")
+    if runs_measured and median_gap and abs(float(median_gap) - window_minutes) >= 0.5:
+        # The window and the record disagree because the window is clamped. Say
+        # both numbers and which one is which, instead of printing the clamp under
+        # the words "the record shows".
+        priced = ("the cron's interval" if window_minutes == SCHEDULE_INTERVAL_MINUTES
+                  else f"the {RUN_INTERVAL_MAX_MINUTES}-minute ceiling the record prices at")
+        cadence = (f"the record's median gap is {median_gap:g} minutes over the last "
+                   f"{_count(runs_measured, 'interval')}, and the delay is priced at "
+                   f"{_count(window_minutes, 'minute')}, {priced} ({floor_rule})")
+    elif runs_measured:
+        cadence = (f"the record shows a run every {_count(window_minutes, 'minute')} over "
+                   f"the last {_count(runs_measured, 'interval')} ({floor_rule})")
+    else:
+        cadence = (f"this run's record carries no measured cadence, so the window used "
+                   f"is {window_phrase}, the fallback")
     lines = [
         "## What one run of delay costs",
         "",
@@ -13468,6 +13494,34 @@ def cmd_selftest():
     check("the report names the cadence it measured",
           "a run every 30 minutes over the last 23 intervals" in _half_hour_block,
           _half_hour_block[:400])
+    # 2026-12-30: the median gap was 56.5 minutes and the delay was priced at 60,
+    # and the report printed 60 under the words "the record shows" - next to a
+    # parenthetical that read "the bot runs at most once every 360 minutes". Both
+    # numbers are named now, and the floor rule is stated once.
+    _clamped_block = fill_cost_section({"n": 40, "median_abs_points": 0.4,
+                                        "n_at_least_edge": 3, "share_at_least_edge": 7.5,
+                                        "edge_points": 6, "window_seconds": 3600,
+                                        "runs_measured": 23, "median_gap_minutes": 56.5})
+    check("a clamped window names the record's median and the window it used",
+          "the record's median gap is 56.5 minutes over the last 23 intervals" in _clamped_block
+          and "priced at 60 minutes, the cron's interval" in _clamped_block
+          and "a run every 60 minutes" not in _clamped_block, _clamped_block[:600])
+    check("the floor rule is stated once, not as a contradiction",
+          "the floor skips any pass within" in _clamped_block
+          and "at most once every" not in _clamped_block, _clamped_block[:600])
+    _ceiling_block = fill_cost_section({"n": 40, "median_abs_points": 0.4,
+                                        "n_at_least_edge": 3, "share_at_least_edge": 7.5,
+                                        "edge_points": 6, "window_seconds": 720 * 60,
+                                        "runs_measured": 23, "median_gap_minutes": 900})
+    check("a median slower than the ceiling names the ceiling",
+          "median gap is 900 minutes" in _ceiling_block
+          and f"the {RUN_INTERVAL_MAX_MINUTES}-minute ceiling" in _ceiling_block,
+          _ceiling_block[:600])
+    check("the median is read before the clamp",
+          measured_gap_median_minutes(_runs(20)) == (20.0, 7)
+          and measured_run_interval_minutes(_runs(20))[0] == RUN_INTERVAL_MIN_MINUTES,
+          str((measured_gap_median_minutes(_runs(20)),
+               measured_run_interval_minutes(_runs(20)))))
     _fallback_block = fill_cost_section({"n": 40, "median_abs_points": 0.4,
                                          "n_at_least_edge": 3, "share_at_least_edge": 7.5,
                                          "edge_points": 6})
