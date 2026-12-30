@@ -5165,6 +5165,12 @@ def tier_row(market, deep, reason, suggestion=None, context=None):
             gap = round(float(probability) - float(price), 4)
         except (TypeError, ValueError):
             gap = None
+    if suggestion:
+        edge = suggestion.get("net_edge")
+        kelly = suggestion.get("kelly_stake_usd")
+    else:
+        edge = context.get("deep_edge")
+        kelly = context.get("deep_kelly")
     return {
         "condition_id": market.get("condition_id"),
         "question": market.get("question"),
@@ -5174,6 +5180,8 @@ def tier_row(market, deep, reason, suggestion=None, context=None):
         "price": price,
         "probability": probability,
         "gap": gap,
+        "edge": edge,
+        "kelly": kelly,
         "stop": GATE_LABELS.get(reason, reason),
         "became_pick": bool(suggestion),
         "link": market_link(market),
@@ -5188,19 +5196,24 @@ def render_tier_rows(rows):
     lines = ["## Markets that reached the high tier", "",
              f"{_count(len(high), 'market')} reached it this run. Every one is listed, "
              "including the ones that did not become a pick, with the gate that stopped it.", "",
-             "| Market | Side | Price | Bot | Gap | Stopped at |",
-             "| --- | --- | --- | --- | --- | --- |"]
+             "| Market | Side | Price | Bot | Gap | Edge after fees | Kelly | Stopped at |",
+             "| --- | --- | --- | --- | --- | --- | --- | --- |"]
     for row in high:
         price = row.get("price")
         probability = row.get("probability")
         gap = row.get("gap")
+        edge = row.get("edge")
+        kelly = row.get("kelly")
+        price_text = f"{price * 100:.0f}%" if price is not None else "not priced"
+        bot_text = f"{probability * 100:.0f}%" if probability is not None else "no view"
+        gap_text = f"{gap * 100:+.0f}" if gap is not None else "-"
+        edge_text = f"{edge * 100:+.1f}" if edge is not None else "-"
+        kelly_text = f"${kelly:.2f}" if kelly is not None else "-"
+        side_text = row.get("side") or "no side"
         lines.append(
             f"| [{_table_cell(row.get('question') or '')}]({row.get('link') or ''}) "
-            f"| {row.get('side') or 'no side'} "
-            f"| {f'{price * 100:.0f}%' if price is not None else 'not priced'} "
-            f"| {f'{probability * 100:.0f}%' if probability is not None else 'no view'} "
-            f"| {f'{gap * 100:+.0f}' if gap is not None else '-'} "
-            f"| {_table_cell(row.get('stop') or '')} |")
+            f"| {side_text} | {price_text} | {bot_text} | {gap_text} "
+            f"| {edge_text} | {kelly_text} | {_table_cell(row.get('stop') or '')} |")
     return "\n".join(lines)
 
 
@@ -5214,6 +5227,31 @@ def share_bankroll(remaining, wanted):
     """
     amount = round(min(_float_or_zero(wanted), max(_float_or_zero(remaining), 0.0)), 2)
     return amount if amount >= 1.0 else 0.0
+
+
+RECORD_UNMEASURED = ("Settled so far: 0 - this edge has never been settled, so it is "
+                     "unmeasured, not a track record.")
+
+
+def record_line(state):
+    """The record this pick stands on, in one line, next to the pick.
+
+    A message that says "take this at this price" reads as a validated signal. It
+    is not one until something settles, so the line says so where he reads the
+    pick, not in a footnote: "paper only" is already there and he reads past it.
+    """
+    picks = [s for s in (state.get("suggestions") or [])
+             if s.get("status") in ("open", "resolved")]
+    resolved = [s for s in picks if s.get("status") == "resolved"]
+    open_count = len(picks) - len(resolved)
+    if not resolved:
+        return (RECORD_UNMEASURED
+                + (f" {_count(open_count, 'pick')} still open." if open_count else ""))
+    won = sum(1 for s in resolved if s.get("won"))
+    pnl = round(sum(_float_or_zero(s.get("pnl_usd")) for s in resolved), 2)
+    return (f"Settled so far: {len(resolved)} of {len(picks)} picks, {won} right "
+            f"({round(100 * won / len(resolved))}%), ${pnl:+.2f} on paper."
+            + (f" {_count(open_count, 'pick')} still open." if open_count else ""))
 
 
 def bankroll_note(rows):
@@ -5312,7 +5350,7 @@ def analysed_row(market, reason, suggestion=None, deep=None):
 
 def hourly_message(rows, coverage, when, provider_name="", budget_stopped=False,
                    estimate_lines=None, tier_line="", batch_note="",
-                   page_failed=False, bankroll_note_text="") -> str:
+                   page_failed=False, bankroll_note_text="", record_text=None) -> str:
     """The one message a run sends: the markets it judged, best first.
 
     The first few get a full line - price, the day's move, the rank, the model's
@@ -5429,6 +5467,9 @@ def hourly_message(rows, coverage, when, provider_name="", budget_stopped=False,
         tail.append(f"All markets, each linked to Polymarket: {MARKETS_PAGE_URL}")
     if provider_name:
         tail.append(f"({provider_name})")
+    if row_lines:
+        # Where he reads the pick, not at the end: the record it stands on.
+        header.append(record_text or RECORD_UNMEASURED)
     return "\n".join(header + fit_rows(header, row_lines, tail) + tail)
 
 
@@ -5962,7 +6003,7 @@ def schedule_lines(state, run_started):
     return [line]
 
 
-def suggestion_section_lines(suggestions):
+def suggestion_section_lines(suggestions, record_text=None):
     """The Suggestions section: one heading per category, richest category first.
 
     Split out of build_latest_report so the report reads as sections. The lines
@@ -5971,6 +6012,7 @@ def suggestion_section_lines(suggestions):
     lines = ["", "## Picks", ""]
     _total = round(sum(_float_or_zero(item.get("stake_usd")) for item in suggestions), 2)
     if suggestions:
+        lines += [record_text or RECORD_UNMEASURED, ""]
         lines += [f"Recommended: ${_total:.2f} of the ${BANKROLL_MAX:g} bankroll, "
                   "in the order below. The amounts are shares of one bankroll, so "
                   "they are not to be added to each other twice.", ""]
@@ -6127,7 +6169,7 @@ def build_latest_report(run_started, counts, quota_hit, suggestions, state,
     if tier_section:
         lines += ["", tier_section.rstrip()]
     if suggestions:
-        lines += suggestion_section_lines(suggestions)
+        lines += suggestion_section_lines(suggestions, record_text=record_line(state))
     elif counts.get("screening_skipped") and not counts.get("screened", 0):
         lines += ["", "## Result", "", "Nothing to report: this run screened no market, "
                   "because the model provider was unavailable at the last check. The "
@@ -6799,6 +6841,7 @@ def build_side_options(p_yes, context, market):
     """
     options = []
     why_not = ""
+    best_attempt = None
     for side, probability, book, asks in (
         ("yes", p_yes, context["yes_book"], book_levels(context["yes_book"], "asks")),
         ("no", 1.0 - p_yes, context["no_book"], book_levels(context["no_book"], "asks")),
@@ -6848,9 +6891,8 @@ def build_side_options(p_yes, context, market):
             continue
         options.append({"side": side, "probability": probability,
                         "evaluation": final, "stake": stake,
-                        "kelly_stake": round(kelly, 2),
                         "kelly_stake": round(kelly, 2)})
-    return options, why_not
+    return options, why_not, best_attempt
 
 
 def full_analysis(context, budget):
@@ -6911,8 +6953,17 @@ def full_analysis(context, budget):
         log("  no reason given for the market being wrong")
         return None, "no_edge_reason"
 
-    options, _fill_reason = build_side_options(p_yes, context, market)
+    options, _fill_reason, _attempt = build_side_options(p_yes, context, market)
     if not options:
+        # No side cleared the sizing gates. The side that got furthest is still
+        # recorded, with its price, edge and Kelly size, so the row can say what
+        # was evaluated and how short it fell instead of "no side".
+        if _attempt:
+            context["deep_side"] = _attempt["side"]
+            context["deep_ask"] = _attempt["best_ask"]
+            context["deep_probability"] = _attempt["probability"]
+            context["deep_edge"] = _attempt["net_edge"]
+            context["deep_kelly"] = _attempt["kelly"]
         return None, _fill_reason or "no_fill"
     best = max(options, key=lambda option: option["evaluation"]["net_edge"])
     # Remembered on the context so the run can record a market that reached a
@@ -6921,6 +6972,8 @@ def full_analysis(context, budget):
     context["deep_side"] = best["side"]
     context["deep_ask"] = best["evaluation"]["best_ask"]
     context["deep_probability"] = best["probability"]
+    context["deep_edge"] = best["evaluation"]["net_edge"]
+    context["deep_kelly"] = best.get("kelly_stake")
     if best["evaluation"]["net_edge"] < MIN_EDGE:
         log(f"  best edge {best['evaluation']['net_edge']:+.3f} is under {MIN_EDGE:.2f}")
         return None, "edge_too_small"
@@ -8896,7 +8949,7 @@ def cmd_scan():
                 _total_note = (f"{_short} of {_ranked} ranked pick(s) did not fit the "
                                "bankroll and are not proposed.")
             line = hourly_message(_message_rows, _coverage_text, run_started, provider_name,
-                                  bankroll_note_text=_total_note,
+                                  bankroll_note_text=_total_note, record_text=record_line(state),
                                   budget_stopped=bool(counts.get("budget_stopped")),
                                   estimate_lines=(estimate_message_lines(estimate_rows_now)
                                                   if not _message_rows else []),
@@ -16851,12 +16904,12 @@ def cmd_selftest():
     # $2.00, and a $20 bankroll sizes a six-point edge well under that.
     _min_ctx = {"yes_book": {"asks": [{"price": "0.40", "size": "5000"}]},
                 "no_book": {"asks": [{"price": "0.60", "size": "5000"}]}}
-    _min_opts, _min_why = build_side_options(
+    _min_opts, _min_why, _min_attempt = build_side_options(
         0.62, _min_ctx, {"fee_rate": 0.0, "min_order_shares": 5.0})
     check("a stake under the market's minimum order is not a pick",
           not _min_opts and _min_why == "no_fill_min_order",
           f"{_min_opts}, {_min_why}")
-    _big_opts, _big_why = build_side_options(
+    _big_opts, _big_why, _big_attempt = build_side_options(
         0.62, {"yes_book": {"asks": [{"price": "0.40", "size": "500000"}]},
                "no_book": {"asks": [{"price": "0.60", "size": "500000"}]}},
         {"fee_rate": 0.0, "min_order_shares": 5.0})
@@ -16920,6 +16973,33 @@ def cmd_selftest():
         _os_p.chdir(_cwd_p)
     check("the page says which side a pick takes, not just PICK",
           "PICK NO $4.50" in _page_pick, _page_pick[:400])
+    # The record the pick stands on, where he reads the pick.
+    check("a message with a pick says the edge has never been settled",
+          "Settled so far: 0" in _hm and "unmeasured, not a track record" in _hm, _hm)
+    check("the record line sits above the rows, not at the end",
+          _hm.index("Settled so far: 0") < _hm.index("1. "), _hm)
+    _settled_state = {"suggestions": [
+        {"status": "resolved", "won": True, "pnl_usd": 4.0},
+        {"status": "resolved", "won": False, "pnl_usd": -3.0},
+        {"status": "resolved", "won": True, "pnl_usd": 2.5},
+        {"status": "open"}]}
+    check("a settled record prints its real count and result",
+          record_line(_settled_state) ==
+          "Settled so far: 3 of 4 picks, 2 right (67%), $+3.50 on paper. 1 pick still open.",
+          record_line(_settled_state))
+    check("an empty record says zero and calls it unmeasured",
+          record_line({}) == RECORD_UNMEASURED
+          and record_line({"suggestions": [{"status": "open"}]}).startswith("Settled so far: 0")
+          and "unmeasured" in record_line({"suggestions": [{"status": "open"}]}), "")
+    check("a message with no pick carries no record line",
+          "Settled so far" not in hourly_message([], "cov", _qr_when, ""), "")
+    check("the report's picks section carries the record line",
+          RECORD_UNMEASURED in "\n".join(
+              suggestion_section_lines([{"category": "Other", "side": "yes",
+                                         "stake_usd": 4.5, "vwap": 0.25,
+                                         "model_probability_yes": 0.35, "net_edge": 0.08,
+                                         "confidence": "medium", "end_date": "2027-01-31",
+                                         "question": "Will X happen?", "reason": "r"}])), "")
     check("the row count is the picks count",
           sum(1 for line in _hm.splitlines() if line[:2] in ("1.", "2.", "3.")) == 2, _hm)
     # The rows the message prints come from the run's own builder. The 2026-12-29
@@ -16940,7 +17020,9 @@ def cmd_selftest():
                     "reason": "The reporting shows two carriers turning back"})
     _cuba_msg = hourly_message([_cuba_row], "cov line", _qr_when,
                                "fallback-5 gemini-3.5-flash-lite")
-    _cuba_line = _cuba_msg.splitlines()[1]
+    # The record line sits above the rows now, so the row is the line that
+    # starts with "1. " rather than the second line of the message.
+    _cuba_line = next(line for line in _cuba_msg.splitlines() if line.startswith("1. "))
     check("a row the run builds renders the gap, the tier, the reason and the link",
           _cuba_line.startswith("1. YES ") and "@ 25%" in _cuba_line
           and "bot 35%" in _cuba_line and "gap +10" in _cuba_line and "$4.50" in _cuba_line
@@ -16957,8 +17039,9 @@ def cmd_selftest():
           str((_real_sugg or {}).get("tier")))
     _real_row = analysed_row(_test_context(0.55)["market"], "suggested",
                              suggestion=_real_sugg or {}, deep={})
-    _real_line = hourly_message([_real_row], "cov", _qr_when,
-                                "fallback-5 gemini-3.5-flash-lite").splitlines()[1]
+    _real_line = next(line for line in hourly_message(
+        [_real_row], "cov", _qr_when, "fallback-5 gemini-3.5-flash-lite").splitlines()
+        if line.startswith("1. "))
     check("the line rendered for a real suggestion carries the tier",
           any(tier in _real_line for tier in ("HIGH", "MEDIUM", "LOW"))
           and "gap " in _real_line and "https://polymarket.com/" in _real_line,
