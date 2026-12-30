@@ -5087,3 +5087,17 @@ Neither should have been a pick, and now the row says why with the numbers.
 **Measured.** Filling the cache with twenty markets of five full sources each (1,200-character rules, 3,000-character article text) leaves **10 entries in 76,260 bytes**, under the ceiling, with the ten newest kept. The state file's growth from the cache is bounded at about 80 KB instead of 240 KB, and the comparison still has more than the ten markets it needs.
 
 **Tests.** One new: the evidence cache stays under its byte ceiling. The existing count check now also asserts the oldest entry was the one dropped. Suite is 1,236 checks, green with GITHUB_EVENT_NAME unset, `schedule` and `workflow_dispatch`.
+
+## Round 178 - The comparison could not have run: two faults, both on the path the measurement takes
+
+**The fault, found by dry-running the comparison against a synthetic cache instead of waiting for the real one.**
+1. `blind-compare` never started a new candidate before each market's two calls, so the per-candidate ceiling counted every call in the run: the third call raised `BudgetExhausted` and the comparison died after the first market. The same fault I fixed in `blind-test` in round 172 and did not carry across.
+2. The writer used `Path(...)` in a module that never imports it. `--out` therefore raised `NameError` - in both commands - after the model calls had already been spent.
+
+Either one would have destroyed the ten-market measurement at the moment the evidence cache filled.
+
+**The change.** `budget.start_candidate()` before each market's two calls, `BudgetExhausted` caught so a partial table is still printed and written, and `from pathlib import Path` added. No prompt, gate, threshold or message touched.
+
+**Measured.** A synthetic cache of two markets, run end to end with the fallback model: before, `BudgetExhausted` on the second market with no table; after, "Will the ECB cut rates at its January 2027 meeting? price 0.42 | shown 0.58 (16.0 pts) | blind 0.65 (23.0 pts)" and the JSON written. The test now runs two markets with `--out`, so both faults are caught by the suite rather than by the measurement window.
+
+**Tests.** One new: the comparison survives more than one market and writes its table. Suite is 1,237 checks, green with GITHUB_EVENT_NAME unset, `schedule` and `workflow_dispatch`.
