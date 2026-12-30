@@ -6029,18 +6029,38 @@ def report_gaps(report, suggestions=None, weekly=False, equity=False, arbitrage=
             if REPORT_SECTION_MARKERS[name] not in text]
 
 
-def _previous_run_start(state, run_started):
-    """When the run before this one started, taken from the record."""
-    previous = None
+def _previous_run_end(state, run_started):
+    """When the run before this one ended, and whether the record said so.
+
+    The line used to print the previous run's *start* under the words "Previous
+    completed run", and measure the gap from it, while the floor that decides
+    whether a pass runs at all is measured from the finish. On 2026-12-30 the
+    report said the 00:57 pass was "14 minutes before this one" and the 02:44
+    skip said "the last pass finished 87 minutes ago" for the same pair of runs:
+    two numbers for one gap, and the report's was the one with the wrong label.
+    A run whose record has no finish time falls back to its start, and says so.
+    """
+    previous_at = previous_end = None
+    from_finish = False
     for run in (state.get("runs") or []):
         at = parse_iso(run.get("at"))
         if at is None:
             continue
         if at.tzinfo is None:
             at = at.replace(tzinfo=timezone.utc)
-        if at < run_started and (previous is None or at > previous):
-            previous = at
-    return previous
+        if at >= run_started or (previous_at is not None and at <= previous_at):
+            continue
+        previous_at = at
+        finished = parse_iso(run.get("finished_at"))
+        if finished is not None and finished.tzinfo is None:
+            finished = finished.replace(tzinfo=timezone.utc)
+        # A finish stamped after this run began is a clock the record cannot
+        # reconcile: the start is the only moment both agree on.
+        if finished is not None and finished <= run_started:
+            previous_end, from_finish = finished, True
+        else:
+            previous_end, from_finish = at, False
+    return previous_end, from_finish
 
 
 def schedule_lines(state, run_started):
@@ -6051,11 +6071,12 @@ def schedule_lines(state, run_started):
     simply stops updating. Saying the gap out loud keeps a silent schedule from
     reading as a quiet market.
     """
-    previous = _previous_run_start(state, run_started)
+    previous, from_finish = _previous_run_end(state, run_started)
     if previous is None:
         return ["- Previous completed run: none in the record yet"]
     gap = int((run_started - previous).total_seconds() // 60)
-    line = (f"- Previous completed run: "
+    label = "Previous completed run" if from_finish else "Previous run started"
+    line = (f"- {label}: "
             f"{previous.strftime('%Y-%m-%d %H:%M UTC')} "
             f"({_count(gap, 'minute')} before this one)")
     # Counted against the floor the bot keeps, not the cron's offered slots: a gap
@@ -15177,6 +15198,24 @@ def cmd_selftest():
           len(_fresh) == 1 and "13 minutes before this one" in _fresh[0], str(_fresh))
     check("a gap inside the floor says nothing about the schedule",
           "did not reach this record" not in _fresh[0], str(_fresh))
+    # 2026-12-30: the line printed the previous run's start under the words
+    # "Previous completed run", and measured the gap from it, while the floor is
+    # measured from the finish. The record's finish is what it says now.
+    _with_finish = schedule_lines(
+        {"runs": [{"at": "2026-12-25T08:47:00+00:00",
+                   "finished_at": "2026-12-25T08:52:00+00:00"}]}, _run_at)
+    check("the previous run's gap is measured from its finish",
+          "08:52 UTC (8 minutes before this one)" in _with_finish[0]
+          and "Previous completed run" in _with_finish[0], str(_with_finish))
+    _no_finish = schedule_lines({"runs": [{"at": "2026-12-25T08:47:00+00:00"}]}, _run_at)
+    check("a run with no finish time is named as a start, not a completion",
+          "Previous run started: 2026-12-25 08:47 UTC" in _no_finish[0]
+          and "completed" not in _no_finish[0], str(_no_finish))
+    _bad_finish = schedule_lines(
+        {"runs": [{"at": "2026-12-25T08:47:00+00:00",
+                   "finished_at": "2026-12-25T09:30:00+00:00"}]}, _run_at)
+    check("a finish stamped after this run began falls back to the start",
+          "Previous run started" in _bad_finish[0], str(_bad_finish))
     _on_time = schedule_lines(
         {"runs": [{"at": (datetime(2026, 12, 25, 9, 0, tzinfo=timezone.utc)
                           - timedelta(minutes=RUN_DUE_INTERVAL_MINUTES)).isoformat()}]}, _run_at)
