@@ -5123,6 +5123,73 @@ def message_row(estimate_row, raw=None, suggested_ids=None):
     }
 
 
+def tier_row(market, deep, reason, suggestion=None, context=None):
+    """One market that reached the high or medium tier, with the numbers behind it.
+
+    Written whether or not the market became a pick, and carrying the gate that
+    stopped it, so the record can answer "which markets were high this run" on
+    its own. On 2026-12-30 it could not: the run knew there were three and named
+    none, because a row only existed for a pick.
+    """
+    suggestion = suggestion or {}
+    context = context or {}
+    side = str(suggestion.get("side") or context.get("deep_side") or "").lower()
+    if side not in ("yes", "no"):
+        side = ""
+    if suggestion:
+        price = suggestion.get("best_ask")
+        probability = suggestion.get("side_probability")
+    elif side:
+        price = context.get("deep_ask")
+        probability = context.get("deep_probability")
+    else:
+        price = market.get("market_yes_price")
+        probability = deep.get("combined")
+    gap = None
+    if probability is not None and price is not None:
+        try:
+            gap = round(float(probability) - float(price), 4)
+        except (TypeError, ValueError):
+            gap = None
+    return {
+        "condition_id": market.get("condition_id"),
+        "question": market.get("question"),
+        "category": market.get("category", "Other"),
+        "tier": deep.get("tier") or "",
+        "side": side.upper(),
+        "price": price,
+        "probability": probability,
+        "gap": gap,
+        "stop": GATE_LABELS.get(reason, reason),
+        "became_pick": bool(suggestion),
+        "link": market_link(market),
+    }
+
+
+def render_tier_rows(rows):
+    """The high-tier markets of this run, named, with the gate that stopped each."""
+    high = [row for row in rows or [] if row.get("tier") == TIER_HIGH]
+    if not high:
+        return ""
+    lines = ["## Markets that reached the high tier", "",
+             f"{_count(len(high), 'market')} reached it this run. Every one is listed, "
+             "including the ones that did not become a pick, with the gate that stopped it.", "",
+             "| Market | Side | Price | Bot | Gap | Stopped at |",
+             "| --- | --- | --- | --- | --- | --- |"]
+    for row in high:
+        price = row.get("price")
+        probability = row.get("probability")
+        gap = row.get("gap")
+        lines.append(
+            f"| [{_table_cell(row.get('question') or '')}]({row.get('link') or ''}) "
+            f"| {row.get('side') or 'no side'} "
+            f"| {f'{price * 100:.0f}%' if price is not None else 'not priced'} "
+            f"| {f'{probability * 100:.0f}%' if probability is not None else 'no view'} "
+            f"| {f'{gap * 100:+.0f}' if gap is not None else '-'} "
+            f"| {_table_cell(row.get('stop') or '')} |")
+    return "\n".join(lines)
+
+
 def share_bankroll(remaining, wanted):
     """How much of the bankroll this pick is proposed at, or 0 if it does not fit.
 
@@ -5918,7 +5985,7 @@ def build_latest_report(run_started, counts, quota_hit, suggestions, state,
                         coverage=None, feed_health=None, weekly_section="",
                         equity_section="", equity_stats=None,
                         arbitrage_section="", closest=None, morning="", keys_line="",
-                        recovered=None, fill_cost_block=""):
+                        recovered=None, fill_cost_block="", tier_rows=None):
     finished = now_utc()
     lines = [
         "# Polymarket suggestions",
@@ -6041,6 +6108,9 @@ def build_latest_report(run_started, counts, quota_hit, suggestions, state,
                   f"({_markdown_escape(closest.get('category') or 'Other')}) "
                   f"stopped here: {_markdown_escape(_lower_first(closest_label))}. "
                   "That is the furthest any market got this run."]
+    tier_section = render_tier_rows(tier_rows)
+    if tier_section:
+        lines += ["", tier_section.rstrip()]
     if suggestions:
         lines += suggestion_section_lines(suggestions)
     elif counts.get("screening_skipped") and not counts.get("screened", 0):
@@ -6822,6 +6892,12 @@ def full_analysis(context, budget):
     if not options:
         return None, _fill_reason or "no_fill"
     best = max(options, key=lambda option: option["evaluation"]["net_edge"])
+    # Remembered on the context so the run can record a market that reached a
+    # tier without becoming a pick: on 2026-12-30 the report said "3 high" and
+    # could not name one of them, because a row only existed for a pick.
+    context["deep_side"] = best["side"]
+    context["deep_ask"] = best["evaluation"]["best_ask"]
+    context["deep_probability"] = best["probability"]
     if best["evaluation"]["net_edge"] < MIN_EDGE:
         log(f"  best edge {best['evaluation']['net_edge']:+.3f} is under {MIN_EDGE:.2f}")
         return None, "edge_too_small"
@@ -8491,6 +8567,7 @@ def cmd_scan():
 
     # Stage two: the expensive path, on the few that earned it.
     remaining = BANKROLL_MAX
+    tier_rows = []
     sent = 0
     analysed = 0
     analysed_rows = []
@@ -8553,6 +8630,8 @@ def cmd_scan():
                     })
         counts[reason] = counts.get(reason, 0) + 1
         _deep = context.get("estimates") or {}
+        if _deep.get("tier") in (TIER_HIGH, TIER_MEDIUM):
+            tier_rows.append(tier_row(context["market"], _deep, reason, suggestion, context))
         if _deep.get("tier"):
             # This market's number now stands on reporting and two independent
             # estimates, so it replaces the batch number in every surface: the
@@ -8829,6 +8908,7 @@ def cmd_scan():
         "scan_calls": budget.used - equity_calls,
         "equity_calls": equity_calls,
         "markets_analysed": analysed,
+        "tier_rows": tier_rows[:40],
         "budget_hit": budget_hit,
         "quota_hit": quota_hit,
     })
@@ -8849,7 +8929,7 @@ def cmd_scan():
         run_started, counts, quota_hit, report_suggestions, state,
         api_key_missing=not API_KEY, run_notes=run_notes, recovered=recovered,
         model_calls=budget.used, coverage=coverage, closest=closest,
-        keys_line=keys_note(sweep),
+        keys_line=keys_note(sweep), tier_rows=tier_rows,
         feed_health=health, weekly_section=weekly_section,
         morning=render_morning_summary({
             **summary_counts(counts),
@@ -16700,6 +16780,36 @@ def cmd_selftest():
               "cov", _qr_when, ""), "")
     check("the message states the total it recommends",
           "Recommended: $15.50 of the $20 bankroll" in _hm, _hm)
+    # A count with no names answers nothing: the run said "3 high" and could not
+    # name one. The row is written whether or not the market became a pick.
+    _high_row = tier_row(
+        {"condition_id": "0xhi", "question": "Next Grok Model (4.8+) released by January 15?",
+         "market_yes_price": 0.34, "event_slug": "grok-48", "category": "Companies & Earnings"},
+        {"tier": TIER_HIGH, "combined": 0.46},
+        "defeated_by_adversary", None,
+        {"deep_side": "yes", "deep_ask": 0.36, "deep_probability": 0.46})
+    check("a high market that never became a pick is still recorded",
+          _high_row["tier"] == TIER_HIGH and _high_row["side"] == "YES"
+          and _high_row["price"] == 0.36 and _high_row["probability"] == 0.46
+          and abs(_high_row["gap"] - 0.10) < 1e-9
+          and _high_row["stop"] == GATE_LABELS["defeated_by_adversary"]
+          and _high_row["became_pick"] is False
+          and "grok-48" in (_high_row["link"] or ""), str(_high_row))
+    _med_row = tier_row({"condition_id": "0xmd", "question": "Mid?", "market_yes_price": 0.5,
+                         "event_slug": "mid"}, {"tier": TIER_MEDIUM, "combined": 0.5},
+                        "no_fill_stake", None, {})
+    check("a medium market is recorded too, and says when no side was taken",
+          _med_row["tier"] == TIER_MEDIUM and _med_row["side"] == ""
+          and _med_row["stop"] == GATE_LABELS["no_fill_stake"], str(_med_row))
+    _tier_section = render_tier_rows([_high_row, _med_row])
+    check("the report names every high-tier market with the gate that stopped it",
+          "## Markets that reached the high tier" in _tier_section
+          and "Next Grok Model" in _tier_section and "YES" in _tier_section
+          and "36%" in _tier_section and "+10" in _tier_section
+          and GATE_LABELS["defeated_by_adversary"] in _tier_section
+          and "Mid?" not in _tier_section, _tier_section)
+    check("a run with no high market prints no high-tier section",
+          render_tier_rows([_med_row]) == "" and render_tier_rows([]) == "", "")
     check("a pick dropped because the bankroll was spent has its own name",
           "no_fill_bankroll" in GATE_LABELS
           and GATE_LABELS["no_fill_bankroll"] != GATE_LABELS["no_fill_stake"], "")
