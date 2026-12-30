@@ -6218,9 +6218,7 @@ def build_latest_report(run_started, counts, quota_hit, suggestions, state,
         # it shows. On 2026-12-29 one line read "Picks: 2" on a run that took
         # none, next to a result section that said nothing was worth taking.
         f"- Picks taken: {counts.get('suggested', 0)}",
-        *([f"- Measurement entries added: {counts['paper_entries']} "
-           f"(recorded at ${PAPER_NOTIONAL_USD:g}, never shown as a pick)"]
-          if counts.get("paper_entries") else []),
+        *([paper_funnel_line(counts)] if paper_funnel_line(counts) else []),
         *([f"- Markets the message listed that cleared the pick bar: {counts['picks']}"]
           if counts.get("picks") and counts.get("picks") != counts.get("suggested", 0)
           else []),
@@ -8311,14 +8309,11 @@ def ledger_summary(state, window=LEDGER_WINDOW):
             f"over the last {len(scored)} scored ({open_count} still open)")
 
 
-def paper_candidate(context, suggestion):
-    """The measurement entry for a market the deep stage took a side on, or None.
+def paper_terms(context, suggestion):
+    """The side, price, gap and edge a measurement entry would be built from.
 
-    The bar is the one the message uses, not a new one: a side, a price inside the
-    15-85 band, a gap of at least PICK_MIN_GAP between the side's probability and
-    the price it would pay, and an edge after fees of at least MIN_EDGE. What the
-    bankroll and the exchange minimum would do with it is recorded separately, on
-    the entry, and never decides whether the edge gets measured.
+    One reader for both the entry and the funnel, so the count of what cleared
+    cannot come from a second implementation that drifted from the first.
     """
     market = context.get("market") or {}
     estimates = context.get("estimates") or {}
@@ -8350,14 +8345,10 @@ def paper_candidate(context, suggestion):
         placeable = False
     if str(side or "").lower() not in ("yes", "no"):
         return None
-    if not in_pick_band(price_yes):
-        return None
     try:
         side_gap = abs(float(side_probability) - float(side_price))
         net_edge = float(edge)
     except (TypeError, ValueError):
-        return None
-    if side_gap < PICK_MIN_GAP or net_edge < MIN_EDGE:
         return None
     return {
         "condition_id": condition_id,
@@ -8375,7 +8366,49 @@ def paper_candidate(context, suggestion):
         "notional_usd": PAPER_NOTIONAL_USD,
         "placeable": bool(placeable),
         "kind": "measurement",
+        # The three numbers the bar reads, kept on the entry so the funnel and
+        # the record cannot disagree about what cleared.
+        "price_yes": round(float(price_yes), 4),
+        "side_gap": round(side_gap, 4),
+        "net_edge": round(net_edge, 4),
     }
+
+
+def paper_funnel(terms):
+    """The stages of the bar a side reached, in order: priced, band, gap, edge.
+
+    Counted cumulatively, because the question a pass that writes nothing has to
+    answer is how far each side got: four priced, four inside the band, none past
+    the gap. A single "where it stopped" label cannot say that. On 2026-12-30 the
+    first pass under the record wrote zero and the state could not say which of
+    the three it was - the count was zero, and a zero is compacted away.
+    """
+    if not terms:
+        return ()
+    stages = ["priced"]
+    if not in_pick_band(terms.get("price_yes")):
+        return tuple(stages)
+    stages.append("band")
+    if _float_or_zero(terms.get("side_gap")) < PICK_MIN_GAP:
+        return tuple(stages)
+    stages.append("gap")
+    if _float_or_zero(terms.get("net_edge")) < MIN_EDGE:
+        return tuple(stages)
+    stages.append("edge")
+    return tuple(stages)
+
+
+def paper_candidate(context, suggestion):
+    """The measurement entry for a market the deep stage took a side on, or None.
+
+    The bar is the one the message uses, not a new one: a side, a price inside the
+    15-85 band, a gap of at least PICK_MIN_GAP between the side's probability and
+    the price it would pay, and an edge after fees of at least MIN_EDGE. What the
+    bankroll and the exchange minimum would do with it is recorded separately, on
+    the entry, and never decides whether the edge gets measured.
+    """
+    terms = paper_terms(context, suggestion)
+    return terms if "edge" in paper_funnel(terms) else None
 
 
 def record_paper_entry(state, context, suggestion, reason, when=None):
@@ -8493,6 +8526,24 @@ def paper_record_summary(state):
         "placeable_open": len([entry for entry in record
                                if entry.get("status") == "open" and entry.get("placeable")]),
     }
+
+
+def paper_funnel_line(counts):
+    """The four numbers of the measurement funnel, for the run that produced them.
+
+    A pass that writes no entry has to say why in numbers a reader can check:
+    priced, inside the band, past the gap, past the edge.
+    """
+    funnel = (counts or {}).get("paper_funnel") or {}
+    if not funnel:
+        return ""
+    return (f"- Measurement funnel: {_count(_int_or_zero(funnel.get('priced')), 'side')} "
+            f"priced, {_int_or_zero(funnel.get('band'))} inside the 15-85 band, "
+            f"{_int_or_zero(funnel.get('gap'))} at the {round(PICK_MIN_GAP * 100)}-point gap, "
+            f"{_int_or_zero(funnel.get('edge'))} at the {round(MIN_EDGE * 100)}-point edge, "
+            f"{_int_or_zero(counts.get('paper_entries'))} recorded"
+            + (f" ({_count(counts.get('paper_errors'), 'entry')} failed to write)"
+               if counts.get("paper_errors") else ""))
 
 
 def paper_record_section(state):
@@ -9106,6 +9157,10 @@ def cmd_scan():
         # cannot cost the pass: a record that stops a run is worse than a gap in
         # the record.
         try:
+            _terms = paper_terms(context, suggestion)
+            _funnel = counts.setdefault("paper_funnel", {})
+            for _stage in paper_funnel(_terms):
+                _funnel[_stage] = _funnel.get(_stage, 0) + 1
             counts["paper_entries"] = (counts.get("paper_entries", 0)
                                        + record_paper_entry(state, context, suggestion,
                                                             reason, run_started))
@@ -18672,6 +18727,29 @@ def cmd_selftest():
     # and no scorer (or the reverse) the way earlier rounds left a producer
     # without its caller.
     _paper_src = open(os.path.abspath(__file__), "r", encoding="utf-8").read()
+    # The funnel, so a pass that writes nothing can say which step stopped it.
+    check("the funnel counts each stage a side reached",
+          paper_funnel(None) == ()
+          and paper_funnel({"price_yes": 0.93, "side_gap": 0.2, "net_edge": 0.2}) == ("priced",)
+          and paper_funnel({"price_yes": 0.5, "side_gap": 0.02, "net_edge": 0.2})
+          == ("priced", "band")
+          and paper_funnel({"price_yes": 0.5, "side_gap": 0.09, "net_edge": 0.02})
+          == ("priced", "band", "gap")
+          and paper_funnel({"price_yes": 0.5, "side_gap": 0.09, "net_edge": 0.08})
+          == ("priced", "band", "gap", "edge"), "")
+    _funnel_line = paper_funnel_line({"paper_funnel": {"priced": 4, "band": 4, "gap": 0,
+                                                       "edge": 0}, "paper_entries": 0})
+    check("the run block prints the four funnel numbers",
+          "4 sides priced" in _funnel_line and "4 inside the 15-85 band" in _funnel_line
+          and "0 at the 6-point gap" in _funnel_line
+          and "0 at the 6-point edge" in _funnel_line
+          and "0 recorded" in _funnel_line, _funnel_line)
+    check("a zero funnel survives the state's zero-trimming",
+          compact_run({"counts": {"paper_funnel": {"gap": 0, "band": 4},
+                                  "paper_entries": 0}})["counts"]
+          == {"paper_funnel": {"gap": 0, "band": 4}},
+          str(compact_run({"counts": {"paper_funnel": {"gap": 0, "band": 4},
+                                      "paper_entries": 0}})["counts"]))
     check("the run writes a measurement entry and the resolve step scores it",
           "record_paper_entry(state, context, suggestion,\n" in _paper_src
           and "paper_scored = score_paper_record(state)" in _paper_src,
