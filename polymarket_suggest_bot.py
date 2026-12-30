@@ -6854,66 +6854,70 @@ def _positioning_line(suggestion):
 
 
 def build_side_options(p_yes, context, market):
-    """Price both sides at the stake the record allows; return the ones that fit.
+    """Price both sides at the size the bankroll allows; return the ones that fit.
 
-    Split out of full_analysis so the sizing loop is a named step. Same lines:
-    a side with no fill, too much slippage or a stake under a dollar is skipped,
-    and the record's stake factor still scales the stake when the record is short.
+    Each side is priced at the whole bankroll first - the largest it could ever be,
+    and the vwap there is the worst case - then sized by Kelly on the bankroll.
+    Every gate records its own name on the side that hit it, and the side that got
+    furthest is returned with its price, edge and Kelly size whether or not it
+    became an option: without that, a row stopped at the sizing gates reads "no
+    side" with an empty edge, which cannot tell "never looked" from "looked and
+    too small".
     """
     options = []
-    why_not = ""
     best_attempt = None
     for side, probability, book, asks in (
         ("yes", p_yes, context["yes_book"], book_levels(context["yes_book"], "asks")),
         ("no", 1.0 - p_yes, context["no_book"], book_levels(context["no_book"], "asks")),
     ):
-        # Three different things used to share the label "no_fill": the book
-        # cannot fill the stake, the fill would slip past MAX_SLIPPAGE, or the
-        # edge is so thin Kelly sizes the stake under a dollar. Each is a
-        # different fact about the market and each gets its own name now.
-        # Priced at the smallest stake he would take, to learn the real cost of
-        # the side, then sized by Kelly inside his range. The fill and slippage
-        # checks run on the number that is actually proposed: a book that can
-        # take $12 but not $20 is a pick at $12, and it used to be dropped as if
-        # the stake were always the $20 ceiling.
-        # Priced at the whole bankroll first, because that is the largest this
-        # pick could ever be and the vwap there is the worst case; then sized by
-        # Kelly on the bankroll. The share the message actually recommends is
-        # settled in priority order against the cap, and the fill is checked
-        # again at that share.
+        stop = ""
+        kelly = 0.0
         probe = evaluate_side(probability, asks, market["fee_rate"], BANKROLL_MAX)
         if not probe:
-            why_not = why_not or "no_fill_book"
-            continue
-        kelly = kelly_stake(probability, probe["vwap"], probe["fee_per_share"],
-                            bankroll=BANKROLL_MAX)
-        if _RECORD_STAKE_FACTOR[0] < 1.0:
-            kelly = round(kelly * _RECORD_STAKE_FACTOR[0], 2)
-        if kelly < 1.0:
-            # Under a dollar is not a position, it is noise: the row is not shown
-            # and no_fill_stake says why.
-            why_not = why_not or "no_fill_stake"
+            stop = "no_fill_book"
+        else:
+            kelly = kelly_stake(probability, probe["vwap"], probe["fee_per_share"],
+                                bankroll=BANKROLL_MAX)
+            if _RECORD_STAKE_FACTOR[0] < 1.0:
+                kelly = round(kelly * _RECORD_STAKE_FACTOR[0], 2)
+            if kelly < 1.0:
+                # Under a dollar is not a position, it is noise.
+                stop = "no_fill_stake"
+        if probe:
+            attempt = {"side": side, "probability": probability,
+                       "best_ask": probe["best_ask"], "vwap": probe["vwap"],
+                       "fee_per_share": probe["fee_per_share"],
+                       "net_edge": probe["net_edge"], "kelly": round(kelly, 2),
+                       "stop": stop}
+            if best_attempt is None or attempt["net_edge"] > best_attempt["net_edge"]:
+                best_attempt = attempt
+        if stop:
             continue
         stake = round(min(kelly, BANKROLL_MAX), 2)
         final = evaluate_side(probability, asks, market["fee_rate"], stake)
         if not final:
-            why_not = why_not or "no_fill_book"
+            best_attempt["stop"] = best_attempt.get("stop") or "no_fill_book"
             continue
         if final["slippage"] is not None and final["slippage"] > MAX_SLIPPAGE:
-            why_not = why_not or "no_fill_slippage"
+            if best_attempt.get("side") == side:
+                best_attempt["stop"] = "no_fill_slippage"
             continue
         # The exchange will not take an order under its own minimum, so a stake
-        # below it is not a pick: it is a number that cannot be placed. Its own
-        # label, because "the edge was too thin" would be false.
-        _min_shares = _float_or_zero(market.get("min_order_shares")) or MIN_ORDER_SHARES
-        _min_usd = round(_min_shares * _float_or_zero(final["best_ask"]), 2)
-        if stake < _min_usd:
-            why_not = why_not or "no_fill_min_order"
+        # below it is not a pick: it is a number that cannot be placed.
+        min_shares = _float_or_zero(market.get("min_order_shares")) or MIN_ORDER_SHARES
+        min_usd = round(min_shares * _float_or_zero(final["best_ask"]), 2)
+        if stake < min_usd:
+            if best_attempt.get("side") == side:
+                best_attempt["stop"] = "no_fill_min_order"
             continue
         options.append({"side": side, "probability": probability,
                         "evaluation": final, "stake": stake,
                         "kelly_stake": round(kelly, 2)})
-    return options, why_not, best_attempt
+    # The reason the message prints is the one that stopped the side that got
+    # furthest, not the first side that failed: on 2026-12-30 the 49ers NO side
+    # was stopped by the exchange minimum and the row blamed a thin edge.
+    reason = (best_attempt or {}).get("stop") or ""
+    return options, reason, best_attempt
 
 
 def full_analysis(context, budget):
@@ -16930,6 +16934,31 @@ def cmd_selftest():
     check("a stake under the market's minimum order is not a pick",
           not _min_opts and _min_why == "no_fill_min_order",
           f"{_min_opts}, {_min_why}")
+    # The 49ers on 2026-12-30: YES had no edge at all, NO cleared the dollar
+    # floor at $1.07 and was stopped by the $2.70 exchange minimum. The row
+    # blamed a thin edge, which is the wrong side's reason.
+    _49ers_ctx = {"yes_book": {"asks": [{"price": "0.47", "size": "4000"}]},
+                  "no_book": {"asks": [{"price": "0.54", "size": "4000"}]}}
+    _49_opts, _49_why, _49_attempt = build_side_options(
+        0.35, _49ers_ctx, {"fee_rate": 0.05, "min_order_shares": 5.0})
+    check("the reason is the one that stopped the side that got furthest",
+          not _49_opts and _49_why == "no_fill_min_order"
+          and _49_attempt["side"] == "no" and _49_attempt["kelly"] >= 1.0,
+          f"{_49_why}, {_49_attempt}")
+    check("the side that was stopped still carries its price, edge and Kelly",
+          _49_attempt["best_ask"] == 0.54 and abs(_49_attempt["net_edge"] - 0.0976) < 0.001
+          and abs(_49_attempt["kelly"] - 1.09) < 0.02, str(_49_attempt))
+    _49_row = tier_row({"condition_id": "0x49", "question": "Will the 49ers win the NFC?",
+                        "market_yes_price": 0.465, "event_slug": "nfc"},
+                       {"tier": TIER_HIGH, "combined": 0.35}, _49_why, None,
+                       {"deep_side": _49_attempt["side"], "deep_ask": _49_attempt["best_ask"],
+                        "deep_probability": _49_attempt["probability"],
+                        "deep_edge": _49_attempt["net_edge"],
+                        "deep_kelly": _49_attempt["kelly"]})
+    check("a stopped high row names the side and the numbers, not no side",
+          _49_row["side"] == "NO" and _49_row["price"] == 0.54
+          and _49_row["edge"] is not None and _49_row["kelly"] is not None
+          and GATE_LABELS["no_fill_min_order"] in render_tier_rows([_49_row]), str(_49_row))
     _big_opts, _big_why, _big_attempt = build_side_options(
         0.62, {"yes_book": {"asks": [{"price": "0.40", "size": "500000"}]},
                "no_book": {"asks": [{"price": "0.60", "size": "500000"}]}},
