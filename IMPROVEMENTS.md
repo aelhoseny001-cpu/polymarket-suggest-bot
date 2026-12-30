@@ -4884,3 +4884,13 @@ The drop happens in `collect_markets` and `batch_visible` alongside the dead-mar
 - A run that takes picks (rendered from the two real suggestions in the record through the production row builder and message renderer): "1. YES | @ 22% | Will Washington Commanders win the 2026 | bot 38% | gap +16 | $4.88 | The reporting | <link>", and "Recommended: $4.88 of the $20 bankroll" - the same number as the row, where it used to say $20.00.
 
 **Tests.** Six new: a batch row never becomes a message row; no batch number reaches the message; the total is the sum of the row amounts; a clause never ends on a word that needs the next one; the page says which side a pick takes; a pick dropped for a spent bankroll has its own name. Suite is 1,145 checks.
+
+## Round 159 - The row cut the market name mid-thought and the reason to three words
+
+**The fault.** The message row cut the question at a fixed 40 characters and the reason at 34, both mid-word and mid-sentence: the rendered row read "Will Washington Commanders win the 2026" and "The reporting". A fragment is not a shorter reason, it is a broken one, and it is the line he reads first.
+
+**The change.** `_short_market_name` cuts at a word boundary, drops the words that only work with the next one ("the", "of", "in"), and marks the cut with an ellipsis, so the name reads as a shortened name rather than a sentence that stopped. `_short_reason` returns one finished thought: the model's own sentence when it fits 140 characters, otherwise its leading clauses up to the first one with a verb in it, ending with a full stop. When not even one clause fits, it returns nothing and the row says "the reason is on the page" instead of shipping a fragment. `_one_clause`, the old 34-character cut, is gone.
+
+**Measured.** Before: "Will Washington Commanders win the 2026" and "The reporting". After: "Will Washington Commanders win the 2026 NFC…" and "The reporting shows the Commanders are just one game behind the Giants with the head-to-head tiebreaker in hand." - rendered from the real suggestion in the record.
+
+**Tests.** Five new: a market name is cut at a word boundary and never ends on a dangling word; a reason too long for the row comes back as one finished sentence; a reason that already fits is kept whole; a reason with no clause that fits is not shipped as a fragment; every reason the message prints ends with a full stop. Suite is 1,149 checks.
