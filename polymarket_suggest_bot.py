@@ -5000,8 +5000,15 @@ def write_markets_page(markets, analysed_rows, coverage, when, provider_name="",
         score = market.get("rank_score")
         verdict = ""
         if judged:
-            verdict = ("PICK" if judged.get("suggested")
-                       else GATE_LABELS.get(judged.get("reason"), judged.get("reason") or ""))
+            if judged.get("suggested"):
+                # "PICK" alone leaves him to work out the side and the amount,
+                # which is the same fault the message had.
+                _side = str(judged.get("side") or "").upper()
+                _stake = judged.get("stake")
+                verdict = ("PICK " + _side
+                           + (f" ${_float_or_zero(_stake):.2f}" if _stake else "")).strip()
+            else:
+                verdict = GATE_LABELS.get(judged.get("reason"), judged.get("reason") or "")
         link = market_link(market)
         question_html = _html_escape(market.get("question") or "")[:120]
         if link:
@@ -5685,7 +5692,12 @@ def format_suggestion_markdown(suggestion, heading="###"):
         f"- **Edge after fees:** {suggestion['net_edge']:+.3f} "
         f"({suggestion['net_edge'] * 100:+.1f} points)",
         f"- **Confidence:** {_markdown_escape(suggestion['confidence'])}",
-        f"- **Paper stake:** ${suggestion['stake_usd']:.2f}",
+        f"- **Paper stake:** ${suggestion['stake_usd']:.2f} of the "
+        f"${BANKROLL_MAX:g} bankroll"
+        + (f" (Kelly sized it at ${suggestion['kelly_stake_usd']:.2f})"
+           if suggestion.get("kelly_stake_usd")
+           and float(suggestion["kelly_stake_usd"]) > float(suggestion["stake_usd"]) + 0.005
+           else ""),
         f"- **Resolves:** {_markdown_escape(str(suggestion['end_date'])[:10])}",
         f"- **Settles by:** {_markdown_escape(_resolution_line(suggestion))}",
         f"- **Why:** {_markdown_escape(suggestion.get('reason', 'no reason given'))}",
@@ -5828,6 +5840,11 @@ def suggestion_section_lines(suggestions):
     are the same, and format_suggestion_markdown still does the writing.
     """
     lines = ["", "## Picks", ""]
+    _total = round(sum(_float_or_zero(item.get("stake_usd")) for item in suggestions), 2)
+    if suggestions:
+        lines += [f"Recommended: ${_total:.2f} of the ${BANKROLL_MAX:g} bankroll, "
+                  "in the order below. The amounts are shares of one bankroll, so "
+                  "they are not to be added to each other twice.", ""]
     grouped = {}
     for suggestion in suggestions:
         grouped.setdefault(suggestion.get("category") or "Other", []).append(suggestion)
@@ -5926,6 +5943,7 @@ def build_latest_report(run_started, counts, quota_hit, suggestions, state,
         f"- Book could not fill the paper stake: {counts.get('no_fill_book', 0)}",
         f"- Filling would slip past the limit: {counts.get('no_fill_slippage', 0)}",
         f"- Edge too thin to size a stake: {counts.get('no_fill_stake', 0)}",
+        f"- No bankroll left for this pick: {counts.get('no_fill_bankroll', 0)}",
     ]
     if counts.get("screening_skipped") and not counts.get("screened", 0):
         # Sixteen zeros on a run that screened nothing is noise, not a record of
@@ -8463,8 +8481,11 @@ def cmd_scan():
             wanted = _float_or_zero(suggestion.get("stake_usd"))
             amount = share_bankroll(remaining, wanted)
             if amount < 1.0:
+                # Not "the edge was too thin": the edge was fine and the money
+                # was already committed. Its own name, or the gate table blames
+                # the wrong thing.
                 counts["bankroll_short"] = counts.get("bankroll_short", 0) + 1
-                suggestion, reason = None, "no_fill_stake"
+                suggestion, reason = None, "no_fill_bankroll"
             else:
                 _side_book = context.get("yes_book" if suggestion["side"] == "yes"
                                          else "no_book")
@@ -9626,6 +9647,7 @@ GATE_LABELS = {
     "no_fill_book": "The book could not fill the paper stake",
     "no_fill_slippage": "Filling the stake would slip past the limit",
     "no_fill_stake": "Edge too thin to size a stake",
+    "no_fill_bankroll": "No bankroll left for this pick",
     "edge_too_small": "Edge too small after fees",
     "defeated_by_adversary": "Adversary defeated the thesis",
     "suggested": "Reached the report",
@@ -16606,6 +16628,34 @@ def cmd_selftest():
           share_bankroll(BANKROLL_MAX, 0.55) == 0.0, str(share_bankroll(BANKROLL_MAX, 0.55)))
     check("the message states the total it recommends",
           "Recommended: $15.50 of the $20 bankroll" in _hm, _hm)
+    check("a pick dropped because the bankroll was spent has its own name",
+          "no_fill_bankroll" in GATE_LABELS
+          and GATE_LABELS["no_fill_bankroll"] != GATE_LABELS["no_fill_stake"], "")
+    check("the picks section states the total it recommends",
+          "Recommended: $4.50 of the $20 bankroll" in "\n".join(
+              suggestion_section_lines([{"category": "Other", "side": "yes",
+                                         "stake_usd": 4.5, "vwap": 0.25,
+                                         "model_probability_yes": 0.35, "net_edge": 0.08,
+                                         "confidence": "medium", "end_date": "2027-01-31",
+                                         "question": "Will X happen?", "reason": "r"}])), "")
+    # Written into a temp directory: this function writes markets.html, and a
+    # check that ran it in the repo would overwrite the real page.
+    import tempfile as _tf_p, os as _os_p
+    _tmp_p = _tf_p.mkdtemp()
+    _cwd_p = _os_p.getcwd()
+    try:
+        _os_p.chdir(_tmp_p)
+        write_markets_page(
+            [{"condition_id": "0xp", "question": "Will X happen?", "market_yes_price": 0.4,
+              "rank_score": 0.9, "event_slug": "will-x"}],
+            [{"market": {"condition_id": "0xp"}, "suggested": True,
+              "reason": "suggested", "side": "NO", "stake": 4.5}],
+            {}, _qr_when, "")
+        _page_pick = open("markets.html", encoding="utf-8").read()
+    finally:
+        _os_p.chdir(_cwd_p)
+    check("the page says which side a pick takes, not just PICK",
+          "PICK NO $4.50" in _page_pick, _page_pick[:400])
     check("the row count is the picks count",
           sum(1 for line in _hm.splitlines() if line[:2] in ("1.", "2.", "3.")) == 2, _hm)
     # The rows the message prints come from the run's own builder. The 2026-12-29
