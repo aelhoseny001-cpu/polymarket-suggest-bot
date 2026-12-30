@@ -5233,6 +5233,27 @@ RECORD_UNMEASURED = ("Settled so far: 0 - this edge has never been settled, so i
                      "unmeasured, not a track record.")
 
 
+def suggestion_is_pick(suggestion):
+    """Whether a recorded suggestion would be a pick under the bar the message uses.
+
+    The record keeps its history, but the count the message prints has to be the
+    picks he would be shown today. On 2026-12-30 the record line said "2 picks
+    still open" when one of them was a 10.6% market, outside the 15-85 band: a
+    pick the bot would not take now, counted as if it were.
+    """
+    suggestion = suggestion or {}
+    if str(suggestion.get("side") or "").lower() not in ("yes", "no"):
+        return False
+    if not in_pick_band(suggestion.get("market_price_yes")):
+        return False
+    try:
+        gap = abs(float(suggestion.get("side_probability"))
+                  - float(suggestion.get("best_ask")))
+    except (TypeError, ValueError):
+        return False
+    return gap >= PICK_MIN_GAP
+
+
 def record_line(state):
     """The record this pick stands on, in one line, next to the pick.
 
@@ -5241,7 +5262,7 @@ def record_line(state):
     pick, not in a footnote: "paper only" is already there and he reads past it.
     """
     picks = [s for s in (state.get("suggestions") or [])
-             if s.get("status") in ("open", "resolved")]
+             if s.get("status") in ("open", "resolved") and suggestion_is_pick(s)]
     resolved = [s for s in picks if s.get("status") == "resolved"]
     open_count = len(picks) - len(resolved)
     if not resolved:
@@ -16978,15 +16999,36 @@ def cmd_selftest():
           "Settled so far: 0" in _hm and "unmeasured, not a track record" in _hm, _hm)
     check("the record line sits above the rows, not at the end",
           _hm.index("Settled so far: 0") < _hm.index("1. "), _hm)
+    _pick_fields = {"side": "yes", "market_price_yes": 0.30, "side_probability": 0.40,
+                    "best_ask": 0.31}
     _settled_state = {"suggestions": [
-        {"status": "resolved", "won": True, "pnl_usd": 4.0},
-        {"status": "resolved", "won": False, "pnl_usd": -3.0},
-        {"status": "resolved", "won": True, "pnl_usd": 2.5},
-        {"status": "open"}]}
+        {"status": "resolved", "won": True, "pnl_usd": 4.0, **_pick_fields},
+        {"status": "resolved", "won": False, "pnl_usd": -3.0, **_pick_fields},
+        {"status": "resolved", "won": True, "pnl_usd": 2.5, **_pick_fields},
+        {"status": "open", **_pick_fields}]}
     check("a settled record prints its real count and result",
           record_line(_settled_state) ==
           "Settled so far: 3 of 4 picks, 2 right (67%), $+3.50 on paper. 1 pick still open.",
           record_line(_settled_state))
+    # The record line counts the picks he would be shown today, not every
+    # suggestion ever written: one of the two open ones on 2026-12-30 was a
+    # 10.6% market outside the band.
+    _mixed_open = {"suggestions": [
+        {"status": "open", "side": "yes", "market_price_yes": 0.21,
+         "side_probability": 0.38, "best_ask": 0.221},
+        {"status": "open", "side": "yes", "market_price_yes": 0.106,
+         "side_probability": 0.95, "best_ask": 0.112}]}
+    check("an open suggestion outside the band is not counted as a pick",
+          record_line(_mixed_open).endswith("1 pick still open."), record_line(_mixed_open))
+    _mixed_resolved = {"suggestions": [
+        {"status": "resolved", "won": True, "pnl_usd": 4.0, "side": "yes",
+         "market_price_yes": 0.21, "side_probability": 0.38, "best_ask": 0.221},
+        {"status": "resolved", "won": True, "pnl_usd": 9.0, "side": "yes",
+         "market_price_yes": 0.106, "side_probability": 0.95, "best_ask": 0.112}]}
+    check("a resolved suggestion that was never a pick is not in the hit rate",
+          record_line(_mixed_resolved) ==
+          "Settled so far: 1 of 1 picks, 1 right (100%), $+4.00 on paper.",
+          record_line(_mixed_resolved))
     check("an empty record says zero and calls it unmeasured",
           record_line({}) == RECORD_UNMEASURED
           and record_line({"suggestions": [{"status": "open"}]}).startswith("Settled so far: 0")
