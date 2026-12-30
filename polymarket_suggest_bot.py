@@ -3742,10 +3742,14 @@ def run_bull_bear(market, evidence, side, price, probability, market_price_yes,
     objection: an unsourced argument is an opinion, and the whole point of this
     stage is that the reasoning can be checked.
     """
-    prompt = build_adversary_prompt(market, evidence, side, price, probability,
-                                    market_price_yes, why_wrong,
+    blind = price_blind()
+    prompt = build_adversary_prompt(market, evidence, side,
+                                    None if blind else price, probability,
+                                    None if blind else market_price_yes, why_wrong,
                                     data_block=adversary_data_block(market, evidence))
-    answer = ask_model(prompt, system=BULL_BEAR_PROMPT, budget=budget)
+    answer = ask_model(prompt,
+                       system=(BLIND_BULL_BEAR_PROMPT if blind else BULL_BEAR_PROMPT),
+                       budget=budget)
     parsed = parse_bull_bear(answer)
     if parsed is None:
         # A model that answers the old single-objection shape is still answering.
@@ -6941,13 +6945,21 @@ def adversary_data_block(market, evidence):
 def build_adversary_prompt(market, evidence, side, price, probability,
                            market_price_yes, why_wrong, data_block=""):
     rules = market["description"][:1200] if market["description"] else "(no resolution rules published)"
+    # With no price and no vwap passed, the adversary is not told what the market
+    # thinks: it is asked whether the evidence supports the thesis. Told the price
+    # it argues from the market's side, and every thesis that disagrees with the
+    # price loses - the same anchoring fault, one stage further on.
+    thesis = (f"The thesis under attack: the probability of YES is {probability:.2f}."
+              if price is None else
+              f"The thesis under attack: buy {side.upper()} at {price:.3f}, "
+              f"because the probability of YES is {probability:.2f}.")
     lines = [
         market_fence(market, rules),
         f"Resolves: {market['end_date'][:10]} ({market['days_to_resolution']} days from now)",
-        f"Market's own YES price: {market_price_yes:.2f}",
+        *([f"Market's own YES price: {market_price_yes:.2f}"]
+          if market_price_yes is not None else []),
         "",
-        f"The thesis under attack: buy {side.upper()} at {price:.3f}, "
-        f"because the probability of YES is {probability:.2f}.",
+        thesis,
         f"Why the market is claimed to be wrong: {why_wrong or '(no reason given)'}",
         "",
     ]
@@ -6965,10 +6977,13 @@ def run_adversary(market, evidence, side, price, probability, market_price_yes,
     report says which one it was, so a broken call never looks like a cleared
     objection.
     """
-    prompt = build_adversary_prompt(market, evidence, side, price, probability,
-                                    market_price_yes, why_wrong,
+    blind = price_blind()
+    prompt = build_adversary_prompt(market, evidence, side,
+                                    None if blind else price, probability,
+                                    None if blind else market_price_yes, why_wrong,
                                     data_block=adversary_data_block(market, evidence))
-    verdict = parse_adversary(ask_model(prompt, system=ADVERSARY_PROMPT, budget=budget))
+    verdict = parse_adversary(ask_model(
+        prompt, system=(BLIND_ADVERSARY_PROMPT if blind else ADVERSARY_PROMPT), budget=budget))
     if verdict is None:
         log("  adversary: no usable verdict, recorded as not run")
         return {"verdict": "not_run", "defeats": False,
@@ -19234,6 +19249,49 @@ def cmd_selftest():
     check("the blind batch system message promises no price",
           "current price" not in BLIND_BATCH_SYSTEM.lower()
           and "market price" not in BLIND_BATCH_SYSTEM.lower(), "")
+    # The adversary decides whether a pick survives: told the price it argues from
+    # the market's side, and every honest divergence loses.
+    _adv_market = {"condition_id": "0xadv", "question": "Will A happen?",
+                   "description": "Rules for A.", "end_date": "2027-01-31",
+                   "days_to_resolution": 32, "market_yes_price": 0.56}
+    _adv_evidence = [{"title": "t", "publisher": "p", "published_at": "2026-12-30",
+                      "link": "l", "url": "u", "domain": "d", "parsed": True,
+                      "chars": 1, "published_ts": 1.0, "text": "the reporting"}]
+    _blind_adv = build_adversary_prompt(_adv_market, _adv_evidence, "yes", None, 0.62, None,
+                                        "the filing on 2027-01-04 moved the date")
+    check("a blind adversary prompt carries no price and no vwap",
+          "Market's own YES price" not in _blind_adv and "buy YES at" not in _blind_adv
+          and "0.56" not in _blind_adv, _blind_adv[:400])
+    check("a blind adversary prompt still carries the thesis and the evidence",
+          "the probability of YES is 0.62" in _blind_adv
+          and "the filing on 2027-01-04 moved the date" in _blind_adv
+          and "the reporting" in _blind_adv, _blind_adv[:400])
+    _shown_adv = build_adversary_prompt(_adv_market, _adv_evidence, "yes", 0.540, 0.62, 0.56,
+                                        "a reason")
+    check("the shown adversary prompt is unchanged",
+          "Market's own YES price: 0.56" in _shown_adv and "buy YES at 0.540" in _shown_adv, "")
+    check("the blind adversary message drops the priced-in objection",
+          "already priced" not in BLIND_ADVERSARY_PROMPT.lower()
+          and "already priced" in ADVERSARY_PROMPT.lower(), "")
+    check("the blind bull/bear message drops it too",
+          "already priced" not in BLIND_BULL_BEAR_PROMPT.lower()
+          and "already priced" in BULL_BEAR_PROMPT.lower(), "")
+    _real_ask_adv = globals()["ask_model"]
+    _adv_prompts = []
+
+    def _ask_adv(prompt, system=None, budget=None, max_tokens=None):
+        _adv_prompts.append((system, prompt))
+        return json.dumps({"defeats_thesis": False, "reason": "the evidence supports it"})
+
+    try:
+        globals()["ask_model"] = _ask_adv
+        run_adversary(_adv_market, _adv_evidence, "yes", 0.540, 0.62, 0.56, "a reason",
+                      ModelBudget())
+    finally:
+        globals()["ask_model"] = _real_ask_adv
+    check("the adversary is asked with the blind message and no price in blind mode",
+          _adv_prompts and _adv_prompts[0][0] == BLIND_ADVERSARY_PROMPT
+          and "Market's own YES price" not in _adv_prompts[0][1], str(_adv_prompts[:1])[:200])
     # Both stages' numbers go into the record against the price: a batch number
     # far from it with a deep number back on it says which stage is anchoring.
     _stage_state = {}
@@ -20654,6 +20712,43 @@ def cmd_selftest():
         return 1
     print("All checks passed.")
     return 0
+
+
+# ---------------------------------------------------------------------------
+# 8b. Blind adversary messages
+# ---------------------------------------------------------------------------
+
+# The adversary decides whether a pick survives, so it is the last place a
+# price-anchored number can kill an honest divergence. Blind, it is asked whether
+# the evidence supports the thesis, not whether the market agrees with it.
+BLIND_ADVERSARY_PROMPT = _without_price(ADVERSARY_PROMPT, [
+    # "Already priced in" is the recency gate's job and stays there: an adversary
+    # carrying it argues from the market's side whatever it is told.
+    ("- the market has very likely already priced the story in;\n", ""),
+])
+
+BLIND_BULL_BEAR_PROMPT = _without_price(BULL_BEAR_PROMPT, [
+    ("A real reason only: the reporting\n   does not say what the thesis claims, the "
+     "market has already priced it, the\n   rules resolve on something else, the "
+     "timing is wrong, or the base rate makes\n   this the unlikely reading.",
+     "A real reason only: the reporting\n   does not say what the thesis claims, the "
+     "rules resolve on something else, the\n   timing is wrong, or the base rate makes "
+     "this the unlikely reading."),
+])
+
+
+def _assert_blind_adversary_messages():
+    """At import: neither blind adversary message carries a price-side objection."""
+    for name, text in (("adversary", BLIND_ADVERSARY_PROMPT),
+                       ("bull/bear", BLIND_BULL_BEAR_PROMPT)):
+        low = text.lower()
+        if "already priced" in low:
+            raise SystemExit(f"blind {name} message still offers the priced-in objection")
+        if "market's own yes price" in low or "buy yes at" in low:
+            raise SystemExit(f"blind {name} message still names a price")
+
+
+_assert_blind_adversary_messages()
 
 
 # ---------------------------------------------------------------------------
