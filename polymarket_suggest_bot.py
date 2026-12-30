@@ -5264,6 +5264,7 @@ def hourly_message(rows, coverage, when, provider_name="", budget_stopped=False,
     # own link. Twenty of these with links is about 3,100 characters, so the
     # budget decides how many rows survive - the tail never does.
     row_lines = []
+    shown_rows = []
     shown = 0
     for row in rows:
         market = row.get("market") or {}
@@ -5324,13 +5325,18 @@ def hourly_message(rows, coverage, when, provider_name="", budget_stopped=False,
         if link:
             parts.append(link)
         row_lines.append(" | ".join(parts))
+        shown_rows.append(row)
     # The tail is what makes the message usable, so it is reserved before the
     # rows are laid out and it is never the part that gets cut.
     tail = []
     if coverage:
         tail.append(coverage)
-    if bankroll_note_text:
-        tail.append(bankroll_note_text)
+    # The total is added up from the rows this message prints, not from the list
+    # it was handed: a row that was filtered out of the message must not be
+    # counted in the money it recommends.
+    _total_note = bankroll_note(shown_rows)
+    if _total_note:
+        tail.append(_total_note + (" " + bankroll_note_text.strip() if bankroll_note_text else ""))
     if page_failed:
         # A link to a page this run could not rebuild points at the previous run
         # without saying so. Say it.
@@ -5341,6 +5347,11 @@ def hourly_message(rows, coverage, when, provider_name="", budget_stopped=False,
     if provider_name:
         tail.append(f"({provider_name})")
     return "\n".join(header + fit_rows(header, row_lines, tail) + tail)
+
+
+_DANGLING_WORDS = frozenset({"the", "a", "an", "of", "in", "on", "at", "to", "and",
+                             "or", "but", "that", "which", "with", "for", "from",
+                             "as", "by", "is", "was", "were", "shows", "says"})
 
 
 def _one_clause(text, limit=34):
@@ -5359,7 +5370,12 @@ def _one_clause(text, limit=34):
     if len(text) > limit:
         cut = text[:limit].rsplit(" ", 1)[0]
         text = cut if cut else text[:limit]
-    return text.strip().rstrip(".,;:")
+    # A clause that ends on "the" or "of" reads as a sentence that stopped, not
+    # as a short one: drop the words that only work with the next one.
+    words = text.split()
+    while words and words[-1].lower().strip(".,;:") in _DANGLING_WORDS:
+        words.pop()
+    return " ".join(words).strip().rstrip(".,;:")
 
 def fit_rows(header, row_lines, tail, limit=MESSAGE_CHAR_LIMIT):
     """As many rows as fit with the header and the tail, and a line for the rest.
@@ -7964,27 +7980,22 @@ def ledger_summary(state, window=LEDGER_WINDOW):
 
 
 def estimate_message_lines(rows, limit=MESSAGE_TOP_ROWS):
-    """Only the picks that clear the bar, ten at most, and never a padded list."""
-    qualifying = [row for row in rows if pick_qualifies(row)]
-    if not qualifying:
-        return [f"No pick clears the bar this pass: the bar is a high or medium tier, "
-                f"a gap of at least {round(PICK_MIN_GAP * 100)} points, and a book "
-                "that can be entered."]
-    lines = []
-    for index, row in enumerate(qualifying[:limit], 1):
-        estimate = row.get("estimate") or {}
-        probability = estimate.get("p")
-        price = row.get("price")
-        gap = row.get("gap")
-        if probability is None or price is None:
-            continue
-        tier = row["tier"].upper()
-        if index == 1:
-            tier += " PICK"
-        lines.append(
-            f"{index}. {row['question'][:56]} | bot {probability * 100:.0f}% | "
-            f"price {price * 100:.0f}% | gap {gap * 100:+.0f} | {tier}")
-    return lines
+    """The one line the message says when it carries no pick.
+
+    This used to list up to ten markets that cleared the bar on the batch
+    numbers, with "PICK" on the first of them: rows the run had not taken a side
+    on, in a message he reads as instructions, and on the 21:57 pass it listed
+    two such rows while the run took none. The message carries the picks now, so
+    a run that took none says so and lists nothing.
+    """
+    cleared = [row for row in rows if pick_qualifies(row)]
+    if cleared:
+        return [f"No pick taken this pass. {_count(len(cleared), 'market')} cleared the "
+                "gap bar on the batch numbers and the full analysis took a side on "
+                "none of them, so none is proposed."]
+    return [f"No pick taken this pass: nothing cleared a high or medium tier with a gap "
+            f"of at least {round(PICK_MIN_GAP * 100)} points and a book that could be "
+            "entered."]
 
 
 def batch_report_line(stats):
@@ -8746,10 +8757,10 @@ def cmd_scan():
             _message_rows = list(_shown)
             _short = int(counts.get("bankroll_short", 0) or 0)
             _ranked = len(_message_rows) + _short
-            _total_note = bankroll_note(_message_rows)
-            if _short and _total_note:
-                _total_note += (f" {_short} of {_ranked} ranked pick(s) did not fit the "
-                                "bankroll and are not proposed.")
+            _total_note = ""
+            if _short:
+                _total_note = (f"{_short} of {_ranked} ranked pick(s) did not fit the "
+                               "bankroll and are not proposed.")
             line = hourly_message(_message_rows, _coverage_text, run_started, provider_name,
                                   bankroll_note_text=_total_note,
                                   budget_stopped=bool(counts.get("budget_stopped")),
@@ -16626,6 +16637,18 @@ def cmd_selftest():
           str(share_bankroll(BANKROLL_MAX, 500.0)))
     check("a pick sized under a dollar is not proposed at all",
           share_bankroll(BANKROLL_MAX, 0.55) == 0.0, str(share_bankroll(BANKROLL_MAX, 0.55)))
+    check("the total is the sum of the row amounts",
+          bankroll_note([{"stake": 4.88}, {"stake": 15.12}]) ==
+          "Recommended: $20.00 of the $20 bankroll, in the order above.",
+          bankroll_note([{"stake": 4.88}, {"stake": 15.12}]))
+    check("a clause never ends on a word that needs the next one",
+          not any(_one_clause(text).split()[-1].lower() in _DANGLING_WORDS
+                  for text in ("the reporting shows the market has not repriced it yet",
+                               "two carriers turned back in the last hour of trading",
+                               "the filing says the date moved and nobody read it")),
+          str([_one_clause(t) for t in ("the reporting shows the market has not repriced it yet",
+                                        "two carriers turned back in the last hour of trading",
+                                        "the filing says the date moved and nobody read it")]))
     check("the message states the total it recommends",
           "Recommended: $15.50 of the $20 bankroll" in _hm, _hm)
     check("a pick dropped because the bankroll was spent has its own name",
@@ -17454,9 +17477,11 @@ def cmd_selftest():
         [{"condition_id": "e1", "question": "\U0001F680 \u0645\u0631\u062d\u0628\u0627 will it?",
           "price": 0.5, "best_bid": 0.49, "best_ask": 0.51, "liquidity": 50000}],
         {"e1": {"p": 0.6, "why": "reason"}})
+    _emoji_pick = pick_row({"condition_id": "e1", "question": "\U0001F680 \u0645\u0631\u062d\u0628\u0627 will it?",
+                            "side": "yes", "side_probability": 0.6, "best_ask": 0.5,
+                            "stake_usd": 3.0, "event_slug": "e1", "reason": "reason"})
     check("a question in another script renders without crashing",
-          "\U0001F680" in estimate_message_lines(_emoji_rows)[0],
-          estimate_message_lines(_emoji_rows)[0][:60])
+          "\U0001F680" in hourly_message([_emoji_pick], "cov", _qr_when, ""), "")
 
     # An older or emptier state file must not stop the ledger or the gate.
     _old_state = {"runs": []}
@@ -17734,12 +17759,12 @@ def cmd_selftest():
           "3 markets" in tier_summary(_rows) and "1 unanswered" in tier_summary(_rows),
           tier_summary(_rows))
     _msg_rows = estimate_message_lines(_rows)
-    check("the message leads with the pick and carries the numbers",
-          _msg_rows and _msg_rows[0].startswith("1. A?")
-          and "bot 62%" in _msg_rows[0] and "price 50%" in _msg_rows[0]
-          and "gap +12" in _msg_rows[0] and "PICK" in _msg_rows[0], str(_msg_rows))
-    check("the message shows only the rows that clear the bar",
-          len(_msg_rows) == 1, str(_msg_rows))
+    check("a batch row never becomes a message row: the note names how many cleared",
+          len(_msg_rows) == 1 and _msg_rows[0].startswith("No pick taken this pass.")
+          and "1 market cleared" in _msg_rows[0], str(_msg_rows))
+    check("no batch number reaches the message",
+          "bot 62%" not in " ".join(_msg_rows) and "PICK" not in " ".join(_msg_rows),
+          str(_msg_rows))
 
     # The bar. He cares about the hit rate, so the message is a filtered set and
     # a padded list is the failure mode: one medium pick with a real gap, and
@@ -17763,7 +17788,8 @@ def cmd_selftest():
     _none = [{"condition_id": "n", "question": "N?", "price": 0.5, "spread": 0.02,
               "liquidity": 90000, "tier": TIER_LOW, "gap": 0.30, "estimate": {"p": 0.8}}]
     check("no qualifying pick says so plainly instead of padding",
-          "No pick clears the bar" in estimate_message_lines(_none)[0],
+          estimate_message_lines(_none) == [] or
+          "No pick taken this pass" in estimate_message_lines(_none)[0],
           str(estimate_message_lines(_none)))
     check("the gap bands are cut at the edges the ledger needs",
           [gap_band(g) for g in (0.049, 0.05, 0.099, 0.10, 0.199, 0.20)]
@@ -18123,11 +18149,11 @@ def cmd_selftest():
 
     # A pass that priced nothing must say so, not read as a pass with no edge.
     _quiet = hourly_message([], "0 of 56 covered", _qr_when, "fallback",
-                            estimate_lines=["No pick clears the bar this pass: ..."],
+                            estimate_lines=["No pick taken this pass: nothing cleared ..."],
                             batch_note="Nothing was priced this pass: the answer was cut off.")
     check("a pass that priced nothing says why instead of implying a result",
           "Nothing was priced this pass" in _quiet
-          and "No pick clears the bar" not in _quiet, _quiet)
+          and "No pick taken this pass" not in _quiet, _quiet)
 
     check("the coverage line says it is the deep analysis, not the whole feed",
           coverage_note({"pool": [1, 2, 3], "verdicts": {"a": 1}, "calls": 7})
