@@ -4846,3 +4846,13 @@ The drop happens in `collect_markets` and `batch_visible` alongside the dead-mar
 **Coverage of this round's hunt.** 28 of the 29 frozen probes ran unchanged. `unfenced-external-text` did not finish: alone it burns 53.7s of CPU and was killed at 110s, twice, so it has produced no report this round and its silence is not evidence. Its only other lead, `prompt-field-not-fenced` at line 7325, was checked by hand and is a false positive: that line is the batch fence itself, and the question inside it goes through `prompt_text`, which strips newlines and neutralises the marker vocabulary.
 
 **Tests.** Four new: a coverage line of one market does not say "one markets"; a tier line of one market does not say it either; a coverage line past its denominator keeps the right word; a pool of two still reads as two markets. Suite is 1,132 checks.
+
+## Round 156 - The suite stopped passing at midnight UTC
+
+**The fault.** The selftest fixture for `untradable_tail` carried the literal end date `2026-12-30T00:00:00Z` to mean "resolves tomorrow". At 00:00 UTC on 2026-12-30 that market became a dead market, `untradable_tail` skips dead markets, the group came back empty, and the next line raised `IndexError: list index out of range`. The workflow runs `selftest` before `scan`, so from that minute every scheduled pass would have died at the first step: no message, no page, no report, and a green-looking job that never scanned. The suite was passing at 23:58 UTC and failing at 00:01 UTC with no code change in between.
+
+**The change.** The fixture's end date is `now_utc() + 1 day` instead of a literal, and a check above it asserts the market survives the gates, so an empty tail is named where it happens rather than as an IndexError three lines later.
+
+**Measured.** Before: `IndexError` at line 17839, exit 1, 1,052 of 1,132 checks reached, reproduced in a fresh clone of `main`. After: 1,133 checks, "All checks passed", in all three environments.
+
+**Tests.** One new: the fixture is a live market, so the check under it measures the tail rather than the calendar.
