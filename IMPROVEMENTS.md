@@ -4856,3 +4856,16 @@ The drop happens in `collect_markets` and `batch_visible` alongside the dead-mar
 **Measured.** Before: `IndexError` at line 17839, exit 1, 1,052 of 1,132 checks reached, reproduced in a fresh clone of `main`. After: 1,133 checks, "All checks passed", in all three environments.
 
 **Tests.** One new: the fixture is a live market, so the check under it measures the tail rather than the calendar.
+
+## Round 157 - The message tells him what to take, and how much of his $10-20 to put on it
+
+**The fault, three of them.**
+1. The message listed markets with a price, a model number and a gap, and left him to work out which side to take. On the 21:57 pass it listed 2 such rows while the run took no suggestion at all, so the message and the picks were two different sets.
+2. The stake was a flat `PAPER_STAKE_USD = 20` per suggestion, and the fill was checked at that size whether or not the row would be proposed at it. A book that could take $12 but not $20 was dropped as unfillable.
+3. He gave his bankroll on 2026-12-30: $10 to $20 is all the money at risk. Nothing in the code knew that, so two picks in one message could recommend $40.
+
+**The change.** `pick_row` builds every message row from the suggestion the deep stage actually took: the side first ("1. YES @ 44%"), then the market, the bot's number, the gap, the amount, the reason and the link. A row with no side is not shown at all, so the message carries exactly the picks and its row count is the picks count. `BANKROLL_MIN`/`BANKROLL_MAX` are named, `kelly_stake` takes the bankroll and sizes on it, `share_bankroll` hands the cap out in priority order (deep-stage order, which is the order the message prints), and the fill is checked again at the share actually proposed. A share under $1 is not proposed and is counted as `no_fill_stake`. The message states the total it recommends and says how many ranked picks did not fit.
+
+**Measured.** The 21:57 run's own numbers: message rows 2, picks taken 0, recommended total $0 - three numbers that disagreed. Now one set: rows = picks, total = the sum of the row amounts, and a run that takes nothing sends the "nothing worth taking" message with no rows. A $20 bankroll funds a $15 pick and a $5 pick and nothing else; a single pick is never proposed above $20; a pick Kelly sizes at $0.55 is not proposed at all.
+
+**Tests.** Sixteen new or rewritten: every row leads with its side; a row with no side is not shown; a batch row never reaches the message; a row carries the side, the side's price, the bot's number, the gap, the amount and the link; a NO row prices the NO side; an amount cut by the bankroll says the size it was cut from; the amounts handed out never sum past the cap; one pick is never proposed above the whole bankroll; a pick under a dollar is not proposed; the message states its total; the row count is the picks count; a halved record halves the Kelly size or drops the pick under the floor. Suite is 1,140 checks.
