@@ -4904,3 +4904,15 @@ The drop happens in `collect_markets` and `batch_visible` alongside the dead-mar
 **Measured.** His 00:44Z run: 3 high, 0 named. After this change the same counts produce three named rows with side, price, bot number, gap, stop label and link. Verified on the run's own numbers through `tier_row` and `render_tier_rows`.
 
 **Tests.** Four new: a high market that never became a pick is still recorded with all seven fields; a medium market is recorded and says when no side was taken; the report names every high-tier market with the gate that stopped it; a run with no high market prints no section. Suite is 1,153 checks.
+
+## Round 161 - A stake the exchange would refuse was still a pick, and 22 markets were charged a fee they do not have
+
+**The fault, two of them, both from the live market data.**
+1. Polymarket refuses any order below the market's own `orderMinSize`, which is in shares: 5 on every one of the 100 markets sampled on 2026-12-30. In dollars that is 5 x the price - $2.00 on a 40-cent market, $1.55 on a 31-cent one. At his $20 bankroll Kelly sized the eight no-fill markets at $0.15 to $0.73, so every one of them was under the minimum as well as under the dollar floor. The bot did not know the minimum existed: a stake that cannot be placed was still treated as a stake.
+2. 22 of those 100 markets carry `feesEnabled: false` and no `feeSchedule`, and the code fell back to `DEFAULT_FEE_RATE = 0.05` for them. A market that charges nothing was being charged 5%, which understates every edge on it.
+
+**The change.** `parse_market` reads `orderMinSize` into `min_order_shares` (default 5) and a market whose feed says `feesEnabled: false` gets `fee_rate = 0.0` instead of the fallback. `build_side_options` refuses a stake below `min_order_shares x best_ask` with its own label, `no_fill_min_order` ("Stake below the market's minimum order"), counted and listed in the gate table. The stake is never raised to meet the minimum: the size is his money.
+
+**Measured on the live feed.** 100 markets: `orderMinSize` 5 on all 100; fee schedule rates `crypto_fees_v2` **0.01** (14 markets), `sports_fees_v3` 0.05 (36), `politics_elections_fees` 0.05 (9), `economics_fees` 0.01 (4), `tech_fees` 0.05 (5), `politics_fees` 0.01 (5), `culture_fees` 0.01 (2), `zero_fees` 0 (2), `crypto_btc_5m_15m_fees` 0.05 (1), and 22 markets with fees off entirely. So our edge calculation already uses the market's own rate, crypto is **0.01** in the live API, and the 0.07 in the July help-centre article is not what the exchange is serving today.
+
+**Tests.** Seven new: a stake under the market's minimum is not a pick and carries `no_fill_min_order`; a market with no minimum field gets the exchange default of 5 shares; a market the feed says charges nothing is charged nothing; the market's own fee schedule is the rate used; the label has its own name in the gate table. Suite is 1,158 checks.
