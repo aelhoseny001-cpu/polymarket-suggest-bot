@@ -5045,3 +5045,13 @@ Neither should have been a pick, and now the row says why with the numbers.
 **Measured.** A generic reason ("The market is too high on momentum.") is refused; a dated one ("The court ruled on 2027-01-14 that the ban lifts in March, and the market has not moved") passes; a reason with no date is refused with "the reason names no dated event". Two stub readers agreeing at 0.22 against a 0.56 price set the shared-bias flag and the run note. The message line reads "1. YES @ 47% Will X happen? | bot 35% | gap -12 (model 12 pts from the market) | HIGH | a story".
 
 **Tests.** Five new: a generic reason cannot carry a blind pick to the message; a dated, specific event can; a reason with no date is a view, not a finding; two readers agreeing far from the price is a shared bias; the message states the distance in plain words next to the gap. Suite is 1,219 checks, green with GITHUB_EVENT_NAME unset, `schedule` and `workflow_dispatch`.
+
+## Round 174 - The comparison kept getting rate-limited, so it reads evidence the bot already has
+
+**The fault.** The blind-versus-shown comparison could not get past one market: the news search rate-limits a burst, and each market in `blind-test` costs a fresh search (HTTP 429, then the fallback source gave up for the run). A measurement that needs ten markets cannot depend on ten searches in a row.
+
+**The change.** The deep stage now keeps the evidence it judged each market on in `state["evidence_cache"]` - the market's question, rules, date and price, and up to five sources with their text - bounded to 40 markets and the oldest dropped first. `blind-compare` reads that cache and asks both prompts on identical evidence, with no news search at all: the two answers differ in exactly one thing, whether the prompt carries the price. It runs on the markets the bot actually judged rather than an ad-hoc liquidity list, which is the set the question is about.
+
+**Measured.** The cache keeps five sources per market with the text cut at 1,200 characters, and stays at 40 entries when 45 are written, dropping the oldest. The comparison asks two prompts per market, the first carrying "Current market prices" and the second carrying no price anywhere. The cache fills on the next real pass (~14:52Z); the ten-market table follows from it without touching the news search again.
+
+**Tests.** Three new: the evidence a market was judged on is kept for the comparison; the evidence cache is bounded and drops the oldest; the comparison asks both prompts on the stored evidence. Suite is 1,222 checks, green with GITHUB_EVENT_NAME unset, `schedule` and `workflow_dispatch`.
