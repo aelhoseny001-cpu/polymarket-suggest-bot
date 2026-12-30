@@ -17831,11 +17831,20 @@ def cmd_selftest():
 
     # The file he was sent had a movement, volume and liquidity on 56 of 2,036
     # rows: the tail kept the price and dropped the rest.
+    # The end date is relative on purpose. It used to be the literal
+    # 2026-12-30T00:00:00Z, which was "tomorrow" when it was written and stopped
+    # being tomorrow at midnight UTC: the market turned dead, `untradable_tail`
+    # dropped it as a dead market rather than an untradable one, the group came
+    # back empty and this line raised IndexError. The suite then failed before
+    # the scan on every scheduled run, which is a broken pass, not a red check.
+    _tail_end = (now_utc() + timedelta(days=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
     _tail_rows = untradable_tail([{"conditionId": "x1", "question": "Resolves tomorrow?",
                                    "outcomePrices": "[0.54, 0.46]",
                                    "oneDayPriceChange": "0.07", "volume24hr": "12345",
-                                   "liquidity": "9999", "endDate": "2026-12-30T00:00:00Z"}],
+                                   "liquidity": "9999", "endDate": _tail_end}],
                                  set())
+    check("the untradable fixture is a live market, so the check below measures the tail",
+          bool(_tail_rows), f"nothing left after the gates, end date {_tail_end}")
     _tail_one = list(_tail_rows.values())[0][0]
     check("an untradable market keeps the numbers the feed gave it",
           _tail_one["change_1d"] == 0.07 and _tail_one["volume"] == 12345
