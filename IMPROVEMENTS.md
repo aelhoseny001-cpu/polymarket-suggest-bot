@@ -4993,3 +4993,13 @@ Neither should have been a pick, and now the row says why with the numbers.
 **Measured on the live record.** The 01:12Z run: before, "Previous completed run: 2026-12-30 00:57 UTC (14 minutes before this one)"; after, "Previous completed run: 2026-12-30 01:00 UTC (11 minutes before this one)". For the 02:44Z slot the same record now prints "01:17 UTC (87 minutes before this one)", which is exactly what that run's own skip line said ("the last pass finished 87 minutes ago") - it said 92 before.
 
 **Tests.** Three new: the previous run's gap is measured from its finish; a run with no finish time is named as a start, not a completion; a finish stamped after this run began falls back to the start. Suite is 1,187 checks, green with GITHUB_EVENT_NAME unset, `schedule` and `workflow_dispatch`.
+
+## Round 169 - The report printed the clamped window under the words "the record shows"
+
+**The fault.** The delay-cost line read "the record shows a run every 60 minutes over the last 23 intervals (the bot runs at most once every 360 minutes on a 60-minute cron)". The record's median gap on 2026-12-30 was **56.5 minutes**; 60 is the cron interval the measured median gets clamped up to, and the sentence attributed it to the record. The parenthetical then said the bot "runs at most once every 360 minutes" next to a claim of a run every 60: two numbers a reader cannot reconcile in one sentence.
+
+**The change.** `measured_gap_median_minutes` returns the median before the clamp and `measured_run_interval_minutes` clamps it as before, so the run can record both. When the window and the record disagree, the line names both: "the record's median gap is 56.5 minutes over the last 23 intervals, and the delay is priced at 60 minutes, the cron's interval (the floor skips any pass within 360 minutes of the last one)". When they agree it keeps the old phrasing. The floor rule is now stated as what it does, not as a rate.
+
+**Measured on the live record (2026-12-30 01:12Z).** Before: "the record shows a run every 60 minutes over the last 23 intervals (the bot runs at most once every 360 minutes on a 60-minute cron)". After, from the same record: "the record's median gap is 56.5 minutes over the last 23 intervals, and the delay is priced at 60 minutes, the cron's interval (the floor skips any pass within 360 minutes of the last one)". The 23 gaps behind it: 12.9 to 261.6 minutes, median 56.5.
+
+**Tests.** Four new: a clamped window names the record's median and the window it used; the floor rule is stated once rather than as a contradiction; a median slower than the ceiling names the ceiling; the median is read before the clamp. Suite is 1,191 checks, green with GITHUB_EVENT_NAME unset, `schedule` and `workflow_dispatch`.
