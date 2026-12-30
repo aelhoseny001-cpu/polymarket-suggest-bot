@@ -5077,3 +5077,13 @@ Neither should have been a pick, and now the row says why with the numbers.
 **Measured.** Blind adversary prompt: question fence, "Resolves: 2027-01-31 (9 days from now)", "The thesis under attack: the probability of YES is 0.62.", the reason, the evidence - no price anywhere. Shown prompt unchanged: "Market's own YES price: 0.56" and "buy YES at 0.540". The blind messages contain no "already priced" and the shown ones still do. The adversary is called with the blind system message and a price-free prompt in blind mode; `PRICE_BLIND=0` restores both.
 
 **Tests.** Six new: a blind adversary prompt carries no price and no vwap; it still carries the thesis and the evidence; the shown prompt is unchanged; the blind adversary message drops the priced-in objection; the blind bull/bear message drops it too; the adversary is asked with the blind message in blind mode. Suite is 1,235 checks, green with GITHUB_EVENT_NAME unset, `schedule` and `workflow_dispatch`.
+
+## Round 177 - The evidence cache I added last round could have tripled the state file
+
+**The fault.** Round 174 kept the evidence for the comparison at 40 markets, five sources each, text cut at 1,200 characters. That is up to 240 KB on top of a 340 KB state file, committed on every pass and doubled by `state.json.bak` - a measurement cache quietly turning the repo into something much larger than the bot it records. Nothing in the count could see the size.
+
+**The change.** The cache is twelve markets (the comparison needs ten, one spare), text cut at 800 characters, and a byte ceiling of 80,000 on top of the count: when the serialised cache passes it, the oldest entries are dropped until it is under. No prompt, gate or threshold touched - this is the size of the record, not the behaviour it records.
+
+**Measured.** Filling the cache with twenty markets of five full sources each (1,200-character rules, 3,000-character article text) leaves **10 entries in 76,260 bytes**, under the ceiling, with the ten newest kept. The state file's growth from the cache is bounded at about 80 KB instead of 240 KB, and the comparison still has more than the ten markets it needs.
+
+**Tests.** One new: the evidence cache stays under its byte ceiling. The existing count check now also asserts the oldest entry was the one dropped. Suite is 1,236 checks, green with GITHUB_EVENT_NAME unset, `schedule` and `workflow_dispatch`.
