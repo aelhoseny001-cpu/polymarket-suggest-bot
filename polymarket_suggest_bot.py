@@ -5437,6 +5437,7 @@ def paper_record_line(state):
     his bankroll could have acted on. Empty until there is something to say, so a
     message from before the record existed reads exactly as it did.
     """
+    state["paper_record"] = merge_open_duplicates(state.get("paper_record") or [])
     summary = paper_record_summary(state)
     if not summary["entries"]:
         return ""
@@ -8657,10 +8658,16 @@ def paper_candidate(context, suggestion):
 def record_paper_entry(state, context, suggestion, reason, when=None):
     """Write one measurement entry, and say how many were written this run.
 
-    One open entry per market and side: a market the bot keeps taking a side on
-    is one measurement, not a new one every pass. Nothing here can become a
-    suggestion: the entry carries its own stop, and the message reads the
-    suggestions, not this record.
+    One open entry per market: a market the bot keeps taking a side on is one
+    measurement, not a new one every pass, and a market it changes its mind about
+    is still one market. The per-side key was wrong and this pass showed it: US x
+    Cuba appeared twice on 2026-12-30, once as NO at 85% and once as YES at 82%,
+    because the key was (market, side). Both entries would have been graded on one
+    settlement, so the record counted one market as two measurements and one of
+    them was guaranteed to be wrong. A change of side now updates the entry and
+    counts the flip, so the disagreement is visible instead of doubling the
+    sample. Nothing here can become a suggestion: the entry carries its own stop,
+    and the message reads the suggestions, not this record.
     """
     when = when or now_utc()
     entry = paper_candidate(context, suggestion)
@@ -8669,11 +8676,28 @@ def record_paper_entry(state, context, suggestion, reason, when=None):
     record = state.setdefault("paper_record", [])
     if not isinstance(record, list):
         record = state["paper_record"] = []
-    seen = {(item.get("condition_id"), item.get("side")) for item in record
-            if item.get("status") == "open"}
-    if (entry["condition_id"], entry["side"]) in seen:
-        return 0
     if not entry["condition_id"]:
+        return 0
+    open_by_market = {}
+    for item in record:
+        if item.get("status") == "open" and item.get("condition_id"):
+            open_by_market.setdefault(item["condition_id"], item)
+    existing = open_by_market.get(entry["condition_id"])
+    if existing is not None:
+        if existing.get("side") == entry["side"]:
+            return 0
+        # The same market, the other side: one market is still one measurement.
+        existing["flips"] = int(existing.get("flips") or 0) + 1
+        existing["side_before"] = existing.get("side")
+        existing["probability_before"] = existing.get("side_probability")
+        for key in ("side", "side_price", "side_probability", "side_gap", "estimate",
+                    "edge", "net_edge", "price", "tier", "fee_per_share"):
+            if key in entry:
+                existing[key] = entry[key]
+        existing["placeable"] = bool(suggestion) or bool(existing.get("placeable"))
+        existing["stop"] = GATE_LABELS.get(reason, reason) if reason else "Became a pick"
+        existing["at"] = when.isoformat()
+        state["paper_record"] = record
         return 0
     entry["at"] = when.isoformat()
     entry["status"] = "open"
@@ -8742,6 +8766,40 @@ def score_paper_record(state):
     if excluded:
         log(f"measurement record: {excluded} entry(ies) excluded - settled ambiguously")
     return scored
+
+
+def merge_open_duplicates(record):
+    """One open entry per market, merging the ones the old per-side key let in.
+
+    The fix that stopped new duplicates cannot remove the pair already written:
+    on 2026-12-30 US x Cuba sat in the record twice, NO and YES, from one market
+    that settles once. Merging keeps the newer numbers, counts the flip, and
+    leaves one measurement, so the count the report shows is markets.
+    """
+    if not isinstance(record, list):
+        return []
+    kept = []
+    by_market = {}
+    for entry in record:
+        if (not isinstance(entry, dict) or entry.get("status") != "open"
+                or not entry.get("condition_id")):
+            kept.append(entry)
+            continue
+        first = by_market.get(entry["condition_id"])
+        if first is None:
+            by_market[entry["condition_id"]] = entry
+            kept.append(entry)
+            continue
+        if first.get("side") != entry.get("side"):
+            first["flips"] = int(first.get("flips") or 0) + 1
+            first["side_before"] = first.get("side")
+            first["probability_before"] = first.get("side_probability")
+        for key in ("side", "side_price", "side_probability", "side_gap", "estimate",
+                    "edge", "net_edge", "price", "tier", "fee_per_share", "stop",
+                    "placeable", "at"):
+            if key in entry:
+                first[key] = entry[key]
+    return kept
 
 
 def paper_record_summary(state):
@@ -8855,6 +8913,7 @@ def paper_funnel_line(counts):
 
 def paper_record_section(state):
     """The measurement record as a report section, cut by tier and by category."""
+    state["paper_record"] = merge_open_duplicates(state.get("paper_record") or [])
     summary = paper_record_summary(state)
     if not summary["entries"]:
         return ""
@@ -8876,6 +8935,13 @@ def paper_record_section(state):
                  f"{summary['market_brier']:.4f}, paper P&L "
                  f"${summary['pnl_usd']:+.2f} at ${PAPER_NOTIONAL_USD:g} a market")
     lines.append(line + ".")
+    flipped = [e for e in record if int(e.get("flips") or 0)]
+    if flipped:
+        # A market the bot changed its mind about is one measurement, not two, and
+        # the change is worth seeing: it is the model disagreeing with itself.
+        lines.append(f"- {_count(len(flipped), 'market')} where the bot changed sides since "
+                     "it was recorded. Each is still one measurement, and the entry keeps "
+                     "the side and probability it held before.")
     lines.append(f"Of those entries, {summary['placeable']} could have been placed at "
                  f"the ${BANKROLL_MAX:g} bankroll ({summary['placeable_open']} still open); "
                  "the rest are measurement only.")
@@ -19674,6 +19740,35 @@ def cmd_selftest():
           == {"paper_funnel": {"gap": 0, "band": 4}},
           str(compact_run({"counts": {"paper_funnel": {"gap": 0, "band": 4},
                                       "paper_entries": 0}})["counts"]))
+    _rec_state = {}
+    _rec_ctx = {"market": {"condition_id": "0xm1", "question": "Q?", "market_yes_price": 0.33,
+                           "category": "Other", "fee_rate": 0.0},
+                "estimates": {"combined": 0.15, "tier": TIER_HIGH},
+                "deep_side": "no", "deep_ask": 0.33, "deep_probability": 0.85,
+                "deep_edge": 0.5, "deep_fee": 0.0}
+    _first = record_paper_entry(_rec_state, _rec_ctx, None, "no_fill_min_order")
+    _flip_ctx = dict(_rec_ctx, deep_side="yes", deep_ask=0.68, deep_probability=0.82,
+                     deep_edge=0.12)
+    _second = record_paper_entry(_rec_state, _flip_ctx, None, "no_fill_min_order")
+    _rec = _rec_state.get("paper_record") or []
+    check("one market is one measurement even when the bot changes sides",
+          _first == 1 and _second == 0 and len(_rec) == 1
+          and _rec[0]["side"] == "yes" and _rec[0].get("flips") == 1
+          and _rec[0].get("side_before") == "no", str(_rec))
+    _dup = merge_open_duplicates([
+        {"condition_id": "0xa", "side": "no", "side_probability": 0.85, "status": "open",
+         "at": "2026-12-30T14:46:00+00:00"},
+        {"condition_id": "0xa", "side": "yes", "side_probability": 0.82, "status": "open",
+         "at": "2026-12-30T21:33:00+00:00"},
+        {"condition_id": "0xb", "side": "no", "status": "open", "at": "2026-12-30T15:00:00+00:00"}])
+    check("a record already holding both sides of one market is merged to one entry",
+          len(_dup) == 2 and _dup[0]["side"] == "yes" and _dup[0]["flips"] == 1
+          and _dup[0]["side_before"] == "no", str(_dup))
+    check("a settled market can be recorded again, an open one cannot",
+          record_paper_entry({"paper_record": [dict(_rec_ctx and {"condition_id": "0xm1",
+                                                                  "side": "no",
+                                                                  "status": "settled"})]},
+                             _rec_ctx, None, "no_fill_min_order") == 1)
     check("the run writes a measurement entry and the resolve step scores it",
           "record_paper_entry(state, context, _record_suggestion,\n" in _paper_src
           and "paper_scored = score_paper_record(state)" in _paper_src,
