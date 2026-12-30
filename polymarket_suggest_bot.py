@@ -272,6 +272,13 @@ MIN_MODEL_CONFIDENCE = "low"    # low | medium | high  (lowest accepted)
 # fallback when a market does not publish one (0.05 = elections / finance).
 DEFAULT_FEE_RATE = 0.05
 
+# Polymarket refuses an order under the market's own `orderMinSize`, which is in
+# shares: 5 on every market sampled from the live feed on 2026-12-30. In dollars
+# that is 5 x the price, so the minimum is $2.80 on a 56-cent market and $1.55 on
+# a 31-cent one. A stake below it is not a pick, however good the edge is, and it
+# is not rounded up to meet the minimum: the size is his money, not ours.
+MIN_ORDER_SHARES = 5.0
+
 # Paper sizing. Nothing here touches real money -- it is a number in a log.
 # The price path behind every decision. The bot decides at one price and could
 # only act at another: the fill it would get is the price one run later, not the
@@ -1280,6 +1287,12 @@ def parse_market(raw):
         fee_rate = float(fee_schedule.get("rate", DEFAULT_FEE_RATE))
     except (TypeError, ValueError):
         fee_rate = DEFAULT_FEE_RATE
+    # The feed says whether this market charges at all. 22 of the 100 markets
+    # sampled on 2026-12-30 carried feesEnabled false and no feeSchedule, and
+    # charging them the 5% fallback made every edge on them look smaller than it
+    # was. The rate the market publishes is the rate we use; no fees means zero.
+    if not raw.get("feesEnabled"):
+        fee_rate = 0.0
     question = (raw.get("question") or "").strip()
     return {
         "condition_id": raw.get("conditionId"),
@@ -1305,6 +1318,7 @@ def parse_market(raw):
         "change_1h": _float_or_zero(raw.get("oneHourPriceChange")),
         "fee_rate": fee_rate,
         "fees_enabled": bool(raw.get("feesEnabled")),
+        "min_order_shares": _float_or_zero(raw.get("orderMinSize")) or MIN_ORDER_SHARES,
         "resolution_source": (raw.get("resolutionSource") or "").strip(),
     }
 
@@ -6059,6 +6073,7 @@ def build_latest_report(run_started, counts, quota_hit, suggestions, state,
         f"- Filling would slip past the limit: {counts.get('no_fill_slippage', 0)}",
         f"- Edge too thin to size a stake: {counts.get('no_fill_stake', 0)}",
         f"- No bankroll left for this pick: {counts.get('no_fill_bankroll', 0)}",
+        f"- Stake below the market's minimum order: {counts.get('no_fill_min_order', 0)}",
     ]
     if counts.get("screening_skipped") and not counts.get("screened", 0):
         # Sixteen zeros on a run that screened nothing is noise, not a record of
@@ -6822,6 +6837,14 @@ def build_side_options(p_yes, context, market):
             continue
         if final["slippage"] is not None and final["slippage"] > MAX_SLIPPAGE:
             why_not = why_not or "no_fill_slippage"
+            continue
+        # The exchange will not take an order under its own minimum, so a stake
+        # below it is not a pick: it is a number that cannot be placed. Its own
+        # label, because "the edge was too thin" would be false.
+        _min_shares = _float_or_zero(market.get("min_order_shares")) or MIN_ORDER_SHARES
+        _min_usd = round(_min_shares * _float_or_zero(final["best_ask"]), 2)
+        if stake < _min_usd:
+            why_not = why_not or "no_fill_min_order"
             continue
         options.append({"side": side, "probability": probability,
                         "evaluation": final, "stake": stake,
@@ -9771,6 +9794,7 @@ GATE_LABELS = {
     "no_fill_slippage": "Filling the stake would slip past the limit",
     "no_fill_stake": "Edge too thin to size a stake",
     "no_fill_bankroll": "No bankroll left for this pick",
+    "no_fill_min_order": "Stake below the market's minimum order",
     "edge_too_small": "Edge too small after fees",
     "defeated_by_adversary": "Adversary defeated the thesis",
     "suggested": "Reached the report",
@@ -15926,12 +15950,20 @@ def cmd_selftest():
                  "articles_tried": 1, "articles_parsed": 1, "sources_parsed": ["e.com"],
                  "unparsed": []})
 
-    def _run(estimates, adversary, why="the market is asleep", price_yes=0.55, budget=None):
+    def _run(estimates, adversary, why="the market is asleep", price_yes=0.55,
+             budget=None, bankroll=100.0):
+        # Run at a $100 bankroll unless the check is about the size: at $20 a
+        # Kelly stake on a six-point edge is under the exchange minimum order,
+        # so every suggestion-path check would be measuring the minimum instead
+        # of what it is named for. The minimum and the $20 bankroll are checked
+        # on their own, below.
         fake_ask, state = _stub(estimates, adversary, why)
         real_key_run = globals()["API_KEY"]
+        real_bankroll = globals()["BANKROLL_MAX"]
         globals()["API_KEY"] = "test-key"   # a configured provider, stubbed below
         globals()["ask_model"] = fake_ask
         globals()["gather_evidence"] = _stub_gather
+        globals()["BANKROLL_MAX"] = bankroll
         try:
             budget = budget or ModelBudget()
             budget.start_candidate()
@@ -15941,6 +15973,7 @@ def cmd_selftest():
             globals()["API_KEY"] = real_key_run
             globals()["ask_model"] = real_ask
             globals()["gather_evidence"] = real_gather
+            globals()["BANKROLL_MAX"] = real_bankroll
 
     # No key is not a bad answer. The market stops before any article is read,
     # because there is nothing to ask at the end of that reading.
@@ -16262,14 +16295,17 @@ def cmd_selftest():
                                "resolution_note": "a note about the rules",
                                "used_sources": [1]})
         real_key_risk = globals()["API_KEY"]
+        real_bankroll_risk = globals()["BANKROLL_MAX"]
         globals()["API_KEY"] = "test-key"   # a configured provider, stubbed below
         globals()["ask_model"] = fake
         globals()["gather_evidence"] = _stub_gather
+        globals()["BANKROLL_MAX"] = 100.0   # so the exchange minimum is not the subject
         try:
             _budget = ModelBudget()
             _budget.start_candidate()
             return full_analysis(_test_context(), _budget)
         finally:
+            globals()["BANKROLL_MAX"] = real_bankroll_risk
             globals()["API_KEY"] = real_key_risk
             globals()["ask_model"] = real_ask
             globals()["gather_evidence"] = real_gather
@@ -16810,6 +16846,52 @@ def cmd_selftest():
           and "Mid?" not in _tier_section, _tier_section)
     check("a run with no high market prints no high-tier section",
           render_tier_rows([_med_row]) == "" and render_tier_rows([]) == "", "")
+    # The exchange refuses an order under the market's own minimum, so a stake
+    # under it is not a pick however good the edge is. 5 shares at 40 cents is
+    # $2.00, and a $20 bankroll sizes a six-point edge well under that.
+    _min_ctx = {"yes_book": {"asks": [{"price": "0.40", "size": "5000"}]},
+                "no_book": {"asks": [{"price": "0.60", "size": "5000"}]}}
+    _min_opts, _min_why = build_side_options(
+        0.62, _min_ctx, {"fee_rate": 0.0, "min_order_shares": 5.0})
+    check("a stake under the market's minimum order is not a pick",
+          not _min_opts and _min_why == "no_fill_min_order",
+          f"{_min_opts}, {_min_why}")
+    _big_opts, _big_why = build_side_options(
+        0.62, {"yes_book": {"asks": [{"price": "0.40", "size": "500000"}]},
+               "no_book": {"asks": [{"price": "0.60", "size": "500000"}]}},
+        {"fee_rate": 0.0, "min_order_shares": 5.0})
+    check("a market with no minimum-order field still gets the exchange default",
+          MIN_ORDER_SHARES == 5.0
+          and parse_market({"conditionId": "0x1", "question": "Q?",
+                            "outcomePrices": '[0.5, 0.5]',
+                            "clobTokenIds": '[1, 2]',
+                            "outcomes": '["Yes", "No"]', "enableOrderBook": True,
+                            "acceptingOrders": True, "liquidityNum": 90000,
+                            "volume24hr": 12000, "endDate": "2027-01-31T00:00:00Z",
+                            "feesEnabled": False})["min_order_shares"] == 5.0, "")
+    _nofee = parse_market({"conditionId": "0x2", "question": "Q?",
+                           "outcomePrices": '[0.5, 0.5]',
+                           "clobTokenIds": '[1, 2]',
+                           "outcomes": '["Yes", "No"]', "enableOrderBook": True,
+                           "acceptingOrders": True, "liquidityNum": 90000,
+                           "volume24hr": 12000, "endDate": "2027-01-31T00:00:00Z",
+                           "feesEnabled": False})
+    check("a market the feed says charges no fee is charged nothing",
+          _nofee and _nofee["fee_rate"] == 0.0, str((_nofee or {}).get("fee_rate")))
+    _feemarket = parse_market({"conditionId": "0x3", "question": "Q?",
+                               "outcomePrices": '[0.5, 0.5]',
+                               "clobTokenIds": '[1, 2]',
+                               "outcomes": '["Yes", "No"]', "enableOrderBook": True,
+                               "acceptingOrders": True, "liquidityNum": 90000,
+                               "volume24hr": 12000, "endDate": "2027-01-31T00:00:00Z",
+                               "feesEnabled": True, "orderMinSize": 5,
+                               "feeSchedule": {"rate": 0.01, "exponent": 1}})
+    check("the market's own fee schedule is the rate we use",
+          _feemarket and _feemarket["fee_rate"] == 0.01
+          and _feemarket["min_order_shares"] == 5.0, str((_feemarket or {}).get("fee_rate")))
+    check("the minimum-order stop has its own name in the gate table",
+          "no_fill_min_order" in GATE_LABELS
+          and GATE_LABELS["no_fill_min_order"] != GATE_LABELS["no_fill_stake"], "")
     check("a pick dropped because the bankroll was spent has its own name",
           "no_fill_bankroll" in GATE_LABELS
           and GATE_LABELS["no_fill_bankroll"] != GATE_LABELS["no_fill_stake"], "")
