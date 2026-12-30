@@ -837,54 +837,10 @@
     {
       "at": "2026-12-27T06:22:22.330310+00:00",
       "finished_at": "2026-12-27T06:22:31.379339+00:00",
-      "counts": {
-        "markets_found": 100,
-        "duplicate_markets_dropped": 54,
-        "distinct_markets": 46,
-        "markets_listed": 2090,
-        "by_category": {
-          "Other": 25,
-          "Geopolitics": 11,
-          "Crypto": 5,
-          "Economy & Fed": 3,
-          "Culture": 1,
-          "Politics & Elections": 1
-        },
-        "screening_skipped": 12,
-        "arbitrage_checked": 8,
-        "paths_fetched": 11,
-        "paths_stored": 12,
-        "fill_cost": {
-          "n": 3042,
-          "median_abs_points": 0.5,
-          "n_at_least_edge": 104,
-          "share_at_least_edge": 3.4,
-          "edge_points": 6
-        },
-        "path_markets": 11
-      },
-      "coverage": {
-        "pages": 21,
-        "markets_listed": 2090,
-        "truncated": false,
-        "page_size": 100,
-        "max_pages": 40,
-        "tags": []
-      },
-      "arbitrage": {
-        "complements_checked": 8,
-        "set_candidates": 90,
-        "sets_confirmed": 0,
-        "rechecked": 0,
-        "recheck_dropped": 0,
-        "found": 0
-      },
       "model_calls": 0,
-      "scan_calls": 0,
-      "equity_calls": 0,
-      "markets_analysed": 0,
       "budget_hit": false,
-      "quota_hit": false
+      "compacted": true,
+      "counts": {}
     },
     {
       "at": "2026-12-27T07:38:57.041610+00:00",
@@ -6363,6 +6319,523 @@
       ],
       "budget_hit": false,
       "quota_hit": false
+    },
+    {
+      "at": "2026-12-30T01:12:35.071480+00:00",
+      "finished_at": "2026-12-30T01:17:41.798840+00:00",
+      "counts": {
+        "markets_found": 55,
+        "candidates": 29,
+        "screened": 17,
+        "shortlisted": 17,
+        "already_priced": 12,
+        "duplicate_markets_dropped": 26,
+        "no_view": 6,
+        "defeated_by_adversary": 1,
+        "dead_markets_dropped": 422,
+        "out_of_band_dropped": 1030,
+        "distinct_markets": 29,
+        "markets_listed": 2080,
+        "ranked_pool": 29,
+        "rank_top": [
+          {
+            "question": "Will Bitcoin dip to $47,500 in December?",
+            "score": 0.8264,
+            "days": 2.16,
+            "price": 0.755
+          },
+          {
+            "question": "Will Bitcoin reach $50,000 December 28-January 3?",
+            "score": 0.8128,
+            "days": 5.16,
+            "price": 0.505
+          },
+          {
+            "question": "Houthis capture Taiz city by December 31?",
+            "score": 0.784,
+            "days": 2.16,
+            "price": 0.1535
+          },
+          {
+            "question": "Will Ethereum reach $1,600 in December?",
+            "score": 0.7787,
+            "days": 2.16,
+            "price": 0.325
+          },
+          {
+            "question": "Will Georgia Bulldogs win the 2027 CFP National Championship?",
+            "score": 0.7646,
+            "days": 26.95,
+            "price": 0.4955
+          }
+        ],
+        "coverage": "deep analysis: 16 of 29 markets covered today, 125 of 2250 model calls used",
+        "estimates": 628,
+        "batch_stats": [
+          {
+            "size": 25,
+            "answered": 25,
+            "missing": 0,
+            "unknown": 0,
+            "seconds": 2.6,
+            "error": "",
+            "attempts": 1
+          },
+          {
+            "size": 25,
+            "answered": 25,
+            "missing": 0,
+            "unknown": 0,
+            "seconds": 5.5,
+            "error": "",
+            "attempts": 1
+          },
+          {
+            "size": 25,
+            "answered": 25,
+            "missing": 0,
+            "unknown": 0,
+            "seconds": 6.1,
+            "error": "",
+            "attempts": 1
+          },
+          {
+            "size": 25,
+            "answered": 25,
+            "missing": 0,
+            "unknown": 0,
+            "seconds": 1.6,
+            "error": "",
+            "attempts": 1
+          },
+          {
+            "size": 25,
+            "answered": 25,
+            "missing": 0,
+            "unknown": 0,
+            "seconds": 1.8,
+            "error": "",
+            "attempts": 1
+          },
+          {
+            "size": 25,
+            "answered": 25,
+            "missing": 0,
+            "unknown": 0,
+            "seconds": 1.6,
+            "error": "",
+            "attempts": 1
+          },
+          {
+            "size": 25,
+            "answered": 25,
+            "missing": 0,
+            "unknown": 0,
+            "seconds": 1.8,
+            "error": "",
+            "attempts": 1
+          },
+          {
+            "size": 25,
+            "answered": 25,
+            "missing": 0,
+            "unknown": 0,
+            "seconds": 1.8,
+            "error": "",
+            "attempts": 1
+          },
+          {
+            "size": 25,
+            "answered": 25,
+            "missing": 0,
+            "unknown": 0,
+            "seconds": 2.4,
+            "error": "",
+            "attempts": 1
+          },
+          {
+            "size": 25,
+            "answered": 25,
+            "missing": 0,
+            "unknown": 0,
+            "seconds": 3.0,
+            "error": "",
+            "attempts": 1
+          },
+          {
+            "size": 25,
+            "answered": 25,
+            "missing": 0,
+            "unknown": 0,
+            "seconds": 3.0,
+            "error": "",
+            "attempts": 1
+          },
+          {
+            "size": 25,
+            "answered": 25,
+            "missing": 0,
+            "unknown": 0,
+            "seconds": 2.1,
+            "error": "",
+            "attempts": 1
+          },
+          {
+            "size": 25,
+            "answered": 25,
+            "missing": 0,
+            "unknown": 0,
+            "seconds": 2.3,
+            "error": "",
+            "attempts": 1
+          },
+          {
+            "size": 25,
+            "answered": 25,
+            "missing": 0,
+            "unknown": 0,
+            "seconds": 1.5,
+            "error": "",
+            "attempts": 1
+          },
+          {
+            "size": 25,
+            "answered": 25,
+            "missing": 0,
+            "unknown": 0,
+            "seconds": 1.9,
+            "error": "",
+            "attempts": 1
+          },
+          {
+            "size": 25,
+            "answered": 25,
+            "missing": 0,
+            "unknown": 0,
+            "seconds": 2.3,
+            "error": "",
+            "attempts": 1
+          },
+          {
+            "size": 25,
+            "answered": 25,
+            "missing": 0,
+            "unknown": 0,
+            "seconds": 1.9,
+            "error": "",
+            "attempts": 1
+          },
+          {
+            "size": 25,
+            "answered": 25,
+            "missing": 0,
+            "unknown": 0,
+            "seconds": 2.3,
+            "error": "",
+            "attempts": 1
+          },
+          {
+            "size": 25,
+            "answered": 25,
+            "missing": 0,
+            "unknown": 0,
+            "seconds": 2.3,
+            "error": "",
+            "attempts": 1
+          },
+          {
+            "size": 25,
+            "answered": 25,
+            "missing": 0,
+            "unknown": 0,
+            "seconds": 2.2,
+            "error": "",
+            "attempts": 1
+          },
+          {
+            "size": 25,
+            "answered": 25,
+            "missing": 0,
+            "unknown": 0,
+            "seconds": 2.4,
+            "error": "",
+            "attempts": 1
+          },
+          {
+            "size": 25,
+            "answered": 25,
+            "missing": 0,
+            "unknown": 0,
+            "seconds": 2.1,
+            "error": "",
+            "attempts": 1
+          },
+          {
+            "size": 25,
+            "answered": 25,
+            "missing": 0,
+            "unknown": 0,
+            "seconds": 1.9,
+            "error": "",
+            "attempts": 1
+          },
+          {
+            "size": 25,
+            "answered": 25,
+            "missing": 0,
+            "unknown": 0,
+            "seconds": 1.7,
+            "error": "",
+            "attempts": 1
+          },
+          {
+            "size": 25,
+            "answered": 25,
+            "missing": 0,
+            "unknown": 0,
+            "seconds": 1.7,
+            "error": "",
+            "attempts": 1
+          },
+          {
+            "size": 3,
+            "answered": 3,
+            "missing": 0,
+            "unknown": 0,
+            "seconds": 0.7,
+            "error": "",
+            "attempts": 1
+          }
+        ],
+        "tier_summary": "628 markets: 2 high, 444 medium, 182 low, 0 unanswered",
+        "deep_selected_by": "expected value",
+        "by_category": {
+          "Geopolitics": 12,
+          "Crypto": 6,
+          "Sports": 5,
+          "Other": 3,
+          "Companies & Earnings": 3
+        },
+        "feed_category_line": "Sports 753, Other 654, Geopolitics 244, Crypto 173, Companies & Earnings 102, Politics & Elections 91, Economy & Fed 63 (Other 654 of 2080, 31%)",
+        "run_interval_minutes": 60,
+        "run_interval_gaps": 23,
+        "paths_fetched": 11,
+        "paths_stored": 12,
+        "fill_cost": {
+          "n": 3056,
+          "median_abs_points": 0.0,
+          "n_at_least_edge": 218,
+          "share_at_least_edge": 7.1,
+          "edge_points": 6,
+          "window_seconds": 3600,
+          "runs_measured": 23
+        },
+        "path_markets": 11,
+        "paths_blocked": false,
+        "paths_skipped_fresh": 1,
+        "benchmark_added": 1,
+        "no_fill_stake": 10,
+        "deep_merged": 11,
+        "markets_analysed": 17,
+        "coverage_after": "every market priced this pass (628); deep analysis: 19 of 29 markets covered today, 195 of 2250 model calls used",
+        "markets_page": "/home/runner/work/polymarket-suggest-bot/polymarket-suggest-bot/markets.html",
+        "markets_csv": "/home/runner/work/polymarket-suggest-bot/polymarket-suggest-bot/markets.csv"
+      },
+      "coverage": {
+        "pages": 21,
+        "markets_listed": 2080,
+        "truncated": false,
+        "stopped_on_error": "HTTPError",
+        "stopped_status": 422,
+        "stopped_clean": true,
+        "page_size": 100,
+        "max_pages": 40,
+        "tags": []
+      },
+      "arbitrage": {
+        "complements_checked": 17,
+        "set_candidates": 60,
+        "sets_confirmed": 0,
+        "rechecked": 0,
+        "recheck_dropped": 0,
+        "found": 0,
+        "pairs": 0,
+        "books": 0,
+        "second_leg_skipped": 0
+      },
+      "model_calls": 70,
+      "scan_calls": 69,
+      "equity_calls": 1,
+      "markets_analysed": 17,
+      "tier_rows": [
+        {
+          "condition_id": "0xc1d7da9982fd50b1414bab19117cc3228c44cc6a19a3eefdc07271355cedd356",
+          "question": "Will Carlos Alcaraz win the 2027 Australian Open?",
+          "category": "Sports",
+          "tier": "medium",
+          "side": "",
+          "price": 0.555,
+          "probability": 0.44,
+          "gap": -0.115,
+          "edge": null,
+          "kelly": null,
+          "stop": "Edge too thin to size a stake",
+          "became_pick": false,
+          "link": "https://polymarket.com/event/2027-mens-australian-open-winner"
+        },
+        {
+          "condition_id": "0x010a822cc990f120deb501d247a203f890000000000000000000000000000000",
+          "question": "Will Bitcoin dip to $47,500 in December?",
+          "category": "Crypto",
+          "tier": "medium",
+          "side": "",
+          "price": 0.755,
+          "probability": 0.7,
+          "gap": -0.055,
+          "edge": null,
+          "kelly": null,
+          "stop": "Edge too thin to size a stake",
+          "became_pick": false,
+          "link": "https://polymarket.com/event/what-price-will-bitcoin-hit-in-december-2026"
+        },
+        {
+          "condition_id": "0x027bdc0ac9f039dc6d1aa7b94b3a271263008000000000000000000000000000",
+          "question": "Will Magnus Carlsen win the 2026 FIDE World Blitz Open Championship?",
+          "category": "Sports",
+          "tier": "high",
+          "side": "",
+          "price": 0.455,
+          "probability": 0.39,
+          "gap": -0.065,
+          "edge": null,
+          "kelly": null,
+          "stop": "Edge too thin to size a stake",
+          "became_pick": false,
+          "link": "https://polymarket.com/event/2026-fide-world-blitz-championship-winner"
+        },
+        {
+          "condition_id": "0x59925ff5a84e6eaebd1ed1c6dd776ed27264fd9c52ba99c7020c630f3f720f75",
+          "question": "Will San Francisco 49ers win the 2027 NFL NFC Championship?",
+          "category": "Sports",
+          "tier": "high",
+          "side": "",
+          "price": 0.465,
+          "probability": 0.35,
+          "gap": -0.115,
+          "edge": null,
+          "kelly": null,
+          "stop": "Edge too thin to size a stake",
+          "became_pick": false,
+          "link": "https://polymarket.com/event/pro-football-2027-nfc-champion"
+        },
+        {
+          "condition_id": "0x01752d91a9077d8c863b648856e417a705000000000000000000000000000000",
+          "question": "Military action against Crimean Bridge by January 31, 2027?",
+          "category": "Geopolitics",
+          "tier": "medium",
+          "side": "YES",
+          "price": 0.71,
+          "probability": 0.92,
+          "gap": 0.21,
+          "edge": 0.21000000000000008,
+          "kelly": 3.62,
+          "stop": "Adversary defeated the thesis",
+          "became_pick": false,
+          "link": "https://polymarket.com/event/military-action-against-crimean-bridge-by-2027"
+        },
+        {
+          "condition_id": "0x391f4acda9df8553e1dce23b45ef8d6d2cf7e2d16d1db5f87d923e4d2d3c1201",
+          "question": "Next Grok Model (4.8+) released by January 15, 2027?",
+          "category": "Companies & Earnings",
+          "tier": "medium",
+          "side": "",
+          "price": 0.834,
+          "probability": 0.81,
+          "gap": -0.024,
+          "edge": null,
+          "kelly": null,
+          "stop": "Edge too thin to size a stake",
+          "became_pick": false,
+          "link": "https://polymarket.com/event/next-grok-model-4pt8-released-by"
+        },
+        {
+          "condition_id": "0x017181660dc1c0d00d6765ea006c1254e8000000000000000000000000000000",
+          "question": "US announces evacuation of Havana Embassy by January 15, 2027?",
+          "category": "Geopolitics",
+          "tier": "medium",
+          "side": "",
+          "price": 0.455,
+          "probability": 0.52,
+          "gap": 0.065,
+          "edge": null,
+          "kelly": null,
+          "stop": "Edge too thin to size a stake",
+          "became_pick": false,
+          "link": "https://polymarket.com/event/us-announces-evacuation-of-havana-embassy-by"
+        },
+        {
+          "condition_id": "0x0198f6f0442a7f89debf0df74179bb6f8c000000000000000000000000000000",
+          "question": "Will the price of Bitcoin be above $46,000 on January 1?",
+          "category": "Crypto",
+          "tier": "medium",
+          "side": "",
+          "price": 0.825,
+          "probability": 0.845,
+          "gap": 0.02,
+          "edge": null,
+          "kelly": null,
+          "stop": "Edge too thin to size a stake",
+          "became_pick": false,
+          "link": "https://polymarket.com/event/bitcoin-above-on-january-1-2027"
+        },
+        {
+          "condition_id": "0x01724b6a1691c82e22a88a5b86ffdb833a000000000000000000000000000000",
+          "question": "US x Cuba diplomatic meeting by January 31, 2027?",
+          "category": "Geopolitics",
+          "tier": "medium",
+          "side": "",
+          "price": 0.26,
+          "probability": 0.35,
+          "gap": 0.09,
+          "edge": null,
+          "kelly": null,
+          "stop": "Edge too thin to size a stake",
+          "became_pick": false,
+          "link": "https://polymarket.com/event/us-x-cuba-diplomatic-meeting-byptptpt-20261201"
+        },
+        {
+          "condition_id": "0x01bef289c8930b8fab4dfb1bc146b3f106000000000000000000000000000000",
+          "question": "UN General Assembly condemns US strikes on Cuba by January 31, 2027?",
+          "category": "Geopolitics",
+          "tier": "medium",
+          "side": "",
+          "price": 0.3,
+          "probability": 0.35,
+          "gap": 0.05,
+          "edge": null,
+          "kelly": null,
+          "stop": "Edge too thin to size a stake",
+          "became_pick": false,
+          "link": "https://polymarket.com/event/un-general-assembly-condemns-us-strikes-on-cuba-by"
+        },
+        {
+          "condition_id": "0x5140e708dff8ac4b729688dfba4c02d653ab645c1f087738c529ad9e0c43120d",
+          "question": "Next Russia-Ukraine senior diplomatic meeting by January 15, 2027?",
+          "category": "Geopolitics",
+          "tier": "medium",
+          "side": "",
+          "price": 0.25,
+          "probability": 0.35,
+          "gap": 0.1,
+          "edge": null,
+          "kelly": null,
+          "stop": "Edge too thin to size a stake",
+          "became_pick": false,
+          "link": "https://polymarket.com/event/next-russia-ukraine-senior-diplomatic-meeting-byptptpt"
+        }
+      ],
+      "budget_hit": false,
+      "quota_hit": false
     }
   ],
   "last_summary_date": "2026-12-30",
@@ -6403,6 +6876,7 @@
       "10a92a2fd8fd79af",
       "1132ced9013fcfc4",
       "113ada936aa66552",
+      "11b43629c51e2c2b",
       "11c35b22e2994312",
       "125392b079b3a4bb",
       "1384ab72e0e281e8",
@@ -6411,8 +6885,11 @@
       "166b30593c606e45",
       "16f425f062f28a34",
       "173a07a80d02f857",
+      "17aed32ced8b5d12",
       "17bbe968efb186f3",
+      "186ef641d1c87a0c",
       "192573c3d5c2db66",
+      "19b6f5b7a5ba7044",
       "19c37750f9b2e6b1",
       "1aaeacc8cb1863ce",
       "1ac7331c6a4d1df1",
@@ -6433,6 +6910,7 @@
       "24649e7691a3dfb8",
       "2487ca811113fbcc",
       "2513668d8d60ff01",
+      "253ffa9079d23924",
       "254cb827f522bea5",
       "25910c8a16c398e8",
       "262571a5e2390319",
@@ -6577,6 +7055,7 @@
       "831d8f35581a50ed",
       "852af0553fb08675",
       "856d60971bece64d",
+      "86b92885add17415",
       "871c3cba2d97bd8c",
       "87659d34f2714be7",
       "87f6c723f3fdcc82",
@@ -6588,6 +7067,7 @@
       "8c1886a567ea8f1d",
       "8c339f70fef7b1a4",
       "8c9f8d60fd0edfa2",
+      "8cfd3eb30596cd9e",
       "8da9ca72bf8418d6",
       "8f3e962c80bbafc6",
       "90e151765fe5c502",
@@ -6606,12 +7086,14 @@
       "9e31ceae05d1a85c",
       "9e59a053a7cf7b0e",
       "9e9ec5e055c7e542",
+      "9ed42ddfb475b6e4",
       "9f1e470cd924fe70",
       "9f38d99b899a6f1d",
       "9f9c74063315cf6e",
       "a05c307629df6361",
       "a0af874bdccd77ad",
       "a1501c9050f171fe",
+      "a16ec183a765bff9",
       "a1c5c7c2a54e387f",
       "a1dc982bc9a183f5",
       "a24dd76ae2bd1859",
@@ -6729,6 +7211,7 @@
       "e0f7d101205213c9",
       "e189491a1c00f19d",
       "e376ae504cf63ba4",
+      "e388f517eb2394d4",
       "e497a4b958cb3553",
       "e4d63ae9645b86b9",
       "e5a838784d244a35",
@@ -6745,6 +7228,7 @@
       "eb022e556392ebaf",
       "eb1ed8ac1d4e78e0",
       "ebf22f9d1443f266",
+      "ebf95440795393db",
       "ee58a17e56a187c1",
       "ef975cd5d799a659",
       "efd77a04169d6805",
@@ -6765,54 +7249,58 @@
       "f83b751b087d1d99",
       "f8e6c70dba3bd3ee",
       "f9c3a5908ed89a61",
+      "f9c9074c99485573",
       "fa2dca68ad2134a3",
       "fa9e8f3751da68c6",
       "fb995f96d0a383b5",
       "fcbd0dd19a8a3e12",
+      "fd01bc0bc656cf64",
       "fe2718d05c75e0cb",
+      "ff0c22f1205e6bc8",
       "ffd13fa386873309"
     ],
-    "last_run": "2026-12-29T22:00:51.423561+00:00",
-    "last_section": "## Companies and sectors\n\nChecked 2026-12-29 22:00 UTC. New since the last check is marked NEW.\n\nThis is a news watcher. It reports what happened and what it means for the business. It does not predict share prices and it does not place any order.\n\n### Autos and energy\n\n**TSLA** Tesla\n- What it means: nothing material (no story cited)\n- **NEW** [Tesla Options Spot\\-On: On December 29th, 789\\.53K Contracts Were Traded, With 5\\.03 Million Open Interest \\- Moomoo](https://www.moomoo.com/news/post/1008779436/tesla-options-spot-on-on-december-29th-789-53k-contracts) - Moomoo (2026\\-12\\-29); headline only\n\n### Banks\n\n**JPM** JPMorgan Chase\n- What it means: nothing material (no story cited)\n- [JP Morgan Chase & \\(JPM\\): Auto\\-callable notes tied to lowest of S&P 500, Nasdaq\\-100, AMZN \\- Quantisnow](https://news.google.com/rss/articles/CBMiiwFBVV95cUxOZU5UYUdNYk5QMklQVmlocTRlVGFnNUtfbUhrMjB2MjJtOEVQMnRhSTNGY25iOGpnc3pjbVJ5ZnFPRHhDRG92Z2FvTW1FZzZtTXM3TGlrLTdRbE1TUU1jYW1RUDdYbUtMa20xa2g1cFpEY2ZSUVk4SVNhSHo5MWpwUlBseWQwZ3V3MHNj?oc=5) - Quantisnow (2026\\-12\\-29); headline only\n- **NEW** [JP Morgan Chase & \\(JPM\\): JPMorgan prices notes tied to a volatility\\-targeted S&P 500 index \\- Quantisnow](https://news.google.com/rss/articles/CBMiiAFBVV95cUxQQzhPbXdzZXJUbi1kMzVzTjJyUktaNjRwSUdrRE1qU0V6SU1kemZFaGtMejJZLV9QdXVFYjAyMFM1TjEyRjNVa2VOZUxPUldmaHNvellfSm9pOWhVZkp1dDBsc3Q0YzJ4UHVJQjB6a1JVYUdoUXFPbDI3NXpLZmp2c0Z1Qmp2QU9C?oc=5) - Quantisnow (2026\\-12\\-29); headline only\n\n### Consumer hardware\n\n**AAPL** Apple\n- What it means: nothing material (no story cited)\n- **NEW** [Dow Jones Tech Titan Apple Stock, Elon Musk\\-Led SpaceX Approach New Buy Points \\- Investor's Business Daily](https://news.google.com/rss/articles/CBMirwFBVV95cUxOR1Uwd3N6eHNER21UNzU0ME1PVExRSXMwd0IyUXZOWG5ac21haE5hRTJIcDcybkhWYV9HRi1OWkp5VnJzS0RwQkNrWXdwTE5ZNUc0eW5VWnhCY1pWeHNDMkRvcGtxUlFZM052UXhLSVdBbVhGVHBXUnFCY01IZThjTm9rSzkwcWRWUm9RZjQzbUVnZ3BQNS12VG5RbzhUSE1iMWJCZEQwZzhjZ2ppdDcw?oc=5) - Investor's Business Daily (2026\\-12\\-29); headline only\n\n### Healthcare\n\n**LLY** Eli Lilly\n- What it means: Eli Lilly raised its financial guidance, lifting its business outlook\\. (from story 2)\n- **NEW** [What Are Eli Lilly Stock Holders Overlooking? \\- Trefis](https://news.google.com/rss/articles/CBMipwFBVV95cUxNSTlmdTFVU1lMWnkxd25FSklkWmw5cF9kcmh5UVk0SFVJZU9mc3VqcW5hS09oSFdZMGpkWFYxVzhyNEthZXRYMThncGJtZmdtZUNiaU9NSWdYQjVMR3VvOTgxNE9pOUw4eWd4aWk4VHZvc28xM3lBUHltM2dNZmpLU3BpYkhIdjFEWUNZdVVubXI3UU16UFhrc2ZZMzhSaEE3b1dHY0xkOA?oc=5) - Trefis (2026\\-12\\-29); headline only\n- [Eli Lilly Stock Trades at $1,346 as Guidance Lifts Outlook \\- JournalArta](https://news.google.com/rss/articles/CBMitwFBVV95cUxOeFd0ZTRoR05Pd2NLV3oteVNUajd0X2pjWlJ0VS1LUjJNT1RKRFlEUnE3MGZlTHkyWVM4Vm0wMGt5MTBBeUJ6ZmZ4WWF1U0ExbTQyREZVdHZCcE5HN0s4SFJDc2FkREFMaEpIN0lCUU1HU0dPbVlSWFVNdlFNdDZWLTZWZFYxSUFuREV1NTN1SmVpMktTSG5fcS00QmRIU2pRdW1HZGdiMjhoQUR2ckdFNXkzVG5nRTQ?oc=5) - JournalArta (2026\\-12\\-29); headline only\n\n### Internet and advertising\n\n**GOOGL** Alphabet\n- What it means: Alphabet faces congressional scrutiny regarding AI leadership and a security exploit affecting Gemini\\. (from story 1)\n- **NEW** [Evening digest: AI chiefs to face Congress, Gemini hack hits Alphabet shares \\- Invezz](https://news.google.com/rss/articles/CBMiswFBVV95cUxOdGFfekJiOU9IakpQUEozdnEta1c5dkxFeTZNNjJ5ZjJEeElQb3JZMk1IOGN0MktHUjRwNUMyQ2JfTlhsbUl5anl6OG0yOFBXSWZqejdKc3VNR01SQ2ZEcHRWSjRpVU1WMlRJNlYtbE1HYV9qV01qOFRsX1M1N2lubzBZZVBNaG9QVkk5T2piX2h4TTF6YmJCazlwcEJScGRtTVJ5S1ZKQXl5NGRJOW5hTU5Gdw?oc=5) - Invezz (2026\\-12\\-29); headline only\n- **NEW** [GOOGL: SEC Form 8\\-K filed by Alphabet Inc\\. \\- Quantisnow](https://news.google.com/rss/articles/CBMigwFBVV95cUxPM01jYW1iemZiYy1vZy1NZ0dnVG5fMXVDMkdwQlBRM3Z3dDRjOTdTNVJMQzB3THc1Yy0zekVVVWsza2MxRF9JWjFWNklkeFd4bHZJNEc0VHZkMnRRUHlvMzVYTHZmZjA0Y1ZqNVpsUnBua050TndKejlhTUtFalJjeW1nTQ?oc=5) - Quantisnow (2026\\-12\\-29); headline only\n\n**META** Meta\n- What it means: nothing material (no story cited)\n- **NEW** [Meta, Oracle Layoffs Put Tech Jobs Under Pressure \\- BW People](https://news.google.com/rss/articles/CBMikAFBVV95cUxORU9hTFVUdEV1NkFzaGhtSldRT2RRTDM2Rk9wcmxkRkZzVjNrZU8xRElzTHpEbXJDaXZUSGVudG50QTM2VnAwSXlybnpQb29IYmVvZnlUWHdvUGIzZ2FxTmx6aFp1RXdMS0JtdmZENUVRZmxqMDNMVWVjU0taVzllWEF6dkw4dlJrSy1EREwyV1Y?oc=5) - BW People (2026\\-12\\-29); headline only\n\n### Retail and cloud\n\n**AMZN** Amazon\n- What it means: Amazon introduced a discounted streaming tier with conditions and secured fixed\\-price purchasing agreements with suppliers\\. (from story 1, story 2)\n- **NEW** [Amazon’s 69% streaming discount comes with a costly catch \\- TheStreet](https://www.thestreet.com/entertainment/amazons-69-streaming-discount-comes-with-a-costly-catch) - TheStreet (2026\\-12\\-29); headline only\n- **NEW** [Amazon \\(AMZN\\) Can Buy Into 7 Suppliers at Fixed Prices \\- FourWeekMBA](https://news.google.com/rss/articles/CBMirAFBVV95cUxPelB5UnJsMld1YWpWT3VQQWZiNWJWcF9MUldWQ2NlNi1ZZ3RVNDl0RGw2cGVKbW5UcUNYb2hnbmhaRlljWmhJOWRiYlZEdmpPTFFuZkhkLUhmS0JDTGgyR1BLT0lsdWV2bnFET2VyUGMxZ2tWYlJROGc0Mkc1U0ctNTMtLVBic3RJSG9KMkhzQWQzNDRjVnNfRGhSaHdOR21haU15cEpUVWl0SWNr?oc=5) - FourWeekMBA (2026\\-12\\-29); headline only\n\n### Semiconductors\n\n**NVDA** Nvidia\n- What it means: Nvidia faces scrutiny over $118 billion in guarantees\\. (from story 1)\n- **NEW** [Michael Burry Warns on Nvidia as Its Guarantees Reach $118 Billion \\- TradingView](https://news.google.com/rss/articles/CBMiwwFBVV95cUxQY0xnVlB1YlljOGRSOEhFOVgtSTZPSjhxNUpHekY5ZkdBdml4bFljVzNiZWdOMzlKS01hbGNhWHAyWTFMdzRBNFVteW5EQXR3TWs5M0xxckg3SUE1cTdIaTRsZFcxOU1JWlpBQTdMdUZ5YTdFeWVEb1UxSzc5dFRTMzQ0MmRhcWZjdEpZY0xfMGR1UnlBbUx3cUVrb1I3bGhGdElWSWR0MHllcnJpVEFhNFowNXBiRUUyT1NKZWFQQWRvakE?oc=5) - TradingView (2026\\-12\\-29); headline only\n- **NEW** [Nvidia Stock Is Trading at Just 15 Times Earnings\\. Why $5,000 Could Double by 2027 \\- GuruFocus](https://news.google.com/rss/articles/CBMiugFBVV95cUxNRHRFV0FFOE44SjdldUhyWllvQ3FVRGludDNVdmlZLXo4Q2p0RDN5Rzdkb0Mzb0NGS0o5bUtzSnlvNUVVMXkwSlg0QWVnM1FsV2UyV2cwX2dWaURnYU5SNm5yN0VqZ3pLUGs3anZnMENhVFRkRkM3TDBxeG85Uk91MktFa1JWUUNDWTB5RDBEMEdkS3dwSlBtQnpfakxsb3F5Ylp0cXhZRXZ0RTNCR1lXb3FkaV95R0FxcWc?oc=5) - GuruFocus (2026\\-12\\-29); headline only\n\n### Software\n\n**MSFT** Microsoft\n- What it means: Azure's revenue lead over Google Cloud narrowed to $2\\.5 billion\\. (from story 1)\n- **NEW** [Microsoft Stock: Azure's Lead Over Google Cloud Shrinks to $2\\.5 Billion \\- TradingView](https://news.google.com/rss/articles/CBMiyAFBVV95cUxNZlVpNGp1UG5tMlhFbjEtWVVoNjhtc3VoMmV0czNKVWNscG1ScEw2ZUp0dGlrUS1CckpQOVE4RHZwN1RhV3dJaGNuSXkxVDV4Z3BPYTFMV2V1SlRveHFvZlpJQUZoSDRvbS1wemtXODc0bWVtZXZtazkxcDBzdnVfT1RsSWFrRWxBZldIMlJ4XzRIWFBuX0cyRHlnZHpZRUNCeXRGQjB1b0Jwc2NsaHZSR0VoWUtTbThQNFJIaFRiekFhQUFhVkdPZw?oc=5) - TradingView (2026\\-12\\-29); headline only\n- **NEW** [How Deep Could Microsoft Stock’s Next Fall Go? \\- Trefis](https://news.google.com/rss/articles/CBMiqgFBVV95cUxORmNmU3BhTng2bzNrZXhCNnhFTzJNUG8xQzAyT2Nqdng2cERRenAyTGVic2VqU0Qxc0ZUeWxzNmVJZHhjaFltZENoNFd5UzR5aHhhbGJGdVVDLU9pMnJxT2dCekJBT1M2b2JWWmRlelpaejhYSXRxUG5PSFNDMXQxSmFMVndyU3R6NEcwTXNRR09CNks5czc4ZFRJVmZvYlVsWWk3Y3dwUllaZw?oc=5) - Trefis (2026\\-12\\-29); headline only\n",
+    "last_run": "2026-12-30T01:16:23.187419+00:00",
+    "last_section": "## Companies and sectors\n\nChecked 2026-12-30 01:16 UTC. New since the last check is marked NEW.\n\nThis is a news watcher. It reports what happened and what it means for the business. It does not predict share prices and it does not place any order.\n\n### Autos and energy\n\n**TSLA** Tesla\n- What it means: nothing material (no story cited)\n- **NEW** [TSLA: Whitney Tilson Turns Bullish on Tesla After Cybercab \\- GuruFocus](https://www.gurufocus.com/news/9274854/tsla-whitney-tilson-turns-bullish-on-tesla-after-cybercab) - GuruFocus (2026\\-12\\-30); headline only\n- **NEW** [Tesla Stock Forecast 2027: What Would It Take for TSLA to Reach $500? \\- Coinpaper](https://news.google.com/rss/articles/CBMimgFBVV95cUxQbzUzNGktNzA2V09tRHd5Z3ZPM1otVDNRamM1X0RFLW9SWkVWR2dBTXFtOHFBTFFxaWFUZjZ5eVRja3NLVGFyd0NCYVl4ajRuUW9pakM5WWZMdTRhTzctN3pmLU9IdGYyUEE1dXA3V0FjYjJlMHNjTkpmclc0TTJTRV9DaFgzbE5vLXVybTRqNnlOOThEbUExN3dB?oc=5) - Coinpaper (2026\\-12\\-30); headline only\n\n### Banks\n\n**JPM** JPMorgan Chase\n- What it means: nothing material (no story cited)\n- **NEW** [JPMorgan Chase \\(JPM\\) Down 0\\.1%: GF Value $336\\.09 vs $311\\.19 \\- GuruFocus](https://news.google.com/rss/articles/CBMikwFBVV95cUxNR2pVamNyOGtZR082U0NENWs3Y2Q4UVVZVjdBd1dZZmVVRlNtdUR1M3RZRWJJbFBCcmZYTXVRdUZ3VG5jYUZtM0d6VS1WRmVZU2RRekR2RW02TVN3TVczaENKeVFvRUJtNTlZQWY5dHNyeE1hcXh1dmYySnJYNEFaeTUxMV9nZ1RXNWd2SlpVY1pJNWs?oc=5) - GuruFocus (2026\\-12\\-30); headline only\n- [JP Morgan Chase & \\(JPM\\): Auto\\-callable notes tied to lowest of S&P 500, Nasdaq\\-100, AMZN \\- Quantisnow](https://news.google.com/rss/articles/CBMiiwFBVV95cUxOZU5UYUdNYk5QMklQVmlocTRlVGFnNUtfbUhrMjB2MjJtOEVQMnRhSTNGY25iOGpnc3pjbVJ5ZnFPRHhDRG92Z2FvTW1FZzZtTXM3TGlrLTdRbE1TUU1jYW1RUDdYbUtMa20xa2g1cFpEY2ZSUVk4SVNhSHo5MWpwUlBseWQwZ3V3MHNj?oc=5) - Quantisnow (2026\\-12\\-29); headline only\n\n### Consumer hardware\n\n**AAPL** Apple\n- What it means: Apple rolled out age confirmation for new accounts in California to comply with regulations\\. (from story 2)\n- **NEW** [Apple \\(AAPL\\) Down 0\\.1%: GF Value $302\\.79 vs $343\\.40 \\- GuruFocus](https://news.google.com/rss/articles/CBMiiAFBVV95cUxQdEZmTTlSNkhZSWhJR0lleGR0TVNnMjBFSU1qVDZ6VF9kRmN3bThSRzN1ZE53NloxOEhuaFNNUjBvYU9tdGMzanFNWkJlcm1FaXhtTHNBa3p5YkVKYUt0c29mT0Q0LXFJSUhkdkhKeGFKWFlueFdVSEJpc25RUm10X0lrNFVpb29y?oc=5) - GuruFocus (2026\\-12\\-30); headline only\n- **NEW** [Apple rolls out age confirmation for new Apple Accounts in California \\- 9to5Mac](https://news.google.com/rss/articles/CBMifEFVX3lxTE5rRG1PM0djaS1YclBELVo1RjBXdk9KWHVTTDFWcXFkZGRrUHA1UXBEdUJDZk96cl8xdDBJdTBZWXFxU1hCbElsU2tsQlFKR2xBMi1rbUZXVWhfWF9sNXktaExNSlRBTHJNd1N4WFpYbjFLQUthQ3Znb1cxeXQ?oc=5) - 9to5Mac (2026\\-12\\-30); headline only\n\n### Healthcare\n\n**LLY** Eli Lilly\n- What it means: nothing material (no story cited)\n- **NEW** [Eli Lilly and \\(LLY\\) Up 0\\.3%: GF Value $1671\\.27 vs $1350\\.39 \\- GuruFocus](https://news.google.com/rss/articles/CBMikgFBVV95cUxQU0JVcGZOaDZwSS1EU3A4Q2t4b0pwQVhfZmRwTFdmQVZ2ZEFZMlpiQlZiZFdvd0VGUFQ2YzMtbmEybEdjYjhrSGtOclpESURtWEtIYTJxTzZsa1M5MHctcmZjV1Z5cWZXSlJTS1ViS2V5YWZYSE1ZTHBoeFYxZy1ydVZrSjFlaFZGY1hrMk1yYmNzZw?oc=5) - GuruFocus (2026\\-12\\-30); headline only\n- [What Are Eli Lilly Stock Holders Overlooking? \\- Trefis](https://news.google.com/rss/articles/CBMipwFBVV95cUxNSTlmdTFVU1lMWnkxd25FSklkWmw5cF9kcmh5UVk0SFVJZU9mc3VqcW5hS09oSFdZMGpkWFYxVzhyNEthZXRYMThncGJtZmdtZUNiaU9NSWdYQjVMR3VvOTgxNE9pOUw4eWd4aWk4VHZvc28xM3lBUHltM2dNZmpLU3BpYkhIdjFEWUNZdVVubXI3UU16UFhrc2ZZMzhSaEE3b1dHY0xkOA?oc=5) - Trefis (2026\\-12\\-29); headline only\n\n### Internet and advertising\n\n**GOOGL** Alphabet\n- What it means: Alphabet shares slipped following news of a Gemini hack impacting cybersecurity sentiment\\. (from story 1)\n- **NEW** [Why did Alphabet stock fall after the Gemini hack? Shares slid 1\\.6% as cybersecurity stocks rose \\- Nacionale](https://news.google.com/rss/articles/CBMiwgFBVV95cUxOZFV6blJHZG45N1FfN1lxbzViX3hWOGRrc2VKbE43UFhsV1h2YWVWUnZ1UklwYlpWbGF4bDVFUWdlTUVzcDF5aF9SSlZqcjViTmZuSnRMdEljZU5CRFA3MkdMUzE2cFVPbi03TGJGVGJjZ2cxYVU5VVlnaXR5eVpMZTJCMThQRkVGekRTLTdWY2Nld1hXWVVVVi1BV3kwaGFQLXhBTi1QOW44QzIyVzNtM3NuVnE5MGNKaHpaNGR1Q0VaUQ?oc=5) - Nacionale (2026\\-12\\-30); headline only\n- **NEW** [Alphabet \\(GOOGL\\) Down 1\\.6% but Still Overvalued \\- GuruFocus](https://news.google.com/rss/articles/CBMiigFBVV95cUxOYzdjMlk4d3BWNUk5dGNRdy1EOFZBemVsWWZVd0xVQ1pMMXFQcVBnSUJJemRqbXloSlBjOTBXQzBCSjV3N2YyNk5zang2QVBlbHdvYXpvdTBQR3RCbm5DVmVMSXVoUDNtMmEtWTZRWmtxWHEwbWpjVGQ5MDQyZkpPNy1TRV9RTDRTWUE?oc=5) - GuruFocus (2026\\-12\\-30); headline only\n\n**META** Meta\n- What it means: Meta's chief AI officer apologized for offensive remarks made about humans at a retreat\\. (from story 1)\n- **NEW** [Meta AI Chief Apologizes for Calling Humans ‘R\\-tards’ and ‘Stupid’ at Tech Retreat \\- TheWrap](https://www.thewrap.com/industry-news/tech/meta-ai-chief-alexandr-wang-apologizes-for-calling-humans-slur-stupid-at-tech-retreat/) - TheWrap (2026\\-12\\-30); article read\n- **NEW** [Dow Jones Futures: S&P 500 Tests Key Support; SpaceX, Amazon, Meta Near Buy Points \\- Investor's Business Daily](https://news.google.com/rss/articles/CBMisgFBVV95cUxQdnVGWWdoZ3VDRDY0S2tEU1pqeW56QjNUN1hmQl9USjBDdGN2S19zWnZ0Nkk5YWRzUXQxbEwzRTQ0X3Qtb3p2RUhlNlNYUmpkeHBYdTctRERTdEFiS1pZbFFKcUQ5ZE5pdHR3bi1PN0QzZGt5bDl5Sjl1MHE0U3RTeUJLd185SXVIdFk1SFpXZ282QzFhZnZjM3F0STRHYTh0ZmhseGhaVVdoWGZHTEx5UW5n?oc=5) - Investor's Business Daily (2026\\-12\\-30); headline only\n\n### Retail and cloud\n\n**AMZN** Amazon\n- What it means: nothing material (no story cited)\n- **NEW** [Amazon\\.com \\(AMZN\\) Falls 0\\.0%, GF Value Says Overvalued \\- GuruFocus](https://news.google.com/rss/articles/CBMikAFBVV95cUxOZUlWUFVwZGdCX2E4enQzUXcwWGZBNXRmTU1TY0c1TGdyMlJaM3AtNVFISEdiV0FORmlOQTM1Q25uN0ExWXBtYV83LWZ5RnpZbW9BV0lma1Z4TFFfLW80X3EtLUNTNktmak5SMGxsUkdRamNldUN3V0Z5TTNhODQ0SWliTllGWGZGcXIwWllZVDQ?oc=5) - GuruFocus (2026\\-12\\-30); headline only\n\n### Semiconductors\n\n**NVDA** Nvidia\n- What it means: Nvidia guidance suggests approximately $423\\.7 billion in fiscal 2027 revenue\\. (from story 1)\n- **NEW** [Nvidia Stock Forecast 2027: Can NVDA Return to $250? \\- Coinpaper](https://coinpaper.com/41553/nvidia-stock-forecast-2027-can-nvda-return-to-250) - Coinpaper (2026\\-12\\-30); article read\n\n### Software\n\n**MSFT** Microsoft\n- What it means: Microsoft's Azure cloud lead over Google Cloud narrowed to $2\\.5 billion\\. (from story 2)\n- **NEW** [Microsoft \\(MSFT\\) Down 0\\.4%: GF Value $616\\.25 vs $461\\.84 \\- GuruFocus](https://news.google.com/rss/articles/CBMijgFBVV95cUxPOW91VTRET21fOUhENXRIaTJuNHhQS2VVZ29QZnRzdUlCQmd4emdVYUdNTlBfNlVlS0lLT2hDc25KQm9kZFlBVGdLWU1FbWpOa1Y5cWtuTm9VSEhHR3RSWFhnQ09WbVhEM1NlNW9iUHJXYzBreGdtSjYwdUNEbnJETjZ6OG1TX2dvV0Z6TVN3?oc=5) - GuruFocus (2026\\-12\\-30); headline only\n- [Microsoft Stock: Azure's Lead Over Google Cloud Shrinks to $2\\.5 Billion \\- TradingView](https://news.google.com/rss/articles/CBMiyAFBVV95cUxNZlVpNGp1UG5tMlhFbjEtWVVoNjhtc3VoMmV0czNKVWNscG1ScEw2ZUp0dGlrUS1CckpQOVE4RHZwN1RhV3dJaGNuSXkxVDV4Z3BPYTFMV2V1SlRveHFvZlpJQUZoSDRvbS1wemtXODc0bWVtZXZtazkxcDBzdnVfT1RsSWFrRWxBZldIMlJ4XzRIWFBuX0cyRHlnZHpZRUNCeXRGQjB1b0Jwc2NsaHZSR0VoWUtTbThQNFJIaFRiekFhQUFhVkdPZw?oc=5) - TradingView (2026\\-12\\-29); headline only\n",
     "last_notes": {
       "NVDA": {
-        "line": "Nvidia faces scrutiny over $118 billion in guarantees.",
+        "line": "Nvidia guidance suggests approximately $423.7 billion in fiscal 2027 revenue.",
         "sources": [
           1
         ],
         "cited": true
       },
       "AAPL": {
-        "line": "nothing material",
-        "sources": [],
-        "cited": false
+        "line": "Apple rolled out age confirmation for new accounts in California to comply with regulations.",
+        "sources": [
+          2
+        ],
+        "cited": true
       },
       "MSFT": {
-        "line": "Azure's revenue lead over Google Cloud narrowed to $2.5 billion.",
+        "line": "Microsoft's Azure cloud lead over Google Cloud narrowed to $2.5 billion.",
         "sources": [
-          1
+          2
         ],
         "cited": true
       },
       "GOOGL": {
-        "line": "Alphabet faces congressional scrutiny regarding AI leadership and a security exploit affecting Gemini.",
+        "line": "Alphabet shares slipped following news of a Gemini hack impacting cybersecurity sentiment.",
         "sources": [
           1
         ],
         "cited": true
       },
       "AMZN": {
-        "line": "Amazon introduced a discounted streaming tier with conditions and secured fixed-price purchasing agreements with suppliers.",
-        "sources": [
-          1,
-          2
-        ],
-        "cited": true
-      },
-      "META": {
         "line": "nothing material",
         "sources": [],
         "cited": false
+      },
+      "META": {
+        "line": "Meta's chief AI officer apologized for offensive remarks made about humans at a retreat.",
+        "sources": [
+          1
+        ],
+        "cited": true
       },
       "TSLA": {
         "line": "nothing material",
@@ -6830,14 +7318,12 @@
         "cited": false
       },
       "LLY": {
-        "line": "Eli Lilly raised its financial guidance, lifting its business outlook.",
-        "sources": [
-          2
-        ],
-        "cited": true
+        "line": "nothing material",
+        "sources": [],
+        "cited": false
       }
     },
-    "last_story_count": 16
+    "last_story_count": 17
   },
   "last_weekly_at": "2026-12-25T05:39:03.924209+00:00",
   "benchmark": [
@@ -6945,21 +7431,29 @@
       "market_yes_price": 0.835,
       "at": "2026-12-30T00:46:48.318204+00:00",
       "status": "open"
+    },
+    {
+      "condition_id": "0x6c992cb75dd13f6cda73002eb5cd450ac750efec8a83673a77e6d6becd6fb794",
+      "question": "Will the average Ornn B200 rental price in January 2027 be above $8.00?",
+      "end_date": "2027-02-01T04:59:00+00:00",
+      "market_yes_price": 0.435,
+      "at": "2026-12-30T01:14:12.532253+00:00",
+      "status": "open"
     }
   ],
   "provider": {
     "down": false,
     "status": 503,
-    "checked_at": "2026-12-30T01:00:48.563717+00:00",
+    "checked_at": "2026-12-30T01:17:41.799944+00:00",
     "skipped_runs": 0,
     "probe_failures": 0,
     "providers": [
       "primary",
+      "fallback",
+      "fallback-2",
       "fallback-3",
       "fallback-4",
-      "fallback-5",
-      "fallback",
-      "fallback-2"
+      "fallback-5"
     ]
   },
   "variants": [
@@ -7378,1574 +7872,6 @@
         ]
       ]
     },
-    "0x01bef289c8930b8fab4dfb1bc146b3f106000000000000000000000000000000": {
-      "question": "UN General Assembly condemns US strikes on Cuba by January 31, 2027?",
-      "token_id": "789687728142725331405765321864913959281609292614078541399829867740398616576",
-      "interval": "1d",
-      "bucket_seconds": 300,
-      "kept_seconds": 300,
-      "fine_seconds": 21600,
-      "coverage_seconds": 86346,
-      "range": {
-        "low": 0.3,
-        "low_at": 1798581300,
-        "high": 0.395,
-        "high_at": 1798566300
-      },
-      "gaps": {
-        "count": 0,
-        "largest_seconds": 0,
-        "total_seconds": 0
-      },
-      "seen_through": 1798592346,
-      "fetched_at": "2026-12-30T00:59:18.550928+00:00",
-      "points": [
-        [
-          1798506000,
-          0.325
-        ],
-        [
-          1798506600,
-          0.325
-        ],
-        [
-          1798507200,
-          0.325
-        ],
-        [
-          1798507800,
-          0.325
-        ],
-        [
-          1798508400,
-          0.325
-        ],
-        [
-          1798509000,
-          0.325
-        ],
-        [
-          1798509600,
-          0.325
-        ],
-        [
-          1798510200,
-          0.325
-        ],
-        [
-          1798510800,
-          0.325
-        ],
-        [
-          1798511400,
-          0.325
-        ],
-        [
-          1798512000,
-          0.325
-        ],
-        [
-          1798512600,
-          0.325
-        ],
-        [
-          1798513200,
-          0.325
-        ],
-        [
-          1798513800,
-          0.325
-        ],
-        [
-          1798514400,
-          0.325
-        ],
-        [
-          1798515000,
-          0.325
-        ],
-        [
-          1798515600,
-          0.325
-        ],
-        [
-          1798516200,
-          0.325
-        ],
-        [
-          1798516800,
-          0.325
-        ],
-        [
-          1798517400,
-          0.325
-        ],
-        [
-          1798518000,
-          0.325
-        ],
-        [
-          1798518600,
-          0.325
-        ],
-        [
-          1798519200,
-          0.325
-        ],
-        [
-          1798519800,
-          0.325
-        ],
-        [
-          1798520400,
-          0.325
-        ],
-        [
-          1798521000,
-          0.325
-        ],
-        [
-          1798521600,
-          0.32
-        ],
-        [
-          1798522200,
-          0.34
-        ],
-        [
-          1798522800,
-          0.345
-        ],
-        [
-          1798523400,
-          0.335
-        ],
-        [
-          1798524000,
-          0.335
-        ],
-        [
-          1798524600,
-          0.335
-        ],
-        [
-          1798525200,
-          0.33
-        ],
-        [
-          1798525800,
-          0.33
-        ],
-        [
-          1798526400,
-          0.325
-        ],
-        [
-          1798527000,
-          0.325
-        ],
-        [
-          1798527600,
-          0.36
-        ],
-        [
-          1798527900,
-          0.365
-        ],
-        [
-          1798529100,
-          0.36
-        ],
-        [
-          1798530300,
-          0.36
-        ],
-        [
-          1798531500,
-          0.355
-        ],
-        [
-          1798532700,
-          0.355
-        ],
-        [
-          1798533900,
-          0.34
-        ],
-        [
-          1798535100,
-          0.34
-        ],
-        [
-          1798536300,
-          0.34
-        ],
-        [
-          1798537500,
-          0.34
-        ],
-        [
-          1798538700,
-          0.325
-        ],
-        [
-          1798539900,
-          0.325
-        ],
-        [
-          1798541100,
-          0.32
-        ],
-        [
-          1798542300,
-          0.315
-        ],
-        [
-          1798543500,
-          0.315
-        ],
-        [
-          1798544700,
-          0.32
-        ],
-        [
-          1798545900,
-          0.32
-        ],
-        [
-          1798547100,
-          0.32
-        ],
-        [
-          1798548300,
-          0.32
-        ],
-        [
-          1798549500,
-          0.32
-        ],
-        [
-          1798550700,
-          0.32
-        ],
-        [
-          1798551900,
-          0.32
-        ],
-        [
-          1798553100,
-          0.32
-        ],
-        [
-          1798554300,
-          0.32
-        ],
-        [
-          1798555500,
-          0.31
-        ],
-        [
-          1798556700,
-          0.31
-        ],
-        [
-          1798557900,
-          0.31
-        ],
-        [
-          1798559100,
-          0.31
-        ],
-        [
-          1798560300,
-          0.31
-        ],
-        [
-          1798561500,
-          0.31
-        ],
-        [
-          1798562700,
-          0.31
-        ],
-        [
-          1798563900,
-          0.305
-        ],
-        [
-          1798565100,
-          0.305
-        ],
-        [
-          1798566300,
-          0.395
-        ],
-        [
-          1798567500,
-          0.305
-        ],
-        [
-          1798568700,
-          0.305
-        ],
-        [
-          1798569900,
-          0.305
-        ],
-        [
-          1798571100,
-          0.31
-        ],
-        [
-          1798572300,
-          0.31
-        ],
-        [
-          1798573500,
-          0.305
-        ],
-        [
-          1798574700,
-          0.31
-        ],
-        [
-          1798575900,
-          0.31
-        ],
-        [
-          1798577100,
-          0.305
-        ],
-        [
-          1798578300,
-          0.305
-        ],
-        [
-          1798579500,
-          0.305
-        ],
-        [
-          1798580700,
-          0.305
-        ],
-        [
-          1798581900,
-          0.3
-        ],
-        [
-          1798583100,
-          0.305
-        ],
-        [
-          1798584300,
-          0.305
-        ],
-        [
-          1798585500,
-          0.305
-        ],
-        [
-          1798586700,
-          0.305
-        ],
-        [
-          1798587900,
-          0.305
-        ],
-        [
-          1798589100,
-          0.305
-        ],
-        [
-          1798590300,
-          0.305
-        ],
-        [
-          1798591500,
-          0.305
-        ],
-        [
-          1798592346,
-          0.305
-        ]
-      ]
-    },
-    "0x01724b6a1691c82e22a88a5b86ffdb833a000000000000000000000000000000": {
-      "question": "US x Cuba diplomatic meeting by January 31, 2027?",
-      "token_id": "654253905075199846314199912000226193390076881357425191139523402053244157952",
-      "interval": "1d",
-      "bucket_seconds": 300,
-      "kept_seconds": 300,
-      "fine_seconds": 21600,
-      "coverage_seconds": 86346,
-      "range": {
-        "low": 0.26,
-        "low_at": 1798572000,
-        "high": 0.375,
-        "high_at": 1798551000
-      },
-      "gaps": {
-        "count": 0,
-        "largest_seconds": 0,
-        "total_seconds": 0
-      },
-      "seen_through": 1798592346,
-      "fetched_at": "2026-12-30T00:59:18.029884+00:00",
-      "points": [
-        [
-          1798506000,
-          0.335
-        ],
-        [
-          1798506600,
-          0.33
-        ],
-        [
-          1798507200,
-          0.335
-        ],
-        [
-          1798507800,
-          0.325
-        ],
-        [
-          1798508400,
-          0.325
-        ],
-        [
-          1798509000,
-          0.33
-        ],
-        [
-          1798509600,
-          0.365
-        ],
-        [
-          1798510200,
-          0.355
-        ],
-        [
-          1798510800,
-          0.355
-        ],
-        [
-          1798511400,
-          0.355
-        ],
-        [
-          1798512000,
-          0.345
-        ],
-        [
-          1798512600,
-          0.35
-        ],
-        [
-          1798513200,
-          0.345
-        ],
-        [
-          1798513800,
-          0.35
-        ],
-        [
-          1798514400,
-          0.345
-        ],
-        [
-          1798515000,
-          0.34
-        ],
-        [
-          1798515600,
-          0.34
-        ],
-        [
-          1798516200,
-          0.34
-        ],
-        [
-          1798516800,
-          0.33
-        ],
-        [
-          1798517400,
-          0.33
-        ],
-        [
-          1798518000,
-          0.33
-        ],
-        [
-          1798518600,
-          0.33
-        ],
-        [
-          1798519200,
-          0.33
-        ],
-        [
-          1798519800,
-          0.33
-        ],
-        [
-          1798520400,
-          0.33
-        ],
-        [
-          1798521000,
-          0.33
-        ],
-        [
-          1798521600,
-          0.33
-        ],
-        [
-          1798522200,
-          0.33
-        ],
-        [
-          1798522800,
-          0.33
-        ],
-        [
-          1798523400,
-          0.33
-        ],
-        [
-          1798524000,
-          0.33
-        ],
-        [
-          1798524600,
-          0.33
-        ],
-        [
-          1798525200,
-          0.33
-        ],
-        [
-          1798525800,
-          0.345
-        ],
-        [
-          1798526400,
-          0.33
-        ],
-        [
-          1798527000,
-          0.34
-        ],
-        [
-          1798527600,
-          0.33
-        ],
-        [
-          1798527900,
-          0.325
-        ],
-        [
-          1798529100,
-          0.33
-        ],
-        [
-          1798530300,
-          0.335
-        ],
-        [
-          1798531500,
-          0.335
-        ],
-        [
-          1798532700,
-          0.325
-        ],
-        [
-          1798533900,
-          0.35
-        ],
-        [
-          1798535100,
-          0.345
-        ],
-        [
-          1798536300,
-          0.335
-        ],
-        [
-          1798537500,
-          0.345
-        ],
-        [
-          1798538700,
-          0.345
-        ],
-        [
-          1798539900,
-          0.34
-        ],
-        [
-          1798541100,
-          0.34
-        ],
-        [
-          1798542300,
-          0.345
-        ],
-        [
-          1798543500,
-          0.345
-        ],
-        [
-          1798544700,
-          0.365
-        ],
-        [
-          1798545900,
-          0.355
-        ],
-        [
-          1798547100,
-          0.35
-        ],
-        [
-          1798548300,
-          0.345
-        ],
-        [
-          1798549500,
-          0.35
-        ],
-        [
-          1798550700,
-          0.345
-        ],
-        [
-          1798551900,
-          0.355
-        ],
-        [
-          1798553100,
-          0.36
-        ],
-        [
-          1798554300,
-          0.355
-        ],
-        [
-          1798555500,
-          0.36
-        ],
-        [
-          1798556700,
-          0.35
-        ],
-        [
-          1798557900,
-          0.35
-        ],
-        [
-          1798559100,
-          0.33
-        ],
-        [
-          1798560300,
-          0.325
-        ],
-        [
-          1798561500,
-          0.33
-        ],
-        [
-          1798562700,
-          0.325
-        ],
-        [
-          1798563900,
-          0.33
-        ],
-        [
-          1798565100,
-          0.325
-        ],
-        [
-          1798566300,
-          0.325
-        ],
-        [
-          1798567500,
-          0.325
-        ],
-        [
-          1798568700,
-          0.32
-        ],
-        [
-          1798569900,
-          0.325
-        ],
-        [
-          1798571100,
-          0.32
-        ],
-        [
-          1798572300,
-          0.26
-        ],
-        [
-          1798573500,
-          0.26
-        ],
-        [
-          1798574700,
-          0.26
-        ],
-        [
-          1798575900,
-          0.26
-        ],
-        [
-          1798577100,
-          0.26
-        ],
-        [
-          1798578300,
-          0.26
-        ],
-        [
-          1798579500,
-          0.26
-        ],
-        [
-          1798580700,
-          0.26
-        ],
-        [
-          1798581900,
-          0.26
-        ],
-        [
-          1798583100,
-          0.26
-        ],
-        [
-          1798584300,
-          0.26
-        ],
-        [
-          1798585500,
-          0.26
-        ],
-        [
-          1798586700,
-          0.26
-        ],
-        [
-          1798587900,
-          0.26
-        ],
-        [
-          1798589100,
-          0.26
-        ],
-        [
-          1798590300,
-          0.26
-        ],
-        [
-          1798591500,
-          0.26
-        ],
-        [
-          1798592346,
-          0.26
-        ]
-      ]
-    },
-    "0x0198f6f0442a7f89debf0df74179bb6f8c000000000000000000000000000000": {
-      "question": "Will the price of Bitcoin be above $46,000 on January 1?",
-      "token_id": "722577909596809979185288600887039670366507608258315155456165140475160821760",
-      "interval": "1d",
-      "bucket_seconds": 300,
-      "kept_seconds": 300,
-      "fine_seconds": 21600,
-      "coverage_seconds": 86346,
-      "range": {
-        "low": 0.785,
-        "low_at": 1798572600,
-        "high": 0.89,
-        "high_at": 1798518000
-      },
-      "gaps": {
-        "count": 0,
-        "largest_seconds": 0,
-        "total_seconds": 0
-      },
-      "seen_through": 1798592346,
-      "fetched_at": "2026-12-30T00:59:17.534678+00:00",
-      "points": [
-        [
-          1798506000,
-          0.86
-        ],
-        [
-          1798506600,
-          0.86
-        ],
-        [
-          1798507200,
-          0.87
-        ],
-        [
-          1798507800,
-          0.865
-        ],
-        [
-          1798508400,
-          0.87
-        ],
-        [
-          1798509000,
-          0.87
-        ],
-        [
-          1798509600,
-          0.86
-        ],
-        [
-          1798510200,
-          0.855
-        ],
-        [
-          1798510800,
-          0.855
-        ],
-        [
-          1798511400,
-          0.87
-        ],
-        [
-          1798512000,
-          0.87
-        ],
-        [
-          1798512600,
-          0.86
-        ],
-        [
-          1798513200,
-          0.86
-        ],
-        [
-          1798513800,
-          0.865
-        ],
-        [
-          1798514400,
-          0.865
-        ],
-        [
-          1798515000,
-          0.865
-        ],
-        [
-          1798515600,
-          0.875
-        ],
-        [
-          1798516200,
-          0.875
-        ],
-        [
-          1798516800,
-          0.88
-        ],
-        [
-          1798517400,
-          0.88
-        ],
-        [
-          1798518000,
-          0.89
-        ],
-        [
-          1798518600,
-          0.885
-        ],
-        [
-          1798519200,
-          0.885
-        ],
-        [
-          1798519800,
-          0.885
-        ],
-        [
-          1798520400,
-          0.885
-        ],
-        [
-          1798521000,
-          0.885
-        ],
-        [
-          1798521600,
-          0.885
-        ],
-        [
-          1798522200,
-          0.89
-        ],
-        [
-          1798522800,
-          0.885
-        ],
-        [
-          1798523400,
-          0.885
-        ],
-        [
-          1798524000,
-          0.875
-        ],
-        [
-          1798524600,
-          0.875
-        ],
-        [
-          1798525200,
-          0.87
-        ],
-        [
-          1798525800,
-          0.875
-        ],
-        [
-          1798526400,
-          0.875
-        ],
-        [
-          1798527000,
-          0.875
-        ],
-        [
-          1798527600,
-          0.875
-        ],
-        [
-          1798527900,
-          0.875
-        ],
-        [
-          1798529100,
-          0.875
-        ],
-        [
-          1798530300,
-          0.855
-        ],
-        [
-          1798531500,
-          0.83
-        ],
-        [
-          1798532700,
-          0.85
-        ],
-        [
-          1798533900,
-          0.865
-        ],
-        [
-          1798535100,
-          0.855
-        ],
-        [
-          1798536300,
-          0.865
-        ],
-        [
-          1798537500,
-          0.855
-        ],
-        [
-          1798538700,
-          0.85
-        ],
-        [
-          1798539900,
-          0.845
-        ],
-        [
-          1798541100,
-          0.82
-        ],
-        [
-          1798542300,
-          0.81
-        ],
-        [
-          1798543500,
-          0.81
-        ],
-        [
-          1798544700,
-          0.825
-        ],
-        [
-          1798545900,
-          0.815
-        ],
-        [
-          1798547100,
-          0.82
-        ],
-        [
-          1798548300,
-          0.825
-        ],
-        [
-          1798549500,
-          0.815
-        ],
-        [
-          1798550700,
-          0.81
-        ],
-        [
-          1798551900,
-          0.8
-        ],
-        [
-          1798553100,
-          0.815
-        ],
-        [
-          1798554300,
-          0.82
-        ],
-        [
-          1798555500,
-          0.835
-        ],
-        [
-          1798556700,
-          0.83
-        ],
-        [
-          1798557900,
-          0.795
-        ],
-        [
-          1798559100,
-          0.825
-        ],
-        [
-          1798560300,
-          0.835
-        ],
-        [
-          1798561500,
-          0.83
-        ],
-        [
-          1798562700,
-          0.825
-        ],
-        [
-          1798563900,
-          0.83
-        ],
-        [
-          1798565100,
-          0.84
-        ],
-        [
-          1798566300,
-          0.83
-        ],
-        [
-          1798567500,
-          0.81
-        ],
-        [
-          1798568700,
-          0.8
-        ],
-        [
-          1798569900,
-          0.795
-        ],
-        [
-          1798571100,
-          0.81
-        ],
-        [
-          1798572300,
-          0.795
-        ],
-        [
-          1798573500,
-          0.79
-        ],
-        [
-          1798574700,
-          0.8
-        ],
-        [
-          1798575900,
-          0.8
-        ],
-        [
-          1798577100,
-          0.805
-        ],
-        [
-          1798578300,
-          0.82
-        ],
-        [
-          1798579500,
-          0.82
-        ],
-        [
-          1798580700,
-          0.82
-        ],
-        [
-          1798581900,
-          0.825
-        ],
-        [
-          1798583100,
-          0.84
-        ],
-        [
-          1798584300,
-          0.825
-        ],
-        [
-          1798585500,
-          0.835
-        ],
-        [
-          1798586700,
-          0.83
-        ],
-        [
-          1798587900,
-          0.83
-        ],
-        [
-          1798589100,
-          0.83
-        ],
-        [
-          1798590300,
-          0.83
-        ],
-        [
-          1798591500,
-          0.84
-        ],
-        [
-          1798592346,
-          0.835
-        ]
-      ]
-    },
-    "0xd0d47637e25a2ddccb016ba469d6a7ec4be45a937f520faa23a8cbbd14a74759": {
-      "question": "Will Georgia Bulldogs win the 2027 CFP National Championship?",
-      "token_id": "33000335422798948167749980063080771407852117890256835198045532636621446136132",
-      "interval": "1d",
-      "bucket_seconds": 300,
-      "kept_seconds": 300,
-      "fine_seconds": 21600,
-      "coverage_seconds": 86355,
-      "range": {
-        "low": 0.4895,
-        "low_at": 1798506000,
-        "high": 0.4965,
-        "high_at": 1798553400
-      },
-      "gaps": {
-        "count": 0,
-        "largest_seconds": 0,
-        "total_seconds": 0
-      },
-      "seen_through": 1798592355,
-      "fetched_at": "2026-12-30T00:59:17.325291+00:00",
-      "points": [
-        [
-          1798506000,
-          0.4895
-        ],
-        [
-          1798506600,
-          0.4895
-        ],
-        [
-          1798507200,
-          0.4895
-        ],
-        [
-          1798507800,
-          0.4895
-        ],
-        [
-          1798508400,
-          0.4895
-        ],
-        [
-          1798509000,
-          0.4895
-        ],
-        [
-          1798509600,
-          0.4895
-        ],
-        [
-          1798510200,
-          0.4895
-        ],
-        [
-          1798510800,
-          0.4915
-        ],
-        [
-          1798511400,
-          0.4915
-        ],
-        [
-          1798512000,
-          0.4915
-        ],
-        [
-          1798512600,
-          0.4915
-        ],
-        [
-          1798513200,
-          0.4915
-        ],
-        [
-          1798513800,
-          0.4915
-        ],
-        [
-          1798514400,
-          0.4915
-        ],
-        [
-          1798515000,
-          0.4915
-        ],
-        [
-          1798515600,
-          0.4915
-        ],
-        [
-          1798516200,
-          0.4915
-        ],
-        [
-          1798516800,
-          0.4915
-        ],
-        [
-          1798517400,
-          0.4915
-        ],
-        [
-          1798518000,
-          0.4915
-        ],
-        [
-          1798518600,
-          0.4935
-        ],
-        [
-          1798519200,
-          0.4935
-        ],
-        [
-          1798519800,
-          0.4935
-        ],
-        [
-          1798520400,
-          0.4935
-        ],
-        [
-          1798521000,
-          0.4935
-        ],
-        [
-          1798521600,
-          0.4935
-        ],
-        [
-          1798522200,
-          0.4935
-        ],
-        [
-          1798522800,
-          0.4935
-        ],
-        [
-          1798523400,
-          0.4935
-        ],
-        [
-          1798524000,
-          0.4935
-        ],
-        [
-          1798524600,
-          0.4935
-        ],
-        [
-          1798525200,
-          0.4935
-        ],
-        [
-          1798525800,
-          0.4935
-        ],
-        [
-          1798526400,
-          0.4935
-        ],
-        [
-          1798527000,
-          0.4935
-        ],
-        [
-          1798527600,
-          0.4935
-        ],
-        [
-          1798527900,
-          0.4935
-        ],
-        [
-          1798529100,
-          0.4935
-        ],
-        [
-          1798530300,
-          0.4935
-        ],
-        [
-          1798531500,
-          0.4935
-        ],
-        [
-          1798532700,
-          0.4935
-        ],
-        [
-          1798533900,
-          0.4935
-        ],
-        [
-          1798535100,
-          0.4935
-        ],
-        [
-          1798536300,
-          0.4935
-        ],
-        [
-          1798537500,
-          0.4935
-        ],
-        [
-          1798538700,
-          0.4935
-        ],
-        [
-          1798539900,
-          0.4935
-        ],
-        [
-          1798541100,
-          0.4935
-        ],
-        [
-          1798542300,
-          0.4935
-        ],
-        [
-          1798543500,
-          0.4935
-        ],
-        [
-          1798544700,
-          0.4935
-        ],
-        [
-          1798545900,
-          0.4935
-        ],
-        [
-          1798547100,
-          0.4935
-        ],
-        [
-          1798548300,
-          0.4935
-        ],
-        [
-          1798549500,
-          0.4935
-        ],
-        [
-          1798550700,
-          0.4935
-        ],
-        [
-          1798551900,
-          0.4935
-        ],
-        [
-          1798553100,
-          0.4935
-        ],
-        [
-          1798554300,
-          0.4965
-        ],
-        [
-          1798555500,
-          0.4965
-        ],
-        [
-          1798556700,
-          0.4965
-        ],
-        [
-          1798557900,
-          0.4965
-        ],
-        [
-          1798559100,
-          0.4965
-        ],
-        [
-          1798560300,
-          0.4965
-        ],
-        [
-          1798561500,
-          0.4965
-        ],
-        [
-          1798562700,
-          0.4965
-        ],
-        [
-          1798563900,
-          0.4965
-        ],
-        [
-          1798565100,
-          0.4965
-        ],
-        [
-          1798566300,
-          0.4965
-        ],
-        [
-          1798567500,
-          0.4965
-        ],
-        [
-          1798568700,
-          0.4965
-        ],
-        [
-          1798569900,
-          0.4965
-        ],
-        [
-          1798571100,
-          0.4965
-        ],
-        [
-          1798572300,
-          0.4965
-        ],
-        [
-          1798573500,
-          0.4965
-        ],
-        [
-          1798574700,
-          0.4965
-        ],
-        [
-          1798575900,
-          0.4925
-        ],
-        [
-          1798577100,
-          0.492
-        ],
-        [
-          1798578300,
-          0.492
-        ],
-        [
-          1798579500,
-          0.494
-        ],
-        [
-          1798580700,
-          0.4945
-        ],
-        [
-          1798581900,
-          0.4955
-        ],
-        [
-          1798583100,
-          0.4945
-        ],
-        [
-          1798584300,
-          0.495
-        ],
-        [
-          1798585500,
-          0.496
-        ],
-        [
-          1798586700,
-          0.495
-        ],
-        [
-          1798587900,
-          0.4955
-        ],
-        [
-          1798589100,
-          0.4955
-        ],
-        [
-          1798590300,
-          0.4965
-        ],
-        [
-          1798591500,
-          0.4955
-        ],
-        [
-          1798592355,
-          0.4955
-        ]
-      ]
-    },
     "0x01043bb36dfc8a4de153d0bd074e887b5a000000000000000000000000000000": {
       "question": "Next general-purpose Gemini model released by January 15, 2027?",
       "token_id": "459792277290222814215561808386155440044973790483960797279934759179856642048",
@@ -8953,7 +7879,7 @@
       "bucket_seconds": 300,
       "kept_seconds": 300,
       "fine_seconds": 21600,
-      "coverage_seconds": 86166,
+      "coverage_seconds": 87846,
       "range": {
         "low": 0.63,
         "low_at": 1798587000,
@@ -8965,15 +7891,11 @@
         "largest_seconds": 0,
         "total_seconds": 0
       },
-      "seen_through": 1798591566,
-      "fetched_at": "2026-12-30T00:46:47.811776+00:00",
+      "seen_through": 1798593246,
+      "fetched_at": "2026-12-30T01:14:12.020782+00:00",
       "points": [
         [
           1798505400,
-          0.74
-        ],
-        [
-          1798506000,
           0.74
         ],
         [
@@ -9333,8 +8255,404 @@
           0.635
         ],
         [
-          1798591566,
+          1798591800,
           0.635
+        ],
+        [
+          1798593246,
+          0.635
+        ]
+      ]
+    },
+    "0x017181660dc1c0d00d6765ea006c1254e8000000000000000000000000000000": {
+      "question": "US announces evacuation of Havana Embassy by January 15, 2027?",
+      "token_id": "652859643545285074362387865609881184854115544555083436166592670603688280064",
+      "interval": "1d",
+      "bucket_seconds": 300,
+      "kept_seconds": 300,
+      "fine_seconds": 21600,
+      "coverage_seconds": 86346,
+      "range": {
+        "low": 0.315,
+        "low_at": 1798553100,
+        "high": 0.63,
+        "high_at": 1798512000
+      },
+      "gaps": {
+        "count": 0,
+        "largest_seconds": 0,
+        "total_seconds": 0
+      },
+      "seen_through": 1798593246,
+      "fetched_at": "2026-12-30T01:14:11.509539+00:00",
+      "points": [
+        [
+          1798506900,
+          0.485
+        ],
+        [
+          1798507500,
+          0.43
+        ],
+        [
+          1798508100,
+          0.43
+        ],
+        [
+          1798508700,
+          0.51
+        ],
+        [
+          1798509300,
+          0.505
+        ],
+        [
+          1798509900,
+          0.54
+        ],
+        [
+          1798510500,
+          0.49
+        ],
+        [
+          1798511100,
+          0.495
+        ],
+        [
+          1798511700,
+          0.505
+        ],
+        [
+          1798512300,
+          0.6
+        ],
+        [
+          1798512900,
+          0.535
+        ],
+        [
+          1798513500,
+          0.575
+        ],
+        [
+          1798514100,
+          0.58
+        ],
+        [
+          1798514700,
+          0.62
+        ],
+        [
+          1798515300,
+          0.61
+        ],
+        [
+          1798515900,
+          0.585
+        ],
+        [
+          1798516500,
+          0.585
+        ],
+        [
+          1798517100,
+          0.575
+        ],
+        [
+          1798517700,
+          0.59
+        ],
+        [
+          1798518300,
+          0.585
+        ],
+        [
+          1798518900,
+          0.585
+        ],
+        [
+          1798519500,
+          0.58
+        ],
+        [
+          1798520100,
+          0.585
+        ],
+        [
+          1798520700,
+          0.585
+        ],
+        [
+          1798521300,
+          0.585
+        ],
+        [
+          1798521900,
+          0.585
+        ],
+        [
+          1798522500,
+          0.585
+        ],
+        [
+          1798523100,
+          0.585
+        ],
+        [
+          1798523700,
+          0.59
+        ],
+        [
+          1798524300,
+          0.59
+        ],
+        [
+          1798524900,
+          0.59
+        ],
+        [
+          1798525500,
+          0.59
+        ],
+        [
+          1798526100,
+          0.59
+        ],
+        [
+          1798526700,
+          0.59
+        ],
+        [
+          1798527300,
+          0.54
+        ],
+        [
+          1798527900,
+          0.535
+        ],
+        [
+          1798528500,
+          0.535
+        ],
+        [
+          1798528800,
+          0.455
+        ],
+        [
+          1798530000,
+          0.405
+        ],
+        [
+          1798531200,
+          0.44
+        ],
+        [
+          1798532400,
+          0.425
+        ],
+        [
+          1798533600,
+          0.47
+        ],
+        [
+          1798534800,
+          0.485
+        ],
+        [
+          1798536000,
+          0.485
+        ],
+        [
+          1798537200,
+          0.48
+        ],
+        [
+          1798538400,
+          0.48
+        ],
+        [
+          1798539600,
+          0.485
+        ],
+        [
+          1798540800,
+          0.485
+        ],
+        [
+          1798542000,
+          0.49
+        ],
+        [
+          1798543200,
+          0.485
+        ],
+        [
+          1798544400,
+          0.49
+        ],
+        [
+          1798545600,
+          0.49
+        ],
+        [
+          1798546800,
+          0.495
+        ],
+        [
+          1798548000,
+          0.505
+        ],
+        [
+          1798549200,
+          0.505
+        ],
+        [
+          1798550400,
+          0.505
+        ],
+        [
+          1798551600,
+          0.505
+        ],
+        [
+          1798552800,
+          0.325
+        ],
+        [
+          1798554000,
+          0.315
+        ],
+        [
+          1798555200,
+          0.385
+        ],
+        [
+          1798556400,
+          0.42
+        ],
+        [
+          1798557600,
+          0.41
+        ],
+        [
+          1798558800,
+          0.42
+        ],
+        [
+          1798560000,
+          0.375
+        ],
+        [
+          1798561200,
+          0.365
+        ],
+        [
+          1798562400,
+          0.365
+        ],
+        [
+          1798563600,
+          0.365
+        ],
+        [
+          1798564800,
+          0.365
+        ],
+        [
+          1798566000,
+          0.365
+        ],
+        [
+          1798567200,
+          0.455
+        ],
+        [
+          1798568400,
+          0.455
+        ],
+        [
+          1798569600,
+          0.465
+        ],
+        [
+          1798570800,
+          0.455
+        ],
+        [
+          1798572000,
+          0.455
+        ],
+        [
+          1798573200,
+          0.455
+        ],
+        [
+          1798574400,
+          0.45
+        ],
+        [
+          1798575600,
+          0.445
+        ],
+        [
+          1798576800,
+          0.445
+        ],
+        [
+          1798578000,
+          0.45
+        ],
+        [
+          1798579200,
+          0.455
+        ],
+        [
+          1798580400,
+          0.455
+        ],
+        [
+          1798581600,
+          0.455
+        ],
+        [
+          1798582800,
+          0.455
+        ],
+        [
+          1798584000,
+          0.455
+        ],
+        [
+          1798585200,
+          0.455
+        ],
+        [
+          1798586400,
+          0.455
+        ],
+        [
+          1798587600,
+          0.455
+        ],
+        [
+          1798588800,
+          0.455
+        ],
+        [
+          1798590000,
+          0.455
+        ],
+        [
+          1798591200,
+          0.455
+        ],
+        [
+          1798592400,
+          0.455
+        ],
+        [
+          1798593246,
+          0.455
         ]
       ]
     },
@@ -9345,7 +8663,7 @@
       "bucket_seconds": 300,
       "kept_seconds": 300,
       "fine_seconds": 21600,
-      "coverage_seconds": 86196,
+      "coverage_seconds": 87846,
       "range": {
         "low": 0.7615,
         "low_at": 1798538400,
@@ -9357,16 +8675,12 @@
         "largest_seconds": 0,
         "total_seconds": 0
       },
-      "seen_through": 1798591596,
-      "fetched_at": "2026-12-30T00:46:47.249762+00:00",
+      "seen_through": 1798593246,
+      "fetched_at": "2026-12-30T01:14:11.001838+00:00",
       "points": [
         [
           1798505400,
           0.957
-        ],
-        [
-          1798506000,
-          0.9205
         ],
         [
           1798506600,
@@ -9725,396 +9039,12 @@
           0.839
         ],
         [
-          1798591596,
-          0.837
-        ]
-      ]
-    },
-    "0x01752d91a9077d8c863b648856e417a705000000000000000000000000000000": {
-      "question": "Military action against Crimean Bridge by January 31, 2027?",
-      "token_id": "659348460741068341450385879575373109492788138827275055726516659055935619072",
-      "interval": "1d",
-      "bucket_seconds": 300,
-      "kept_seconds": 300,
-      "fine_seconds": 21600,
-      "coverage_seconds": 96366,
-      "range": {
-        "low": 0.665,
-        "low_at": 1798564200,
-        "high": 0.745,
-        "high_at": 1798566000
-      },
-      "gaps": {
-        "count": 0,
-        "largest_seconds": 0,
-        "total_seconds": 0
-      },
-      "seen_through": 1798591566,
-      "fetched_at": "2026-12-30T00:46:46.755334+00:00",
-      "points": [
-        [
-          1798495200,
-          0.72
-        ],
-        [
-          1798496400,
-          0.72
-        ],
-        [
-          1798497600,
-          0.72
-        ],
-        [
-          1798498800,
-          0.72
-        ],
-        [
-          1798500000,
-          0.72
-        ],
-        [
-          1798501200,
-          0.72
-        ],
-        [
-          1798502400,
-          0.72
-        ],
-        [
-          1798503600,
-          0.715
-        ],
-        [
-          1798504800,
-          0.715
-        ],
-        [
-          1798505700,
-          0.715
-        ],
-        [
-          1798506300,
-          0.715
-        ],
-        [
-          1798506900,
-          0.715
-        ],
-        [
-          1798507500,
-          0.715
-        ],
-        [
-          1798508100,
-          0.715
-        ],
-        [
-          1798508700,
-          0.715
-        ],
-        [
-          1798509300,
-          0.715
-        ],
-        [
-          1798509900,
-          0.715
-        ],
-        [
-          1798510500,
-          0.71
-        ],
-        [
-          1798511100,
-          0.71
-        ],
-        [
-          1798511700,
-          0.71
-        ],
-        [
-          1798512300,
-          0.71
-        ],
-        [
-          1798512900,
-          0.71
-        ],
-        [
-          1798513500,
-          0.71
-        ],
-        [
-          1798514100,
-          0.71
-        ],
-        [
-          1798514700,
-          0.71
-        ],
-        [
-          1798515300,
-          0.71
-        ],
-        [
-          1798515900,
-          0.71
-        ],
-        [
-          1798516500,
-          0.71
-        ],
-        [
-          1798517100,
-          0.71
-        ],
-        [
-          1798518300,
-          0.71
-        ],
-        [
-          1798519500,
-          0.71
-        ],
-        [
-          1798520700,
-          0.71
-        ],
-        [
-          1798521900,
-          0.71
-        ],
-        [
-          1798523100,
-          0.71
-        ],
-        [
-          1798524300,
-          0.71
-        ],
-        [
-          1798525500,
-          0.71
-        ],
-        [
-          1798526700,
-          0.71
-        ],
-        [
-          1798527900,
-          0.71
-        ],
-        [
-          1798529100,
-          0.7
-        ],
-        [
-          1798530300,
-          0.705
-        ],
-        [
-          1798531500,
-          0.7
-        ],
-        [
-          1798532700,
-          0.7
-        ],
-        [
-          1798533900,
-          0.7
-        ],
-        [
-          1798535100,
-          0.7
-        ],
-        [
-          1798536300,
-          0.7
-        ],
-        [
-          1798537500,
-          0.695
-        ],
-        [
-          1798538700,
-          0.7
-        ],
-        [
-          1798539900,
-          0.7
-        ],
-        [
-          1798541100,
-          0.695
-        ],
-        [
-          1798542300,
-          0.695
-        ],
-        [
-          1798543500,
-          0.7
-        ],
-        [
-          1798544700,
-          0.695
-        ],
-        [
-          1798545900,
-          0.705
-        ],
-        [
-          1798547100,
-          0.705
-        ],
-        [
-          1798548300,
-          0.705
-        ],
-        [
-          1798549500,
-          0.71
-        ],
-        [
-          1798550700,
-          0.71
-        ],
-        [
-          1798551900,
-          0.71
-        ],
-        [
-          1798553100,
-          0.71
-        ],
-        [
-          1798554300,
-          0.715
-        ],
-        [
-          1798555500,
-          0.71
-        ],
-        [
-          1798556700,
-          0.71
-        ],
-        [
-          1798557900,
-          0.71
-        ],
-        [
-          1798559100,
-          0.71
-        ],
-        [
-          1798560300,
-          0.71
-        ],
-        [
-          1798561500,
-          0.71
-        ],
-        [
-          1798562700,
-          0.71
-        ],
-        [
-          1798563900,
-          0.705
-        ],
-        [
-          1798565100,
-          0.685
-        ],
-        [
-          1798566300,
-          0.745
-        ],
-        [
-          1798567500,
-          0.685
-        ],
-        [
-          1798568700,
-          0.72
-        ],
-        [
-          1798569900,
-          0.73
-        ],
-        [
-          1798571100,
-          0.73
-        ],
-        [
-          1798572300,
-          0.69
-        ],
-        [
-          1798573500,
-          0.69
-        ],
-        [
-          1798574700,
-          0.695
-        ],
-        [
-          1798575900,
-          0.695
-        ],
-        [
-          1798577100,
-          0.695
-        ],
-        [
-          1798578300,
-          0.695
-        ],
-        [
-          1798579500,
-          0.695
-        ],
-        [
-          1798580700,
-          0.69
-        ],
-        [
-          1798581600,
-          0.69
-        ],
-        [
-          1798582800,
-          0.69
-        ],
-        [
-          1798584000,
-          0.72
-        ],
-        [
-          1798585200,
-          0.69
-        ],
-        [
-          1798586400,
-          0.685
-        ],
-        [
-          1798587600,
-          0.685
-        ],
-        [
-          1798588800,
-          0.7
-        ],
-        [
-          1798590000,
-          0.7
+          1798591800,
+          0.8335
         ],
         [
-          1798591566,
-          0.7
+          1798593246,
+          0.8335
         ]
       ]
     },
@@ -10123,9 +9053,9 @@
       "token_id": "754374424392616270594892668883244087444001169638084084792576752757770289152",
       "interval": "1d",
       "bucket_seconds": 300,
-      "kept_seconds": 300,
+      "kept_seconds": 600,
       "fine_seconds": 21600,
-      "coverage_seconds": 96366,
+      "coverage_seconds": 98046,
       "range": {
         "low": 0.745,
         "low_at": 1798577700,
@@ -10137,8 +9067,8 @@
         "largest_seconds": 0,
         "total_seconds": 0
       },
-      "seen_through": 1798591566,
-      "fetched_at": "2026-12-30T00:46:46.251650+00:00",
+      "seen_through": 1798593246,
+      "fetched_at": "2026-12-30T01:14:10.564194+00:00",
       "points": [
         [
           1798495200,
@@ -10189,7 +9119,15 @@
           0.795
         ],
         [
+          1798507200,
+          0.795
+        ],
+        [
           1798507500,
+          0.795
+        ],
+        [
+          1798507800,
           0.795
         ],
         [
@@ -10197,7 +9135,15 @@
           0.795
         ],
         [
+          1798508400,
+          0.795
+        ],
+        [
           1798508700,
+          0.795
+        ],
+        [
+          1798509000,
           0.795
         ],
         [
@@ -10205,7 +9151,15 @@
           0.795
         ],
         [
+          1798509600,
+          0.795
+        ],
+        [
           1798509900,
+          0.795
+        ],
+        [
+          1798510200,
           0.795
         ],
         [
@@ -10213,7 +9167,15 @@
           0.795
         ],
         [
+          1798510800,
+          0.795
+        ],
+        [
           1798511100,
+          0.795
+        ],
+        [
+          1798511400,
           0.795
         ],
         [
@@ -10221,7 +9183,15 @@
           0.795
         ],
         [
+          1798512000,
+          0.795
+        ],
+        [
           1798512300,
+          0.795
+        ],
+        [
+          1798512600,
           0.795
         ],
         [
@@ -10229,7 +9199,15 @@
           0.795
         ],
         [
+          1798513200,
+          0.795
+        ],
+        [
           1798513500,
+          0.795
+        ],
+        [
+          1798513800,
           0.795
         ],
         [
@@ -10237,7 +9215,15 @@
           0.795
         ],
         [
+          1798514400,
+          0.795
+        ],
+        [
           1798514700,
+          0.795
+        ],
+        [
+          1798515000,
           0.795
         ],
         [
@@ -10245,7 +9231,15 @@
           0.795
         ],
         [
+          1798515600,
+          0.795
+        ],
+        [
           1798515900,
+          0.795
+        ],
+        [
+          1798516200,
           0.795
         ],
         [
@@ -10253,23 +9247,23 @@
           0.795
         ],
         [
+          1798516800,
+          0.795
+        ],
+        [
           1798517100,
           0.795
         ],
         [
-          1798518300,
+          1798518600,
           0.795
         ],
         [
-          1798519500,
+          1798520100,
           0.795
         ],
         [
-          1798520700,
-          0.795
-        ],
-        [
-          1798521900,
+          1798521600,
           0.795
         ],
         [
@@ -10277,19 +9271,15 @@
           0.795
         ],
         [
-          1798524300,
+          1798524600,
           0.795
         ],
         [
-          1798525500,
+          1798526100,
           0.795
         ],
         [
-          1798526700,
-          0.795
-        ],
-        [
-          1798527900,
+          1798527600,
           0.795
         ],
         [
@@ -10297,19 +9287,15 @@
           0.795
         ],
         [
-          1798530300,
+          1798530600,
           0.795
         ],
         [
-          1798531500,
+          1798532100,
           0.795
         ],
         [
-          1798532700,
-          0.795
-        ],
-        [
-          1798533900,
+          1798533600,
           0.795
         ],
         [
@@ -10317,19 +9303,15 @@
           0.795
         ],
         [
-          1798536300,
+          1798536600,
           0.805
         ],
         [
-          1798537500,
+          1798538100,
           0.805
         ],
         [
-          1798538700,
-          0.805
-        ],
-        [
-          1798539900,
+          1798539600,
           0.805
         ],
         [
@@ -10337,19 +9319,15 @@
           0.805
         ],
         [
-          1798542300,
+          1798542600,
           0.805
         ],
         [
-          1798543500,
+          1798544100,
           0.805
         ],
         [
-          1798544700,
-          0.805
-        ],
-        [
-          1798545900,
+          1798545600,
           0.805
         ],
         [
@@ -10357,19 +9335,15 @@
           0.805
         ],
         [
-          1798548300,
+          1798548600,
           0.805
         ],
         [
-          1798549500,
+          1798550100,
           0.805
         ],
         [
-          1798550700,
-          0.805
-        ],
-        [
-          1798551900,
+          1798551600,
           0.805
         ],
         [
@@ -10377,19 +9351,15 @@
           0.805
         ],
         [
-          1798554300,
+          1798554600,
           0.805
         ],
         [
-          1798555500,
+          1798556100,
           0.805
         ],
         [
-          1798556700,
-          0.805
-        ],
-        [
-          1798557900,
+          1798557600,
           0.805
         ],
         [
@@ -10397,39 +9367,31 @@
           0.805
         ],
         [
-          1798560300,
+          1798560600,
           0.805
         ],
         [
-          1798561500,
+          1798562100,
           0.805
         ],
         [
-          1798562700,
+          1798563600,
           0.805
-        ],
-        [
-          1798563900,
-          0.8
         ],
         [
           1798565100,
           0.795
         ],
         [
-          1798566300,
+          1798566600,
           0.795
         ],
         [
-          1798567500,
+          1798568100,
           0.795
         ],
         [
-          1798568700,
-          0.795
-        ],
-        [
-          1798569900,
+          1798569600,
           0.795
         ],
         [
@@ -10437,19 +9399,15 @@
           0.795
         ],
         [
-          1798572300,
+          1798572600,
           0.795
         ],
         [
-          1798573500,
+          1798574100,
           0.795
         ],
         [
-          1798574700,
-          0.795
-        ],
-        [
-          1798575900,
+          1798575600,
           0.795
         ],
         [
@@ -10457,35 +9415,27 @@
           0.765
         ],
         [
-          1798578300,
+          1798578600,
           0.75
         ],
         [
-          1798579500,
-          0.75
-        ],
-        [
-          1798580700,
-          0.775
+          1798580100,
+          0.785
         ],
         [
           1798581600,
           0.77
         ],
         [
-          1798582800,
+          1798583100,
           0.775
         ],
         [
-          1798584000,
+          1798584600,
           0.78
         ],
         [
-          1798585200,
-          0.78
-        ],
-        [
-          1798586400,
+          1798586100,
           0.78
         ],
         [
@@ -10493,16 +9443,432 @@
           0.78
         ],
         [
-          1798588800,
+          1798589100,
           0.78
         ],
         [
-          1798590000,
-          0.785
+          1798590600,
+          0.78
         ],
         [
-          1798591566,
+          1798591800,
           0.78
+        ],
+        [
+          1798593246,
+          0.775
+        ]
+      ]
+    },
+    "0x01752d91a9077d8c863b648856e417a705000000000000000000000000000000": {
+      "question": "Military action against Crimean Bridge by January 31, 2027?",
+      "token_id": "659348460741068341450385879575373109492788138827275055726516659055935619072",
+      "interval": "1d",
+      "bucket_seconds": 300,
+      "kept_seconds": 600,
+      "fine_seconds": 21600,
+      "coverage_seconds": 98046,
+      "range": {
+        "low": 0.665,
+        "low_at": 1798564200,
+        "high": 0.745,
+        "high_at": 1798566000
+      },
+      "gaps": {
+        "count": 0,
+        "largest_seconds": 0,
+        "total_seconds": 0
+      },
+      "seen_through": 1798593246,
+      "fetched_at": "2026-12-30T01:14:09.999482+00:00",
+      "points": [
+        [
+          1798495200,
+          0.72
+        ],
+        [
+          1798496400,
+          0.72
+        ],
+        [
+          1798497600,
+          0.72
+        ],
+        [
+          1798498800,
+          0.72
+        ],
+        [
+          1798500000,
+          0.72
+        ],
+        [
+          1798501200,
+          0.72
+        ],
+        [
+          1798502400,
+          0.72
+        ],
+        [
+          1798503600,
+          0.715
+        ],
+        [
+          1798504800,
+          0.715
+        ],
+        [
+          1798505700,
+          0.715
+        ],
+        [
+          1798506300,
+          0.715
+        ],
+        [
+          1798506900,
+          0.715
+        ],
+        [
+          1798507200,
+          0.715
+        ],
+        [
+          1798507500,
+          0.715
+        ],
+        [
+          1798507800,
+          0.715
+        ],
+        [
+          1798508100,
+          0.715
+        ],
+        [
+          1798508400,
+          0.715
+        ],
+        [
+          1798508700,
+          0.715
+        ],
+        [
+          1798509000,
+          0.715
+        ],
+        [
+          1798509300,
+          0.715
+        ],
+        [
+          1798509600,
+          0.715
+        ],
+        [
+          1798509900,
+          0.715
+        ],
+        [
+          1798510200,
+          0.715
+        ],
+        [
+          1798510500,
+          0.71
+        ],
+        [
+          1798510800,
+          0.71
+        ],
+        [
+          1798511100,
+          0.71
+        ],
+        [
+          1798511400,
+          0.71
+        ],
+        [
+          1798511700,
+          0.71
+        ],
+        [
+          1798512000,
+          0.71
+        ],
+        [
+          1798512300,
+          0.71
+        ],
+        [
+          1798512600,
+          0.71
+        ],
+        [
+          1798512900,
+          0.71
+        ],
+        [
+          1798513200,
+          0.715
+        ],
+        [
+          1798513500,
+          0.71
+        ],
+        [
+          1798513800,
+          0.71
+        ],
+        [
+          1798514100,
+          0.71
+        ],
+        [
+          1798514400,
+          0.71
+        ],
+        [
+          1798514700,
+          0.71
+        ],
+        [
+          1798515000,
+          0.71
+        ],
+        [
+          1798515300,
+          0.71
+        ],
+        [
+          1798515600,
+          0.71
+        ],
+        [
+          1798515900,
+          0.71
+        ],
+        [
+          1798516200,
+          0.71
+        ],
+        [
+          1798516500,
+          0.71
+        ],
+        [
+          1798516800,
+          0.71
+        ],
+        [
+          1798517100,
+          0.71
+        ],
+        [
+          1798518600,
+          0.71
+        ],
+        [
+          1798520100,
+          0.71
+        ],
+        [
+          1798521600,
+          0.71
+        ],
+        [
+          1798523100,
+          0.71
+        ],
+        [
+          1798524600,
+          0.705
+        ],
+        [
+          1798526100,
+          0.71
+        ],
+        [
+          1798527600,
+          0.71
+        ],
+        [
+          1798529100,
+          0.7
+        ],
+        [
+          1798530600,
+          0.705
+        ],
+        [
+          1798532100,
+          0.7
+        ],
+        [
+          1798533600,
+          0.7
+        ],
+        [
+          1798535100,
+          0.7
+        ],
+        [
+          1798536600,
+          0.7
+        ],
+        [
+          1798538100,
+          0.7
+        ],
+        [
+          1798539600,
+          0.7
+        ],
+        [
+          1798541100,
+          0.695
+        ],
+        [
+          1798542600,
+          0.7
+        ],
+        [
+          1798544100,
+          0.7
+        ],
+        [
+          1798545600,
+          0.705
+        ],
+        [
+          1798547100,
+          0.705
+        ],
+        [
+          1798548600,
+          0.71
+        ],
+        [
+          1798550100,
+          0.71
+        ],
+        [
+          1798551600,
+          0.71
+        ],
+        [
+          1798553100,
+          0.71
+        ],
+        [
+          1798554600,
+          0.715
+        ],
+        [
+          1798556100,
+          0.71
+        ],
+        [
+          1798557600,
+          0.71
+        ],
+        [
+          1798559100,
+          0.71
+        ],
+        [
+          1798560600,
+          0.71
+        ],
+        [
+          1798562100,
+          0.71
+        ],
+        [
+          1798563600,
+          0.705
+        ],
+        [
+          1798565100,
+          0.685
+        ],
+        [
+          1798566600,
+          0.745
+        ],
+        [
+          1798568100,
+          0.72
+        ],
+        [
+          1798569600,
+          0.73
+        ],
+        [
+          1798571100,
+          0.73
+        ],
+        [
+          1798572600,
+          0.69
+        ],
+        [
+          1798574100,
+          0.695
+        ],
+        [
+          1798575600,
+          0.695
+        ],
+        [
+          1798577100,
+          0.695
+        ],
+        [
+          1798578600,
+          0.695
+        ],
+        [
+          1798580100,
+          0.695
+        ],
+        [
+          1798581600,
+          0.69
+        ],
+        [
+          1798583100,
+          0.69
+        ],
+        [
+          1798584600,
+          0.685
+        ],
+        [
+          1798586100,
+          0.685
+        ],
+        [
+          1798587600,
+          0.685
+        ],
+        [
+          1798589100,
+          0.695
+        ],
+        [
+          1798590600,
+          0.695
+        ],
+        [
+          1798591800,
+          0.7
+        ],
+        [
+          1798593246,
+          0.7
         ]
       ]
     },
@@ -10513,7 +9879,7 @@
       "bucket_seconds": 300,
       "kept_seconds": 300,
       "fine_seconds": 21600,
-      "coverage_seconds": 101466,
+      "coverage_seconds": 103146,
       "range": {
         "low": 0.455,
         "low_at": 1798490100,
@@ -10525,8 +9891,8 @@
         "largest_seconds": 0,
         "total_seconds": 0
       },
-      "seen_through": 1798591566,
-      "fetched_at": "2026-12-30T00:46:45.761560+00:00",
+      "seen_through": 1798593246,
+      "fetched_at": "2026-12-30T01:14:09.527203+00:00",
       "points": [
         [
           1798490100,
@@ -10849,428 +10215,40 @@
           0.465
         ],
         [
-          1798578300,
+          1798578600,
           0.465
         ],
         [
-          1798580100,
+          1798580400,
           0.465
         ],
         [
-          1798581600,
+          1798582200,
           0.465
-        ],
-        [
-          1798583400,
-          0.465
-        ],
-        [
-          1798585200,
-          0.465
-        ],
-        [
-          1798587000,
-          0.465
-        ],
-        [
-          1798588800,
-          0.465
-        ],
-        [
-          1798590600,
-          0.465
-        ],
-        [
-          1798591566,
-          0.465
-        ]
-      ]
-    },
-    "0x2d56426b7524b5eb199bdb43fbab943eff88f7b9370acf04acfc0b411929dddc": {
-      "question": "Will Mirra Andreeva win the 2027 Women's Australian Open?",
-      "token_id": "114388394222429704728142611593764325026684152209135769228420409867518515123187",
-      "interval": "1d",
-      "bucket_seconds": 300,
-      "kept_seconds": 300,
-      "fine_seconds": 21600,
-      "coverage_seconds": 96366,
-      "range": {
-        "low": 0.165,
-        "low_at": 1798499400,
-        "high": 0.195,
-        "high_at": 1798506000
-      },
-      "gaps": {
-        "count": 0,
-        "largest_seconds": 0,
-        "total_seconds": 0
-      },
-      "seen_through": 1798591566,
-      "fetched_at": "2026-12-30T00:46:45.277847+00:00",
-      "points": [
-        [
-          1798495200,
-          0.175
-        ],
-        [
-          1798496400,
-          0.175
-        ],
-        [
-          1798497600,
-          0.175
-        ],
-        [
-          1798498800,
-          0.175
-        ],
-        [
-          1798500000,
-          0.165
-        ],
-        [
-          1798501200,
-          0.165
-        ],
-        [
-          1798502400,
-          0.17
-        ],
-        [
-          1798503600,
-          0.185
-        ],
-        [
-          1798504800,
-          0.185
-        ],
-        [
-          1798505700,
-          0.175
-        ],
-        [
-          1798506300,
-          0.195
-        ],
-        [
-          1798506900,
-          0.195
-        ],
-        [
-          1798507500,
-          0.195
-        ],
-        [
-          1798508100,
-          0.195
-        ],
-        [
-          1798508700,
-          0.195
-        ],
-        [
-          1798509300,
-          0.195
-        ],
-        [
-          1798509900,
-          0.195
-        ],
-        [
-          1798510500,
-          0.195
-        ],
-        [
-          1798511100,
-          0.195
-        ],
-        [
-          1798511700,
-          0.195
-        ],
-        [
-          1798512300,
-          0.195
-        ],
-        [
-          1798512900,
-          0.195
-        ],
-        [
-          1798513500,
-          0.195
-        ],
-        [
-          1798514100,
-          0.195
-        ],
-        [
-          1798514700,
-          0.195
-        ],
-        [
-          1798515300,
-          0.195
-        ],
-        [
-          1798515900,
-          0.195
-        ],
-        [
-          1798516500,
-          0.195
-        ],
-        [
-          1798517100,
-          0.195
-        ],
-        [
-          1798518300,
-          0.195
-        ],
-        [
-          1798519500,
-          0.195
-        ],
-        [
-          1798520700,
-          0.195
-        ],
-        [
-          1798521900,
-          0.195
-        ],
-        [
-          1798523100,
-          0.195
-        ],
-        [
-          1798524300,
-          0.195
-        ],
-        [
-          1798525500,
-          0.195
-        ],
-        [
-          1798526700,
-          0.195
-        ],
-        [
-          1798527900,
-          0.195
-        ],
-        [
-          1798529100,
-          0.195
-        ],
-        [
-          1798530300,
-          0.195
-        ],
-        [
-          1798531500,
-          0.195
-        ],
-        [
-          1798532700,
-          0.195
-        ],
-        [
-          1798533900,
-          0.195
-        ],
-        [
-          1798535100,
-          0.195
-        ],
-        [
-          1798536300,
-          0.195
-        ],
-        [
-          1798537500,
-          0.195
-        ],
-        [
-          1798538700,
-          0.195
-        ],
-        [
-          1798539900,
-          0.195
-        ],
-        [
-          1798541100,
-          0.195
-        ],
-        [
-          1798542300,
-          0.195
-        ],
-        [
-          1798543500,
-          0.195
-        ],
-        [
-          1798544700,
-          0.195
-        ],
-        [
-          1798545900,
-          0.195
-        ],
-        [
-          1798547100,
-          0.195
-        ],
-        [
-          1798548300,
-          0.195
-        ],
-        [
-          1798549500,
-          0.195
-        ],
-        [
-          1798550700,
-          0.195
-        ],
-        [
-          1798551900,
-          0.195
-        ],
-        [
-          1798553100,
-          0.195
-        ],
-        [
-          1798554300,
-          0.195
-        ],
-        [
-          1798555500,
-          0.195
-        ],
-        [
-          1798556700,
-          0.195
-        ],
-        [
-          1798557900,
-          0.195
-        ],
-        [
-          1798559100,
-          0.195
-        ],
-        [
-          1798560300,
-          0.195
-        ],
-        [
-          1798561500,
-          0.195
-        ],
-        [
-          1798562700,
-          0.195
-        ],
-        [
-          1798563900,
-          0.195
-        ],
-        [
-          1798565100,
-          0.195
-        ],
-        [
-          1798566300,
-          0.195
-        ],
-        [
-          1798567500,
-          0.195
-        ],
-        [
-          1798568700,
-          0.195
-        ],
-        [
-          1798569900,
-          0.195
-        ],
-        [
-          1798571100,
-          0.195
-        ],
-        [
-          1798572300,
-          0.195
-        ],
-        [
-          1798573500,
-          0.195
-        ],
-        [
-          1798574700,
-          0.195
-        ],
-        [
-          1798575900,
-          0.195
-        ],
-        [
-          1798577100,
-          0.195
-        ],
-        [
-          1798578300,
-          0.195
-        ],
-        [
-          1798579500,
-          0.195
-        ],
-        [
-          1798580700,
-          0.195
-        ],
-        [
-          1798581600,
-          0.195
-        ],
-        [
-          1798582800,
-          0.195
         ],
         [
           1798584000,
-          0.195
+          0.465
         ],
         [
-          1798585200,
-          0.195
-        ],
-        [
-          1798586400,
-          0.195
+          1798585800,
+          0.465
         ],
         [
           1798587600,
-          0.195
+          0.465
         ],
         [
-          1798588800,
-          0.195
+          1798589400,
+          0.465
         ],
         [
-          1798590000,
-          0.195
+          1798591200,
+          0.465
         ],
         [
-          1798591566,
-          0.195
+          1798593246,
+          0.465
         ]
       ]
     },
@@ -11281,7 +10259,7 @@
       "bucket_seconds": 300,
       "kept_seconds": 300,
       "fine_seconds": 21600,
-      "coverage_seconds": 86166,
+      "coverage_seconds": 87846,
       "range": {
         "low": 0.295,
         "low_at": 1798555200,
@@ -11293,15 +10271,11 @@
         "largest_seconds": 0,
         "total_seconds": 0
       },
-      "seen_through": 1798591566,
-      "fetched_at": "2026-12-30T00:46:44.762166+00:00",
+      "seen_through": 1798593246,
+      "fetched_at": "2026-12-30T01:14:09.010180+00:00",
       "points": [
         [
           1798505400,
-          0.485
-        ],
-        [
-          1798506000,
           0.485
         ],
         [
@@ -11661,8 +10635,1576 @@
           0.455
         ],
         [
-          1798591566,
+          1798591800,
           0.455
+        ],
+        [
+          1798593246,
+          0.455
+        ]
+      ]
+    },
+    "0x010a822cc990f120deb501d247a203f890000000000000000000000000000000": {
+      "question": "Will Bitcoin dip to $47,500 in December?",
+      "token_id": "470879753721182627429915710068065678150751792215134122579674188005213470720",
+      "interval": "1d",
+      "bucket_seconds": 300,
+      "kept_seconds": 300,
+      "fine_seconds": 21600,
+      "coverage_seconds": 86323,
+      "range": {
+        "low": 0.43,
+        "low_at": 1798522500,
+        "high": 0.885,
+        "high_at": 1798573500
+      },
+      "gaps": {
+        "count": 0,
+        "largest_seconds": 0,
+        "total_seconds": 0
+      },
+      "seen_through": 1798593223,
+      "fetched_at": "2026-12-30T01:14:08.510395+00:00",
+      "points": [
+        [
+          1798506900,
+          0.49
+        ],
+        [
+          1798507500,
+          0.515
+        ],
+        [
+          1798508100,
+          0.52
+        ],
+        [
+          1798508700,
+          0.51
+        ],
+        [
+          1798509300,
+          0.52
+        ],
+        [
+          1798509900,
+          0.55
+        ],
+        [
+          1798510500,
+          0.59
+        ],
+        [
+          1798511100,
+          0.57
+        ],
+        [
+          1798511700,
+          0.505
+        ],
+        [
+          1798512300,
+          0.53
+        ],
+        [
+          1798512900,
+          0.55
+        ],
+        [
+          1798513500,
+          0.53
+        ],
+        [
+          1798514100,
+          0.53
+        ],
+        [
+          1798514700,
+          0.505
+        ],
+        [
+          1798515300,
+          0.495
+        ],
+        [
+          1798515900,
+          0.46
+        ],
+        [
+          1798516500,
+          0.465
+        ],
+        [
+          1798517100,
+          0.455
+        ],
+        [
+          1798517700,
+          0.45
+        ],
+        [
+          1798518300,
+          0.455
+        ],
+        [
+          1798518900,
+          0.455
+        ],
+        [
+          1798519500,
+          0.45
+        ],
+        [
+          1798520100,
+          0.435
+        ],
+        [
+          1798520700,
+          0.47
+        ],
+        [
+          1798521300,
+          0.435
+        ],
+        [
+          1798521900,
+          0.46
+        ],
+        [
+          1798522500,
+          0.43
+        ],
+        [
+          1798523100,
+          0.435
+        ],
+        [
+          1798523700,
+          0.47
+        ],
+        [
+          1798524300,
+          0.495
+        ],
+        [
+          1798524900,
+          0.495
+        ],
+        [
+          1798525500,
+          0.49
+        ],
+        [
+          1798526100,
+          0.495
+        ],
+        [
+          1798526700,
+          0.485
+        ],
+        [
+          1798527300,
+          0.485
+        ],
+        [
+          1798527900,
+          0.51
+        ],
+        [
+          1798528500,
+          0.515
+        ],
+        [
+          1798528800,
+          0.51
+        ],
+        [
+          1798530000,
+          0.535
+        ],
+        [
+          1798531200,
+          0.64
+        ],
+        [
+          1798532400,
+          0.62
+        ],
+        [
+          1798533600,
+          0.565
+        ],
+        [
+          1798534800,
+          0.575
+        ],
+        [
+          1798536000,
+          0.565
+        ],
+        [
+          1798537200,
+          0.585
+        ],
+        [
+          1798538400,
+          0.59
+        ],
+        [
+          1798539600,
+          0.605
+        ],
+        [
+          1798540800,
+          0.66
+        ],
+        [
+          1798542000,
+          0.71
+        ],
+        [
+          1798543200,
+          0.735
+        ],
+        [
+          1798544400,
+          0.695
+        ],
+        [
+          1798545600,
+          0.71
+        ],
+        [
+          1798546800,
+          0.695
+        ],
+        [
+          1798548000,
+          0.68
+        ],
+        [
+          1798549200,
+          0.685
+        ],
+        [
+          1798550400,
+          0.705
+        ],
+        [
+          1798551600,
+          0.75
+        ],
+        [
+          1798552800,
+          0.715
+        ],
+        [
+          1798554000,
+          0.725
+        ],
+        [
+          1798555200,
+          0.69
+        ],
+        [
+          1798556400,
+          0.665
+        ],
+        [
+          1798557600,
+          0.695
+        ],
+        [
+          1798558800,
+          0.665
+        ],
+        [
+          1798560000,
+          0.685
+        ],
+        [
+          1798561200,
+          0.75
+        ],
+        [
+          1798562400,
+          0.755
+        ],
+        [
+          1798563600,
+          0.705
+        ],
+        [
+          1798564800,
+          0.665
+        ],
+        [
+          1798566000,
+          0.7
+        ],
+        [
+          1798567200,
+          0.755
+        ],
+        [
+          1798568400,
+          0.8
+        ],
+        [
+          1798569600,
+          0.845
+        ],
+        [
+          1798570800,
+          0.79
+        ],
+        [
+          1798572000,
+          0.82
+        ],
+        [
+          1798573200,
+          0.88
+        ],
+        [
+          1798574400,
+          0.85
+        ],
+        [
+          1798575600,
+          0.8
+        ],
+        [
+          1798576800,
+          0.83
+        ],
+        [
+          1798578000,
+          0.81
+        ],
+        [
+          1798579200,
+          0.785
+        ],
+        [
+          1798580400,
+          0.785
+        ],
+        [
+          1798581600,
+          0.74
+        ],
+        [
+          1798582800,
+          0.7
+        ],
+        [
+          1798584000,
+          0.765
+        ],
+        [
+          1798585200,
+          0.72
+        ],
+        [
+          1798586400,
+          0.725
+        ],
+        [
+          1798587600,
+          0.735
+        ],
+        [
+          1798588800,
+          0.745
+        ],
+        [
+          1798590000,
+          0.75
+        ],
+        [
+          1798591200,
+          0.715
+        ],
+        [
+          1798592400,
+          0.705
+        ],
+        [
+          1798593223,
+          0.765
+        ]
+      ]
+    },
+    "0xc1d7da9982fd50b1414bab19117cc3228c44cc6a19a3eefdc07271355cedd356": {
+      "question": "Will Carlos Alcaraz win the 2027 Australian Open?",
+      "token_id": "113906834582879321462607089292283279822961978325622882323898532301350603839924",
+      "interval": "1d",
+      "bucket_seconds": 300,
+      "kept_seconds": 300,
+      "fine_seconds": 21600,
+      "coverage_seconds": 85686,
+      "range": {
+        "low": 0.555,
+        "low_at": 1798563600,
+        "high": 0.565,
+        "high_at": 1798507500
+      },
+      "gaps": {
+        "count": 0,
+        "largest_seconds": 0,
+        "total_seconds": 0
+      },
+      "seen_through": 1798593186,
+      "fetched_at": "2026-12-30T01:14:08.015333+00:00",
+      "points": [
+        [
+          1798507500,
+          0.565
+        ],
+        [
+          1798508100,
+          0.565
+        ],
+        [
+          1798508700,
+          0.565
+        ],
+        [
+          1798509300,
+          0.565
+        ],
+        [
+          1798509900,
+          0.565
+        ],
+        [
+          1798510500,
+          0.565
+        ],
+        [
+          1798511100,
+          0.565
+        ],
+        [
+          1798511700,
+          0.565
+        ],
+        [
+          1798512300,
+          0.565
+        ],
+        [
+          1798512900,
+          0.565
+        ],
+        [
+          1798513500,
+          0.565
+        ],
+        [
+          1798514100,
+          0.565
+        ],
+        [
+          1798514700,
+          0.565
+        ],
+        [
+          1798515300,
+          0.565
+        ],
+        [
+          1798515900,
+          0.565
+        ],
+        [
+          1798516500,
+          0.565
+        ],
+        [
+          1798517100,
+          0.565
+        ],
+        [
+          1798517700,
+          0.565
+        ],
+        [
+          1798518300,
+          0.565
+        ],
+        [
+          1798518900,
+          0.565
+        ],
+        [
+          1798519500,
+          0.565
+        ],
+        [
+          1798520100,
+          0.565
+        ],
+        [
+          1798520700,
+          0.565
+        ],
+        [
+          1798521300,
+          0.565
+        ],
+        [
+          1798521900,
+          0.565
+        ],
+        [
+          1798522500,
+          0.565
+        ],
+        [
+          1798523100,
+          0.565
+        ],
+        [
+          1798523700,
+          0.565
+        ],
+        [
+          1798524300,
+          0.565
+        ],
+        [
+          1798524900,
+          0.565
+        ],
+        [
+          1798525500,
+          0.565
+        ],
+        [
+          1798526100,
+          0.565
+        ],
+        [
+          1798526700,
+          0.565
+        ],
+        [
+          1798527300,
+          0.565
+        ],
+        [
+          1798527900,
+          0.565
+        ],
+        [
+          1798528500,
+          0.565
+        ],
+        [
+          1798529100,
+          0.565
+        ],
+        [
+          1798529400,
+          0.565
+        ],
+        [
+          1798530600,
+          0.565
+        ],
+        [
+          1798531800,
+          0.565
+        ],
+        [
+          1798533000,
+          0.565
+        ],
+        [
+          1798534200,
+          0.565
+        ],
+        [
+          1798535400,
+          0.565
+        ],
+        [
+          1798536600,
+          0.565
+        ],
+        [
+          1798537800,
+          0.565
+        ],
+        [
+          1798539000,
+          0.565
+        ],
+        [
+          1798540200,
+          0.565
+        ],
+        [
+          1798541400,
+          0.565
+        ],
+        [
+          1798542600,
+          0.565
+        ],
+        [
+          1798543800,
+          0.565
+        ],
+        [
+          1798545000,
+          0.565
+        ],
+        [
+          1798546200,
+          0.565
+        ],
+        [
+          1798547400,
+          0.565
+        ],
+        [
+          1798548600,
+          0.565
+        ],
+        [
+          1798549800,
+          0.565
+        ],
+        [
+          1798551000,
+          0.565
+        ],
+        [
+          1798552200,
+          0.565
+        ],
+        [
+          1798553400,
+          0.565
+        ],
+        [
+          1798554600,
+          0.565
+        ],
+        [
+          1798555800,
+          0.565
+        ],
+        [
+          1798557000,
+          0.565
+        ],
+        [
+          1798558200,
+          0.565
+        ],
+        [
+          1798559400,
+          0.565
+        ],
+        [
+          1798560600,
+          0.565
+        ],
+        [
+          1798561800,
+          0.565
+        ],
+        [
+          1798563000,
+          0.565
+        ],
+        [
+          1798564200,
+          0.555
+        ],
+        [
+          1798565400,
+          0.555
+        ],
+        [
+          1798566600,
+          0.555
+        ],
+        [
+          1798567800,
+          0.555
+        ],
+        [
+          1798569000,
+          0.555
+        ],
+        [
+          1798570200,
+          0.555
+        ],
+        [
+          1798571400,
+          0.555
+        ],
+        [
+          1798572600,
+          0.555
+        ],
+        [
+          1798573800,
+          0.555
+        ],
+        [
+          1798575000,
+          0.555
+        ],
+        [
+          1798576200,
+          0.555
+        ],
+        [
+          1798577400,
+          0.555
+        ],
+        [
+          1798578600,
+          0.555
+        ],
+        [
+          1798579800,
+          0.555
+        ],
+        [
+          1798581000,
+          0.555
+        ],
+        [
+          1798582200,
+          0.555
+        ],
+        [
+          1798583400,
+          0.555
+        ],
+        [
+          1798584600,
+          0.555
+        ],
+        [
+          1798585800,
+          0.555
+        ],
+        [
+          1798587000,
+          0.555
+        ],
+        [
+          1798588200,
+          0.555
+        ],
+        [
+          1798589400,
+          0.555
+        ],
+        [
+          1798590600,
+          0.555
+        ],
+        [
+          1798591800,
+          0.555
+        ],
+        [
+          1798593186,
+          0.555
+        ]
+      ]
+    },
+    "0x02e81b805bd2e0074c62cda9b5798c6b63000300000000000000000000000200": {
+      "question": "Will FC Barcelona win on 2027-01-02?",
+      "token_id": "1314724023889822212746799325107573349311980915229908145762249372945140941312",
+      "interval": "1d",
+      "bucket_seconds": 300,
+      "kept_seconds": 300,
+      "fine_seconds": 21600,
+      "coverage_seconds": 86346,
+      "range": {
+        "low": 0.835,
+        "low_at": 1798506900,
+        "high": 0.835,
+        "high_at": 1798506900
+      },
+      "gaps": {
+        "count": 0,
+        "largest_seconds": 0,
+        "total_seconds": 0
+      },
+      "seen_through": 1798593246,
+      "fetched_at": "2026-12-30T01:14:07.499806+00:00",
+      "points": [
+        [
+          1798506900,
+          0.835
+        ],
+        [
+          1798507500,
+          0.835
+        ],
+        [
+          1798508100,
+          0.835
+        ],
+        [
+          1798508700,
+          0.835
+        ],
+        [
+          1798509300,
+          0.835
+        ],
+        [
+          1798509900,
+          0.835
+        ],
+        [
+          1798510500,
+          0.835
+        ],
+        [
+          1798511100,
+          0.835
+        ],
+        [
+          1798511700,
+          0.835
+        ],
+        [
+          1798512300,
+          0.835
+        ],
+        [
+          1798512900,
+          0.835
+        ],
+        [
+          1798513500,
+          0.835
+        ],
+        [
+          1798514100,
+          0.835
+        ],
+        [
+          1798514700,
+          0.835
+        ],
+        [
+          1798515300,
+          0.835
+        ],
+        [
+          1798515900,
+          0.835
+        ],
+        [
+          1798516500,
+          0.835
+        ],
+        [
+          1798517100,
+          0.835
+        ],
+        [
+          1798517700,
+          0.835
+        ],
+        [
+          1798518300,
+          0.835
+        ],
+        [
+          1798518900,
+          0.835
+        ],
+        [
+          1798519500,
+          0.835
+        ],
+        [
+          1798520100,
+          0.835
+        ],
+        [
+          1798520700,
+          0.835
+        ],
+        [
+          1798521300,
+          0.835
+        ],
+        [
+          1798521900,
+          0.835
+        ],
+        [
+          1798522500,
+          0.835
+        ],
+        [
+          1798523100,
+          0.835
+        ],
+        [
+          1798523700,
+          0.835
+        ],
+        [
+          1798524300,
+          0.835
+        ],
+        [
+          1798524900,
+          0.835
+        ],
+        [
+          1798525500,
+          0.835
+        ],
+        [
+          1798526100,
+          0.835
+        ],
+        [
+          1798526700,
+          0.835
+        ],
+        [
+          1798527300,
+          0.835
+        ],
+        [
+          1798527900,
+          0.835
+        ],
+        [
+          1798528500,
+          0.835
+        ],
+        [
+          1798528800,
+          0.835
+        ],
+        [
+          1798530000,
+          0.835
+        ],
+        [
+          1798531200,
+          0.835
+        ],
+        [
+          1798532400,
+          0.835
+        ],
+        [
+          1798533600,
+          0.835
+        ],
+        [
+          1798534800,
+          0.835
+        ],
+        [
+          1798536000,
+          0.835
+        ],
+        [
+          1798537200,
+          0.835
+        ],
+        [
+          1798538400,
+          0.835
+        ],
+        [
+          1798539600,
+          0.835
+        ],
+        [
+          1798540800,
+          0.835
+        ],
+        [
+          1798542000,
+          0.835
+        ],
+        [
+          1798543200,
+          0.835
+        ],
+        [
+          1798544400,
+          0.835
+        ],
+        [
+          1798545600,
+          0.835
+        ],
+        [
+          1798546800,
+          0.835
+        ],
+        [
+          1798548000,
+          0.835
+        ],
+        [
+          1798549200,
+          0.835
+        ],
+        [
+          1798550400,
+          0.835
+        ],
+        [
+          1798551600,
+          0.835
+        ],
+        [
+          1798552800,
+          0.835
+        ],
+        [
+          1798554000,
+          0.835
+        ],
+        [
+          1798555200,
+          0.835
+        ],
+        [
+          1798556400,
+          0.835
+        ],
+        [
+          1798557600,
+          0.835
+        ],
+        [
+          1798558800,
+          0.835
+        ],
+        [
+          1798560000,
+          0.835
+        ],
+        [
+          1798561200,
+          0.835
+        ],
+        [
+          1798562400,
+          0.835
+        ],
+        [
+          1798563600,
+          0.835
+        ],
+        [
+          1798564800,
+          0.835
+        ],
+        [
+          1798566000,
+          0.835
+        ],
+        [
+          1798567200,
+          0.835
+        ],
+        [
+          1798568400,
+          0.835
+        ],
+        [
+          1798569600,
+          0.835
+        ],
+        [
+          1798570800,
+          0.835
+        ],
+        [
+          1798572000,
+          0.835
+        ],
+        [
+          1798573200,
+          0.835
+        ],
+        [
+          1798574400,
+          0.835
+        ],
+        [
+          1798575600,
+          0.835
+        ],
+        [
+          1798576800,
+          0.835
+        ],
+        [
+          1798578000,
+          0.835
+        ],
+        [
+          1798579200,
+          0.835
+        ],
+        [
+          1798580400,
+          0.835
+        ],
+        [
+          1798581600,
+          0.835
+        ],
+        [
+          1798582800,
+          0.835
+        ],
+        [
+          1798584000,
+          0.835
+        ],
+        [
+          1798585200,
+          0.835
+        ],
+        [
+          1798586400,
+          0.835
+        ],
+        [
+          1798587600,
+          0.835
+        ],
+        [
+          1798588800,
+          0.835
+        ],
+        [
+          1798590000,
+          0.835
+        ],
+        [
+          1798591200,
+          0.835
+        ],
+        [
+          1798592400,
+          0.835
+        ],
+        [
+          1798593246,
+          0.835
+        ]
+      ]
+    },
+    "0x6c992cb75dd13f6cda73002eb5cd450ac750efec8a83673a77e6d6becd6fb794": {
+      "question": "Will the average Ornn B200 rental price in January 2027 be above $8.00?",
+      "token_id": "50910470798406348648500759156470090704834917639341309306531608411125631489824",
+      "interval": "1d",
+      "bucket_seconds": 300,
+      "kept_seconds": 300,
+      "fine_seconds": 21600,
+      "coverage_seconds": 86286,
+      "range": {
+        "low": 0.325,
+        "low_at": 1798524300,
+        "high": 0.435,
+        "high_at": 1798575900
+      },
+      "gaps": {
+        "count": 0,
+        "largest_seconds": 0,
+        "total_seconds": 0
+      },
+      "seen_through": 1798593186,
+      "fetched_at": "2026-12-30T01:14:07.300569+00:00",
+      "points": [
+        [
+          1798506900,
+          0.345
+        ],
+        [
+          1798507500,
+          0.345
+        ],
+        [
+          1798508100,
+          0.345
+        ],
+        [
+          1798508700,
+          0.345
+        ],
+        [
+          1798509300,
+          0.345
+        ],
+        [
+          1798509900,
+          0.345
+        ],
+        [
+          1798510500,
+          0.345
+        ],
+        [
+          1798511100,
+          0.345
+        ],
+        [
+          1798511700,
+          0.345
+        ],
+        [
+          1798512300,
+          0.345
+        ],
+        [
+          1798512900,
+          0.345
+        ],
+        [
+          1798513500,
+          0.345
+        ],
+        [
+          1798514100,
+          0.345
+        ],
+        [
+          1798514700,
+          0.345
+        ],
+        [
+          1798515300,
+          0.345
+        ],
+        [
+          1798515900,
+          0.345
+        ],
+        [
+          1798516500,
+          0.345
+        ],
+        [
+          1798517100,
+          0.345
+        ],
+        [
+          1798517700,
+          0.345
+        ],
+        [
+          1798518300,
+          0.345
+        ],
+        [
+          1798518900,
+          0.345
+        ],
+        [
+          1798519500,
+          0.345
+        ],
+        [
+          1798520100,
+          0.345
+        ],
+        [
+          1798520700,
+          0.345
+        ],
+        [
+          1798521300,
+          0.345
+        ],
+        [
+          1798521900,
+          0.345
+        ],
+        [
+          1798522500,
+          0.345
+        ],
+        [
+          1798523100,
+          0.345
+        ],
+        [
+          1798523700,
+          0.345
+        ],
+        [
+          1798524300,
+          0.325
+        ],
+        [
+          1798524900,
+          0.325
+        ],
+        [
+          1798525500,
+          0.325
+        ],
+        [
+          1798526100,
+          0.325
+        ],
+        [
+          1798526700,
+          0.325
+        ],
+        [
+          1798527300,
+          0.325
+        ],
+        [
+          1798527900,
+          0.325
+        ],
+        [
+          1798528500,
+          0.325
+        ],
+        [
+          1798528800,
+          0.325
+        ],
+        [
+          1798530000,
+          0.325
+        ],
+        [
+          1798531200,
+          0.325
+        ],
+        [
+          1798532400,
+          0.325
+        ],
+        [
+          1798533600,
+          0.355
+        ],
+        [
+          1798534800,
+          0.355
+        ],
+        [
+          1798536000,
+          0.355
+        ],
+        [
+          1798537200,
+          0.355
+        ],
+        [
+          1798538400,
+          0.355
+        ],
+        [
+          1798539600,
+          0.375
+        ],
+        [
+          1798540800,
+          0.375
+        ],
+        [
+          1798542000,
+          0.375
+        ],
+        [
+          1798543200,
+          0.375
+        ],
+        [
+          1798544400,
+          0.375
+        ],
+        [
+          1798545600,
+          0.375
+        ],
+        [
+          1798546800,
+          0.375
+        ],
+        [
+          1798548000,
+          0.375
+        ],
+        [
+          1798549200,
+          0.375
+        ],
+        [
+          1798550400,
+          0.375
+        ],
+        [
+          1798551600,
+          0.375
+        ],
+        [
+          1798552800,
+          0.375
+        ],
+        [
+          1798554000,
+          0.375
+        ],
+        [
+          1798555200,
+          0.375
+        ],
+        [
+          1798556400,
+          0.375
+        ],
+        [
+          1798557600,
+          0.375
+        ],
+        [
+          1798558800,
+          0.375
+        ],
+        [
+          1798560000,
+          0.375
+        ],
+        [
+          1798561200,
+          0.375
+        ],
+        [
+          1798562400,
+          0.375
+        ],
+        [
+          1798563600,
+          0.375
+        ],
+        [
+          1798564800,
+          0.395
+        ],
+        [
+          1798566000,
+          0.395
+        ],
+        [
+          1798567200,
+          0.395
+        ],
+        [
+          1798568400,
+          0.395
+        ],
+        [
+          1798569600,
+          0.405
+        ],
+        [
+          1798570800,
+          0.425
+        ],
+        [
+          1798572000,
+          0.425
+        ],
+        [
+          1798573200,
+          0.425
+        ],
+        [
+          1798574400,
+          0.425
+        ],
+        [
+          1798575600,
+          0.425
+        ],
+        [
+          1798576800,
+          0.435
+        ],
+        [
+          1798578000,
+          0.435
+        ],
+        [
+          1798579200,
+          0.435
+        ],
+        [
+          1798580400,
+          0.435
+        ],
+        [
+          1798581600,
+          0.435
+        ],
+        [
+          1798582800,
+          0.435
+        ],
+        [
+          1798584000,
+          0.435
+        ],
+        [
+          1798585200,
+          0.435
+        ],
+        [
+          1798586400,
+          0.435
+        ],
+        [
+          1798587600,
+          0.435
+        ],
+        [
+          1798588800,
+          0.435
+        ],
+        [
+          1798590000,
+          0.435
+        ],
+        [
+          1798591200,
+          0.435
+        ],
+        [
+          1798592400,
+          0.435
+        ],
+        [
+          1798593186,
+          0.435
         ]
       ]
     }
@@ -11735,35 +12277,36 @@
   },
   "coverage": {
     "day": "2026-12-30",
-    "calls": 125,
+    "calls": 195,
     "cursor": 0,
     "pool": [
+      "0x010a822cc990f120deb501d247a203f890000000000000000000000000000000",
+      "0x011479623ec8e03e42238ba317d8c40b64000000000000000000000000000000",
       "0x719da011baed5f543e28d07c9ce08dc8d0ea946b64f9a4609176b1c969bd4a45",
-      "0x017c58fb0ecef4b298976085981a91db18000000000000000000000000000000",
       "0x016510514d27fe8cd4fd0df5c0f4f40166000000000000000000000000000000",
       "0xd0d47637e25a2ddccb016ba469d6a7ec4be45a937f520faa23a8cbbd14a74759",
-      "0x59925ff5a84e6eaebd1ed1c6dd776ed27264fd9c52ba99c7020c630f3f720f75",
-      "0x018e438498ef71e390c492f8a168725044000000000000000000000000000000",
-      "0x01aaf5f68c7d1793e7cdf45ce315851d49000000000000000000000000000000",
       "0xc1d7da9982fd50b1414bab19117cc3228c44cc6a19a3eefdc07271355cedd356",
-      "0x01993fbc1d6011381b193072a6f2cc8d9b000000000000000000000000000000",
-      "0x6c992cb75dd13f6cda73002eb5cd450ac750efec8a83673a77e6d6becd6fb794",
-      "0x014b56b57eaa4677c06f6c4043a1b758a1000000000000000000000000000000",
-      "0x2d56426b7524b5eb199bdb43fbab943eff88f7b9370acf04acfc0b411929dddc",
-      "0x391f4acda9df8553e1dce23b45ef8d6d2cf7e2d16d1db5f87d923e4d2d3c1201",
-      "0x027bdc0ac9f039dc6d1aa7b94b3a271263008000000000000000000000000000",
-      "0x01e58c7b2813a627c95fd85e98412286cc000000000000000000000000000000",
       "0x028910885b060c71123e8389bda0b97e0c001e00000000000000000000000c00",
-      "0x02e81b805bd2e0074c62cda9b5798c6b63000300000000000000000000000200",
+      "0x01aaf5f68c7d1793e7cdf45ce315851d49000000000000000000000000000000",
+      "0x017c58fb0ecef4b298976085981a91db18000000000000000000000000000000",
+      "0x59925ff5a84e6eaebd1ed1c6dd776ed27264fd9c52ba99c7020c630f3f720f75",
+      "0x014b56b57eaa4677c06f6c4043a1b758a1000000000000000000000000000000",
+      "0x391f4acda9df8553e1dce23b45ef8d6d2cf7e2d16d1db5f87d923e4d2d3c1201",
+      "0x6c992cb75dd13f6cda73002eb5cd450ac750efec8a83673a77e6d6becd6fb794",
       "0x017181660dc1c0d00d6765ea006c1254e8000000000000000000000000000000",
+      "0x01043bb36dfc8a4de153d0bd074e887b5a000000000000000000000000000000",
+      "0x027bdc0ac9f039dc6d1aa7b94b3a271263008000000000000000000000000000",
+      "0x02e81b805bd2e0074c62cda9b5798c6b63000300000000000000000000000200",
       "0x0695207408de90e810b4fcf691fecaf894e2dadbfed6454d5ce517d0cb6e185b",
-      "0x015283ed7167f4f015c8b788918958a19d000000000000000000000000000000",
       "0x52db49da290a839458efca1fe101d9e0f3e0a5b70d47036754fc0277687dc818",
       "0x01752d91a9077d8c863b648856e417a705000000000000000000000000000000",
+      "0x015283ed7167f4f015c8b788918958a19d000000000000000000000000000000",
       "0xcee85d98e894da1f1252d2414e52075fc99b6c50b1a8560933c142d7e0799008",
-      "0x0198f6f0442a7f89debf0df74179bb6f8c000000000000000000000000000000",
-      "0x01724b6a1691c82e22a88a5b86ffdb833a000000000000000000000000000000",
       "0x5140e708dff8ac4b729688dfba4c02d653ab645c1f087738c529ad9e0c43120d",
+      "0x01e58c7b2813a627c95fd85e98412286cc000000000000000000000000000000",
+      "0x01724b6a1691c82e22a88a5b86ffdb833a000000000000000000000000000000",
+      "0x0198f6f0442a7f89debf0df74179bb6f8c000000000000000000000000000000",
+      "0x2150a1cd14f1fd0aaf092f74bb38c4adc17c0e876e62b1a24f79f1ab66ad2871",
       "0x01bef289c8930b8fab4dfb1bc146b3f106000000000000000000000000000000",
       "0x01be2e2903976ff1be99e886c3f18dcd75000000000000000000000000000000"
     ],
@@ -11777,34 +12320,37 @@
       "0x2d56426b7524b5eb199bdb43fbab943eff88f7b9370acf04acfc0b411929dddc": "no_fill_stake",
       "0x59925ff5a84e6eaebd1ed1c6dd776ed27264fd9c52ba99c7020c630f3f720f75": "no_fill_stake",
       "0x01aaf5f68c7d1793e7cdf45ce315851d49000000000000000000000000000000": "no_view",
-      "0x01752d91a9077d8c863b648856e417a705000000000000000000000000000000": "no_fill_stake",
-      "0x391f4acda9df8553e1dce23b45ef8d6d2cf7e2d16d1db5f87d923e4d2d3c1201": "edge_too_small",
+      "0x01752d91a9077d8c863b648856e417a705000000000000000000000000000000": "defeated_by_adversary",
+      "0x391f4acda9df8553e1dce23b45ef8d6d2cf7e2d16d1db5f87d923e4d2d3c1201": "no_fill_stake",
       "0x01043bb36dfc8a4de153d0bd074e887b5a000000000000000000000000000000": "no_view",
       "0x0198f6f0442a7f89debf0df74179bb6f8c000000000000000000000000000000": "no_fill_stake",
       "0x01bef289c8930b8fab4dfb1bc146b3f106000000000000000000000000000000": "no_fill_stake",
-      "0x01724b6a1691c82e22a88a5b86ffdb833a000000000000000000000000000000": "no_view",
-      "0x2150a1cd14f1fd0aaf092f74bb38c4adc17c0e876e62b1a24f79f1ab66ad2871": "no_fill_stake"
+      "0x01724b6a1691c82e22a88a5b86ffdb833a000000000000000000000000000000": "no_fill_stake",
+      "0x2150a1cd14f1fd0aaf092f74bb38c4adc17c0e876e62b1a24f79f1ab66ad2871": "no_view",
+      "0x6c992cb75dd13f6cda73002eb5cd450ac750efec8a83673a77e6d6becd6fb794": "no_view",
+      "0x017181660dc1c0d00d6765ea006c1254e8000000000000000000000000000000": "no_fill_stake",
+      "0x5140e708dff8ac4b729688dfba4c02d653ab645c1f087738c529ad9e0c43120d": "no_fill_stake"
     },
     "keys": {
       "fallback": {
         "day": "2026-12-30",
-        "calls": 26
+        "calls": 40
       },
       "fallback-2": {
         "day": "2026-12-30",
-        "calls": 26
+        "calls": 40
       },
       "fallback-3": {
         "day": "2026-12-30",
-        "calls": 25
+        "calls": 39
       },
       "fallback-4": {
         "day": "2026-12-30",
-        "calls": 24
+        "calls": 38
       },
       "fallback-5": {
         "day": "2026-12-30",
-        "calls": 24
+        "calls": 38
       }
     }
   },
@@ -12204,6 +12750,21 @@
       "market_price_yes": null,
       "estimate_spread": 0.33,
       "dropped_by": "edge_too_small",
+      "status": "open",
+      "outcome_yes": null,
+      "brier": null,
+      "market_brier": null,
+      "resolved_at": null
+    },
+    {
+      "condition_id": "0x01752d91a9077d8c863b648856e417a705000000000000000000000000000000",
+      "question": "Military action against Crimean Bridge by January 31, 2027?",
+      "category": "Geopolitics",
+      "created_at": "2026-12-30T01:15:15.490335+00:00",
+      "model_probability_yes": 0.92,
+      "market_price_yes": null,
+      "estimate_spread": 0.3,
+      "dropped_by": "defeated_by_adversary",
       "status": "open",
       "outcome_yes": null,
       "brier": null,
@@ -12687,6 +13248,198 @@
         "newest_story_at": "2026-12-29T10:02:17+00:00",
         "last_move_at": "2026-12-29T20:00:00+00:00",
         "last_move_size": -0.041,
+        "drift_since_story": null,
+        "price_then": null,
+        "price_now": null
+      }
+    },
+    {
+      "condition_id": "0x015283ed7167f4f015c8b788918958a19d000000000000000000000000000000",
+      "question": "Will Ethereum dip to $1,400 December 28-January 3?",
+      "category": "Crypto",
+      "dropped_by": "already_priced",
+      "at": "2026-12-30T01:13:39.235204+00:00",
+      "recency": {
+        "gate": "older_than_last_move",
+        "newest_story_at": "2026-12-22T11:59:00+00:00",
+        "last_move_at": "2026-12-29T00:00:00+00:00",
+        "last_move_size": -0.045,
+        "drift_since_story": null,
+        "price_then": null,
+        "price_now": null
+      }
+    },
+    {
+      "condition_id": "0x0695207408de90e810b4fcf691fecaf894e2dadbfed6454d5ce517d0cb6e185b",
+      "question": "Will 4 Jensen Huang affairs be reported by December 31?",
+      "category": "Other",
+      "dropped_by": "already_priced",
+      "at": "2026-12-30T01:13:45.901073+00:00",
+      "recency": {
+        "gate": "older_than_last_move",
+        "newest_story_at": "2026-12-30T00:20:12+00:00",
+        "last_move_at": "2026-12-30T00:58:06+00:00",
+        "last_move_size": -0.04,
+        "drift_since_story": null,
+        "price_then": null,
+        "price_now": null
+      }
+    },
+    {
+      "condition_id": "0x01be2e2903976ff1be99e886c3f18dcd75000000000000000000000000000000",
+      "question": "Will China extend its gallium and germanium export ban pause by January 27?",
+      "category": "Geopolitics",
+      "dropped_by": "already_priced",
+      "at": "2026-12-30T01:13:47.221767+00:00",
+      "recency": {
+        "gate": "moved_since_story",
+        "newest_story_at": "2026-12-29T16:52:00+00:00",
+        "last_move_at": "2026-12-29T08:00:00+00:00",
+        "last_move_size": 0.04,
+        "drift_since_story": -0.03,
+        "price_then": 0.715,
+        "price_now": 0.685
+      }
+    },
+    {
+      "condition_id": "0x017c58fb0ecef4b298976085981a91db18000000000000000000000000000000",
+      "question": "US x Cuba effective ceasefire continues through January 15, 2027?",
+      "category": "Geopolitics",
+      "dropped_by": "already_priced",
+      "at": "2026-12-30T01:13:47.663176+00:00",
+      "recency": {
+        "gate": "older_than_last_move",
+        "newest_story_at": "2026-12-29T16:00:00+00:00",
+        "last_move_at": "2026-12-29T21:00:00+00:00",
+        "last_move_size": -0.04,
+        "drift_since_story": null,
+        "price_then": null,
+        "price_now": null
+      }
+    },
+    {
+      "condition_id": "0x52db49da290a839458efca1fe101d9e0f3e0a5b70d47036754fc0277687dc818",
+      "question": "Another Iranian diplomat expelled by December 31, 2026?",
+      "category": "Geopolitics",
+      "dropped_by": "already_priced",
+      "at": "2026-12-30T01:13:48.271796+00:00",
+      "recency": {
+        "gate": "older_than_last_move",
+        "newest_story_at": "2026-12-29T17:10:15+00:00",
+        "last_move_at": "2026-12-29T23:00:00+00:00",
+        "last_move_size": 0.0485,
+        "drift_since_story": null,
+        "price_then": null,
+        "price_now": null
+      }
+    },
+    {
+      "condition_id": "0x01e58c7b2813a627c95fd85e98412286cc000000000000000000000000000000",
+      "question": "Congress passes Cuba War Powers Resolution by January 31, 2027?",
+      "category": "Geopolitics",
+      "dropped_by": "already_priced",
+      "at": "2026-12-30T01:13:49.738080+00:00",
+      "recency": {
+        "gate": "older_than_last_move",
+        "newest_story_at": "2026-12-29T21:29:25+00:00",
+        "last_move_at": "2026-12-29T20:00:00+00:00",
+        "last_move_size": 0.06,
+        "drift_since_story": null,
+        "price_then": null,
+        "price_now": null
+      }
+    },
+    {
+      "condition_id": "0x014b56b57eaa4677c06f6c4043a1b758a1000000000000000000000000000000",
+      "question": "Will the price of Bitcoin be above $48,000 on December 31?",
+      "category": "Crypto",
+      "dropped_by": "already_priced",
+      "at": "2026-12-30T01:13:51.047539+00:00",
+      "recency": {
+        "gate": "older_than_last_move",
+        "newest_story_at": "2026-12-29T05:52:00+00:00",
+        "last_move_at": "2026-12-29T22:00:00+00:00",
+        "last_move_size": 0.045,
+        "drift_since_story": null,
+        "price_then": null,
+        "price_now": null
+      }
+    },
+    {
+      "condition_id": "0x011479623ec8e03e42238ba317d8c40b64000000000000000000000000000000",
+      "question": "Will Bitcoin reach $50,000 December 28-January 3?",
+      "category": "Crypto",
+      "dropped_by": "already_priced",
+      "at": "2026-12-30T01:13:51.802614+00:00",
+      "recency": {
+        "gate": "older_than_last_move",
+        "newest_story_at": "2026-12-29T10:00:44+00:00",
+        "last_move_at": "2026-12-29T16:00:00+00:00",
+        "last_move_size": -0.04,
+        "drift_since_story": null,
+        "price_then": null,
+        "price_now": null
+      }
+    },
+    {
+      "condition_id": "0x016510514d27fe8cd4fd0df5c0f4f40166000000000000000000000000000000",
+      "question": "Will Ethereum reach $1,600 in December?",
+      "category": "Crypto",
+      "dropped_by": "already_priced",
+      "at": "2026-12-30T01:13:55.697269+00:00",
+      "recency": {
+        "gate": "older_than_last_move",
+        "newest_story_at": "2026-12-29T19:21:00+00:00",
+        "last_move_at": "2026-12-29T18:00:00+00:00",
+        "last_move_size": -0.06,
+        "drift_since_story": null,
+        "price_then": null,
+        "price_now": null
+      }
+    },
+    {
+      "condition_id": "0xcee85d98e894da1f1252d2414e52075fc99b6c50b1a8560933c142d7e0799008",
+      "question": "EU country blames Russia for new sabotage attack by December 31, 2026?",
+      "category": "Geopolitics",
+      "dropped_by": "already_priced",
+      "at": "2026-12-30T01:13:59.741184+00:00",
+      "recency": {
+        "gate": "older_than_last_move",
+        "newest_story_at": "2026-12-29T07:40:54+00:00",
+        "last_move_at": "2026-12-29T23:00:00+00:00",
+        "last_move_size": -0.075,
+        "drift_since_story": null,
+        "price_then": null,
+        "price_now": null
+      }
+    },
+    {
+      "condition_id": "0x719da011baed5f543e28d07c9ce08dc8d0ea946b64f9a4609176b1c969bd4a45",
+      "question": "Houthis capture Taiz city by December 31?",
+      "category": "Geopolitics",
+      "dropped_by": "already_priced",
+      "at": "2026-12-30T01:14:00.208978+00:00",
+      "recency": {
+        "gate": "older_than_last_move",
+        "newest_story_at": "2026-12-29T10:02:17+00:00",
+        "last_move_at": "2026-12-29T20:00:00+00:00",
+        "last_move_size": -0.041,
+        "drift_since_story": null,
+        "price_then": null,
+        "price_now": null
+      }
+    },
+    {
+      "condition_id": "0x028910885b060c71123e8389bda0b97e0c001e00000000000000000000000c00",
+      "question": "Will Elon Musk post 240-259 tweets from December 25 to January 1, 2027?",
+      "category": "Other",
+      "dropped_by": "already_priced",
+      "at": "2026-12-30T01:14:01.145748+00:00",
+      "recency": {
+        "gate": "older_than_last_move",
+        "newest_story_at": "2026-12-21T08:00:00+00:00",
+        "last_move_at": "2026-12-30T00:59:02+00:00",
+        "last_move_size": 0.042,
         "drift_since_story": null,
         "price_then": null,
         "price_now": null
