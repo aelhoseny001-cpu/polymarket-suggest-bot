@@ -235,6 +235,16 @@ LEDGER_KEPT = 400
 # would grow into minutes of the run's budget as the ledger fills.
 LEDGER_SCORED_PER_RUN = 40
 LEDGER_WINDOW = 100
+# The measurement record. A side the deep stage took, recorded at a fixed
+# notional whatever his bankroll could do with it: the edge can only be measured
+# on markets that settle, and at a $20 bankroll almost nothing can be placed, so
+# a record built only from placed picks would never start. Nothing here is ever
+# shown as a pick.
+PAPER_NOTIONAL_USD = 5.0
+# The state file is committed every pass, so the record is kept to a size that
+# still holds a fortnight of entries: about five a pass, six passes a day.
+PAPER_KEPT = 250
+PAPER_SCORED_PER_RUN = 12
 
 BATCH_FENCE_OPEN = "<<<MARKET"
 BATCH_FENCE_CLOSE = "MARKET>>>"
@@ -5267,12 +5277,31 @@ def record_line(state):
     open_count = len(picks) - len(resolved)
     if not resolved:
         return (RECORD_UNMEASURED
-                + (f" {_count(open_count, 'pick')} still open." if open_count else ""))
+                + (f" {_count(open_count, 'pick')} still open." if open_count else "")
+                + paper_record_line(state))
     won = sum(1 for s in resolved if s.get("won"))
     pnl = round(sum(_float_or_zero(s.get("pnl_usd")) for s in resolved), 2)
     return (f"Settled so far: {len(resolved)} of {len(picks)} picks, {won} right "
             f"({round(100 * won / len(resolved))}%), ${pnl:+.2f} on paper."
-            + (f" {_count(open_count, 'pick')} still open." if open_count else ""))
+            + (f" {_count(open_count, 'pick')} still open." if open_count else "")
+            + paper_record_line(state))
+
+
+def paper_record_line(state):
+    """The measurement record, as the second number on the record line.
+
+    Two numbers, two meanings: what the model's own record is, and how much of it
+    his bankroll could have acted on. Empty until there is something to say, so a
+    message from before the record existed reads exactly as it did.
+    """
+    summary = paper_record_summary(state)
+    if not summary["entries"]:
+        return ""
+    line = (f" The measurement record: {_count(summary['entries'], 'side')} at "
+            f"${PAPER_NOTIONAL_USD:g} each, {summary['scored']} settled"
+            + (f", {summary['won']} right" if summary["scored"] else ""))
+    return (line + f"; {summary['placeable']} of them fitted the "
+            f"${BANKROLL_MAX:g} bankroll.")
 
 
 def bankroll_note(rows):
@@ -6189,6 +6218,9 @@ def build_latest_report(run_started, counts, quota_hit, suggestions, state,
         # it shows. On 2026-12-29 one line read "Picks: 2" on a run that took
         # none, next to a result section that said nothing was worth taking.
         f"- Picks taken: {counts.get('suggested', 0)}",
+        *([f"- Measurement entries added: {counts['paper_entries']} "
+           f"(recorded at ${PAPER_NOTIONAL_USD:g}, never shown as a pick)"]
+          if counts.get("paper_entries") else []),
         *([f"- Markets the message listed that cleared the pick bar: {counts['picks']}"]
           if counts.get("picks") and counts.get("picks") != counts.get("suggested", 0)
           else []),
@@ -6308,6 +6340,9 @@ def build_latest_report(run_started, counts, quota_hit, suggestions, state,
     shadow_section = shadow_report(state)
     if shadow_section:
         lines += ["", shadow_section.rstrip()]
+    paper_section = paper_record_section(state)
+    if paper_section:
+        lines += ["", paper_section.rstrip()]
     gate_section = render_gate_history(state)
     if gate_section:
         lines += ["", gate_section.rstrip()]
@@ -7075,6 +7110,7 @@ def full_analysis(context, budget):
             context["deep_probability"] = _attempt["probability"]
             context["deep_edge"] = _attempt["net_edge"]
             context["deep_kelly"] = _attempt["kelly"]
+            context["deep_fee"] = _attempt.get("fee_per_share")
         return None, _fill_reason or "no_fill"
     best = max(options, key=lambda option: option["evaluation"]["net_edge"])
     # Remembered on the context so the run can record a market that reached a
@@ -7085,6 +7121,7 @@ def full_analysis(context, budget):
     context["deep_probability"] = best["probability"]
     context["deep_edge"] = best["evaluation"]["net_edge"]
     context["deep_kelly"] = best.get("kelly_stake")
+    context["deep_fee"] = best["evaluation"]["fee_per_share"]
     if best["evaluation"]["net_edge"] < MIN_EDGE:
         log(f"  best edge {best['evaluation']['net_edge']:+.3f} is under {MIN_EDGE:.2f}")
         return None, "edge_too_small"
@@ -8274,6 +8311,238 @@ def ledger_summary(state, window=LEDGER_WINDOW):
             f"over the last {len(scored)} scored ({open_count} still open)")
 
 
+def paper_candidate(context, suggestion):
+    """The measurement entry for a market the deep stage took a side on, or None.
+
+    The bar is the one the message uses, not a new one: a side, a price inside the
+    15-85 band, a gap of at least PICK_MIN_GAP between the side's probability and
+    the price it would pay, and an edge after fees of at least MIN_EDGE. What the
+    bankroll and the exchange minimum would do with it is recorded separately, on
+    the entry, and never decides whether the edge gets measured.
+    """
+    market = context.get("market") or {}
+    estimates = context.get("estimates") or {}
+    if suggestion:
+        side = suggestion.get("side")
+        side_price = suggestion.get("best_ask")
+        side_probability = suggestion.get("side_probability")
+        edge = suggestion.get("net_edge")
+        fee = suggestion.get("fee_per_share")
+        estimate = suggestion.get("model_probability_yes")
+        tier = suggestion.get("tier")
+        category = suggestion.get("category")
+        question = suggestion.get("question")
+        condition_id = suggestion.get("condition_id")
+        price_yes = suggestion.get("market_price_yes")
+        placeable = True
+    else:
+        side = context.get("deep_side")
+        side_price = context.get("deep_ask")
+        side_probability = context.get("deep_probability")
+        edge = context.get("deep_edge")
+        fee = context.get("deep_fee")
+        estimate = estimates.get("combined")
+        tier = estimates.get("tier")
+        category = market.get("category", "Other")
+        question = market.get("question")
+        condition_id = market.get("condition_id")
+        price_yes = market.get("market_yes_price")
+        placeable = False
+    if str(side or "").lower() not in ("yes", "no"):
+        return None
+    if not in_pick_band(price_yes):
+        return None
+    try:
+        side_gap = abs(float(side_probability) - float(side_price))
+        net_edge = float(edge)
+    except (TypeError, ValueError):
+        return None
+    if side_gap < PICK_MIN_GAP or net_edge < MIN_EDGE:
+        return None
+    return {
+        "condition_id": condition_id,
+        "question": (question or "")[:120],
+        "category": category or "Other",
+        "tier": tier or "",
+        "side": str(side).lower(),
+        "side_price": round(float(side_price), 4),
+        "side_probability": round(float(side_probability), 4),
+        "side_gap": round(side_gap, 4),
+        "estimate": round(float(estimate), 4) if estimate is not None else None,
+        "price": round(float(price_yes), 4),
+        "edge": round(net_edge, 4),
+        "fee_per_share": round(float(fee), 5) if isinstance(fee, (int, float)) else None,
+        "notional_usd": PAPER_NOTIONAL_USD,
+        "placeable": bool(placeable),
+        "kind": "measurement",
+    }
+
+
+def record_paper_entry(state, context, suggestion, reason, when=None):
+    """Write one measurement entry, and say how many were written this run.
+
+    One open entry per market and side: a market the bot keeps taking a side on
+    is one measurement, not a new one every pass. Nothing here can become a
+    suggestion: the entry carries its own stop, and the message reads the
+    suggestions, not this record.
+    """
+    when = when or now_utc()
+    entry = paper_candidate(context, suggestion)
+    if not entry:
+        return 0
+    record = state.setdefault("paper_record", [])
+    if not isinstance(record, list):
+        record = state["paper_record"] = []
+    seen = {(item.get("condition_id"), item.get("side")) for item in record
+            if item.get("status") == "open"}
+    if (entry["condition_id"], entry["side"]) in seen:
+        return 0
+    if not entry["condition_id"]:
+        return 0
+    entry["at"] = when.isoformat()
+    entry["status"] = "open"
+    entry["stop"] = GATE_LABELS.get(reason, reason) if reason else "Became a pick"
+    entry["placeable"] = bool(suggestion) or entry["placeable"]
+    record.append(entry)
+    if len(record) > PAPER_KEPT:
+        open_rows = [item for item in record if item.get("status") == "open"]
+        settled = [item for item in record if item.get("status") != "open"]
+        room = max(0, PAPER_KEPT - len(open_rows))
+        record = settled[-room:] + open_rows if room else open_rows
+        record.sort(key=lambda item: item.get("at") or "")
+    state["paper_record"] = record
+    return 1
+
+
+def score_paper_record(state):
+    """Score every open measurement entry whose market has resolved.
+
+    Scored exactly as a pick is: the estimate against the market price, the same
+    win test, the same Brier for the bot and for the price. The paper P&L is the
+    one thing that has to use the side: a fixed notional bought at that side's ask
+    and held to settlement, fees taken off.
+    """
+    scored = 0
+    excluded = 0
+    waiting = sorted([entry for entry in (state.get("paper_record") or [])
+                      if entry.get("status") == "open"], key=lambda entry: entry.get("at") or "")
+    for entry in waiting[:PAPER_SCORED_PER_RUN]:
+        try:
+            raw = fetch_market_by_condition(entry.get("condition_id"))
+        except Exception:
+            continue
+        outcome, source, note = resolution_of(raw)
+        if outcome is None:
+            continue
+        entry["resolution_source"] = source
+        if outcome == "void":
+            entry["status"] = "excluded"
+            entry["excluded_reason"] = note or "settled ambiguously"
+            entry["excluded_at"] = now_utc().isoformat()
+            excluded += 1
+            time.sleep(0.3)
+            continue
+        estimate = _float_or_zero(entry.get("estimate"))
+        price = _float_or_zero(entry.get("price"))
+        entry["outcome_yes"] = outcome
+        entry["status"] = "scored"
+        entry["scored_at"] = now_utc().isoformat()
+        entry["won"] = bool((estimate > price and outcome == 1)
+                            or (estimate < price and outcome == 0))
+        entry["brier"] = round((estimate - outcome) ** 2, 5)
+        entry["market_brier"] = round((price - outcome) ** 2, 5)
+        side_price = _float_or_zero(entry.get("side_price"))
+        notional = _float_or_zero(entry.get("notional_usd")) or PAPER_NOTIONAL_USD
+        if side_price > 0:
+            shares = notional / side_price
+            side_outcome = outcome if entry.get("side") == "yes" else 1 - outcome
+            fee = _float_or_zero(entry.get("fee_per_share"))
+            entry["pnl_usd"] = round(shares * (side_outcome - side_price) - shares * fee, 2)
+            entry["shares"] = round(shares, 3)
+        else:
+            entry["pnl_usd"] = None
+        scored += 1
+        time.sleep(0.3)
+    if excluded:
+        log(f"measurement record: {excluded} entry(ies) excluded - settled ambiguously")
+    return scored
+
+
+def paper_record_summary(state):
+    """The measurement record in numbers: entries, settled, hit rate, Brier, P&L."""
+    record = [entry for entry in (state.get("paper_record") or []) if isinstance(entry, dict)]
+    scored = [entry for entry in record if entry.get("status") == "scored"]
+    open_count = len([entry for entry in record if entry.get("status") == "open"])
+    excluded = len([entry for entry in record if entry.get("status") == "excluded"])
+    won = len([entry for entry in scored if entry.get("won")])
+    brier = [entry.get("brier") for entry in scored if isinstance(entry.get("brier"), (int, float))]
+    market_brier = [entry.get("market_brier") for entry in scored
+                    if isinstance(entry.get("market_brier"), (int, float))]
+    pnl = sum(_float_or_zero(entry.get("pnl_usd")) for entry in scored)
+    return {
+        "entries": len(record),
+        "open": open_count,
+        "scored": len(scored),
+        "excluded": excluded,
+        "won": won,
+        "hit_rate": round(won / len(scored), 4) if scored else None,
+        "brier": round(sum(brier) / len(brier), 4) if brier else None,
+        "market_brier": round(sum(market_brier) / len(market_brier), 4) if market_brier else None,
+        "pnl_usd": round(pnl, 2),
+        "placeable": len([entry for entry in record if entry.get("placeable")]),
+        "placeable_open": len([entry for entry in record
+                               if entry.get("status") == "open" and entry.get("placeable")]),
+    }
+
+
+def paper_record_section(state):
+    """The measurement record as a report section, cut by tier and by category."""
+    summary = paper_record_summary(state)
+    if not summary["entries"]:
+        return ""
+    record = [entry for entry in (state.get("paper_record") or []) if isinstance(entry, dict)]
+    lines = ["## The measurement record",
+             "",
+             "Every side the deep stage took that cleared the pick bar, recorded at "
+             f"${PAPER_NOTIONAL_USD:g} a market whether or not his bankroll could size it. "
+             "This is how the edge gets measured before anything can be placed, and none "
+             "of it is a suggestion: his message and the page read the picks only.",
+             ""]
+    line = (f"{_count(summary['entries'], 'entry', 'entries')}: "
+            f"{summary['open']} open, {summary['scored']} settled"
+            + (f", {summary['excluded']} excluded" if summary["excluded"] else ""))
+    if summary["scored"]:
+        line += (f". Right {summary['won']} of {summary['scored']} "
+                 f"({round(100 * summary['won'] / summary['scored'])}%), "
+                 f"Brier {summary['brier']:.4f} against the price's "
+                 f"{summary['market_brier']:.4f}, paper P&L "
+                 f"${summary['pnl_usd']:+.2f} at ${PAPER_NOTIONAL_USD:g} a market")
+    lines.append(line + ".")
+    lines.append(f"Of those entries, {summary['placeable']} could have been placed at "
+                 f"the ${BANKROLL_MAX:g} bankroll ({summary['placeable_open']} still open); "
+                 "the rest are measurement only.")
+    for label, key in (("tier", "tier"), ("category", "category")):
+        groups = {}
+        for entry in record:
+            if entry.get("status") != "scored":
+                continue
+            name = str(entry.get(key) or "unknown")
+            slot = groups.setdefault(name, {"count": 0, "right": 0, "pnl": 0.0})
+            slot["count"] += 1
+            slot["right"] += 1 if entry.get("won") else 0
+            slot["pnl"] += _float_or_zero(entry.get("pnl_usd"))
+        if not groups:
+            continue
+        parts = []
+        for name in sorted(groups, key=lambda item: (-groups[item]["count"], item)):
+            slot = groups[name]
+            parts.append(f"{_markdown_escape(name)} {slot['right']}/{slot['count']} "
+                         f"(${slot['pnl']:+.2f})")
+        lines.append("")
+        lines.append(f"By {label}: " + ", ".join(parts))
+    return "\n".join(lines)
+
+
 def estimate_message_lines(rows, limit=MESSAGE_TOP_ROWS, counts=None):
     """The one line the message says when it carries no pick.
 
@@ -8831,6 +9100,18 @@ def cmd_scan():
                         "fee_usd": round(sized["fee_usd"], 4),
                     })
         counts[reason] = counts.get(reason, 0) + 1
+        # The measurement entry, written whether or not the bankroll or the
+        # exchange minimum would let him place it: the edge can only be measured
+        # on markets that settle, and at this bankroll almost nothing can. It
+        # cannot cost the pass: a record that stops a run is worse than a gap in
+        # the record.
+        try:
+            counts["paper_entries"] = (counts.get("paper_entries", 0)
+                                       + record_paper_entry(state, context, suggestion,
+                                                            reason, run_started))
+        except Exception as exc:
+            counts["paper_errors"] = counts.get("paper_errors", 0) + 1
+            log(f"measurement entry failed: {exc.__class__.__name__}")
         _deep = context.get("estimates") or {}
         if _deep.get("tier") in (TIER_HIGH, TIER_MEDIUM):
             tier_rows.append(tier_row(context["market"], _deep, reason, suggestion, context))
@@ -9933,6 +10214,14 @@ def cmd_resolve():
     ledger_scored = score_ledger(state)
     if ledger_scored:
         log(f"ledger: scored {ledger_scored} pick(s)")
+    try:
+        paper_scored = score_paper_record(state)
+        if paper_scored:
+            log(f"measurement record: scored {paper_scored} entry(ies)")
+    except Exception as exc:
+        # The resolve step is where a pick is scored; a fault in the measurement
+        # layer must not take that with it.
+        log(f"measurement record could not be scored: {exc.__class__.__name__}")
     shadow_resolved = resolve_shadow(state)
     fitted = fit_calibration(state["suggestions"])
     if fitted:
@@ -18295,6 +18584,98 @@ def cmd_selftest():
     finally:
         globals()["fetch_market_by_condition"] = _real_fetch2
         globals()["resolution_of"] = _real_resolution2
+
+    # The measurement record: a side the deep stage took, scored at a fixed
+    # notional whether or not his bankroll could size it. His message and the page
+    # must not change, so nothing here may become a pick.
+    _stopped_ctx = {"market": {"condition_id": "0xstop", "question": "Will X?",
+                               "category": "Sports", "market_yes_price": 0.46},
+                    "estimates": {"combined": 0.35, "tier": TIER_HIGH},
+                    "deep_side": "no", "deep_ask": 0.54, "deep_probability": 0.65,
+                    "deep_edge": 0.0957, "deep_fee": 0.0124}
+    _stopped = paper_candidate(_stopped_ctx, None)
+    check("a stopped side that clears the bar is recorded as a measurement",
+          _stopped and _stopped["side"] == "no" and _stopped["side_price"] == 0.54
+          and _stopped["notional_usd"] == PAPER_NOTIONAL_USD
+          and _stopped["placeable"] is False and _stopped["kind"] == "measurement",
+          str(_stopped))
+    check("an edge under the bar is not measured",
+          paper_candidate({**_stopped_ctx, "deep_edge": 0.03}, None) is None, "")
+    check("a side under the gap bar is not measured",
+          paper_candidate({**_stopped_ctx, "deep_probability": 0.56}, None) is None, "")
+    check("a market outside the band is not measured",
+          paper_candidate({**_stopped_ctx, "market": {**_stopped_ctx["market"],
+                                                     "market_yes_price": 0.93}}, None) is None, "")
+    _pick_ctx = {"market": {"condition_id": "0xpick", "question": "Will Y?",
+                            "category": "Crypto", "market_yes_price": 0.50},
+                 "estimates": {"combined": 0.60, "tier": TIER_HIGH}}
+    _pick_suggestion = {"side": "yes", "best_ask": 0.50, "side_probability": 0.60,
+                        "net_edge": 0.09, "fee_per_share": 0.01,
+                        "model_probability_yes": 0.60, "tier": TIER_HIGH,
+                        "category": "Crypto", "question": "Will Y?",
+                        "condition_id": "0xpick", "market_price_yes": 0.50}
+    _pick_entry = paper_candidate(_pick_ctx, _pick_suggestion)
+    check("a pick is measured too, and marked as one his bankroll could have placed",
+          _pick_entry and _pick_entry["placeable"] is True
+          and _pick_entry["side"] == "yes", str(_pick_entry))
+    _paper_state = {"suggestions": [], "ledger": []}
+    _added = record_paper_entry(_paper_state, _stopped_ctx, None, "no_fill_min_order")
+    _again = record_paper_entry(_paper_state, _stopped_ctx, None, "no_fill_min_order")
+    check("one open entry per market and side, and the stop is kept",
+          _added == 1 and _again == 0 and len(_paper_state["paper_record"]) == 1
+          and _paper_state["paper_record"][0]["stop"] ==
+          GATE_LABELS["no_fill_min_order"], str(_paper_state.get("paper_record")))
+    check("a measurement entry is not a suggestion and not a ledger pick",
+          _paper_state["suggestions"] == [] and _paper_state["ledger"] == [], "")
+
+    # Scoring: the same win test and Brier as a pick, and a P&L that has to use
+    # the side the entry was taken on.
+    _real_fetch3 = globals()["fetch_market_by_condition"]
+    _real_resolution3 = globals()["resolution_of"]
+    try:
+        globals()["fetch_market_by_condition"] = lambda cid: {"conditionId": cid}
+        globals()["resolution_of"] = lambda raw: (0, "test", "")
+        _score_state = {"paper_record": [dict(_paper_state["paper_record"][0])]}
+        _scored = score_paper_record(_score_state)
+        _scored_entry = _score_state["paper_record"][0]
+        check("a resolved measurement is scored with the pick's own test",
+              _scored == 1 and _scored_entry["status"] == "scored"
+              and _scored_entry["won"] is True
+              and _scored_entry["brier"] == round((0.35 - 0) ** 2, 5)
+              and _scored_entry["market_brier"] == round((0.46 - 0) ** 2, 5),
+              str(_scored_entry))
+        # $5 at the 0.54 ask is 9.259 shares; NO pays 1.00, so 9.259 * 0.46 less
+        # 9.259 * 0.0124 a share in fees = 4.14.
+        check("its paper P&L is the side bought at its ask, fees off",
+              abs(_scored_entry["pnl_usd"] - 4.14) < 0.02, str(_scored_entry.get("pnl_usd")))
+        _summary = paper_record_summary(_score_state)
+        check("the measurement record totals what it scored",
+              _summary["entries"] == 1 and _summary["scored"] == 1
+              and _summary["won"] == 1 and _summary["hit_rate"] == 1.0
+              and _summary["placeable"] == 0, str(_summary))
+        _section = paper_record_section(_score_state)
+        check("the report says the measurement record is not a suggestion",
+              "none of it is a suggestion" in _section
+              and "By tier:" in _section and "By category:" in _section, _section[:600])
+    finally:
+        globals()["fetch_market_by_condition"] = _real_fetch3
+        globals()["resolution_of"] = _real_resolution3
+    _line_state = {"suggestions": [], "paper_record": [_stopped, {**_pick_entry, "at": "x"}]}
+    _line = record_line(_line_state)
+    check("the record line carries the measurement number beside the pick number",
+          "The measurement record: 2 sides at $5 each" in _line
+          and "0 of them fitted" not in _line and "1 of them fitted" in _line, _line)
+    check("no measurement record means no second number",
+          "measurement record" not in record_line({"suggestions": []}),
+          record_line({"suggestions": []}))
+    # The wiring, so a half-written patch cannot leave the record with a writer
+    # and no scorer (or the reverse) the way earlier rounds left a producer
+    # without its caller.
+    _paper_src = open(os.path.abspath(__file__), "r", encoding="utf-8").read()
+    check("the run writes a measurement entry and the resolve step scores it",
+          "record_paper_entry(state, context, suggestion,\n" in _paper_src
+          and "paper_scored = score_paper_record(state)" in _paper_src,
+          "")
 
     # The classifier, on real questions from the live feed. The labels are the
     # seven a reader sees, and "Other" is the number that shows the rules going
