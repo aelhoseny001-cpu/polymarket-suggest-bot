@@ -140,6 +140,14 @@ RELIABILITY_MIN_RESOLVED = 10   # resolved suggestions before the table is shown
 # Edge. Net edge = model probability - effective entry cost (price + fee).
 MIN_EDGE = 0.06                 # 6 points after fees, before we bother him
 
+# The ceiling on the top, not a loosening at the bottom. A pick whose own
+# probability sits further from the price than this is one model bias until the
+# record says otherwise: it is measured and named, and it is not recommended.
+MAX_RECOMMEND_DISTANCE = 0.25
+
+# How many market distances the by-category line is computed over.
+BLIND_DISTANCE_KEPT = 800
+
 # Model budget. The expensive path is capped in code, not by good intentions:
 # every market that passes the gate gets the full treatment - two independent
 # estimates, a follow-up when they disagree, one adversary - and no market may
@@ -5325,6 +5333,34 @@ def render_tier_rows(rows):
     return "\n".join(lines)
 
 
+def render_far_rows(rows):
+    """The picks the divergence ceiling held back: named, measured, not recommended."""
+    label = GATE_LABELS["too_far_from_market"]
+    far = [row for row in rows or [] if row.get("stop") == label]
+    if not far:
+        return ""
+    ceiling = round(MAX_RECOMMEND_DISTANCE * 100)
+    lines = ["## Too far from the market to recommend", "",
+             f"{_count(len(far), 'market')} cleared every other gate and stopped here: the bot's "
+             f"own estimate sat more than {ceiling} points from the price. Each one is in the "
+             "measurement record and is scored when it settles. None of them is a suggestion.", "",
+             "| Market | Side | Price | Bot | Distance | Edge after fees |",
+             "| --- | --- | --- | --- | --- | --- |"]
+    for row in far:
+        price = row.get("price")
+        probability = row.get("probability")
+        gap = row.get("gap")
+        edge = row.get("edge")
+        lines.append(
+            f"| [{_table_cell(row.get('question') or '')}]({row.get('link') or ''}) "
+            f"| {row.get('side') or 'no side'} "
+            f"| {f'{price * 100:.0f}%' if price is not None else 'not priced'} "
+            f"| {f'{probability * 100:.0f}%' if probability is not None else 'no view'} "
+            f"| {f'{abs(gap) * 100:.0f} points' if gap is not None else '-'} "
+            f"| {f'{edge * 100:+.1f}' if edge is not None else '-'} |")
+    return "\n".join(lines)
+
+
 def share_bankroll(remaining, wanted):
     """How much of the bankroll this pick is proposed at, or 0 if it does not fit.
 
@@ -6321,6 +6357,7 @@ def build_latest_report(run_started, counts, quota_hit, suggestions, state,
         f"- Picks taken: {counts.get('suggested', 0)}",
         *([paper_funnel_line(counts)] if paper_funnel_line(counts) else []),
         *([stage_distance_line(counts)] if stage_distance_line(counts) else []),
+        *([category_distance_line(state)] if category_distance_line(state) else []),
         *([f"- Markets the message listed that cleared the pick bar: {counts['picks']}"]
           if counts.get("picks") and counts.get("picks") != counts.get("suggested", 0)
           else []),
@@ -6346,6 +6383,7 @@ def build_latest_report(run_started, counts, quota_hit, suggestions, state,
         f"- No model key configured: {counts.get('model_not_configured', 0)}",
         f"- Stopped by the bot's own record: {counts.get('record_stopped', 0)}",
         f"- Blind estimate with no dated reason: {counts.get('blind_reason_generic', 0)}",
+        f"- Too far from the market to recommend: {counts.get('too_far_from_market', 0)}",
         f"- Two estimates disagreed: {counts.get('estimates_disagree', 0)}",
         f"- Rules could not be read with confidence: {counts.get('rules_unclear', 0)}",
         f"- No reason the market was wrong: {counts.get('no_edge_reason', 0)}",
@@ -6408,6 +6446,9 @@ def build_latest_report(run_started, counts, quota_hit, suggestions, state,
     tier_section = render_tier_rows(tier_rows)
     if tier_section:
         lines += ["", tier_section.rstrip()]
+    far_section = render_far_rows(tier_rows)
+    if far_section:
+        lines += ["", far_section.rstrip()]
     if suggestions:
         lines += suggestion_section_lines(suggestions, record_text=record_line(state))
     elif counts.get("screening_skipped") and not counts.get("screened", 0):
@@ -8730,6 +8771,54 @@ def stage_distance_line(counts):
             f"the deep stage {deep}, over {_count(markets, 'market')} that reached it")
 
 
+def record_blind_distance(state, market, batch_p, price, when=None):
+    """Keep how far the blind batch estimate sat from the price, by category.
+
+    The evidence cache holds twelve markets and rotates, so it cannot answer the
+    question that matters over weeks: where the blind estimate is worth
+    something and where it is not. One small row per market, kept across runs.
+    """
+    if not isinstance(batch_p, (int, float)) or not isinstance(price, (int, float)):
+        return 0
+    condition_id = (market or {}).get("condition_id")
+    if not condition_id:
+        return 0
+    store = state.setdefault("blind_distances", {})
+    if not isinstance(store, dict):
+        store = state["blind_distances"] = {}
+    store[condition_id] = {
+        "cat": (market or {}).get("category") or "Other",
+        "points": round(abs(float(batch_p) - float(price)) * 100, 1),
+        "at": (when or now_utc()).isoformat(),
+    }
+    if len(store) > BLIND_DISTANCE_KEPT:
+        order = sorted(store, key=lambda k: store[k].get("at") or "")
+        for key in order[:len(store) - BLIND_DISTANCE_KEPT]:
+            store.pop(key, None)
+    return 1
+
+
+def category_distance_line(state):
+    """Mean distance from the price by category, over every market kept."""
+    store = (state or {}).get("blind_distances") or {}
+    if not isinstance(store, dict) or not store:
+        return ""
+    by_category = {}
+    for entry in store.values():
+        if not isinstance(entry, dict):
+            continue
+        by_category.setdefault(entry.get("cat") or "Other", []).append(
+            _float_or_zero(entry.get("points")))
+    if not by_category:
+        return ""
+    parts = [f"{category} {_count(len(points), 'market')}, "
+             f"{round(sum(points) / len(points), 1)} points on average"
+             for category, points in sorted(by_category.items(),
+                                            key=lambda kv: (-len(kv[1]), kv[0]))]
+    return ("- Where the blind estimate sits, by category (batch stage, kept over runs): "
+            + "; ".join(parts))
+
+
 def paper_funnel_line(counts):
     """The four numbers of the measurement funnel, for the run that produced them.
 
@@ -8996,7 +9085,7 @@ EVIDENCE_CACHE_TEXT = 800
 EVIDENCE_CACHE_BYTES = 80_000
 
 
-def cache_evidence(state, context, batch_p=None):
+def cache_evidence(state, context, batch_p=None, picked=False):
     """Keep the evidence one market was judged on, so the comparison needs no search.
 
     The news search rate-limits a burst, which is what stopped the first
@@ -9022,6 +9111,7 @@ def cache_evidence(state, context, batch_p=None):
     cache[condition_id] = {
         "at": now_utc().isoformat(),
         "batch_p": (round(float(batch_p), 4) if isinstance(batch_p, (int, float)) else None),
+        "picked": bool(picked),
         "deep_p": (round(float(deep.get("combined")), 4)
                    if isinstance(deep.get("combined"), (int, float)) else None),
         "price": market.get("market_yes_price"),
@@ -9043,15 +9133,29 @@ def cache_evidence(state, context, batch_p=None):
             "text": (item.get("text") or "")[:EVIDENCE_CACHE_TEXT],
         } for item in evidence[:5]],
     }
-    order = sorted(cache, key=lambda k: cache[k].get("at") or "")
+    # What goes first: a market the deep stage had no view on, then one it had a
+    # view on, and a market that produced a pick only if nothing else is left.
+    # The deep stage takes the best-ranked markets first, so the oldest entries
+    # are the likeliest picks, and evicting oldest-first threw the pick out of
+    # the comparison on 2026-12-30 before anything could read it.
+    def _evictable():
+        order = sorted(cache, key=lambda k: cache[k].get("at") or "")
+        no_view = [k for k in order
+                   if cache[k].get("deep_p") is None and not cache[k].get("picked")]
+        viewed = [k for k in order if k not in no_view and not cache[k].get("picked")]
+        picked_keys = [k for k in order if cache[k].get("picked")]
+        return no_view + viewed + picked_keys
+
     if len(cache) > EVIDENCE_CACHE_KEPT:
-        for key in order[:len(cache) - EVIDENCE_CACHE_KEPT]:
+        for key in _evictable()[:len(cache) - EVIDENCE_CACHE_KEPT]:
             cache.pop(key, None)
-        order = order[-(EVIDENCE_CACHE_KEPT):]
     # A byte ceiling as well as a count: five long sources on twelve markets is
     # still a size, and the count alone cannot see it.
-    while order and len(json.dumps(cache)) > EVIDENCE_CACHE_BYTES:
-        cache.pop(order.pop(0), None)
+    while cache and len(json.dumps(cache)) > EVIDENCE_CACHE_BYTES:
+        candidates = _evictable()
+        if not candidates:
+            break
+        cache.pop(candidates[0], None)
     return 1
 
 
@@ -9614,6 +9718,16 @@ def cmd_scan():
                 # its numbers, and the message carries nothing it cannot justify.
                 log(f"  blind pick held back: {_blind_why}")
                 suggestion, reason = None, "blind_reason_generic"
+        # The record keeps the numbers whether or not the ceiling holds the pick
+        # back: the ceiling decides what he is told, never what is measured.
+        _record_suggestion = suggestion
+        if suggestion:
+            _distance = abs(_float_or_zero(suggestion.get("side_probability"))
+                            - _float_or_zero(suggestion.get("best_ask")))
+            if _distance > MAX_RECOMMEND_DISTANCE:
+                log(f"  pick held back: {round(_distance * 100)} points from the price, past the "
+                    f"{round(MAX_RECOMMEND_DISTANCE * 100)}-point ceiling for a recommendation")
+                suggestion, reason = None, "too_far_from_market"
         counts[reason] = counts.get(reason, 0) + 1
         # The measurement entry, written whether or not the bankroll or the
         # exchange minimum would let him place it: the edge can only be measured
@@ -9621,12 +9735,12 @@ def cmd_scan():
         # cannot cost the pass: a record that stops a run is worse than a gap in
         # the record.
         try:
-            _terms = paper_terms(context, suggestion)
+            _terms = paper_terms(context, _record_suggestion)
             _funnel = counts.setdefault("paper_funnel", {})
             for _stage in paper_funnel(_terms):
                 _funnel[_stage] = _funnel.get(_stage, 0) + 1
             counts["paper_entries"] = (counts.get("paper_entries", 0)
-                                       + record_paper_entry(state, context, suggestion,
+                                       + record_paper_entry(state, context, _record_suggestion,
                                                             reason, run_started))
         except Exception as exc:
             counts["paper_errors"] = counts.get("paper_errors", 0) + 1
@@ -9634,9 +9748,11 @@ def cmd_scan():
         try:
             _cid = context["market"].get("condition_id")
             _batch_p = (estimates.get(_cid) or {}).get("p") if isinstance(estimates, dict) else None
-            cache_evidence(state, context, batch_p=_batch_p)
+            cache_evidence(state, context, batch_p=_batch_p,
+                           picked=bool(_record_suggestion))
             _price = context["market"].get("market_yes_price")
             _deep_p = (context.get("estimates") or {}).get("combined")
+            record_blind_distance(state, context.get("market"), _batch_p, _price, run_started)
             if isinstance(_price, (int, float)) and isinstance(_deep_p, (int, float)):
                 _stage = counts.setdefault("stage_distance", {"markets": 0, "batch_points": 0.0,
                                                               "deep_points": 0.0})
@@ -10814,6 +10930,7 @@ GATE_LABELS = {
     "edge_too_small": "Edge too small after fees",
     "defeated_by_adversary": "Adversary defeated the thesis",
     "blind_reason_generic": "Blind estimate with no dated reason",
+    "too_far_from_market": "Too far from the market to recommend",
     "suggested": "Reached the report",
 }
 
@@ -10828,7 +10945,7 @@ OPERATIONAL_COUNTERS = ("model_unavailable", "model_not_configured")
 # and the counters are the only place that fact is recorded.
 SIDE_TAKEN_GATES = ("edge_too_small", "no_fill", "no_fill_book", "no_fill_slippage",
                     "no_fill_stake", "no_fill_bankroll", "no_fill_min_order",
-                    "defeated_by_adversary", "record_stopped")
+                    "defeated_by_adversary", "record_stopped", "too_far_from_market")
 
 
 def side_stop_counts(counts):
@@ -19455,6 +19572,55 @@ def cmd_selftest():
           and "0 at the 6-point gap" in _funnel_line
           and "0 at the 6-point edge" in _funnel_line
           and "0 recorded" in _funnel_line, _funnel_line)
+    # The divergence ceiling: a pick further from the market than the ceiling is
+    # measured and named, and it is not a suggestion.
+    check("the divergence ceiling is 25 points and has its own gate label",
+          abs(MAX_RECOMMEND_DISTANCE - 0.25) < 1e-9
+          and GATE_LABELS["too_far_from_market"] == "Too far from the market to recommend"
+          and "too_far_from_market" in SIDE_TAKEN_GATES)
+    _far_row = {"question": "Will X happen?", "side": "NO", "price": 0.31,
+                "probability": 0.96, "gap": 0.65, "edge": 0.645,
+                "stop": GATE_LABELS["too_far_from_market"],
+                "link": "https://polymarket.com/event/x"}
+    _far_section = render_far_rows([_far_row])
+    check("a held-back pick is listed under its own heading with its distance",
+          "## Too far from the market to recommend" in _far_section
+          and "65 points" in _far_section
+          and "None of them is a suggestion" in _far_section
+          and "measurement record" in _far_section, _far_section)
+    check("a run that held nothing back prints no held-back section",
+          render_far_rows([dict(_far_row, stop="Reached the report")]) == "")
+    _cat_line = category_distance_line({"blind_distances": {
+        "a": {"cat": "Geopolitics", "points": 40.0},
+        "b": {"cat": "Geopolitics", "points": 42.0},
+        "c": {"cat": "Sports", "points": 9.0}}})
+    check("the by-category line gives the mean and the count for each category",
+          "Geopolitics 2 markets, 41.0 points on average" in _cat_line
+          and "Sports 1 market, 9.0 points on average" in _cat_line, _cat_line)
+    check("no kept distance means no by-category line",
+          category_distance_line({}) == "" and category_distance_line(None) == "")
+    _bd_state = {}
+    check("a blind distance is kept with its category and an unusable one is not",
+          record_blind_distance(_bd_state, {"condition_id": "0xabc", "category": "Crypto"},
+                                0.1, 0.3) == 1
+          and _bd_state["blind_distances"]["0xabc"]["points"] == 20.0
+          and record_blind_distance(_bd_state, {"condition_id": "0xdef"}, None, 0.3) == 0
+          and "0xdef" not in _bd_state["blind_distances"])
+    _cache_state = {"evidence_cache": {}}
+    for _i in range(EVIDENCE_CACHE_KEPT):
+        _cache_state["evidence_cache"][f"0x{_i}"] = {
+            "at": f"2026-12-30T10:{_i:02d}:00+00:00", "batch_p": 0.4, "deep_p": None,
+            "price": 0.5, "market": {}, "evidence": [{"text": "x" * 80}]}
+    _cache_state["evidence_cache"]["0x0"]["picked"] = True
+    _cache_state["evidence_cache"]["0x0"]["deep_p"] = 0.4
+    cache_evidence(_cache_state,
+                   {"market": {"condition_id": "0xnew", "question": "New?",
+                               "market_yes_price": 0.5},
+                    "evidence": [{"text": "y" * 80}], "estimates": {}}, batch_p=0.5)
+    _kept = _cache_state["evidence_cache"]
+    check("the evidence cache drops a market with no view before a pick",
+          "0x0" in _kept and "0xnew" in _kept and len(_kept) <= EVIDENCE_CACHE_KEPT,
+          sorted(_kept))
     check("a zero funnel survives the state's zero-trimming",
           compact_run({"counts": {"paper_funnel": {"gap": 0, "band": 4},
                                   "paper_entries": 0}})["counts"]
@@ -19462,9 +19628,12 @@ def cmd_selftest():
           str(compact_run({"counts": {"paper_funnel": {"gap": 0, "band": 4},
                                       "paper_entries": 0}})["counts"]))
     check("the run writes a measurement entry and the resolve step scores it",
-          "record_paper_entry(state, context, suggestion,\n" in _paper_src
+          "record_paper_entry(state, context, _record_suggestion,\n" in _paper_src
           and "paper_scored = score_paper_record(state)" in _paper_src,
           "")
+    check("a pick the ceiling held back still reaches the measurement record",
+          "_record_suggestion = suggestion" in _paper_src
+          and 'suggestion, reason = None, "too_far_from_market"' in _paper_src, "")
 
     # The classifier, on real questions from the live feed. The labels are the
     # seven a reader sees, and "Other" is the number that shows the rules going
