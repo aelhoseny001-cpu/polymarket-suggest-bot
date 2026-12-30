@@ -8253,7 +8253,7 @@ def ledger_summary(state, window=LEDGER_WINDOW):
             f"over the last {len(scored)} scored ({open_count} still open)")
 
 
-def estimate_message_lines(rows, limit=MESSAGE_TOP_ROWS):
+def estimate_message_lines(rows, limit=MESSAGE_TOP_ROWS, counts=None):
     """The one line the message says when it carries no pick.
 
     This used to list up to ten markets that cleared the bar on the batch
@@ -8261,7 +8261,21 @@ def estimate_message_lines(rows, limit=MESSAGE_TOP_ROWS):
     on, in a message he reads as instructions, and on the 21:57 pass it listed
     two such rows while the run took none. The message carries the picks now, so
     a run that took none says so and lists nothing.
+
+    It read only the rows, so on the 01:12Z pass it could say the full analysis
+    "took a side on none of them" while the deep stage had taken a side on eleven
+    markets and stopped every one of them at sizing. Given the run's counters it
+    says where those sides went instead, and the two cannot disagree.
     """
+    stops = side_stop_counts(counts)
+    if stops:
+        total = sum(number for number, _label in stops)
+        named = ", ".join(f"{number} {label.lower()}" for number, label in stops[:3])
+        rest = len(stops) - 3
+        if rest > 0:
+            named += f", and {_count(rest, 'other stop')}"
+        return [f"No pick taken this pass. {_count(total, 'market')} got a side and none "
+                f"became a pick: {named}."]
     cleared = [row for row in rows if pick_qualifies(row)]
     if cleared:
         return [f"No pick taken this pass. {_count(len(cleared), 'market')} cleared the "
@@ -9041,7 +9055,8 @@ def cmd_scan():
             line = hourly_message(_message_rows, _coverage_text, run_started, provider_name,
                                   bankroll_note_text=_total_note, record_text=record_line(state),
                                   budget_stopped=bool(counts.get("budget_stopped")),
-                                  estimate_lines=(estimate_message_lines(estimate_rows_now)
+                                  estimate_lines=(estimate_message_lines(estimate_rows_now,
+                                                                        counts=counts)
                                                   if not _message_rows else []),
                                   page_failed=not counts.get("markets_page"),
                                   tier_line=(counts.get("tier_summary") or "")
@@ -9948,6 +9963,29 @@ GATE_LABELS = {
 # These belong beside the gate table, not inside it - counted with the gates they
 # made a provider outage look like the busiest filter in the pipeline.
 OPERATIONAL_COUNTERS = ("model_unavailable", "model_not_configured")
+
+# Gates that fire after a side was taken: the run had an opinion about the
+# market and the pick did not survive the book, the fees, the stake or the
+# exchange's minimum. A message that says no side was taken on these is wrong,
+# and the counters are the only place that fact is recorded.
+SIDE_TAKEN_GATES = ("edge_too_small", "no_fill", "no_fill_book", "no_fill_slippage",
+                    "no_fill_stake", "no_fill_bankroll", "no_fill_min_order",
+                    "defeated_by_adversary", "record_stopped")
+
+
+def side_stop_counts(counts):
+    """How many markets got a side this run, and where each one stopped.
+
+    Biggest stop first, and the label is the one the gate table uses, so the
+    message and the report cannot call the same gate two things.
+    """
+    stops = []
+    for key in SIDE_TAKEN_GATES:
+        number = _int_or_zero((counts or {}).get(key))
+        if number:
+            stops.append((number, GATE_LABELS.get(key, key)))
+    stops.sort(key=lambda item: (-item[0], item[1]))
+    return stops
 
 
 def compact_run(run):
@@ -18231,6 +18269,35 @@ def cmd_selftest():
     check("no batch number reaches the message",
           "bot 62%" not in " ".join(_msg_rows) and "PICK" not in " ".join(_msg_rows),
           str(_msg_rows))
+
+    # 2026-12-30 01:12Z: the message could only see the rows, so it said the full
+    # analysis took a side on none of them while the deep stage had taken a side on
+    # eleven markets and stopped every one at sizing. Given the run's counters it
+    # says where those sides went.
+    _stop_counts = {"no_fill_stake": 10, "defeated_by_adversary": 1}
+    _stop_msg = estimate_message_lines(_rows, counts=_stop_counts)
+    check("a run that took sides and stopped them says so instead of 'no side'",
+          len(_stop_msg) == 1 and "11 markets got a side and none became a pick" in _stop_msg[0]
+          and "took a side on none of them" not in _stop_msg[0], str(_stop_msg))
+    check("the stops are named with the gate table's own words, biggest first",
+          "10 edge too thin to size a stake" in _stop_msg[0]
+          and _stop_msg[0].index("10 edge") < _stop_msg[0].index("1 adversary"),
+          _stop_msg[0])
+    check("a fourth stop reason is counted rather than dropped",
+          "and 2 other stops" in estimate_message_lines(
+              _rows, counts={**_stop_counts, "no_fill_min_order": 2,
+                             "no_fill_book": 1, "edge_too_small": 1})[0],
+          estimate_message_lines(_rows, counts={**_stop_counts, "no_fill_min_order": 2,
+                                                "no_fill_book": 1,
+                                                "edge_too_small": 1})[0])
+    check("a stop count of zero is not a side taken",
+          side_stop_counts({"no_fill_stake": 0, "no_view": 4}) == []
+          and side_stop_counts({"no_fill_min_order": 2}) ==
+          [(2, "Stake below the market's minimum order")],
+          str(side_stop_counts({"no_fill_stake": 0, "no_view": 4})))
+    check("with no side stopped the row sentence is still the one used",
+          "took a side on none of them" in estimate_message_lines(_rows, counts={})[0],
+          estimate_message_lines(_rows, counts={})[0])
 
     # The bar. He cares about the hit rate, so the message is a filtered set and
     # a padded list is the failure mode: one medium pick with a real gap, and
