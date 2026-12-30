@@ -5298,6 +5298,7 @@ def tier_row(market, deep, reason, suggestion=None, context=None):
         "gap": gap,
         "edge": edge,
         "kelly": kelly,
+        "why": " ".join(str(deep.get("why_price_is_wrong") or "").split())[:240],
         "stop": GATE_LABELS.get(reason, reason),
         "became_pick": bool(suggestion),
         "link": market_link(market),
@@ -5334,18 +5335,25 @@ def render_tier_rows(rows):
 
 
 def render_far_rows(rows):
-    """The picks the divergence ceiling held back: named, measured, not recommended."""
-    label = GATE_LABELS["too_far_from_market"]
-    far = [row for row in rows or [] if row.get("stop") == label]
+    """The picks held back for where they sit or for what they claim.
+
+    Two reasons, one section: an estimate too far from the price to recommend,
+    and a pick whose own reason says the market has already resolved. Both are
+    measured and neither is a suggestion, so he can see they exist without being
+    told to bet them.
+    """
+    held = (GATE_LABELS["too_far_from_market"], GATE_LABELS["market_already_settled"])
+    far = [row for row in rows or [] if row.get("stop") in held]
     if not far:
         return ""
     ceiling = round(MAX_RECOMMEND_DISTANCE * 100)
-    lines = ["## Too far from the market to recommend", "",
+    lines = ["## Held back: recorded, not recommended", "",
              f"{_count(len(far), 'market')} cleared every other gate and stopped here: the bot's "
-             f"own estimate sat more than {ceiling} points from the price. Each one is in the "
-             "measurement record and is scored when it settles. None of them is a suggestion.", "",
-             "| Market | Side | Price | Bot | Distance | Edge after fees |",
-             "| --- | --- | --- | --- | --- | --- |"]
+             f"own estimate sat more than {ceiling} points from the price, or its reason said the "
+             "market has already resolved. Each one is in the measurement record and is scored "
+             "when it settles. None of them is a suggestion.", "",
+             "| Market | Side | Price | Bot | Distance | Held back because | The reason it gave |",
+             "| --- | --- | --- | --- | --- | --- | --- |"]
     for row in far:
         price = row.get("price")
         probability = row.get("probability")
@@ -5357,7 +5365,8 @@ def render_far_rows(rows):
             f"| {f'{price * 100:.0f}%' if price is not None else 'not priced'} "
             f"| {f'{probability * 100:.0f}%' if probability is not None else 'no view'} "
             f"| {f'{abs(gap) * 100:.0f} points' if gap is not None else '-'} "
-            f"| {f'{edge * 100:+.1f}' if edge is not None else '-'} |")
+            f"| {_table_cell(row.get('stop') or '')} "
+            f"| {_table_cell(row.get('why') or 'no reason given')} |")
     return "\n".join(lines)
 
 
@@ -6384,6 +6393,8 @@ def build_latest_report(run_started, counts, quota_hit, suggestions, state,
         f"- Stopped by the bot's own record: {counts.get('record_stopped', 0)}",
         f"- Blind estimate with no dated reason: {counts.get('blind_reason_generic', 0)}",
         f"- Too far from the market to recommend: {counts.get('too_far_from_market', 0)}",
+        f"- The reason says the market has already resolved: "
+        f"{counts.get('market_already_settled', 0)}",
         f"- Two estimates disagreed: {counts.get('estimates_disagree', 0)}",
         f"- Rules could not be read with confidence: {counts.get('rules_unclear', 0)}",
         f"- No reason the market was wrong: {counts.get('no_edge_reason', 0)}",
@@ -8247,7 +8258,12 @@ def estimate_rows(items, estimates):
             "liquidity": _float_or_zero(item.get("liquidity")),
             "estimate": estimate,
             "dead": dead,
-            "tier": TIER_UNANSWERED if dead else tier,
+            # A deep tier was decided where the evidence was - the rules read and
+            # the reporting fetched - so the batch-stage dead heuristic cannot
+            # reclassify it here, or the summary calls a market the deep stage
+            # judged "unanswered" while the report recommends it.
+            "tier": (TIER_UNANSWERED if (dead and not (estimate and estimate.get("tier")))
+                     else tier),
             "gap": (estimate["p"] - price) if estimate and price is not None else None,
             "ev": ev_score(estimate, item, tier),
         })
@@ -9728,6 +9744,12 @@ def cmd_scan():
                 log(f"  pick held back: {round(_distance * 100)} points from the price, past the "
                     f"{round(MAX_RECOMMEND_DISTANCE * 100)}-point ceiling for a recommendation")
                 suggestion, reason = None, "too_far_from_market"
+        if suggestion and _DEAD_WHY.search(str(suggestion.get("reason") or "")):
+            # The reason says the market is settled while it still trades: either
+            # the model misread the resolution text or the price has not caught up,
+            # and neither is something to recommend on one reading of the rules.
+            log("  pick held back: the reason says the market has already resolved")
+            suggestion, reason = None, "market_already_settled"
         counts[reason] = counts.get(reason, 0) + 1
         # The measurement entry, written whether or not the bankroll or the
         # exchange minimum would let him place it: the edge can only be measured
@@ -10931,6 +10953,7 @@ GATE_LABELS = {
     "defeated_by_adversary": "Adversary defeated the thesis",
     "blind_reason_generic": "Blind estimate with no dated reason",
     "too_far_from_market": "Too far from the market to recommend",
+    "market_already_settled": "The reason says the market has already resolved",
     "suggested": "Reached the report",
 }
 
@@ -10945,7 +10968,8 @@ OPERATIONAL_COUNTERS = ("model_unavailable", "model_not_configured")
 # and the counters are the only place that fact is recorded.
 SIDE_TAKEN_GATES = ("edge_too_small", "no_fill", "no_fill_book", "no_fill_slippage",
                     "no_fill_stake", "no_fill_bankroll", "no_fill_min_order",
-                    "defeated_by_adversary", "record_stopped", "too_far_from_market")
+                    "defeated_by_adversary", "record_stopped", "too_far_from_market",
+                    "market_already_settled")
 
 
 def side_stop_counts(counts):
@@ -19577,19 +19601,42 @@ def cmd_selftest():
     check("the divergence ceiling is 25 points and has its own gate label",
           abs(MAX_RECOMMEND_DISTANCE - 0.25) < 1e-9
           and GATE_LABELS["too_far_from_market"] == "Too far from the market to recommend"
-          and "too_far_from_market" in SIDE_TAKEN_GATES)
+          and GATE_LABELS["market_already_settled"]
+          == "The reason says the market has already resolved"
+          and "too_far_from_market" in SIDE_TAKEN_GATES
+          and "market_already_settled" in SIDE_TAKEN_GATES)
     _far_row = {"question": "Will X happen?", "side": "NO", "price": 0.31,
                 "probability": 0.96, "gap": 0.65, "edge": 0.645,
                 "stop": GATE_LABELS["too_far_from_market"],
                 "link": "https://polymarket.com/event/x"}
     _far_section = render_far_rows([_far_row])
     check("a held-back pick is listed under its own heading with its distance",
-          "## Too far from the market to recommend" in _far_section
+          "## Held back: recorded, not recommended" in _far_section
           and "65 points" in _far_section
           and "None of them is a suggestion" in _far_section
           and "measurement record" in _far_section, _far_section)
     check("a run that held nothing back prints no held-back section",
           render_far_rows([dict(_far_row, stop="Reached the report")]) == "")
+    _settled_section = render_far_rows([dict(
+        _far_row, stop=GATE_LABELS["market_already_settled"],
+        why="Traders are mispricing a market that has already resolved")])
+    check("a pick held back for its reason is listed with that reason quoted",
+          GATE_LABELS["market_already_settled"] in _settled_section
+          and "already resolved" in _settled_section, _settled_section)
+
+    # A deep tier was decided on the rules and the news; the batch-stage dead
+    # heuristic must not turn it back into "unanswered" in the same run's summary.
+    _dead_item = {"condition_id": "dx", "question": "Q", "price": 0.31, "liquidity": 90000,
+                  "best_bid": 0.30, "best_ask": 0.32}
+    _deep_dead = estimate_rows([_dead_item], {"dx": {
+        "p": 0.04, "tier": TIER_HIGH,
+        "why": "Traders are mispricing a market that has already resolved"}})
+    check("a deep tier survives the dead-reason heuristic",
+          _deep_dead[0]["tier"] == TIER_HIGH, str(_deep_dead[0]))
+    _batch_dead = estimate_rows([_dead_item], {"dx": {
+        "p": 0.04, "why": "Traders are mispricing a market that has already resolved"}})
+    check("a batch estimate whose reason says already resolved is still unanswered",
+          _batch_dead[0]["tier"] == TIER_UNANSWERED, str(_batch_dead[0]))
     _cat_line = category_distance_line({"blind_distances": {
         "a": {"cat": "Geopolitics", "points": 40.0},
         "b": {"cat": "Geopolitics", "points": 42.0},
@@ -19634,6 +19681,9 @@ def cmd_selftest():
     check("a pick the ceiling held back still reaches the measurement record",
           "_record_suggestion = suggestion" in _paper_src
           and 'suggestion, reason = None, "too_far_from_market"' in _paper_src, "")
+    check("a pick whose reason says the market has settled is held back too",
+          '_DEAD_WHY.search(str(suggestion.get("reason") or ""))' in _paper_src
+          and 'suggestion, reason = None, "market_already_settled"' in _paper_src, "")
 
     # The classifier, on real questions from the live feed. The labels are the
     # seven a reader sees, and "Other" is the number that shows the rules going
