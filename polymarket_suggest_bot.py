@@ -309,6 +309,19 @@ PATH_TIMEOUT = 20
 PATH_MIN_GAP_SECONDS = 0.5      # between calls, so twelve fetches are not a burst
 PATH_BLOCK_AFTER = 3            # consecutive refusals before the run stops asking
 PATH_REFRESH_MINUTES = 20       # a path fetched this recently is not fetched again
+# What the model is shown before it gives a number. The price is the one thing
+# that can make a model echo the market: on 2026-12-30 four deep estimates came
+# back at 0.81 against a 0.81 price, 0.72 against 0.72, 0.27 against 0.28 and
+# 0.35 against 0.31. Blind is the default; the price is compared to the answer in
+# code, after the answer exists.
+PRICE_BLIND = os.environ.get("PRICE_BLIND", "1").strip().lower() not in ("0", "false", "no")
+_PRICE_BLIND = [PRICE_BLIND]
+
+
+def price_blind():
+    """Whether the estimate prompt carries the price this run."""
+    return bool(_PRICE_BLIND[0])
+
 FILL_DELAY_SECONDS = 3600       # fallback window when the record has too few runs
 RUN_INTERVAL_WINDOW_RUNS = 24   # runs the measured cadence is taken over
 SCHEDULE_INTERVAL_FALLBACK_MINUTES = 30  # used only when the workflow cannot be read
@@ -3567,7 +3580,8 @@ Return exactly this JSON, no markdown, no extra keys:
 # The adversarial pass. Its job is not to be balanced; it is to find the
 # concrete reason the thesis is wrong. A suggestion only reaches Ahmed if this
 # reader fails to find one.
-ADVERSARY_PROMPT = """You are the other side of this trade. Someone is about to
+ADVERSARY_PROMPT = """
+You are the other side of this trade. Someone is about to
 act on the view below. Your job is to destroy it with the strongest concrete
 objection the evidence actually supports.
 
@@ -3589,6 +3603,47 @@ rejects everything is as useless as one who rejects nothing.
 Return exactly this JSON, no markdown, no extra keys:
 {"defeats_thesis": true|false,
  "reason": "one short line naming the concrete objection, or why there is none"}"""
+
+def _without_price(text, removals):
+    """The same instructions with the sentences about a price the model no longer gets.
+
+    Blind elicitation is a change to what the model is shown, and the system
+    message is part of what it is shown: leaving "you get its current price" and a
+    rule about being three points from that price in place would tell it to reason
+    from a number it was never given. Each removal is asserted, so a later edit to
+    the prompt fails here instead of shipping half a change.
+    """
+    out = text
+    for old, new in removals:
+        if old not in out:
+            raise SystemExit(f"blind prompt edit did not match: {old[:60]!r}")
+        out = out.replace(old, new, 1)
+    return out
+
+
+BLIND_SYSTEM_PROMPT = _without_price(SYSTEM_PROMPT, [
+    ("its resolution rules, its current price,\nand recent reporting about it.",
+     "its resolution rules, and recent\nreporting about it. You are not told the price."),
+    ("1. The market price is context, not evidence. Do not copy it, do not nudge it,",
+     "1. There is no market price in front of you. Do not guess one, do not aim for"),
+    ("8. If your number is more than three points away from the market's own price,\n"
+     "   you must say in one line why the market is wrong: what it is missing, what\n"
+     "   it is misreading, or what it cannot price yet. If you cannot say why the\n"
+     "   market is wrong, set \"why_price_is_wrong\" to null. A different number with\n"
+     "   no reason is not a finding.",
+     "8. If the reporting leaves you far from where a market like this would trade,\n"
+     "   you must say in one line why the market may be wrong: what it is missing,\n"
+     "   what it is misreading, or what it cannot price yet. If you cannot say why,\n"
+     "   set \"why_price_is_wrong\" to null. A different number with no reason is\n"
+     "   not a finding."),
+])
+
+BLIND_OPPOSED_PROMPT = _without_price(OPPOSED_PROMPT, [
+    ("You get the question, its resolution rules, the market's price and the same\n"
+     "reporting the other reader saw.",
+     "You get the question, its resolution rules and the same reporting the other\n"
+     "reader saw. You are not told the price."),
+])
 
 
 BULL_BEAR_PROMPT = """You are three readers of the same evidence, answering in
@@ -3709,12 +3764,20 @@ def market_fence(market, rules):
             f"<<<MARKET END>>>")
 
 
-def build_prompt(market, evidence, yes_ask, no_ask, market_price_yes=None,
+def build_prompt(market, evidence, yes_ask=None, no_ask=None, market_price_yes=None,
                  data_block=""):
+    """One market and its reporting, and the question the model answers.
+
+    With no asks passed, the prompt carries no price at all: not the book, not
+    the market's own probability, nothing the model could echo back. The answer
+    is compared to the price afterwards, in code.
+    """
     rules = market["description"][:1200] if market["description"] else "(no resolution rules published)"
-    price_line = f"Current market prices: YES best ask {yes_ask}, NO best ask {no_ask}"
-    if market_price_yes is not None:
-        price_line += f" (the market's own YES price is {market_price_yes:.2f})"
+    price_line = ""
+    if yes_ask is not None and no_ask is not None:
+        price_line = f"Current market prices: YES best ask {yes_ask}, NO best ask {no_ask}"
+        if market_price_yes is not None:
+            price_line += f" (the market's own YES price is {market_price_yes:.2f})"
     lines = [
         # The market's own text is outside text too. Whoever created the market
         # wrote the question, the rules and the source, and can write anything in
@@ -3723,7 +3786,7 @@ def build_prompt(market, evidence, yes_ask, no_ask, market_price_yes=None,
         # a market creator reads as quoted data rather than as our own words.
         market_fence(market, rules),
         f"Resolves: {market['end_date'][:10]} ({market['days_to_resolution']} days from now)",
-        price_line,
+        *([price_line] if price_line else []),
         "",
         "Recent reporting, newest first:",
         "",
@@ -3739,8 +3802,8 @@ def build_prompt(market, evidence, yes_ask, no_ask, market_price_yes=None,
     return "\n".join(lines)
 
 
-def build_opposed_prompt(market, evidence, yes_ask, no_ask, market_price_yes=None,
-                         data_block=""):
+def build_opposed_prompt(market, evidence, yes_ask=None, no_ask=None,
+                         market_price_yes=None, data_block=""):
     """The same market and the same reporting, put to the reader who argues NO.
 
     Built from build_prompt so the two readers see identical evidence, fenced
@@ -6676,13 +6739,13 @@ your own probability anyway: a refusal is not an answer.
 """
 
 
-def build_followup_prompt(market, evidence, low, high, market_price_yes):
+def build_followup_prompt(market, evidence, low, high, market_price_yes=None):
     """The disagreement, named, with the same reporting both readers saw."""
     rules = market["description"][:1200] if market["description"] else "(no resolution rules published)"
     return "\n".join([
         market_fence(market, rules),
         f"Resolves: {market['end_date'][:10]} ({market['days_to_resolution']} days from now)",
-        f"Market's own YES price: {market_price_yes:.2f}",
+        *([f"Market's own YES price: {market_price_yes:.2f}"] if market_price_yes is not None else []),
         "",
         f"One reader said the probability of YES is {low:.2f}.",
         f"The other said {high:.2f}.",
@@ -6729,18 +6792,24 @@ def run_estimates(context, budget):
     evidence = context["evidence"]
     data_block, _data_why = santiment_block(market, _SANTIMENT[0],
                                             index=len(evidence) + 1)
-    prompt = build_prompt(market, evidence, f"{context['yes_ask']:.3f}",
-                          f"{context['no_ask']:.3f}", market["market_yes_price"],
+    # Blind by default: the prompt carries no book and no market probability, so
+    # the answer cannot be the price read back. The comparison happens below, in
+    # code, where the gap between the estimate and the price is what it is.
+    asks = (None, None, None) if price_blind() else (
+        f"{context['yes_ask']:.3f}", f"{context['no_ask']:.3f}",
+        market["market_yes_price"])
+    prompt = build_prompt(market, evidence, asks[0], asks[1], asks[2],
                           data_block=data_block)
-    first = parse_model_answer(ask_model(prompt, budget=budget), len(evidence))
+    system = BLIND_SYSTEM_PROMPT if price_blind() else SYSTEM_PROMPT
+    opposed_system = BLIND_OPPOSED_PROMPT if price_blind() else OPPOSED_PROMPT
+    first = parse_model_answer(ask_model(prompt, system=system, budget=budget),
+                               len(evidence))
     # The same market, the same reporting, a different question: argue the other
     # side first, then say what you actually think. Same number of calls.
     second = parse_model_answer(
-        ask_model(build_opposed_prompt(market, evidence, f"{context['yes_ask']:.3f}",
-                                       f"{context['no_ask']:.3f}",
-                                       market["market_yes_price"],
+        ask_model(build_opposed_prompt(market, evidence, asks[0], asks[1], asks[2],
                                        data_block=data_block),
-                  system=OPPOSED_PROMPT, budget=budget), len(evidence))
+                  system=opposed_system, budget=budget), len(evidence))
 
     if not first or not second:
         return None, "bad_answer"
@@ -6788,8 +6857,7 @@ def run_estimates(context, budget):
         # It cannot earn the high tier - two readers who disagreed are not two
         # readers who agreed, and one answer is still one answer.
         followup = parse_followup(ask_model(
-            build_followup_prompt(market, evidence, low, high,
-                                  market["market_yes_price"]),
+            build_followup_prompt(market, evidence, low, high, asks[2]),
             system=FOLLOWUP_PROMPT, budget=budget))
         if not followup:
             return estimates, "estimates_disagree"
@@ -8785,6 +8853,94 @@ def collect_markets(raw_markets, coverage, counts, run_notes):
     return markets
 
 
+def cmd_blind_test(argv=None):
+    """One set of markets, two prompts: with the price and without it.
+
+    The comparison is the point. Same model, same news, same question, one
+    difference: whether the prompt carries the book and the market's own
+    probability. A blind estimate that spreads out while the shown-price one sits
+    on the price is the finding; two that both sit on the price means the model
+    has no independent view, and the report says so instead of tuning further.
+    """
+    argv = list(argv or [])
+    limit, out_path = 8, ""
+    for index, arg in enumerate(argv):
+        if arg == "--limit" and index + 1 < len(argv):
+            limit = int(argv[index + 1])
+        elif arg == "--out" and index + 1 < len(argv):
+            out_path = argv[index + 1]
+    budget = ModelBudget(total=limit * 3 + 6, per_candidate=3)
+    fetched, coverage = fetch_markets()
+    markets = collect_markets(fetched or [], coverage, {}, [])
+    log(f"blind test: {coverage.get('markets_listed', 0)} open markets listed, "
+        f"{len(markets)} passed the feed filters")
+    markets.sort(key=lambda m: -(m.get("liquidity_usd") or 0))
+    rows = []
+    skipped = 0
+    for market in markets:
+        if len(rows) >= limit:
+            break
+        context, reason = cheap_screen(market)
+        if not context:
+            continue
+        evidence, stats = gather_evidence(context["news"])
+        if not evidence:
+            continue
+        price = market.get("market_yes_price")
+        yes_ask = f"{context['yes_ask']:.3f}"
+        no_ask = f"{context['no_ask']:.3f}"
+        budget.start_candidate()
+        try:
+            shown = parse_model_answer(
+                ask_model(build_prompt(market, evidence, yes_ask, no_ask, price),
+                          budget=budget), len(evidence))
+            blind = parse_model_answer(
+                ask_model(build_prompt(market, evidence, None, None, None),
+                          budget=budget), len(evidence))
+        except BudgetExhausted:
+            log("blind test: model budget for this comparison is spent")
+            break
+        if not shown or not blind:
+            continue
+        if shown.get("probability_yes") is None or blind.get("probability_yes") is None:
+            # One side said it could not speak to the question. That is a row
+            # with no number, not a zero: it is counted and left out.
+            skipped += 1
+            continue
+        row = {
+            "question": (market.get("question") or "")[:70],
+            "price": round(float(price), 4),
+            "shown": shown["probability_yes"],
+            "blind": blind["probability_yes"],
+            "shown_distance": round(abs(shown["probability_yes"] - float(price)), 4),
+            "blind_distance": round(abs(blind["probability_yes"] - float(price)), 4),
+        }
+        rows.append(row)
+        print(f"{row['question']:70s} price {row['price']:.2f} | shown {row['shown']:.2f} "
+              f"({row['shown_distance'] * 100:5.1f} pts) | blind {row['blind']:.2f} "
+              f"({row['blind_distance'] * 100:5.1f} pts)", flush=True)
+    if not rows:
+        raise SystemExit("no market produced two answers: nothing to compare")
+    if skipped:
+        log(f"blind test: {skipped} market(s) had no number on one side and are left out")
+    shown_mean = round(100 * sum(r["shown_distance"] for r in rows) / len(rows), 1)
+    blind_mean = round(100 * sum(r["blind_distance"] for r in rows) / len(rows), 1)
+    shown_on_price = sum(1 for r in rows if r["shown_distance"] <= 0.02)
+    blind_on_price = sum(1 for r in rows if r["blind_distance"] <= 0.02)
+    summary = {"markets": len(rows), "shown_mean_points": shown_mean,
+               "blind_mean_points": blind_mean,
+               "shown_within_2_points": shown_on_price,
+               "blind_within_2_points": blind_on_price, "rows": rows}
+    print("")
+    print(f"{len(rows)} markets. Shown-price estimates: mean {shown_mean} points from the "
+          f"price, {shown_on_price} within 2 points. Blind estimates: mean {blind_mean} "
+          f"points, {blind_on_price} within 2 points.")
+    if out_path:
+        Path(out_path).write_text(json.dumps(summary, indent=1), encoding="utf-8")
+        print(f"written: {out_path}")
+    return 0
+
+
 def cmd_scan():
     state = load_state()
     recovered = state.pop("recovered_from", None)
@@ -9252,6 +9408,10 @@ def cmd_scan():
     if crowd_note:
         run_notes.append(crowd_note)
         log(crowd_note)
+    if price_blind():
+        run_notes.append("The estimate prompts carried no price this run: the model "
+                         "was asked blind, and the price was compared to the answer "
+                         "in code afterwards.")
 
     equity_section = ""
     equity_stats = {}
@@ -16887,9 +17047,14 @@ def cmd_selftest():
         _opp_est, _opp_reason = run_estimates(_opp_ctx, ModelBudget())
     finally:
         globals()["ask_model"] = _real_ask_opp
+    # The second reader gets the opposed system message for the mode the run is
+    # in: the blind variant carries no claim that the model was shown a price.
     check("the second estimate is asked a different question, not the same one again",
           len(_opp_asked) == 2 and _opp_asked[0][1] != _opp_asked[1][1]
-          and _opp_asked[1][0] == OPPOSED_PROMPT, str(len(_opp_asked)))
+          and _opp_asked[1][0] == (BLIND_OPPOSED_PROMPT if price_blind() else OPPOSED_PROMPT),
+          str(len(_opp_asked)))
+    check("the first reader's system message follows the same mode",
+          _opp_asked[0][0] == (BLIND_SYSTEM_PROMPT if price_blind() else SYSTEM_PROMPT), "")
     check("the second reader is told to argue the case for NO first",
           "case that" in _opp_asked[1][1] and "NO" in _opp_asked[1][1]
           and "other side" in _opp_asked[1][1], _opp_asked[1][1][-300:])
@@ -18727,6 +18892,33 @@ def cmd_selftest():
     # and no scorer (or the reverse) the way earlier rounds left a producer
     # without its caller.
     _paper_src = open(os.path.abspath(__file__), "r", encoding="utf-8").read()
+    # 2026-12-30: four deep estimates came back on the price (0.81 against 0.81,
+    # 0.72 against 0.72, 0.27 against 0.28, 0.35 against 0.31). The prompt is
+    # asked blind now, and the price is compared to the answer in code.
+    _blind_market = {"condition_id": "0xb", "question": "Will Z happen?",
+                     "description": "Resolves YES if Z happens.", "end_date": "2027-01-31",
+                     "days_to_resolution": 32, "market_yes_price": 0.56}
+    _blind_evidence = [{"title": "Story", "publisher": "P", "published_at": "2026-12-30",
+                        "link": "https://example.test/a", "url": "https://example.test/a",
+                        "domain": "example.test", "parsed": True, "chars": 900,
+                        "published_ts": 1.0, "text": "the reporting on Z"}]
+    _blind_prompt = build_prompt(_blind_market, _blind_evidence, None, None, None)
+    check("a blind prompt carries no price and no book",
+          "Current market prices" not in _blind_prompt
+          and "0.56" not in _blind_prompt and "best ask" not in _blind_prompt,
+          _blind_prompt[:400])
+    _shown_prompt = build_prompt(_blind_market, _blind_evidence, "0.570", "0.440", 0.56)
+    check("a shown prompt still carries the book when it is asked for one",
+          "Current market prices" in _shown_prompt and "0.570" in _shown_prompt
+          and "0.56" in _shown_prompt, _shown_prompt[:400])
+    check("the blind prompt keeps the question, the rules and the date",
+          "Will Z happen?" in _blind_prompt and "Resolves YES if Z happens." in _blind_prompt
+          and "Resolves: 2027-01-31" in _blind_prompt, _blind_prompt[:400])
+    check("the follow-up prompt has no price line when there is no price",
+          "Market's own YES price" not in build_followup_prompt(
+              _blind_market, _blind_evidence, 0.3, 0.5, None), "")
+    check("the estimate prompt is blind by default",
+          price_blind() is True, str(_PRICE_BLIND[0]))
     # The funnel, so a pass that writes nothing can say which step stopped it.
     check("the funnel counts each stage a side reached",
           paper_funnel(None) == ()
@@ -20042,6 +20234,7 @@ USAGE = """Usage: python polymarket_suggest_bot.py <command>
   report     print the calibration record
   replay     replay closed markets from their own price histories (no model)
   santiment  show the measured-data cache; --refresh fetches it once
+  blind-test the same markets with the price in the prompt and without it
   slot       decide whether this scheduled slot is surplus (writes nothing)
   selftest   offline checks; needs no network and no keys
   notify-failure  tell him in Telegram that a run failed (needs TELEGRAM_*)
@@ -20069,6 +20262,8 @@ def main(argv):
         return cmd_replay()
     if command == "santiment":
         return cmd_santiment(force="--refresh" in argv[2:])
+    if command == "blind-test":
+        return cmd_blind_test(argv[2:])
     print(USAGE)
     return 2
 
