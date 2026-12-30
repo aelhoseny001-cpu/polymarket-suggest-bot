@@ -5539,7 +5539,10 @@ def hourly_message(rows, coverage, when, provider_name="", budget_stopped=False,
         if probability is not None:
             parts.append(f"bot {_float_or_zero(probability) * 100:.0f}%")
         if gap is not None:
-            parts.append(f"gap {_float_or_zero(gap) * 100:+.0f}")
+            # The size of the claim, in words next to the number: a row that says
+            # +34 without saying what that means is a number he has to decode.
+            parts.append(f"gap {_float_or_zero(gap) * 100:+.0f} "
+                         f"(model {abs(_float_or_zero(gap)) * 100:.0f} pts from the market)")
         stake = row.get("stake")
         if stake is not None:
             money = f"${_float_or_zero(stake):.2f}"
@@ -6306,6 +6309,7 @@ def build_latest_report(run_started, counts, quota_hit, suggestions, state,
         f"- Model provider could not answer: {counts.get('model_unavailable', 0)}",
         f"- No model key configured: {counts.get('model_not_configured', 0)}",
         f"- Stopped by the bot's own record: {counts.get('record_stopped', 0)}",
+        f"- Blind estimate with no dated reason: {counts.get('blind_reason_generic', 0)}",
         f"- Two estimates disagreed: {counts.get('estimates_disagree', 0)}",
         f"- Rules could not be read with confidence: {counts.get('rules_unclear', 0)}",
         f"- No reason the market was wrong: {counts.get('no_edge_reason', 0)}",
@@ -6781,6 +6785,9 @@ def parse_followup(text):
             "why": " ".join(str(item.get("why") or "").split())[:160]}
 
 
+_SHARED_BIAS = [0]
+
+
 def run_estimates(context, budget):
     """Two independent estimates of the same question, under different framings.
 
@@ -6845,6 +6852,14 @@ def run_estimates(context, budget):
     # saw the news, which is why the high tier was unreachable in production.
     estimates["news_read"] = bool(evidence)
     estimates["agree"] = spread <= ESTIMATE_TOLERANCE
+    if (estimates["agree"] and price_blind()
+            and abs(combined - market["market_yes_price"]) * 100 >= BLIND_SUSPECT_POINTS):
+        # Two readers who agree 30 points from the price are not two confirmations;
+        # they are one model with one bias, until the record says otherwise.
+        estimates["shared_bias"] = True
+        _SHARED_BIAS[0] += 1
+        log(f"  both readers agreed {round(abs(combined - market['market_yes_price']) * 100)} "
+            "points from the price: a shared model bias, not confidence")
     estimates["tier"] = confidence_tier(estimates, {
         "price": market.get("market_yes_price"),
         "best_bid": market.get("best_bid"),
@@ -7604,6 +7619,8 @@ def reset_run_globals(state):
     _NEWS_FAILURES[0] = 0
     _NEWS_429_STREAK[0] = 0
     _NEWS_CLEAN_STREAK[0] = 0
+    _SHARED_BIAS[0] = 0
+
 
 def coverage_state(state, ranked, today):
     """Today's sweep: how far through the pool the runs have got.
@@ -8164,6 +8181,45 @@ def in_pick_band(price):
     if value is None:
         return False
     return PICK_PRICE_MIN <= value <= PICK_PRICE_MAX
+
+
+# A blind estimate can be far from the price for the wrong reason: a model with no
+# view is not a mispriced market. On 2026-12-30 the first blind estimate came back
+# 34 points from a liquid major market, which is far more likely ignorance than
+# edge. Until the comparison exists, a pick from a blind run has to name a dated
+# event and say why that event is not in the price; a generic view goes to the
+# measurement record instead of his message. The bar itself is untouched.
+BLIND_SUSPECT_POINTS = 15
+DATE_PATTERN = re.compile(
+    r"\b(January|February|March|April|May|June|July|August|September|October|"
+    r"November|December|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)\b"
+    r"|\b20\d\d\b|\b\d{1,2}[/-]\d{1,2}\b"
+    r"|\b(today|yesterday|tonight|this week|last week|next week)\b", re.IGNORECASE)
+GENERIC_REASON_MARKERS = (
+    "too high", "too low", "overvalued", "undervalued", "overpriced", "underpriced",
+    "momentum", "sentiment", "narrative", "priced in", "the market is wrong",
+    "market is mispricing", "uncertainty", "hype")
+
+
+def blind_pick_reason(suggestion):
+    """Why a pick from a blind run may not be shown, or "" when it may.
+
+    The test is the one he set: a specific dated event, and why that event is not
+    in the price. A reason with no date is a view, not a finding, and a view with
+    no price in front of it is exactly what the blind prompt can produce.
+    """
+    suggestion = suggestion or {}
+    reason = " ".join(str(suggestion.get("reason") or "").split())
+    if not reason:
+        return "no reason given"
+    if len(reason.split()) < 5:
+        return "the reason is too short to name an event"
+    if not DATE_PATTERN.search(reason):
+        return "the reason names no dated event"
+    low = reason.lower()
+    if any(marker in low for marker in GENERIC_REASON_MARKERS) and len(reason.split()) < 8:
+        return "the reason is a general view, not an event"
+    return ""
 
 
 def pick_qualifies(row):
@@ -8863,12 +8919,16 @@ def cmd_blind_test(argv=None):
     has no independent view, and the report says so instead of tuning further.
     """
     argv = list(argv or [])
-    limit, out_path = 8, ""
+    limit, out_path, skip, pause = 8, "", 0, 0.0
     for index, arg in enumerate(argv):
         if arg == "--limit" and index + 1 < len(argv):
             limit = int(argv[index + 1])
         elif arg == "--out" and index + 1 < len(argv):
             out_path = argv[index + 1]
+        elif arg == "--skip" and index + 1 < len(argv):
+            skip = int(argv[index + 1])
+        elif arg == "--pause" and index + 1 < len(argv):
+            pause = float(argv[index + 1])
     budget = ModelBudget(total=limit * 3 + 6, per_candidate=3)
     fetched, coverage = fetch_markets()
     markets = collect_markets(fetched or [], coverage, {}, [])
@@ -8877,9 +8937,15 @@ def cmd_blind_test(argv=None):
     markets.sort(key=lambda m: -(m.get("liquidity_usd") or 0))
     rows = []
     skipped = 0
+    if skip:
+        markets = markets[skip:]
     for market in markets:
         if len(rows) >= limit:
             break
+        if rows and pause:
+            # The news search rate-limits a burst: a comparison that asks for ten
+            # markets back to back measures the rate limiter, not the prompt.
+            time.sleep(pause)
         context, reason = cheap_screen(market)
         if not context:
             continue
@@ -8936,8 +9002,24 @@ def cmd_blind_test(argv=None):
           f"price, {shown_on_price} within 2 points. Blind estimates: mean {blind_mean} "
           f"points, {blind_on_price} within 2 points.")
     if out_path:
+        existing = []
+        try:
+            existing = json.loads(Path(out_path).read_text(encoding="utf-8")).get("rows") or []
+        except (OSError, ValueError):
+            existing = []
+        seen = {row.get("question") for row in existing}
+        merged = existing + [row for row in rows if row.get("question") not in seen]
+        if merged:
+            summary["markets"] = len(merged)
+            summary["rows"] = merged
+            summary["shown_mean_points"] = round(
+                100 * sum(r["shown_distance"] for r in merged) / len(merged), 1)
+            summary["blind_mean_points"] = round(
+                100 * sum(r["blind_distance"] for r in merged) / len(merged), 1)
+            summary["shown_within_2_points"] = sum(1 for r in merged if r["shown_distance"] <= 0.02)
+            summary["blind_within_2_points"] = sum(1 for r in merged if r["blind_distance"] <= 0.02)
         Path(out_path).write_text(json.dumps(summary, indent=1), encoding="utf-8")
-        print(f"written: {out_path}")
+        print(f"written: {out_path} ({summary['markets']} markets in the file)")
     return 0
 
 
@@ -9306,6 +9388,13 @@ def cmd_scan():
                         "shares": round(sized["shares"], 3),
                         "fee_usd": round(sized["fee_usd"], 4),
                     })
+        if suggestion and price_blind():
+            _blind_why = blind_pick_reason(suggestion)
+            if _blind_why:
+                # Not shown, still measured: the estimate goes to the record with
+                # its numbers, and the message carries nothing it cannot justify.
+                log(f"  blind pick held back: {_blind_why}")
+                suggestion, reason = None, "blind_reason_generic"
         counts[reason] = counts.get(reason, 0) + 1
         # The measurement entry, written whether or not the bankroll or the
         # exchange minimum would let him place it: the edge can only be measured
@@ -9412,6 +9501,13 @@ def cmd_scan():
         run_notes.append("The estimate prompts carried no price this run: the model "
                          "was asked blind, and the price was compared to the answer "
                          "in code afterwards.")
+    if _SHARED_BIAS[0]:
+        run_notes.append(
+            f"{_count(_SHARED_BIAS[0], 'market')} where both readers agreed at least "
+            f"{BLIND_SUSPECT_POINTS} points from the price. Two readers who agree that "
+            "far from the price are one model with one bias until the record says "
+            "otherwise, not two confirmations.")
+        log(f"shared bias on {_SHARED_BIAS[0]} market(s) this run")
 
     equity_section = ""
     equity_stats = {}
@@ -10483,6 +10579,7 @@ GATE_LABELS = {
     "no_fill_min_order": "Stake below the market's minimum order",
     "edge_too_small": "Edge too small after fees",
     "defeated_by_adversary": "Adversary defeated the thesis",
+    "blind_reason_generic": "Blind estimate with no dated reason",
     "suggested": "Reached the report",
 }
 
@@ -18919,6 +19016,50 @@ def cmd_selftest():
               _blind_market, _blind_evidence, 0.3, 0.5, None), "")
     check("the estimate prompt is blind by default",
           price_blind() is True, str(_PRICE_BLIND[0]))
+    # 2026-12-30: the first blind estimate came back 34 points from a liquid major
+    # market. A model with no view is not a mispriced market, so a blind pick has
+    # to name a dated event and why that event is not in the price.
+    check("a generic reason cannot carry a blind pick to the message",
+          blind_pick_reason({"reason": "The market is too high on momentum."}) != ""
+          and blind_pick_reason({"reason": ""}) != "", "")
+    check("a dated, specific event can",
+          blind_pick_reason({"reason": "The court ruled on 2027-01-14 that the ban "
+                                       "lifts in March, and the market has not moved"}) == "",
+          blind_pick_reason({"reason": "The court ruled on 2027-01-14 that the ban lifts"}))
+    check("a reason with no date is a view, not a finding",
+          "dated" in blind_pick_reason({"reason": "The reporting suggests the market "
+                                                  "is underpricing the chance of a deal"}),
+          blind_pick_reason({"reason": "The reporting suggests the market is underpricing it"}))
+    _shared_answers = [0.22, 0.22]
+    _shared_asked = []
+
+    def _ask_shared(prompt, system=None, budget=None, max_tokens=None):
+        _shared_asked.append(1)
+        return json.dumps({"speaks_to_question": True, "probability_yes": 0.22,
+                           "confidence": "medium", "reason": "r", "base_rate": "b",
+                           "why_price_is_wrong": "a story", "resolution_risk": "clear",
+                           "resolution_note": "n", "used_sources": [1]})
+
+    _real_ask_shared = globals()["ask_model"]
+    _real_bias = _SHARED_BIAS[0]
+    try:
+        globals()["ask_model"] = _ask_shared
+        _SHARED_BIAS[0] = 0
+        _shared_ctx = _test_context(0.56)
+        _shared_ctx["evidence"] = _stub_gather([])[0]
+        _shared_est, _ = run_estimates(_shared_ctx, ModelBudget())
+    finally:
+        globals()["ask_model"] = _real_ask_shared
+    check("two readers agreeing far from the price is a shared bias, not confidence",
+          _shared_est and _shared_est.get("shared_bias") is True and _SHARED_BIAS[0] == 1,
+          str(_shared_est.get("shared_bias") if _shared_est else None))
+    globals()["_SHARED_BIAS"][0] = _real_bias
+    _distance_line = hourly_message(
+        [{"side": "YES", "question": "Will X happen?", "price": 0.47, "model_probability": 0.35,
+          "gap": -0.12, "tier": "HIGH", "why": "a story", "market": {"question": "Will X happen?"}}],
+        "", datetime(2026, 12, 30, 9, 0, tzinfo=timezone.utc))
+    check("the message states the distance in plain words next to the gap",
+          "model 12 pts from the market" in _distance_line, _distance_line[:400])
     # The funnel, so a pass that writes nothing can say which step stopped it.
     check("the funnel counts each stage a side reached",
           paper_funnel(None) == ()
