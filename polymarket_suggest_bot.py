@@ -5611,25 +5611,88 @@ def send_telegram(text, dry_run=None):
         print("-" * 60)
         print(text)
         print("-" * 60)
+        _record_delivery(0, False, "dry run", dry_run=True)
         return True
-    try:
-        resp = requests.post(
-            f"{TELEGRAM}/bot{token}/sendMessage",
-            json={"chat_id": chat_id, "text": _telegram_text(text),
-                  "disable_web_page_preview": True},
-            timeout=30,
-        )
-    except requests.RequestException as exc:
-        log(f"telegram send failed: {exc.__class__.__name__}")
-        return False
-    if resp.status_code != 200:
+    for attempt in range(1, TELEGRAM_ATTEMPTS + 1):
+        try:
+            resp = requests.post(
+                f"{TELEGRAM}/bot{token}/sendMessage",
+                json={"chat_id": chat_id, "text": _telegram_text(text),
+                      "disable_web_page_preview": True},
+                timeout=30,
+            )
+        except requests.RequestException as exc:
+            reason = exc.__class__.__name__
+            log(f"telegram send failed: {reason} "
+                f"(attempt {attempt} of {TELEGRAM_ATTEMPTS})")
+            if attempt < TELEGRAM_ATTEMPTS:
+                # A timeout on a slow edge is worth one more ask: the alternative is
+                # a pass whose message is gone with nothing but a log line. A read
+                # timeout can also mean the first post landed and only the reply was
+                # lost, so the retry can duplicate a message. A duplicate line is the
+                # smaller loss than a lost pick, and it is the only side of that
+                # trade the bot can choose.
+                time.sleep(TELEGRAM_RETRY_PAUSE_SECONDS)
+                continue
+            _record_delivery(attempt, False,
+                             f"{reason} after {_count(attempt, 'attempt')}")
+            return False
+        if resp.status_code == 200:
+            _record_delivery(attempt, True)
+            return True
         try:
             detail = resp.json().get("description", "")
         except ValueError:
             detail = ""
-        log(f"telegram returned HTTP {resp.status_code}: {detail}")
+        reason = f"HTTP {resp.status_code}" + (f": {detail}" if detail else "")
+        log(f"telegram returned {reason}")
+        _record_delivery(attempt, False, reason)
         return False
-    return True
+    return False
+
+
+TELEGRAM_ATTEMPTS = 2          # one retry: the timeout is usually the edge, not the message
+TELEGRAM_RETRY_PAUSE_SECONDS = 3
+
+# What the last send actually did. Before this a failed send left one line in the
+# run log and nothing else: the run stayed green and the report read exactly like a
+# run that had messaged him. 2026-12-30 01:12 UTC was that run (a ReadTimeout), and
+# the only place it showed was the log. The report says it now.
+_DELIVERY = {"attempted": 0, "sent": None, "reason": "", "dry_run": False}
+
+
+def _record_delivery(attempted, sent, reason="", dry_run=False):
+    _DELIVERY.update({"attempted": int(attempted), "sent": bool(sent),
+                      "reason": str(reason or ""), "dry_run": bool(dry_run)})
+
+
+def delivery_state():
+    """A copy of the last send's outcome, for the run record."""
+    return dict(_DELIVERY)
+
+
+def delivery_line(counts):
+    """One line saying whether the message reached him.
+
+    A report is the only copy of a run when the send failed, and nothing else on
+    the page tells the two apart, so the page says which one it is.
+    """
+    record = (counts or {}).get("telegram") or {}
+    if record.get("dry_run"):
+        return ("- Telegram: dry run, so the message was printed to the log and not "
+                "sent. This report is the only copy.")
+    if record.get("attempted"):
+        if record.get("sent"):
+            attempts = _int_or_zero(record.get("attempted")) or 1
+            return ("- Telegram: sent"
+                    + (" on the second attempt" if attempts > 1 else "") + ".")
+        reason = record.get("reason") or "no reason recorded"
+        return (f"- Telegram: FAILED ({reason}) - the message did not reach him, and "
+                "this report is the only copy.")
+    if not telegram_configured():
+        return ("- Telegram: no credentials configured, so nothing was sent and this "
+                "report is the only copy.")
+    return ""
 
 
 def _markdown_escape(value):
@@ -6064,6 +6127,7 @@ def build_latest_report(run_started, counts, quota_hit, suggestions, state,
                         arbitrage_section="", closest=None, morning="", keys_line="",
                         recovered=None, fill_cost_block="", tier_rows=None):
     finished = now_utc()
+    _delivery = delivery_line(counts)
     lines = [
         "# Polymarket suggestions",
         "",
@@ -6086,6 +6150,7 @@ def build_latest_report(run_started, counts, quota_hit, suggestions, state,
         "## This run",
         f"- Started: {run_started.strftime('%Y-%m-%d %H:%M UTC')}",
         *schedule_lines(state, run_started),
+        *([_delivery] if _delivery else []),
         f"- Open markets listed: {counts.get('markets_listed', 0)}"
         + (" (page cap reached, not all of the market)"
            if (coverage or {}).get("truncated") else ""),
@@ -8996,6 +9061,7 @@ def cmd_scan():
             except Exception as exc:
                 log(f"telegram file step failed: {exc.__class__.__name__}")
 
+    counts["telegram"] = delivery_state()
     state["runs"].append({
         "at": run_started.isoformat(),
         "finished_at": now_utc().isoformat(),
@@ -18376,6 +18442,78 @@ def cmd_selftest():
           and not re.search(r"send_telegram\(line\s*,\s*dry_run", _src), "")
     check("the workflow sends the results and the CSV with DRY_RUN off",
           _wf_text.count('DRY_RUN: "false"') >= 2, str(_wf_text.count('DRY_RUN: "false"')))
+
+    # 2026-12-30 01:12 UTC: the send raised ReadTimeout, the run finished green, and
+    # the report read exactly like a run that had messaged him. The send retries once
+    # and the report carries the outcome either way.
+    _real_post2 = requests.post
+    _real_pause = globals()["TELEGRAM_RETRY_PAUSE_SECONDS"]
+    _real_dry2 = globals()["DRY_RUN"]
+    _real_token2 = os.environ.get("TELEGRAM_BOT_TOKEN")
+    _real_chat2 = os.environ.get("TELEGRAM_CHAT_ID")
+    _send_calls = []
+
+    class _OkResp:
+        status_code = 200
+
+    def _post_then_ok(url, **kwargs):
+        _send_calls.append(1)
+        if len(_send_calls) == 1:
+            raise requests.exceptions.ReadTimeout("read timed out")
+        return _OkResp()
+
+    def _post_always_timeout(url, **kwargs):
+        _send_calls.append(1)
+        raise requests.exceptions.ReadTimeout("read timed out")
+
+    try:
+        globals()["DRY_RUN"] = False
+        globals()["TELEGRAM_RETRY_PAUSE_SECONDS"] = 0
+        os.environ["TELEGRAM_BOT_TOKEN"] = "123:selftest"
+        os.environ["TELEGRAM_CHAT_ID"] = "42"
+        requests.post = _post_then_ok
+        _retry_ok = send_telegram("hello")
+        _retry_state = delivery_state()
+        check("a timed-out send is asked once more, and the retry is counted",
+              _retry_ok is True and len(_send_calls) == 2
+              and _retry_state["attempted"] == 2 and _retry_state["sent"] is True,
+              f"ok={_retry_ok} calls={len(_send_calls)} state={_retry_state}")
+        check("a message that arrived on the retry says so",
+              "sent on the second attempt" in delivery_line({"telegram": _retry_state}),
+              delivery_line({"telegram": _retry_state}))
+        _send_calls.clear()
+        requests.post = _post_always_timeout
+        _failed_send = send_telegram("hello")
+        _fail_state = delivery_state()
+        _fail_line = delivery_line({"telegram": _fail_state})
+        check("a send that never got through is in the record, not only the log",
+              _failed_send is False and _fail_state["sent"] is False
+              and "ReadTimeout" in _fail_state["reason"]
+              and _fail_state["attempted"] == 2, str(_fail_state))
+        check("the report says the message did not arrive and that it is the only copy",
+              "FAILED" in _fail_line and "only copy" in _fail_line, _fail_line)
+        _failed_report = build_latest_report(
+            now_utc(), {"markets_listed": 2080, "markets_found": 55,
+                        "telegram": _fail_state}, False, [], {},
+            feed_health={"listed": 2080, "well_formed": 2080, "problems": []})
+        check("a run whose message failed carries that line in the report",
+              "- Telegram: FAILED" in _failed_report, _failed_report[:1600])
+        _sent_report = build_latest_report(
+            now_utc(), {"markets_listed": 2080, "markets_found": 55,
+                        "telegram": {"attempted": 1, "sent": True}}, False, [], {},
+            feed_health={"listed": 2080, "well_formed": 2080, "problems": []})
+        check("a delivered message reads as sent and not as a failure",
+              "- Telegram: sent." in _sent_report and "FAILED" not in _sent_report,
+              _sent_report[:1600])
+    finally:
+        requests.post = _real_post2
+        globals()["TELEGRAM_RETRY_PAUSE_SECONDS"] = _real_pause
+        globals()["DRY_RUN"] = _real_dry2
+        for _k, _v in (("TELEGRAM_BOT_TOKEN", _real_token2), ("TELEGRAM_CHAT_ID", _real_chat2)):
+            if _v is None:
+                os.environ.pop(_k, None)
+            else:
+                os.environ[_k] = _v
 
     # 2026-12-29, the first manual pass that worked: a refusal body whose `error`
     # was a plain string raised AttributeError inside the failure handler, the
