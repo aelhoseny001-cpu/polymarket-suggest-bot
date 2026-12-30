@@ -4953,3 +4953,13 @@ The drop happens in `collect_markets` and `batch_visible` alongside the dead-mar
 Neither should have been a pick, and now the row says why with the numbers.
 
 **Tests.** Three new: the reason is the one that stopped the side that got furthest; the stopped side still carries its price, edge and Kelly; a stopped high row names the side and the numbers rather than "no side". Suite is 1,169 checks.
+
+## Round 165 - A failed send left no trace anywhere he would look
+
+**The fault.** The 01:12Z run's Telegram send raised ReadTimeout at 01:17:03Z. `send_telegram` logged one line and returned False; the run finished green, the report was written and pushed, and that report read exactly like a run that had messaged him. Nothing in the state, the report or the run's conclusion said the message never arrived - the only copy of that fact was a line in the job log. There was no second ask either: one timeout and the pass's message was gone.
+
+**The change.** `send_telegram` asks once more after a failed request, three seconds apart, and records the outcome: how many attempts, whether it landed, and the reason (`ReadTimeout after 2 attempts`, `HTTP 400: ...`). The run copies that record into its own, and the report carries one line under "This run": `- Telegram: FAILED (ReadTimeout after 2 attempts) - the message did not reach him, and this report is the only copy.` A delivered message reads `- Telegram: sent.`, or `sent on the second attempt` when the retry is what worked; a dry run says it printed to the log instead of sending; a run with no credentials says nothing was sent rather than staying quiet. A retry can duplicate a message whose first post landed and whose reply was lost - a duplicate line is the smaller loss than a lost pick, and the code comment says so.
+
+**Measured.** Rendered through `build_latest_report` on the real 01:12Z record carrying the send's real failure: the run block now opens "Started / Previous completed run / Telegram: FAILED (ReadTimeout after 2 attempts) - the message did not reach him, and this report is the only copy." Before the change the same record produced no delivery line at all, and the failure existed only at 01:17:03Z in the job log. Suite is 1,175 checks, green with GITHUB_EVENT_NAME unset, `schedule` and `workflow_dispatch`.
+
+**Tests.** Six new: a timed-out send is asked once more and the retry is counted; a message that arrived on the retry says so; a send that never got through is in the record, not only the log; the report says the message did not arrive and that it is the only copy; a run whose message failed carries that line in the report; a delivered message reads as sent and not as a failure.
