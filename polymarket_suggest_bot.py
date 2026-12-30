@@ -356,7 +356,14 @@ PATH_RULES = ({"kind": "stop", "factor": 0.5},      # sell at half of what was p
               {"kind": "target", "factor": 1.5})    # sell at one and a half times
 
 PAPER_BANKROLL_USD = 100.0
-PAPER_STAKE_USD = 20.0          # hard cap per suggestion
+# He gave his bankroll on 2026-12-30: $10 to $20 is all the money he is putting
+# at risk, not a stake per pick. Every amount here is a share of that total: each
+# pick is sized by Kelly on the bankroll, the amounts recommended in one message
+# are added up in priority order and never sum past the cap, and a row that
+# would take the total over it is not proposed at all.
+BANKROLL_MIN = 10.0             # the smallest bankroll this sizing is built for
+BANKROLL_MAX = 20.0             # the cap: the recommended amounts sum to no more
+PAPER_STAKE_USD = BANKROLL_MAX  # the notional a replay or a benchmark risks
 KELLY_FRACTION = 0.25           # quarter Kelly, then capped above
 # The bot publishes its record every run. A system that reports its record and
 # never acts on it is not evaluating itself, so the resolved record scales the
@@ -1528,11 +1535,14 @@ def evaluate_side(probability, asks, fee_rate, stake_usd):
     }
 
 
-def kelly_stake(probability, effective_cost, fee_per_share):
-    """Fraction of bankroll by Kelly, scaled down, then capped.
+def kelly_stake(probability, effective_cost, fee_per_share, bankroll=None):
+    """A share of the bankroll by Kelly, scaled down.
 
     For a binary contract bought at cost c that pays 1, the full-Kelly fraction
-    is (p - c) / (1 - c). We use a quarter of it and never more than the cap.
+    is (p - c) / (1 - c). We use a quarter of it, of the money he is actually
+    risking: with a $20 bankroll a fifteen-point edge at even money is about
+    $1.50, which is the point of sizing on the bankroll instead of on a notional
+    stake per row.
     """
     c = min(max(effective_cost + fee_per_share, 0.0), 0.999)
     if c <= 0:
@@ -1540,7 +1550,8 @@ def kelly_stake(probability, effective_cost, fee_per_share):
     full = (probability - c) / (1.0 - c)
     if full <= 0:
         return 0.0
-    return round(min(KELLY_FRACTION * full * PAPER_BANKROLL_USD, PAPER_STAKE_USD), 2)
+    total = PAPER_BANKROLL_USD if bankroll is None else bankroll
+    return round(min(KELLY_FRACTION * full * total, total), 2)
 
 
 # ---------------------------------------------------------------------------
@@ -5105,6 +5116,71 @@ def message_row(estimate_row, raw=None, suggested_ids=None):
     }
 
 
+def share_bankroll(remaining, wanted):
+    """How much of the bankroll this pick is proposed at, or 0 if it does not fit.
+
+    The amounts recommended in one message come out of one cap, so they are
+    handed out in priority order and each one takes what is left. Under a dollar
+    is not a position: the pick is not proposed at all, and the reason it is
+    missing is `no_fill_stake`, not a silent rounding up to a dollar.
+    """
+    amount = round(min(_float_or_zero(wanted), max(_float_or_zero(remaining), 0.0)), 2)
+    return amount if amount >= 1.0 else 0.0
+
+
+def bankroll_note(rows):
+    """The total the message recommends, against the bankroll it comes from."""
+    total = round(sum(_float_or_zero(row.get("stake")) for row in rows
+                      if row.get("stake") is not None), 2)
+    if not rows or total <= 0:
+        return ""
+    return (f"Recommended: ${total:.2f} of the ${BANKROLL_MAX:g} bankroll, "
+            f"in the order above.")
+
+
+def pick_row(suggestion):
+    """One message row, built from the suggestion the deep stage actually took.
+
+    The side is the first thing on the row because the row is an instruction, not
+    a statistic: "YES @ 44%" says what to do, where "bot 62% | price 44% | gap
+    +18" leaves him to work it out. A market the deep stage took no side on gets
+    no row at all, so the message carries exactly the picks.
+
+    Everything here comes off the suggestion the run built, not off a second
+    reading of the market, so the row cannot describe a market differently from
+    the record that holds it.
+    """
+    suggestion = suggestion or {}
+    side = str(suggestion.get("side") or "").strip().lower()
+    if side not in ("yes", "no"):
+        return {}
+    price = usable_price(suggestion.get("best_ask"))
+    probability = suggestion.get("side_probability")
+    if price is None or probability is None:
+        return {}
+    question = suggestion.get("question") or ""
+    tier = suggestion.get("tier") or ""
+    why = suggestion.get("reason") or ""
+    return {
+        "suggestion": True,
+        "side": side.upper(),
+        "condition_id": suggestion.get("condition_id"),
+        "question": question,
+        "price": price,
+        "model_probability": probability,
+        "gap": float(probability) - float(price),
+        "stake": suggestion.get("stake_usd"),
+        "stake_wanted": suggestion.get("kelly_stake_usd"),
+        "why": why,
+        "tier": tier,
+        # The estimate shape the ledger writes from, filled from the same numbers.
+        "estimate": {"p": probability, "why": why, "tier": tier},
+        "market": {"condition_id": suggestion.get("condition_id"), "question": question,
+                   "market_yes_price": suggestion.get("market_price_yes"),
+                   "slug": "", "event_slug": suggestion.get("event_slug") or ""},
+    }
+
+
 def analysed_row(market, reason, suggestion=None, deep=None):
     """The row the message, the page and the file read for one judged market.
 
@@ -5131,6 +5207,11 @@ def analysed_row(market, reason, suggestion=None, deep=None):
         "market": market,
         "reason": reason,
         "suggested": bool(suggestion),
+        # The side the deep stage took, and the amount the bankroll funds: the
+        # message leads with the first and prints the second.
+        "side": str(suggestion.get("side") or "").upper(),
+        "stake": suggestion.get("stake_usd"),
+        "stake_wanted": suggestion.get("kelly_stake_usd"),
         "model_probability": probability,
         "rank_score": _float_or_zero(market.get("rank_score")),
         "tier": (suggestion.get("tier") or deep.get("tier") or ""),
@@ -5143,7 +5224,7 @@ def analysed_row(market, reason, suggestion=None, deep=None):
 
 def hourly_message(rows, coverage, when, provider_name="", budget_stopped=False,
                    estimate_lines=None, tier_line="", batch_note="",
-                   page_failed=False) -> str:
+                   page_failed=False, bankroll_note_text="") -> str:
     """The one message a run sends: the markets it judged, best first.
 
     The first few get a full line - price, the day's move, the rank, the model's
@@ -5180,6 +5261,11 @@ def hourly_message(rows, coverage, when, provider_name="", budget_stopped=False,
     for row in rows:
         market = row.get("market") or {}
         question = (market.get("question") or "").strip()
+        side = str(row.get("side") or "").strip().upper()
+        if not side:
+            # No side, no row. A market the deep stage took no side on is not an
+            # instruction, and he asked for the side on every row.
+            continue
         # No usable price, no row: a gap measured from nothing is not a finding.
         price = usable_price(row.get("price"))
         if price is None:
@@ -5204,13 +5290,25 @@ def hourly_message(rows, coverage, when, provider_name="", budget_stopped=False,
             if _candidate and _candidate not in GATE_LABELS and _candidate != "suggested":
                 reason = _candidate
         link = market_link(market) or str(row.get("link") or "")
-        parts = [f"{index}. {question[:40]}"]
+        # The side leads: what to do first, then the market, then the numbers
+        # behind it.
+        parts = [f"{index}. {side}"]
+        if price is not None:
+            parts.append(f"@ {_float_or_zero(price) * 100:.0f}%")
+        parts.append(question[:40])
         if probability is not None:
             parts.append(f"bot {_float_or_zero(probability) * 100:.0f}%")
-        if price is not None:
-            parts.append(f"price {_float_or_zero(price) * 100:.0f}%")
         if gap is not None:
             parts.append(f"gap {_float_or_zero(gap) * 100:+.0f}")
+        stake = row.get("stake")
+        if stake is not None:
+            money = f"${_float_or_zero(stake):.2f}"
+            wanted = row.get("stake_wanted")
+            if wanted is not None and _float_or_zero(wanted) > _float_or_zero(stake) + 0.005:
+                # The bankroll could not fund this pick at its Kelly size, and
+                # the row says the size it is actually proposed at.
+                money += f" of ${_float_or_zero(wanted):.2f}"
+            parts.append(money)
         if tier:
             parts.append(tier)
         # A row with no argument says so in the row. A blank reads as "no need
@@ -5224,6 +5322,8 @@ def hourly_message(rows, coverage, when, provider_name="", budget_stopped=False,
     tail = []
     if coverage:
         tail.append(coverage)
+    if bankroll_note_text:
+        tail.append(bankroll_note_text)
     if page_failed:
         # A link to a page this run could not rebuild points at the previous run
         # without saying so. Say it.
@@ -6556,25 +6656,41 @@ def build_side_options(p_yes, context, market):
         # cannot fill the stake, the fill would slip past MAX_SLIPPAGE, or the
         # edge is so thin Kelly sizes the stake under a dollar. Each is a
         # different fact about the market and each gets its own name now.
-        first = evaluate_side(probability, asks, market["fee_rate"], PAPER_STAKE_USD)
-        if not first:
+        # Priced at the smallest stake he would take, to learn the real cost of
+        # the side, then sized by Kelly inside his range. The fill and slippage
+        # checks run on the number that is actually proposed: a book that can
+        # take $12 but not $20 is a pick at $12, and it used to be dropped as if
+        # the stake were always the $20 ceiling.
+        # Priced at the whole bankroll first, because that is the largest this
+        # pick could ever be and the vwap there is the worst case; then sized by
+        # Kelly on the bankroll. The share the message actually recommends is
+        # settled in priority order against the cap, and the fill is checked
+        # again at that share.
+        probe = evaluate_side(probability, asks, market["fee_rate"], BANKROLL_MAX)
+        if not probe:
             why_not = why_not or "no_fill_book"
             continue
-        if first["slippage"] is not None and first["slippage"] > MAX_SLIPPAGE:
-            why_not = why_not or "no_fill_slippage"
-            continue
-        stake = kelly_stake(probability, first["vwap"], first["fee_per_share"])
+        kelly = kelly_stake(probability, probe["vwap"], probe["fee_per_share"],
+                            bankroll=BANKROLL_MAX)
         if _RECORD_STAKE_FACTOR[0] < 1.0:
-            stake = round(stake * _RECORD_STAKE_FACTOR[0], 2)
-        if stake < 1.0:
+            kelly = round(kelly * _RECORD_STAKE_FACTOR[0], 2)
+        if kelly < 1.0:
+            # Under a dollar is not a position, it is noise: the row is not shown
+            # and no_fill_stake says why.
             why_not = why_not or "no_fill_stake"
             continue
+        stake = round(min(kelly, BANKROLL_MAX), 2)
         final = evaluate_side(probability, asks, market["fee_rate"], stake)
         if not final:
             why_not = why_not or "no_fill_book"
             continue
+        if final["slippage"] is not None and final["slippage"] > MAX_SLIPPAGE:
+            why_not = why_not or "no_fill_slippage"
+            continue
         options.append({"side": side, "probability": probability,
-                        "evaluation": final, "stake": stake})
+                        "evaluation": final, "stake": stake,
+                        "kelly_stake": round(kelly, 2),
+                        "kelly_stake": round(kelly, 2)})
     return options, why_not
 
 
@@ -6692,6 +6808,9 @@ def full_analysis(context, budget):
         "tier": estimates.get("tier") or "",
         "net_edge": round(evaluation["net_edge"], 4),
         "stake_usd": evaluation["stake_usd"],
+        # What Kelly wanted before the bankroll was shared out, kept so a row
+        # reduced by the cap can say so instead of looking like a smaller view.
+        "kelly_stake_usd": best.get("kelly_stake"),
         "shares": round(evaluation["shares"], 3),
         "fee_usd": evaluation["fee_usd"],
         "news_query": context["query"],
@@ -7622,6 +7741,12 @@ def pick_qualifies(row):
     end date has passed, is a number about the past, not a pick. A market with no
     usable price clears nothing either: there is nothing to enter at.
     """
+    if row.get("suggestion"):
+        # A row the deep stage took a side on has already cleared the book, the
+        # slippage, the stake and the edge: the display bar is a looser test on
+        # the same market, and applying it again could drop a pick the message
+        # shows.
+        return True
     if row.get("dead"):
         return False
     if not in_pick_band(row.get("price")):
@@ -8304,6 +8429,7 @@ def cmd_scan():
         shortlist = []
 
     # Stage two: the expensive path, on the few that earned it.
+    remaining = BANKROLL_MAX
     sent = 0
     analysed = 0
     analysed_rows = []
@@ -8328,6 +8454,39 @@ def cmd_scan():
             counts["errors"] += 1
             log(f"error on '{context['market']['question'][:50]}': {exc.__class__.__name__}")
             continue
+        if suggestion:
+            # He gave the bankroll, not a stake: the amounts this run recommends
+            # are shares of one cap and cannot sum past it. Allocated here, in
+            # the order the deep stage judged the markets, so that order is the
+            # priority; and the fill is checked at the share actually proposed
+            # rather than at a size the book was never asked for.
+            wanted = _float_or_zero(suggestion.get("stake_usd"))
+            amount = share_bankroll(remaining, wanted)
+            if amount < 1.0:
+                counts["bankroll_short"] = counts.get("bankroll_short", 0) + 1
+                suggestion, reason = None, "no_fill_stake"
+            else:
+                _side_book = context.get("yes_book" if suggestion["side"] == "yes"
+                                         else "no_book")
+                sized = evaluate_side(suggestion["side_probability"],
+                                      book_levels(_side_book, "asks"),
+                                      context["market"]["fee_rate"], amount)
+                if not sized:
+                    counts["bankroll_short"] = counts.get("bankroll_short", 0) + 1
+                    suggestion, reason = None, "no_fill_book"
+                else:
+                    remaining = round(remaining - amount, 2)
+                    suggestion.update({
+                        "stake_usd": amount,
+                        "stake_wanted_usd": round(wanted, 2),
+                        "best_ask": round(sized["best_ask"], 4),
+                        "vwap": round(sized["vwap"], 4),
+                        "fee_per_share": round(sized["fee_per_share"], 5),
+                        "effective_cost": round(sized["effective_cost"], 5),
+                        "net_edge": round(sized["net_edge"], 4),
+                        "shares": round(sized["shares"], 3),
+                        "fee_usd": round(sized["fee_usd"], 4),
+                    })
         counts[reason] = counts.get(reason, 0) + 1
         _deep = context.get("estimates") or {}
         if _deep.get("tier"):
@@ -8460,23 +8619,23 @@ def cmd_scan():
         estimate_rows_now = estimate_rows(_batch_items, estimates)
         counts["tier_summary"] = tier_summary(estimate_rows_now)
         log(f"after the deep stage: {counts['tier_summary']}")
-    if estimate_rows_now:
-        _shown = [row for row in estimate_rows_now if pick_qualifies(row)][:MESSAGE_TOP_ROWS]
-        counts["picks_shown"] = len(_shown)
-        # One number, one meaning: the picks this pass showed, each of which is
-        # in the ledger. The message prints it, the report prints it, and the
-        # ledger holds exactly those rows, so the three cannot drift apart.
-        counts["picks"] = len(_shown)
-        counts["picks_recorded"] = record_picks(state, _shown, run_started)
-        counts["picks_in_ledger"] = len([
-            entry for entry in (state.get("ledger") or [])
-            if entry.get("status") == "open" and entry.get("pick", True)
-            and entry.get("condition_id") in {row.get("condition_id") for row in _shown}])
-        if counts["picks"] != counts["picks_in_ledger"]:
-            run_notes.append(
-                f"The message showed {counts['picks']} pick(s) and the ledger holds "
-                f"{counts['picks_in_ledger']} of them: that is a defect, not a count.")
-        counts["deep_merged"] = deep_merged
+    # One set, not two: the picks are the markets the deep stage took a side on,
+    # and the message carries exactly those rows. Before this the message listed
+    # markets that cleared the display bar on the batch numbers while the picks
+    # were the suggestions, and on 2026-12-29 the two counts read 2 and 0.
+    _shown = [row for row in (pick_row(item) for item in report_suggestions) if row]
+    counts["picks_shown"] = len(_shown)
+    counts["picks"] = len(_shown)
+    counts["picks_recorded"] = record_picks(state, _shown, run_started)
+    counts["picks_in_ledger"] = len([
+        entry for entry in (state.get("ledger") or [])
+        if entry.get("status") == "open" and entry.get("pick", True)
+        and entry.get("condition_id") in {row.get("condition_id") for row in _shown}])
+    if counts["picks"] != counts["picks_in_ledger"]:
+        run_notes.append(
+            f"The message showed {counts['picks']} pick(s) and the ledger holds "
+            f"{counts['picks_in_ledger']} of them: that is a defect, not a count.")
+    counts["deep_merged"] = deep_merged
 
     # The run's own numbers are settled here, before any surface prints them.
     # This used to happen after the page and the message, so the message read a
@@ -8561,16 +8720,17 @@ def cmd_scan():
         else:
             # The rows the message carries: markets the bot has a view on, best
             # expected value first. Low and unanswered markets are on the page.
-            _suggested_ids = {s.get("condition_id") for s in (state.get("suggestions") or [])
-                              if s.get("status") == "open"}
-            _raw_by_id = {raw.get("conditionId"): raw for raw in (raw_markets or [])}
-            _message_rows = [
-                message_row(_row, _raw_by_id.get(_row.get("condition_id")), _suggested_ids)
-                for _row in sorted([r for r in estimate_rows_now
-                                    if r.get("tier") in (TIER_HIGH, TIER_MEDIUM)
-                                    and in_pick_band(r.get("price"))],
-                                   key=lambda r: -_float_or_zero(r.get("ev")))[:MESSAGE_PICK_ROWS]]
+            # The rows are the picks: every one carries the side the deep stage
+            # took, so the message and the picks cannot disagree.
+            _message_rows = list(_shown)
+            _short = int(counts.get("bankroll_short", 0) or 0)
+            _ranked = len(_message_rows) + _short
+            _total_note = bankroll_note(_message_rows)
+            if _short and _total_note:
+                _total_note += (f" {_short} of {_ranked} ranked pick(s) did not fit the "
+                                "bankroll and are not proposed.")
             line = hourly_message(_message_rows, _coverage_text, run_started, provider_name,
+                                  bankroll_note_text=_total_note,
                                   budget_stopped=bool(counts.get("budget_stopped")),
                                   estimate_lines=(estimate_message_lines(estimate_rows_now)
                                                   if not _message_rows else []),
@@ -11741,7 +11901,9 @@ def cmd_selftest():
     check("effective cost includes the fee", ev["effective_cost"] > ev["vwap"])
     check("edge is probability minus cost", abs(ev["net_edge"] - (0.45 - ev["effective_cost"])) < 1e-9)
     check("no edge when the model agrees with the price", evaluate_side(0.30, asks, 0.05, 20.0)["net_edge"] < 0.01)
-    check("kelly stake is capped", kelly_stake(0.95, 0.30, 0.0) <= PAPER_STAKE_USD)
+    check("kelly on his bankroll never exceeds it",
+          kelly_stake(0.95, 0.30, 0.0, bankroll=BANKROLL_MAX) <= BANKROLL_MAX
+          and kelly_stake(0.95, 0.30, 0.0) <= PAPER_BANKROLL_USD)
 
     # Market parsing
     raw = {
@@ -15765,13 +15927,21 @@ def cmd_selftest():
             [0.55, 0.53], {"defeats_thesis": False, "reason": "no objection"})
     finally:
         _RECORD_STAKE_FACTOR[0] = 1.0
-    check("a halved record halves the stake a suggestion carries",
-          _base_suggestion and _half_suggestion
-          and abs(_half_suggestion["stake_usd"] - _base_suggestion["stake_usd"] / 2) < 0.02,
-          f"{(_base_suggestion or {}).get('stake_usd')} vs "
-          f"{(_half_suggestion or {}).get('stake_usd')}")
-    check("the record never raises the stake above the base",
-          _half_suggestion and _half_suggestion["stake_usd"] <= PAPER_STAKE_USD)
+    # At a $20 bankroll a halved record halves the Kelly size, and half of a
+    # dollar-sized pick is under the floor, so the row is dropped rather than
+    # rounded up. Both outcomes are the honest one; what must not happen is a
+    # pick proposed at the un-halved size.
+    check("a halved record halves the Kelly size, or drops the pick under the floor",
+          (_half_suggestion is None
+           and _base_suggestion["kelly_stake_usd"] / 2 < 1.0)
+          or (_half_suggestion
+              and abs(_half_suggestion["kelly_stake_usd"]
+                      - _base_suggestion["kelly_stake_usd"] / 2) < 0.02),
+          f"{(_base_suggestion or {}).get('kelly_stake_usd')} vs "
+          f"{(_half_suggestion or {}).get('kelly_stake_usd')}")
+    check("a single pick is never proposed at more than the bankroll",
+          _base_suggestion and 0 < _base_suggestion["stake_usd"] <= BANKROLL_MAX,
+          str((_base_suggestion or {}).get("stake_usd")))
 
     suggestion, reason, calls, _b = _run([0.70, 0.45], {"defeats_thesis": False, "reason": "x"})
     check("wide disagreement produces no suggestion",
@@ -16389,36 +16559,55 @@ def cmd_selftest():
           and abs(sum(RANK_WEIGHTS.values()) - 1.0) < 1e-9, str(_ranked[0]["rank_parts"]))
 
     # The hourly message: best three, with the numbers that got them there.
+    # The rows the message carries are the picks, built by pick_row from the
+    # suggestion the run took. He asked for the side first on every row, so a row
+    # without one is not shown at all.
     _hm_rows = [
-        {"market": {"question": "Will the Fed cut in January?", "market_yes_price": 0.62,
-                    "change_1d": 0.04, "slug": "will-the-fed-cut",
-                    "event_slug": "will-the-fed-cut"},
-         "reason": "the January meeting has no cut priced and two members said so; more",
-         "suggested": True, "model_probability": 0.71, "price": 0.62, "gap": 0.09,
-         "tier": "high"},
-        {"market": {"question": "Will Bitcoin reach $52,500?", "market_yes_price": 0.22,
-                    "change_1d": -0.02}, "reason": "", "suggested": False,
-         "model_probability": 0.30, "price": 0.22, "gap": 0.08, "tier": "medium"},
-        {"market": {"question": "Third market", "market_yes_price": 0.31,
-                    "change_1d": 0.0}, "reason": "already priced in", "suggested": False,
-         "model_probability": 0.30, "price": 0.31, "gap": -0.01, "tier": "medium"},
-        {"market": {"question": "Fourth, must not appear", "market_yes_price": 0.5,
-                    "change_1d": 0.0}, "reason": "no view", "suggested": False,
-         "model_probability": None, "price": 0.5, "gap": None, "tier": "low"},
+        pick_row({"condition_id": "0xfed", "question": "Will the Fed cut in January?",
+                  "side": "yes", "side_probability": 0.71, "best_ask": 0.62,
+                  "market_price_yes": 0.62, "tier": "high", "event_slug": "will-the-fed-cut",
+                  "stake_usd": 12.4, "kelly_stake_usd": 12.4,
+                  "reason": "the January meeting has no cut priced and two members said so; more"}),
+        pick_row({"condition_id": "0xbtc", "question": "Will Bitcoin reach $52,500?",
+                  "side": "no", "side_probability": 0.70, "best_ask": 0.64,
+                  "market_price_yes": 0.36, "tier": "medium", "event_slug": "will-bitcoin-reach",
+                  "stake_usd": 3.1, "kelly_stake_usd": 7.4,
+                  "reason": "the halving is priced and the flow is one-sided"}),
+        {"market": {"question": "Fourth, must not appear", "market_yes_price": 0.5},
+         "reason": "no view", "model_probability": None, "price": 0.5, "gap": None},
     ]
     _hm = hourly_message(_hm_rows, "12 of 58 markets covered today, 40 of 450 model calls used",
-                         _qr_when, "fallback gemini-3.5-flash-lite")
-    check("the hourly message carries every market judged, best first",
-          _hm.count("\n1. ") == 1 and "2. Will Bitcoin" in _hm and "3. Third market" in _hm
-          and "4. Fourth, must not appear" in _hm
-          and _hm.index("1. ") < _hm.index("4. Fourth"), _hm)
-    check("the tail of the list is compact but still names the market and the price",
-          "50%" in _hm.split("4. Fourth")[1].split("\n")[0],
-          _hm.split("4. Fourth")[1].split("\n")[0])
-    check("each row carries the bot's number, the price, the gap, the tier and the link",
-          "bot 71%" in _hm and "price 62%" in _hm and "gap +9" in _hm and "HIGH" in _hm
-          and "https://polymarket.com/event/will-the-fed-cut" in _hm
-          and "0.62" not in _hm and "0.71" not in _hm, _hm)
+                         _qr_when, "fallback gemini-3.5-flash-lite",
+                         bankroll_note_text=bankroll_note(_hm_rows))
+    check("every row of the message leads with its side",
+          "\n1. YES " in _hm and "\n2. NO " in _hm, _hm)
+    check("a row with no side is not shown",
+          "Fourth, must not appear" not in _hm, _hm)
+    check("a row carries the side, the price of that side, the bot's number, the gap, "
+          "the amount and the link",
+          "@ 62%" in _hm and "bot 71%" in _hm and "gap +9" in _hm and "$12.40" in _hm
+          and "https://polymarket.com/event/will-the-fed-cut" in _hm, _hm)
+    check("a NO row prices the side it names, not the YES side",
+          "@ 64%" in _hm and "bot 70%" in _hm and "gap +6" in _hm, _hm)
+    check("an amount cut by the bankroll says the size it was cut from",
+          "$3.10 of $7.40" in _hm, _hm)
+    _rem, _allocated = BANKROLL_MAX, []
+    for _want in (15.0, 15.0, 9.0, 9.0):
+        _amount = share_bankroll(_rem, _want)
+        _allocated.append(_amount)
+        _rem = round(_rem - _amount, 2)
+    check("the amounts handed out never sum past the cap",
+          abs(sum(_allocated) - BANKROLL_MAX) < 0.005 and _rem == 0.0,
+          f"{_allocated}, {_rem} left")
+    check("one pick can never be proposed at more than the whole bankroll",
+          share_bankroll(BANKROLL_MAX, 500.0) == BANKROLL_MAX,
+          str(share_bankroll(BANKROLL_MAX, 500.0)))
+    check("a pick sized under a dollar is not proposed at all",
+          share_bankroll(BANKROLL_MAX, 0.55) == 0.0, str(share_bankroll(BANKROLL_MAX, 0.55)))
+    check("the message states the total it recommends",
+          "Recommended: $15.50 of the $20 bankroll" in _hm, _hm)
+    check("the row count is the picks count",
+          sum(1 for line in _hm.splitlines() if line[:2] in ("1.", "2.", "3.")) == 2, _hm)
     # The rows the message prints come from the run's own builder. The 2026-12-29
     # defect passed the suite because the fixture carried fields the run never
     # set: it rendered "| suggested |" where the argument belongs and dropped the
@@ -16431,6 +16620,7 @@ def cmd_selftest():
     _cuba_row = analysed_row(
         _cuba_market, "suggested",
         suggestion={"model_probability_yes": 0.35, "market_price_yes": 0.25,
+                    "side": "yes", "best_ask": 0.25, "stake_usd": 4.5,
                     "tier": "high",
                     "why_price_is_wrong": "The reporting shows two carriers turning back; more",
                     "reason": "The reporting shows two carriers turning back"})
@@ -16438,7 +16628,8 @@ def cmd_selftest():
                                "fallback-5 gemini-3.5-flash-lite")
     _cuba_line = _cuba_msg.splitlines()[1]
     check("a row the run builds renders the gap, the tier, the reason and the link",
-          "bot 35%" in _cuba_line and "price 25%" in _cuba_line and "gap +10" in _cuba_line
+          _cuba_line.startswith("1. YES ") and "@ 25%" in _cuba_line
+          and "bot 35%" in _cuba_line and "gap +10" in _cuba_line and "$4.50" in _cuba_line
           and "HIGH" in _cuba_line and "The reporting shows two carriers" in _cuba_line
           and "polymarket.com/event/will-the-us-invade-cuba-in-2026" in _cuba_line,
           _cuba_line)
@@ -16465,22 +16656,27 @@ def cmd_selftest():
                        "estimate": {"p": 0.50, "why": "the filing says so"}},
                       {"conditionId": "0xnew", "question": "Will X happen?",
                        "slug": "will-x-happen", "events": [{"slug": "will-x-event"}]})
-    _mr_line = hourly_message([_mr], "cov", _qr_when, "").splitlines()[1]
-    check("a row for a market outside the filtered list keeps its question and its link",
-          "Will X happen?" in _mr_line and "polymarket.com/event/will-x-event" in _mr_line
-          and "MEDIUM" in _mr_line and "bot 50%" in _mr_line, _mr_line)
+    # A batch row is not a pick any more: the message carries the markets the
+    # deep stage took a side on, so a row with no side never reaches it, whatever
+    # its numbers say.
+    _mr_line = hourly_message([_mr], "cov", _qr_when, "")
+    check("a batch row with no side never reaches the message",
+          "Will X happen?" not in _mr_line and "bot 50%" not in _mr_line, _mr_line)
 
     # 2026-12-29, the local scan: a market with no usable price rendered as
     # "price 0% | gap +72" and took the top of the message, in front of every
     # market with a real book.
     _mix = [
         {"market": {"question": "No price at all", "market_yes_price": None},
-         "reason": "r", "model_probability": 0.72, "price": None, "gap": None, "tier": "medium"},
+         "reason": "r", "side": "YES", "model_probability": 0.72, "price": None,
+         "gap": None, "tier": "medium"},
         {"market": {"question": "Zero price", "market_yes_price": 0.0},
-         "reason": "r", "model_probability": 0.72, "price": 0.0, "gap": 0.72, "tier": "medium"},
+         "reason": "r", "side": "YES", "model_probability": 0.72, "price": 0.0,
+         "gap": 0.72, "tier": "medium"},
         {"market": {"question": "A real book", "market_yes_price": 0.42,
                     "slug": "a-real-book", "event_slug": "a-real-book"},
-         "reason": "r", "model_probability": 0.55, "price": 0.42, "gap": 0.13, "tier": "medium"},
+         "reason": "r", "side": "NO", "model_probability": 0.55, "price": 0.42,
+         "gap": 0.13, "tier": "medium"},
     ]
     _mix_msg = hourly_message(_mix, "cov", _qr_when, "")
     check("a row with no usable price is not shown at all",
@@ -16517,16 +16713,18 @@ def cmd_selftest():
     check("the batch stage never asks about a market outside the band",
           [item["condition_id"] for item in batch_visible(_band_mix)] == ["mid"], "")
 
+    _bare_row = {"market": {"question": "Bare row", "market_yes_price": 0.4,
+                            "slug": "bare", "event_slug": "bare"},
+                 "side": "YES", "reason": "", "why": "", "model_probability": 0.5,
+                 "price": 0.4, "gap": 0.1}
+    _bare_msg = hourly_message([_bare_row], "cov", _qr_when, "")
     check("a gate label never stands in for a reason",
-          "suggested" not in _cuba_line
-          and "no_view" not in hourly_message([analysed_row(_cuba_market, "no_view")],
-                                              "cov", _qr_when), _cuba_line)
-    check("a dropped row with no argument says so",
-          "no reason given" in hourly_message([analysed_row(_cuba_market, "no_view")],
-                                              "cov", _qr_when), "")
+          "suggested" not in _cuba_line and "no_view" not in _bare_msg, _cuba_line)
+    check("a shown row with no argument says so",
+          "no reason given" in _bare_msg, _bare_msg)
 
     check("a row with no reason says so instead of leaving it blank",
-          "no reason given" in _hm, _hm)
+          "no reason given" in _bare_msg, _bare_msg)
     check("a reason is cut at one clause and never mid-word",
           _one_clause("the filing says the date moved; nobody read it") == "the filing says the date moved"
           and len(_one_clause("word " * 40)) <= 34
@@ -18287,10 +18485,13 @@ def cmd_selftest():
     # The message must fit one send with its tail intact, at the size the deep
     # stage now produces: forty rows measured 4,550 characters before this.
     def _mk_rows(n):
-        return [{"market": {"question": f"Will market number {i} resolve yes this week?",
-                            "market_yes_price": 0.42, "change_1d": 0.03},
-                 "reason": "no_edge_reason", "rank_score": 0.61,
-                 "model_probability": 0.5} for i in range(n)]
+        return [pick_row({"condition_id": f"0x{i}",
+                          "question": f"Will market number {i} resolve yes this week?",
+                          "side": "yes" if i % 2 else "no", "side_probability": 0.5,
+                          "best_ask": 0.42, "market_price_yes": 0.42, "tier": "medium",
+                          "event_slug": f"market-{i}", "stake_usd": 12.0,
+                          "kelly_stake_usd": 12.0, "reason": "the flow is one-sided"})
+                for i in range(n)]
     for _n in (10, 40, 120):
         _m = hourly_message(_mk_rows(_n), "deep analysis: 0 of 56 markets covered today, 2 of 2250 model calls used",
                             _qr_when, "fallback gemini-3.5-flash-lite",
