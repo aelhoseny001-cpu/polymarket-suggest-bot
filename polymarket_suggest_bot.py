@@ -8909,6 +8909,119 @@ def collect_markets(raw_markets, coverage, counts, run_notes):
     return markets
 
 
+EVIDENCE_CACHE_KEPT = 40
+EVIDENCE_CACHE_TEXT = 1200
+
+
+def cache_evidence(state, context):
+    """Keep the evidence one market was judged on, so the comparison needs no search.
+
+    The news search rate-limits a burst, which is what stopped the first
+    comparison after one market. The deep stage has already fetched this evidence
+    for the markets it judged; keeping it means the shown-price and blind prompts
+    can be asked the same question on the same reporting later, with no network
+    between them.
+    """
+    market = context.get("market") or {}
+    condition_id = market.get("condition_id")
+    evidence = context.get("evidence") or []
+    if not condition_id or not evidence:
+        return 0
+    cache = state.setdefault("evidence_cache", {})
+    if not isinstance(cache, dict):
+        cache = state["evidence_cache"] = {}
+    cache[condition_id] = {
+        "at": now_utc().isoformat(),
+        "market": {
+            "condition_id": condition_id,
+            "question": market.get("question"),
+            "description": (market.get("description") or "")[:1200],
+            "end_date": market.get("end_date"),
+            "days_to_resolution": market.get("days_to_resolution"),
+            "market_yes_price": market.get("market_yes_price"),
+            "category": market.get("category", "Other"),
+        },
+        "evidence": [{
+            "title": item.get("title"), "publisher": item.get("publisher"),
+            "published_at": item.get("published_at"), "link": item.get("link"),
+            "url": item.get("url"), "domain": item.get("domain"),
+            "parsed": bool(item.get("parsed")), "chars": item.get("chars"),
+            "published_ts": item.get("published_ts"),
+            "text": (item.get("text") or "")[:EVIDENCE_CACHE_TEXT],
+        } for item in evidence[:5]],
+    }
+    if len(cache) > EVIDENCE_CACHE_KEPT:
+        for key in sorted(cache, key=lambda k: cache[k].get("at") or "")[:len(cache) - EVIDENCE_CACHE_KEPT]:
+            cache.pop(key, None)
+    return 1
+
+
+def cmd_blind_compare(argv=None):
+    """Both prompts on the markets this bot already judged, on the same evidence.
+
+    No news search: the evidence is the cache the deep stage wrote, so the two
+    answers differ in exactly one thing - whether the prompt carries the price.
+    """
+    argv = list(argv or [])
+    limit, out_path = 10, ""
+    for index, arg in enumerate(argv):
+        if arg == "--limit" and index + 1 < len(argv):
+            limit = int(argv[index + 1])
+        elif arg == "--out" and index + 1 < len(argv):
+            out_path = argv[index + 1]
+    state = load_state()
+    cache = state.get("evidence_cache") or {}
+    entries = sorted(cache.values(), key=lambda e: e.get("at") or "", reverse=True)[:limit]
+    if not entries:
+        raise SystemExit("no cached evidence yet: the next pass fills it")
+    budget = ModelBudget(total=limit * 3 + 6, per_candidate=3)
+    rows = []
+    for entry in entries:
+        market = entry.get("market") or {}
+        evidence = entry.get("evidence") or []
+        price = market.get("market_yes_price")
+        if not evidence or price is None:
+            continue
+        shown = parse_model_answer(
+            ask_model(build_prompt(market, evidence, "shown", "shown", price),
+                      budget=budget), len(evidence))
+        blind = parse_model_answer(
+            ask_model(build_prompt(market, evidence, None, None, None),
+                      budget=budget), len(evidence))
+        if not shown or not blind:
+            continue
+        if shown.get("probability_yes") is None or blind.get("probability_yes") is None:
+            continue
+        row = {
+            "question": (market.get("question") or "")[:70],
+            "price": round(float(price), 4),
+            "shown": shown["probability_yes"],
+            "blind": blind["probability_yes"],
+            "shown_distance": round(abs(shown["probability_yes"] - float(price)), 4),
+            "blind_distance": round(abs(blind["probability_yes"] - float(price)), 4),
+        }
+        rows.append(row)
+        print(f"{row['question']:70s} price {row['price']:.2f} | shown {row['shown']:.2f} "
+              f"({row['shown_distance'] * 100:5.1f} pts) | blind {row['blind']:.2f} "
+              f"({row['blind_distance'] * 100:5.1f} pts)", flush=True)
+    if not rows:
+        raise SystemExit("no cached market produced two answers")
+    shown_mean = round(100 * sum(r["shown_distance"] for r in rows) / len(rows), 1)
+    blind_mean = round(100 * sum(r["blind_distance"] for r in rows) / len(rows), 1)
+    print("")
+    print(f"{len(rows)} markets. Shown-price: mean {shown_mean} points from the price, "
+          f"{sum(1 for r in rows if r['shown_distance'] <= 0.02)} within 2 points. "
+          f"Blind: mean {blind_mean} points, "
+          f"{sum(1 for r in rows if r['blind_distance'] <= 0.02)} within 2 points.")
+    if out_path:
+        Path(out_path).write_text(json.dumps({"markets": len(rows),
+                                              "shown_mean_points": shown_mean,
+                                              "blind_mean_points": blind_mean,
+                                              "rows": rows}, indent=1), encoding="utf-8")
+        print(f"written: {out_path}")
+    return 0
+
+
 def cmd_blind_test(argv=None):
     """One set of markets, two prompts: with the price and without it.
 
@@ -9412,6 +9525,10 @@ def cmd_scan():
         except Exception as exc:
             counts["paper_errors"] = counts.get("paper_errors", 0) + 1
             log(f"measurement entry failed: {exc.__class__.__name__}")
+        try:
+            cache_evidence(state, context)
+        except Exception as exc:
+            log(f"evidence cache failed: {exc.__class__.__name__}")
         _deep = context.get("estimates") or {}
         if _deep.get("tier") in (TIER_HIGH, TIER_MEDIUM):
             tier_rows.append(tier_row(context["market"], _deep, reason, suggestion, context))
@@ -19016,6 +19133,52 @@ def cmd_selftest():
               _blind_market, _blind_evidence, 0.3, 0.5, None), "")
     check("the estimate prompt is blind by default",
           price_blind() is True, str(_PRICE_BLIND[0]))
+    # The evidence cache: the comparison asks the same question on the same
+    # reporting, with no news search between the two prompts.
+    _cache_state = {}
+    _cache_ctx = {"market": {"condition_id": "0xcache", "question": "Will C happen?",
+                             "description": "Rules for C.", "end_date": "2027-02-01",
+                             "days_to_resolution": 33, "market_yes_price": 0.44},
+                  "evidence": [{"title": f"t{i}", "publisher": "p", "published_at": "2026-12-30",
+                                "link": "https://e.test/a", "url": "https://e.test/a",
+                                "domain": "e.test", "parsed": True, "chars": 900,
+                                "published_ts": 1.0, "text": "x" * 4000} for i in range(7)]}
+    _cached = cache_evidence(_cache_state, _cache_ctx)
+    _entry = (_cache_state.get("evidence_cache") or {}).get("0xcache") or {}
+    check("the evidence a market was judged on is kept for the comparison",
+          _cached == 1 and len(_entry.get("evidence") or []) == 5
+          and len(_entry["evidence"][0]["text"]) == EVIDENCE_CACHE_TEXT
+          and _entry["market"]["market_yes_price"] == 0.44, str(len(_entry.get("evidence") or [])))
+    for _i in range(EVIDENCE_CACHE_KEPT + 5):
+        cache_evidence(_cache_state, {**_cache_ctx,
+                                      "market": {**_cache_ctx["market"],
+                                                 "condition_id": f"0x{_i}"}})
+    check("the evidence cache is bounded and drops the oldest",
+          len(_cache_state["evidence_cache"]) == EVIDENCE_CACHE_KEPT, "")
+    _real_load = globals()["load_state"]
+    _real_ask_cmp = globals()["ask_model"]
+    _cmp_calls = []
+
+    def _ask_cmp(prompt, system=None, budget=None, max_tokens=None):
+        _cmp_calls.append(prompt)
+        value = 0.40 if "Current market prices" in prompt else 0.25
+        return json.dumps({"speaks_to_question": True, "probability_yes": value,
+                           "confidence": "medium", "reason": "r", "base_rate": "b",
+                           "why_price_is_wrong": "w", "resolution_risk": "clear",
+                           "resolution_note": "n", "used_sources": [1]})
+
+    try:
+        globals()["load_state"] = lambda: {"evidence_cache": {"0xcache": _entry}}
+        globals()["ask_model"] = _ask_cmp
+        _cmp_rc = cmd_blind_compare(["--limit", "1"])
+    finally:
+        globals()["load_state"] = _real_load
+        globals()["ask_model"] = _real_ask_cmp
+    check("the comparison asks both prompts on the stored evidence",
+          _cmp_rc == 0 and len(_cmp_calls) == 2
+          and "Current market prices" in _cmp_calls[0]
+          and "Current market prices" not in _cmp_calls[1], str(len(_cmp_calls)))
+
     # 2026-12-30: the first blind estimate came back 34 points from a liquid major
     # market. A model with no view is not a mispriced market, so a blind pick has
     # to name a dated event and why that event is not in the price.
@@ -20376,6 +20539,7 @@ USAGE = """Usage: python polymarket_suggest_bot.py <command>
   replay     replay closed markets from their own price histories (no model)
   santiment  show the measured-data cache; --refresh fetches it once
   blind-test the same markets with the price in the prompt and without it
+  blind-compare  both prompts on markets already judged, on their stored evidence
   slot       decide whether this scheduled slot is surplus (writes nothing)
   selftest   offline checks; needs no network and no keys
   notify-failure  tell him in Telegram that a run failed (needs TELEGRAM_*)
@@ -20405,6 +20569,8 @@ def main(argv):
         return cmd_santiment(force="--refresh" in argv[2:])
     if command == "blind-test":
         return cmd_blind_test(argv[2:])
+    if command == "blind-compare":
+        return cmd_blind_compare(argv[2:])
     print(USAGE)
     return 2
 
