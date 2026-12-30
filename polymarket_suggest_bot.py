@@ -8986,8 +8986,13 @@ def collect_markets(raw_markets, coverage, counts, run_notes):
     return markets
 
 
-EVIDENCE_CACHE_KEPT = 40
-EVIDENCE_CACHE_TEXT = 1200
+# The comparison needs ten markets; twelve keeps a spare. The state file is
+# committed on every pass and the backup doubles it, so the cache is kept to a
+# size that cannot quietly turn a 340 KB state into a megabyte: twelve markets,
+# five sources each, text cut at 800 characters, and a byte ceiling on top.
+EVIDENCE_CACHE_KEPT = 12
+EVIDENCE_CACHE_TEXT = 800
+EVIDENCE_CACHE_BYTES = 80_000
 
 
 def cache_evidence(state, context, batch_p=None):
@@ -9037,9 +9042,15 @@ def cache_evidence(state, context, batch_p=None):
             "text": (item.get("text") or "")[:EVIDENCE_CACHE_TEXT],
         } for item in evidence[:5]],
     }
+    order = sorted(cache, key=lambda k: cache[k].get("at") or "")
     if len(cache) > EVIDENCE_CACHE_KEPT:
-        for key in sorted(cache, key=lambda k: cache[k].get("at") or "")[:len(cache) - EVIDENCE_CACHE_KEPT]:
+        for key in order[:len(cache) - EVIDENCE_CACHE_KEPT]:
             cache.pop(key, None)
+        order = order[-(EVIDENCE_CACHE_KEPT):]
+    # A byte ceiling as well as a count: five long sources on twelve markets is
+    # still a size, and the count alone cannot see it.
+    while order and len(json.dumps(cache)) > EVIDENCE_CACHE_BYTES:
+        cache.pop(order.pop(0), None)
     return 1
 
 
@@ -19338,7 +19349,11 @@ def cmd_selftest():
                                       "market": {**_cache_ctx["market"],
                                                  "condition_id": f"0x{_i}"}})
     check("the evidence cache is bounded and drops the oldest",
-          len(_cache_state["evidence_cache"]) == EVIDENCE_CACHE_KEPT, "")
+          len(_cache_state["evidence_cache"]) == EVIDENCE_CACHE_KEPT
+          and "0xcache" not in _cache_state["evidence_cache"], "")
+    check("the evidence cache stays under its byte ceiling",
+          len(json.dumps(_cache_state["evidence_cache"])) <= EVIDENCE_CACHE_BYTES,
+          str(len(json.dumps(_cache_state["evidence_cache"]))))
     _real_load = globals()["load_state"]
     _real_ask_cmp = globals()["ask_model"]
     _cmp_calls = []
