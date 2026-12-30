@@ -44,6 +44,7 @@ import os
 import re
 import socket
 import sys
+from pathlib import Path
 import tempfile
 import time
 import xml.etree.ElementTree as ET
@@ -9080,12 +9081,19 @@ def cmd_blind_compare(argv=None):
         price = market.get("market_yes_price")
         if not evidence or price is None:
             continue
-        shown = parse_model_answer(
-            ask_model(build_prompt(market, evidence, "shown", "shown", price),
-                      budget=budget), len(evidence))
-        blind = parse_model_answer(
-            ask_model(build_prompt(market, evidence, None, None, None),
-                      budget=budget), len(evidence))
+        # One candidate, two calls: without this the per-candidate ceiling counts
+        # every call in the run and the comparison dies after the first market.
+        budget.start_candidate()
+        try:
+            shown = parse_model_answer(
+                ask_model(build_prompt(market, evidence, "shown", "shown", price),
+                          budget=budget), len(evidence))
+            blind = parse_model_answer(
+                ask_model(build_prompt(market, evidence, None, None, None),
+                          budget=budget), len(evidence))
+        except BudgetExhausted:
+            log("blind compare: the model budget for this comparison is spent")
+            break
         if not shown or not blind:
             continue
         if shown.get("probability_yes") is None or blind.get("probability_yes") is None:
@@ -19366,17 +19374,25 @@ def cmd_selftest():
                            "why_price_is_wrong": "w", "resolution_risk": "clear",
                            "resolution_note": "n", "used_sources": [1]})
 
+    _cmp_out = os.path.join(tempfile.mkdtemp(), "cmp.json")
     try:
-        globals()["load_state"] = lambda: {"evidence_cache": {"0xcache": _entry}}
+        globals()["load_state"] = lambda: {"evidence_cache": {"0xcache": _entry,
+                                                              "0xcache2": _entry}}
         globals()["ask_model"] = _ask_cmp
-        _cmp_rc = cmd_blind_compare(["--limit", "1"])
+        # Two markets and an output file: the per-candidate ceiling used to count
+        # every call in the run and kill the comparison on the second market, and
+        # the writer used a Path the module never imported.
+        _cmp_rc = cmd_blind_compare(["--limit", "2", "--out", _cmp_out])
     finally:
         globals()["load_state"] = _real_load
         globals()["ask_model"] = _real_ask_cmp
     check("the comparison asks both prompts on the stored evidence",
-          _cmp_rc == 0 and len(_cmp_calls) == 2
+          _cmp_rc == 0 and len(_cmp_calls) == 4
           and "Current market prices" in _cmp_calls[0]
           and "Current market prices" not in _cmp_calls[1], str(len(_cmp_calls)))
+    check("the comparison survives more than one market and writes its table",
+          os.path.exists(_cmp_out) and json.load(open(_cmp_out)).get("markets") == 2,
+          _cmp_out)
 
     # 2026-12-30: the first blind estimate came back 34 points from a liquid major
     # market. A model with no view is not a mispriced market, so a blind pick has
