@@ -7630,6 +7630,76 @@ def _wait_text(minutes) -> str:
     return f"{hours:g} hours"
 
 
+# Reasons the gate table still labels for old records but this build no longer
+# records. A new reason belongs in the run breakdown, not in this list: a gate
+# that fires with no line in the breakdown is a market that left the run without
+# the report saying why.
+HISTORICAL_GATE_REASONS = ("repeats_disagree",)
+
+
+def gate_breakdown(counts):
+    """Every gate line of the run block, as (label, count).
+
+    One table builds the lines and their total, so a reason that fires cannot be
+    missing from the breakdown. On the 2026-12-31 21:51 run the spread gate
+    removed a market and had no line at all: the reasons summed to 27 for the 28
+    markets the run screened, and nothing in the report said one was unaccounted
+    for.
+    """
+    pairs = [
+        ("Rules could not settle the question",
+         counts.get("rules_too_short", 0) + counts.get("rules_vague", 0)
+         + counts.get("deadline_mismatch", 0)),
+        ("No usable news", counts.get("no_news", 0)),
+        ("News search failed", counts.get("news_fetch_failed", 0)),
+        ("News already priced in", counts.get("already_priced", 0)),
+        ("Spread too wide", counts.get("wide_spread", 0)),
+        ("No order book", counts.get("no_book", 0)),
+        ("Order book could not be read", counts.get("book_error", 0)),
+        ("No article could be read", counts.get("no_article_text", 0)),
+        ("Model had no view", counts.get("no_view", 0)),
+        ("Model answer unusable", counts.get("bad_answer", 0)),
+        ("Model confidence too low", counts.get("low_confidence", 0)),
+        ("Model provider could not answer", counts.get("model_unavailable", 0)),
+        ("No model key configured", counts.get("model_not_configured", 0)),
+        ("Stopped by the bot's own record", counts.get("record_stopped", 0)),
+        ("Blind estimate with no dated reason", counts.get("blind_reason_generic", 0)),
+        ("Too far from the market to recommend", counts.get("too_far_from_market", 0)),
+        ("The reason says the market has already resolved",
+         counts.get("market_already_settled", 0)),
+        ("The estimate moved 25 points or more since the last pass",
+         counts.get("unstable_estimate", 0)),
+    ]
+    # The seven temperature-zero votes are gone: three warmer samples replace
+    # them, and the gate that drops a pick on them is high_variance. The old
+    # line printed "The seven repeats did not support the pick: 0" on a run that
+    # could not produce a repeat at all.
+    if counts.get("high_variance"):
+        pairs.append(("The three samples spread past the bar, so the pick was dropped",
+                      counts["high_variance"]))
+    pairs += [
+        ("Two estimates disagreed", counts.get("estimates_disagree", 0)),
+        ("The two framings did not both clear the bar on the same side",
+         counts.get("framings_disagree", 0)),
+        ("Rules could not be read with confidence", counts.get("rules_unclear", 0)),
+        ("No reason the market was wrong", counts.get("no_edge_reason", 0)),
+        ("Adversary defeated the thesis", counts.get("defeated_by_adversary", 0)),
+        ("Edge too small after fees", counts.get("edge_too_small", 0)),
+        ("Book could not fill the stake", counts.get("no_fill", 0)),
+        ("Book could not fill the paper stake", counts.get("no_fill_book", 0)),
+        ("Filling would slip past the limit", counts.get("no_fill_slippage", 0)),
+        ("Edge too thin to size a stake", counts.get("no_fill_stake", 0)),
+        ("No bankroll left for this pick", counts.get("no_fill_bankroll", 0)),
+        ("Stake below the market's minimum order", counts.get("no_fill_min_order", 0)),
+    ]
+    return pairs
+
+
+def gate_breakdown_total(counts):
+    """How many markets the run breakdown accounts for."""
+    return sum(int(value or 0) for _label, value in gate_breakdown(counts))
+
+
 def build_latest_report(run_started, counts, quota_hit, suggestions, state,
                         api_key_missing=False, run_notes=None, model_calls=None,
                         coverage=None, feed_health=None, weekly_section="",
@@ -7722,42 +7792,7 @@ def build_latest_report(run_started, counts, quota_hit, suggestions, state,
         *([f"Whole feed, by category: {counts['feed_category_line']}"]
           if counts.get("feed_category_line") else []),
     ]
-    gate_lines = [
-        f"- Rules could not settle the question: "
-        f"{counts.get('rules_too_short', 0) + counts.get('rules_vague', 0) + counts.get('deadline_mismatch', 0)}",
-        f"- No usable news: {counts.get('no_news', 0)}",
-        f"- News search failed: {counts.get('news_fetch_failed', 0)}",
-        f"- News already priced in: {counts.get('already_priced', 0)}",
-        f"- No article could be read: {counts.get('no_article_text', 0)}",
-        f"- Model had no view: {counts.get('no_view', 0)}",
-        f"- Model answer unusable: {counts.get('bad_answer', 0)}",
-        f"- Model confidence too low: {counts.get('low_confidence', 0)}",
-        f"- Model provider could not answer: {counts.get('model_unavailable', 0)}",
-        f"- No model key configured: {counts.get('model_not_configured', 0)}",
-        f"- Stopped by the bot's own record: {counts.get('record_stopped', 0)}",
-        f"- Blind estimate with no dated reason: {counts.get('blind_reason_generic', 0)}",
-        f"- Too far from the market to recommend: {counts.get('too_far_from_market', 0)}",
-        f"- The reason says the market has already resolved: "
-        f"{counts.get('market_already_settled', 0)}",
-        f"- The estimate moved 25 points or more since the last pass: "
-        f"{counts.get('unstable_estimate', 0)}",
-        # The seven temperature-zero votes are gone: three warmer samples replace
-        # them, and the gate that drops a pick on them is high_variance. The old
-        # line printed "The seven repeats did not support the pick: 0" on a run
-        # that could not produce a repeat at all.
-        *([f"- The three samples spread past the bar, so the pick was dropped: "
-           f"{counts['high_variance']}"] if counts.get("high_variance") else []),
-        f"- Two estimates disagreed: {counts.get('estimates_disagree', 0)}",
-        f"- Rules could not be read with confidence: {counts.get('rules_unclear', 0)}",
-        f"- No reason the market was wrong: {counts.get('no_edge_reason', 0)}",
-        f"- Adversary defeated the thesis: {counts.get('defeated_by_adversary', 0)}",
-        f"- Edge too small after fees: {counts.get('edge_too_small', 0)}",
-        f"- Book could not fill the paper stake: {counts.get('no_fill_book', 0)}",
-        f"- Filling would slip past the limit: {counts.get('no_fill_slippage', 0)}",
-        f"- Edge too thin to size a stake: {counts.get('no_fill_stake', 0)}",
-        f"- No bankroll left for this pick: {counts.get('no_fill_bankroll', 0)}",
-        f"- Stake below the market's minimum order: {counts.get('no_fill_min_order', 0)}",
-    ]
+    gate_lines = [f"- {label}: {value}" for label, value in gate_breakdown(counts)]
     if counts.get("screening_skipped") and not counts.get("screened", 0):
         # Sixteen zeros on a run that screened nothing is noise, not a record of
         # where anything went.
@@ -17958,6 +17993,30 @@ def cmd_selftest():
           "Nothing worth taking today." in _quiet_result, _quiet_result[-600:])
     check("a genuine quiet day still lists where the markets went",
           "Where the others went:" in _quiet_result)
+
+    # Every gate the bot can record has a line in the run breakdown. On
+    # 2026-12-31 21:51 the spread gate removed a market and had no line: the
+    # reasons summed to 27 for the 28 markets the run screened.
+    _gapless = [reason for reason in GATE_LABELS
+                if reason != "suggested"
+                and reason not in HISTORICAL_GATE_REASONS
+                and gate_breakdown_total({reason: 1}) != 1]
+    check("every gate the bot can record has a line in the run breakdown",
+          not _gapless, f"no line for {_gapless}")
+    _observed_run = {"screened": 28, "already_priced": 13, "wide_spread": 1,
+                     "no_article_text": 1, "no_view": 4, "model_unavailable": 1,
+                     "blind_reason_generic": 1, "too_far_from_market": 1,
+                     "no_edge_reason": 1, "defeated_by_adversary": 1,
+                     "no_fill_stake": 2, "no_fill_min_order": 2}
+    check("the run breakdown adds up to the markets the run screened",
+          gate_breakdown_total(_observed_run) == _observed_run["screened"],
+          f"{gate_breakdown_total(_observed_run)} for {_observed_run['screened']}")
+    _spread_report = build_latest_report(
+        now_utc(), dict(_observed_run), False, [], {},
+        feed_health={"listed": 2079, "well_formed": 2077, "problems": []})
+    check("a market the spread turned away says so in the report",
+          "- Spread too wide: 1" in _spread_report, _spread_report[-700:])
+
 
     # One run, one answer: the run block must not call the rows the message
     # listed "picks" on a run that took none.

@@ -5382,3 +5382,13 @@ Two more faults came out of the same read, both mine:
 **Measured.** Suite 1,409 -> 1,411 checks, green. Both checks fail on a deliberately broken build: with the pool's `server_hostname` set to the pinned address instead of the hostname, the suite reports `CertificateError("hostname '127.0.0.1' doesn't match 'example.test'")` and three checks go red, including the new TLS one. Restored, 1,411 green.
 
 **Not claimed.** The certificate is generated at test time, so the suite now needs the `openssl` binary - present on the runner image and on every machine this has run on, and it is not a Python dependency. If `openssl` is missing the two checks fail with that reason rather than passing quietly.
+
+## Round 204 - A market the spread turned away vanished from the report
+
+**The fault, found in the live run of 2026-12-31 21:51.** That run screened 28 markets, removed all of them, and its "Where the others went" list added up to 27. The log shows one market stopped by the spread gate at 21:54:55, and the report had no line for it. The order-book gates - spread too wide, no order book, order book could not be read - had never been given a line in that list, and neither had the two-framings gate or the plain fill gate, so those removals were counted nowhere the reader could see. A breakdown whose numbers do not add up is one the reader has to audit.
+
+**The change.** The breakdown is one table now, building both the lines and their total, so a reason that fires cannot be missing from it. Five rows were added: spread too wide, no order book, order book could not be read, the two framings did not both clear the bar, and the book could not fill the stake. The only reasons left out are the ones this build can no longer record, and they are named in one constant instead of being forgotten.
+
+**Measured.** Suite 1,411 -> 1,414 checks, green. Three new checks: every reason the gate table labels has a line in the breakdown; the live run's own counts (13 already priced, 1 spread, 1 no article, 4 no view, 1 provider, 1 blind, 1 too far, 1 no reason, 1 adversary, 2 thin, 2 below minimum) add up to the 28 it screened; and the report rendered from those counts carries "Spread too wide: 1". With the spread row removed the three checks go red with "27 for 28", which is the live report's own arithmetic.
+
+**Not claimed.** This makes the breakdown complete against the reasons the bot records today. It does not re-render past reports, and the archive files earlier runs wrote keep their numbers.
