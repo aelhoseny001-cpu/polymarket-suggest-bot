@@ -744,10 +744,18 @@ def get_json(url, params=None, host=None):
     if host and parsed.netloc != host:
         raise RuntimeError(f"unexpected host for {url}")
     resp = requests.get(url, params=params, timeout=HTTP_TIMEOUT, stream=True,
+                        allow_redirects=False,
                         headers={"User-Agent": USER_AGENT, "Accept": "application/json"})
-    resp.raise_for_status()
-    raw = b""
     try:
+        # A redirect leaves the host the allow-list just checked, so it is not
+        # followed here: the caller gets an error instead of a request to
+        # wherever the answer points.
+        if 300 <= resp.status_code < 400:
+            raise RuntimeError(
+                f"refusing a {resp.status_code} redirect from {parsed.netloc}: "
+                "the read allow-list covers only the host it names")
+        resp.raise_for_status()
+        raw = bytearray()
         for chunk in resp.iter_content(65536):
             raw += chunk
             if len(raw) > JSON_MAX_BYTES:
@@ -758,7 +766,7 @@ def get_json(url, params=None, host=None):
         close = getattr(resp, "close", None)
         if close:
             close()
-    return json.loads(raw.decode("utf-8", "replace"))
+    return json.loads(bytes(raw).decode("utf-8", "replace"))
 
 
 def _empty_state():
@@ -805,7 +813,7 @@ def _recover_state(exc):
                 candidate = json.load(fh)
             if isinstance(candidate, dict):
                 restored = candidate
-    except (ValueError, OSError):
+    except (ValueError, OSError, RecursionError):
         restored = None
     if restored is not None:
         log("the saved record could not be read; restored the previous good copy "
@@ -838,7 +846,7 @@ def load_state():
             state = json.load(fh)
         if not isinstance(state, dict):
             raise ValueError("the saved record is not a JSON object")
-    except (ValueError, OSError) as exc:
+    except (ValueError, OSError, RecursionError) as exc:
         return _recover_state(exc)
     state.setdefault("suggestions", [])
     state.setdefault("runs", [])
@@ -862,8 +870,14 @@ def save_state(state):
         json.dump(state, fh, indent=2, ensure_ascii=False)
     try:
         if os.path.exists(STATE_PATH):
+            # Only a copy that parses is worth keeping. A corrupt state.json is
+            # exactly what the backup exists for, and copying it over the last
+            # good one leaves the next unreadable record with nothing to fall
+            # back to.
+            with open(STATE_PATH, "r", encoding="utf-8") as fh:
+                json.load(fh)
             shutil.copyfile(STATE_PATH, STATE_PATH + ".bak")
-    except OSError:
+    except (OSError, ValueError, RecursionError):
         pass
     os.replace(tmp, STATE_PATH)
 
@@ -1284,17 +1298,19 @@ def feed_health(raw_markets):
     well_formed = 0
     counts = {"prices": 0, "token ids": 0, "end dates": 0, "questions": 0}
     for raw in raw_markets:
-        if not isinstance(raw, dict) or not (raw.get("question") or "").strip():
+        question = raw.get("question") if isinstance(raw, dict) else None
+        if not isinstance(question, str) or not question.strip():
             counts["questions"] += 1
             continue
         ok = True
         try:
             prices = [float(p) for p in json.loads(raw.get("outcomePrices") or "[]")]
             tokens = [str(t) for t in json.loads(raw.get("clobTokenIds") or "[]")]
-        except (ValueError, TypeError):
+        except (ValueError, TypeError, OverflowError):
             counts["prices"] += 1
             continue
-        if len(prices) != 2 or abs(sum(prices) - 1.0) > FEED_PRICE_SUM_TOLERANCE:
+        if (len(prices) != 2 or not all(math.isfinite(p) for p in prices)
+                or abs(sum(prices) - 1.0) > FEED_PRICE_SUM_TOLERANCE):
             counts["prices"] += 1
             ok = False
         if len(tokens) != 2 or not all(tokens):
@@ -1318,10 +1334,12 @@ def feed_health(raw_markets):
 
 
 def _float_or_zero(value):
+    """A finite float, or 0.0. NaN and infinity are not numbers this bot can use."""
     try:
-        return float(value)
-    except (TypeError, ValueError):
+        number = float(value)
+    except (TypeError, ValueError, OverflowError):
         return 0.0
+    return number if math.isfinite(number) else 0.0
 
 
 def parse_market(raw):
@@ -1334,6 +1352,17 @@ def parse_market(raw):
         return None
     if outcomes != ["yes", "no"] or len(tokens) != 2 or len(prices) != 2:
         return None
+    if not all(math.isfinite(p) for p in prices):
+        # NaN and infinity pass every < and > comparison, so a market carrying
+        # one would clear the band check below and reach the model.
+        return None
+    if not all(isinstance(t, (str, int)) and not isinstance(t, bool) and str(t)
+               for t in tokens):
+        return None
+    if not isinstance(raw.get("question"), str) or not raw["question"].strip():
+        # A market with no question cannot be asked about, and a question that is
+        # not text used to reach market_category and raise there.
+        return None
     if not raw.get("enableOrderBook") or not raw.get("acceptingOrders"):
         return None
     end = parse_iso(raw.get("endDate"))
@@ -1342,8 +1371,10 @@ def parse_market(raw):
     days = (end - now_utc()).total_seconds() / 86400.0
     if days < MIN_DAYS_TO_RESOLUTION or days > MAX_DAYS_TO_RESOLUTION:
         return None
-    liquidity = float(raw.get("liquidityNum") or 0)
-    volume = float(raw.get("volume24hr") or 0)
+    # Both are read through _float_or_zero: a null, a string, a NaN or a number
+    # too large for a float is a market with no measurable size, not a crash.
+    liquidity = _float_or_zero(raw.get("liquidityNum"))
+    volume = _float_or_zero(raw.get("volume24hr"))
     # A market with no book and no volume is not a market, whatever its tag.
     if liquidity < MIN_LIQUIDITY_USD or volume < MIN_VOLUME_24H_USD:
         return None
@@ -1354,7 +1385,9 @@ def parse_market(raw):
     fee_schedule = raw.get("feeSchedule") or {}
     try:
         fee_rate = float(fee_schedule.get("rate", DEFAULT_FEE_RATE))
-    except (TypeError, ValueError):
+        if not math.isfinite(fee_rate) or fee_rate < 0:
+            fee_rate = DEFAULT_FEE_RATE
+    except (TypeError, ValueError, OverflowError):
         fee_rate = DEFAULT_FEE_RATE
     # The feed says whether this market charges at all. 22 of the 100 markets
     # sampled on 2026-12-30 carried feesEnabled false and no feeSchedule, and
@@ -1362,7 +1395,7 @@ def parse_market(raw):
     # was. The rate the market publishes is the rate we use; no fees means zero.
     if not raw.get("feesEnabled"):
         fee_rate = 0.0
-    question = (raw.get("question") or "").strip()
+    question = (raw.get("question") if isinstance(raw.get("question"), str) else "").strip()
     return {
         "condition_id": raw.get("conditionId"),
         "question": question,
@@ -1408,6 +1441,20 @@ _MONTHS = {
 }
 
 
+def _valid_month_day(month, day):
+    """True when that day exists in that month.
+
+    "February 31" parses as month 2, day 31, and every candidate date for it
+    fails to build, which used to leave the deadline check with nothing to
+    compare and let the market through.
+    """
+    try:
+        datetime(2024, month, day)  # a leap year, so February 29 is a date
+    except ValueError:
+        return False
+    return True
+
+
 def question_deadline(question):
     """The month and day written in the question, if it names one."""
     match = re.search(
@@ -1418,9 +1465,7 @@ def question_deadline(question):
         return None
     month = _MONTHS[match.group(1)]
     day = int(match.group(2))
-    if not 1 <= day <= 31:
-        return None
-    return month, day
+    return (month, day) if _valid_month_day(month, day) else None
 
 
 _WINDOW_RE = re.compile(
@@ -1443,9 +1488,7 @@ def question_window(question):
         return None
     month = _MONTHS[match.group(3)]
     day = int(match.group(4))
-    if not 1 <= day <= 31:
-        return None
-    return month, day
+    return (month, day) if _valid_month_day(month, day) else None
 
 
 def deadline_matches_end(question, end_date):
@@ -3117,7 +3160,7 @@ def santiment_assets_for_markets(markets):
 
 def read_capped_response(resp, limit):
     """Read a streaming response, refusing anything over the cap."""
-    raw = b""
+    raw = bytearray()
     try:
         for chunk in resp.iter_content(65536):
             raw += chunk
@@ -3127,7 +3170,7 @@ def read_capped_response(resp, limit):
         close = getattr(resp, "close", None)
         if close:
             close()
-    return raw
+    return bytes(raw)
 
 
 def http_get_capped(url, params=None, timeout=HTTP_TIMEOUT, headers=None,
@@ -3139,7 +3182,27 @@ def http_get_capped(url, params=None, timeout=HTTP_TIMEOUT, headers=None,
     huge or endless answer then stops at the cap instead of in the runner's
     memory, and the caller sees an ordinary exception it already handles.
     """
-    resp = requests.get(url, params=params, timeout=timeout, stream=True, headers=headers)
+    current = url
+    resp = None
+    for _hop in range(ARTICLE_MAX_REDIRECTS + 1):
+        # The address is checked before every hop, not only the first one: a
+        # public feed can answer 302 to 127.0.0.1 or to the cloud metadata
+        # endpoint, and requests would follow it without asking again.
+        if not public_fetch_url(current):
+            raise RuntimeError("refusing a non-public address: "
+                               f"{_display_domain(current) or 'that host'}")
+        resp = requests.get(current, params=params, timeout=timeout, stream=True,
+                            headers=headers, allow_redirects=False)
+        status = getattr(resp, "status_code", 200)
+        location = (resp.headers.get("Location")
+                    if status in (301, 302, 303, 307, 308) else None)
+        if not location:
+            break
+        resp.close()
+        current = urljoin(current, location)
+        params = None  # a query string belongs to the address it was built for
+    else:
+        raise RuntimeError("refusing too many redirects")
     try:
         resp.raise_for_status()
     except Exception:
@@ -3811,6 +3874,12 @@ def run_bull_bear(market, evidence, side, price, probability, market_price_yes,
         log("  bull/bear: no usable answer, recorded as not run")
         return {"verdict": "not_run", "defeats": False, "mode": "bull_bear",
                 "reason": "the bull/bear call returned nothing usable"}
+    # A citation has to name a source this run was given. A case that cites
+    # source 9 of 3 is unsourced, however confident it reads.
+    source_count = len(evidence or [])
+    for name in ("bull", "bear"):
+        parsed[name]["sources"] = [i for i in parsed[name]["sources"]
+                                   if 1 <= i <= source_count]
     uncited = [name for name in ("bull", "bear") if evidence and not parsed[name]["sources"]]
     if uncited:
         log(f"  bull/bear: the {' and '.join(uncited)} case cited no source")
@@ -3953,12 +4022,17 @@ def parse_model_answer(text, source_count):
     if speaks is not True or prob is None:
         risk, note = _resolution_risk(data)
         return {"speaks_to_question": False, "probability_yes": None,
-                "confidence": "low", "reason": (data.get("reason") or "no view").strip()[:300],
+                "confidence": "low",
+                "reason": (str(data.get("reason")) if data.get("reason") else "no view").strip()[:300],
                 "base_rate": "", "why_price_is_wrong": "", "used_sources": [],
                 "resolution_risk": risk, "resolution_note": note}
     try:
         prob = float(prob)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
+        return None
+    if not math.isfinite(prob):
+        # float() accepts "NaN" and "Infinity", and both survive the clamp below
+        # because every comparison with NaN is false.
         return None
     if prob > 1.0:  # tolerate a model that answers in percent
         prob = prob / 100.0
@@ -3988,7 +4062,7 @@ def parse_model_answer(text, source_count):
         "speaks_to_question": True,
         "probability_yes": prob,
         "confidence": confidence,
-        "reason": (data.get("reason") or "").strip()[:300],
+        "reason": str(data.get("reason") or "").strip()[:300],
         "base_rate": base_rate,
         "why_price_is_wrong": why_wrong,
         "resolution_risk": risk,
@@ -4004,7 +4078,14 @@ def parse_adversary(text):
         return None
     defeats = data.get("defeats_thesis")
     if isinstance(defeats, str):
-        defeats = defeats.strip().lower() in ("true", "yes", "1")
+        word = defeats.strip().lower()
+        if word not in ("true", "yes", "1", "false", "no", "0"):
+            # "perhaps" is not a cleared objection. Reading it as one would let a
+            # model that did not answer retire the objection silently.
+            return None
+        defeats = word in ("true", "yes", "1")
+    elif not isinstance(defeats, bool):
+        return None
     return {
         "defeats": defeats is True,
         "reason": str(data.get("reason") or "").strip()[:300],
@@ -4932,6 +5013,7 @@ def write_markets_csv(markets, tail, when, coverage, estimates=None):
                 "",
             ] + _estimate_cells(market)
             _row[1] = _text_cell(_row[1])
+            _row[2] = _text_cell(_row[2])
             _row[8] = _text_cell(_row[8])
             _row[12] = _text_cell(_row[12])
             writer.writerow(_row)
@@ -4946,6 +5028,7 @@ def write_markets_csv(markets, tail, when, coverage, estimates=None):
                         ("%.4f" % item["rank_score"]) if item.get("rank_score") is not None else "",
                         reason] + _estimate_cells(item)
                 _row[1] = _text_cell(_row[1])
+                _row[2] = _text_cell(_row[2])
                 _row[8] = _text_cell(_row[8])
                 _row[12] = _text_cell(_row[12])
                 writer.writerow(_row)
@@ -4979,6 +5062,15 @@ def send_telegram_document(path, caption=""):
         except ValueError:
             detail = ""
         log(f"telegram file returned HTTP {resp.status_code}: {detail}")
+        return False
+    try:
+        body = resp.json()
+    except ValueError:
+        body = {}
+    if isinstance(body, dict) and body.get("ok") is False:
+        # Telegram answers 200 with ok:false for some refusals. Counting that as
+        # delivered would record a file he never received.
+        log("telegram file refused: %s" % (body.get("description") or "ok=false"))
         return False
     return True
 
@@ -5971,9 +6063,9 @@ def redact(text):
 def _crash_detail(exc, limit=300):
     """One safe line describing a crash, with any live key scrubbed out."""
     text = " ".join(str(f"{type(exc).__name__}: {exc}").split())
-    for secret in (API_KEY, FALLBACK_API_KEY, FALLBACK_API_KEY_2, FALLBACK_API_KEY_3,
-                   FALLBACK_API_KEY_4, FALLBACK_API_KEY_5,
-                   os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()):
+    # The same list redact() uses: the chat id and the Santiment key are secrets
+    # too, and this text goes into the committed report.
+    for secret in _live_secrets():
         if secret and len(secret) >= 8:
             text = text.replace(secret, "<redacted>")
     if len(text) > limit:
@@ -13266,6 +13358,15 @@ def public_fetch_url(url):
     except ValueError:
         return None
     if parsed.scheme not in ("http", "https"):
+        return None
+    if parsed.username or parsed.password:
+        # Credentials in a link from a feed are not a news article's address.
+        return None
+    try:
+        port = parsed.port
+    except ValueError:
+        return None
+    if port not in (None, 80, 443):
         return None
     if _is_private_host(parsed.hostname):
         return None
@@ -21491,6 +21592,180 @@ def cmd_selftest():
 
     time.sleep = _real_sleep
     print()
+    # ------------------------------------------------------------------
+    # Audit round: the checks below exist because the code above was wrong
+    # in a way nothing here would have caught.
+    # ------------------------------------------------------------------
+
+    # A redirect leaves the host the read allow-list checked. Following it
+    # silently is how a public feed reaches 127.0.0.1 or the metadata endpoint.
+    class _Redirect:
+        status_code = 302
+        headers = {"Location": "http://127.0.0.1/latest/meta-data/"}
+        def raise_for_status(self):
+            raise AssertionError("a redirect must not reach raise_for_status")
+        def iter_content(self, size):
+            return iter(())
+        def close(self):
+            pass
+
+    _real_get = requests.get
+    try:
+        requests.get = lambda *a, **k: _Redirect()
+        try:
+            get_json(f"{GAMMA}/markets")
+            _redirect_refused = False
+        except RuntimeError as exc:
+            _redirect_refused = "redirect" in str(exc)
+        check("a redirect out of the read allow-list is refused", _redirect_refused)
+        try:
+            http_get_capped("https://example.com/article")
+            _hop_refused = False
+        except RuntimeError as exc:
+            _hop_refused = "non-public" in str(exc) or "redirect" in str(exc)
+        check("a fetch does not follow a redirect to a loopback address", _hop_refused)
+    finally:
+        requests.get = _real_get
+
+    check("a link carrying credentials is not a fetchable address",
+          public_fetch_url("https://user:secret@example.com/a") is None)
+    check("a link on an unusual port is not a fetchable address",
+          public_fetch_url("https://example.com:8080/a") is None)
+    check("an ordinary article link still passes",
+          public_fetch_url("https://example.com/a") == "https://example.com/a")
+
+    # The crash banner is committed to a public repo: it scrubs the same list as
+    # redact(), chat id and Santiment key included.
+    _crash_secrets = {"TELEGRAM_CHAT_ID": "1234567890",
+                      "SANTIMENT_API_KEY": "santimentkey1234"}
+    _saved_env = {k: os.environ.get(k) for k in _crash_secrets}
+    try:
+        os.environ.update(_crash_secrets)
+        _detail = _crash_detail(RuntimeError(
+            "boom 1234567890 santimentkey1234"))
+        check("the crash banner scrubs the chat id and the Santiment key",
+              "1234567890" not in _detail and "santimentkey1234" not in _detail, _detail)
+    finally:
+        for k, v in _saved_env.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+
+    # The backup exists for a state.json that cannot be read. Copying the
+    # unreadable file over it destroys the only good copy.
+    _bak_dir = tempfile.mkdtemp()
+    _real_state = globals()["STATE_PATH"]
+    try:
+        globals()["STATE_PATH"] = os.path.join(_bak_dir, "state.json")
+        with open(STATE_PATH + ".bak", "w", encoding="utf-8") as fh:
+            json.dump({"version": 1, "runs": [{"finished_at": "2026-12-30T00:00:00Z"}]}, fh)
+        with open(STATE_PATH, "w", encoding="utf-8") as fh:
+            fh.write('{"runs": [')
+        _recovered = load_state()
+        save_state(_recovered)
+        with open(STATE_PATH + ".bak", "r", encoding="utf-8") as fh:
+            _bak_kept = json.load(fh)
+        check("saving a recovered record does not overwrite the good backup with a corrupt file",
+              _bak_kept.get("runs") and "recovered_from" in _recovered, str(_bak_kept)[:80])
+    finally:
+        globals()["STATE_PATH"] = _real_state
+
+    # A number the feed made up is not a number: NaN passes every < and > test.
+    check("a NaN price is not a market",
+          parse_market({**raw, "outcomePrices": '["NaN", "0.5"]'}) is None)
+    check("a question that is not text is not a market",
+          parse_market({**raw, "question": 7}) is None)
+    check("an unreadable size is a crash the parse survives",
+          parse_market({**raw, "liquidityNum": "lots"}) is None)
+    check("a number too large for a float is not a size",
+          _float_or_zero("1e400") == 0.0 and _float_or_zero("NaN") == 0.0)
+    _nan_health = feed_health([{**raw, "outcomePrices": '["NaN", "0.5"]'}])
+    check("feed health does not count a NaN price as well formed",
+          _nan_health["well_formed"] == 0, str(_nan_health))
+    check("a question that is not text does not crash feed health",
+          feed_health([{**raw, "question": 7}])["listed"] == 1)
+
+    # A model answer is text from outside: NaN, a non-string reason and an
+    # unrecognised verdict are all answers the bot must not act on.
+    check("a NaN probability is no answer",
+          parse_model_answer('{"speaks_to_question": true, "probability_yes": "NaN"}', 3) is None)
+    _odd_reason = parse_model_answer(
+        '{"speaks_to_question": true, "probability_yes": 0.6, "reason": 7}', 3)
+    check("a reason that is not text does not crash the parser",
+          _odd_reason and _odd_reason["reason"] == "7", str(_odd_reason))
+    check("an unrecognised objection verdict is no verdict",
+          parse_adversary('{"defeats_thesis": "perhaps", "reason": "unclear"}') is None)
+    _fake_cite = parse_bull_bear(json.dumps({
+        "bull": {"case": "claim", "sources": [9]},
+        "bear": {"case": "counterclaim", "sources": [-3]},
+        "risk": {"verdict": "survived", "reason": "ok", "confidence": "high"}}))
+    _real_ask_cite = globals()["ask_model"]
+    try:
+        globals()["ask_model"] = lambda *a, **k: json.dumps({
+            "bull": {"case": "claim", "sources": [9]},
+            "bear": {"case": "counterclaim", "sources": [9]},
+            "risk": {"verdict": "survived", "reason": "ok", "confidence": "high"}})
+        _cite = run_bull_bear({"question": "Q?", "description": "", "condition_id": "0xc"},
+                              [{"title": "one"}], "yes", 0.4, 0.6, 0.5, "w", None)
+    finally:
+        globals()["ask_model"] = _real_ask_cite
+    check("a citation that points past the evidence is not a citation",
+          _fake_cite is not None and _cite["verdict"] == "not_run", str(_cite)[:120])
+
+    # A date that does not exist cannot be compared, and used to let the
+    # deadline gate pass a market it should have held back.
+    check("February 31 is not a deadline", question_deadline("by February 31?") is None)
+    check("February 29 is a deadline in a leap year",
+          question_deadline("by February 29?") == (2, 29))
+    check("a window ending February 31 is not a window",
+          question_window("December 28 - February 31") is None)
+
+    # A spreadsheet runs a cell that starts with '='; the link column was the
+    # one free-text column left unprotected.
+    _csv_dir = tempfile.mkdtemp()
+    _csv_cwd = os.getcwd()
+    try:
+        os.chdir(_csv_dir)
+        _csv_path = write_markets_csv(
+            [{"condition_id": "0x1", "question": "=cmd|calc", "event_slug": "x",
+              "market_yes_price": 0.4, "volume_24h_usd": 10, "liquidity_usd": 100,
+              "rank_score": 1.0, "price": 0.4}],
+            {"gate": [{"question": "=1+1", "price": 0.5, "link": '=HYPERLINK("http://x")',
+                       "volume": 1, "liquidity": 1, "change_1d": 0.0}]},
+            datetime(2026, 12, 31, tzinfo=timezone.utc), "coverage")
+        with open(_csv_path, "r", encoding="utf-8") as fh:
+            _csv_text = fh.read()
+        check("a formula in a free-text CSV cell is defused, link column included",
+              "'=1+1" in _csv_text and "'=HYPERLINK" in _csv_text, _csv_text[:160])
+    finally:
+        os.chdir(_csv_cwd)
+
+    # Telegram answers 200 with ok:false for some refusals.
+    class _TgResp:
+        status_code = 200
+        def json(self):
+            return {"ok": False, "description": "chat not found"}
+    _real_post = requests.post
+    _saved_tg = {k: os.environ.get(k) for k in ("TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID")}
+    _tg_dir = tempfile.mkdtemp()
+    try:
+        os.environ["TELEGRAM_BOT_TOKEN"] = "tok"
+        os.environ["TELEGRAM_CHAT_ID"] = "1"
+        _tg_file = os.path.join(_tg_dir, "markets.csv")
+        with open(_tg_file, "w", encoding="utf-8") as fh:
+            fh.write("a,b\n")
+        requests.post = lambda *a, **k: _TgResp()
+        check("a file Telegram refused is not recorded as delivered",
+              send_telegram_document(_tg_file) is False)
+    finally:
+        requests.post = _real_post
+        for k, v in _saved_tg.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+
     if failures:
         print(f"{len(failures)} check(s) failed: {', '.join(failures)}")
         return 1
