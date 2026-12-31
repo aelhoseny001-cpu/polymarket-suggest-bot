@@ -1403,13 +1403,18 @@ def parse_market(raw):
     if not raw.get("feesEnabled"):
         fee_rate = 0.0
     question = (raw.get("question") if isinstance(raw.get("question"), str) else "").strip()
+    _link = feed_link_fields(raw)
     return {
         "condition_id": raw.get("conditionId"),
         "question": question,
         "category": market_category(question),
         "description": (raw.get("description") or "").strip(),
-        "slug": raw.get("slug") or "",
+        "slug": _link["slug"],
         "event_slug": event_slug or raw.get("slug") or "",
+        # The event's members travel with the market: the link for a market the
+        # feed gave no slug of its own is the member whose end date is this
+        # question's date, and market_link cannot reach the feed to ask.
+        "event_members": _link["event_members"],
         "end_date": end.isoformat(),
         "days_to_resolution": round(days, 2),
         "liquidity_usd": round(liquidity, 2),
@@ -4922,24 +4927,124 @@ POLYMARKET_EVENT_URL = "https://polymarket.com/event/%s"
 POLYMARKET_OUTCOME_URL = "https://polymarket.com/market/%s"
 
 
-def market_link(market):
-    """The market's own page on Polymarket, or "" when the feed gave no slug.
+def _link_day(value):
+    """The calendar day a feed date names, as 'YYYY-MM-DD', or "" when it names none."""
+    if isinstance(value, datetime):
+        return value.date().isoformat()
+    moment = parse_iso(value)
+    return moment.date().isoformat() if moment else ""
 
-    Checked against the live site before this shipped: /event/<event slug> opens
-    the event the question belongs to (three of them verified - a single-outcome
-    market, a two-outcome sports event and a politics market), and /market/<slug>
-    opens one outcome. The event slug is preferred because that is the page that
-    carries the question; the market slug is the fallback. No pattern is invented:
-    a market the feed gave no slug for gets no link, and the page and the file say
-    so by leaving the cell empty rather than by pointing somewhere plausible.
+
+def feed_link_fields(raw):
+    """The three fields a link is built from, read off the feed's own market row.
+
+    The market's own slug, its end date, and the members of the event it belongs
+    to, each with its own slug and end date. One helper for both readers of the
+    feed (the tradable pool and the untradable tail): two readers that disagreed
+    about a market's link would put two different links on the same question.
+
+    The /markets page carries the event's slug but not the event's markets, so
+    event_members is usually empty from the feed alone; attach_event_members
+    fills it in for the markets that need it, and a raw row that does carry the
+    members is read here without another request.
+    """
+    if not isinstance(raw, dict):
+        return {"slug": "", "end_date": "", "event_members": []}
+    members = []
+    for event in (raw.get("events") or [])[:1]:
+        if not isinstance(event, dict):
+            continue
+        for member in (event.get("markets") or []):
+            if not isinstance(member, dict):
+                continue
+            member_slug = str(member.get("slug") or "").strip()
+            if member_slug:
+                members.append({"slug": member_slug,
+                                "end_date": str(member.get("endDate")
+                                                or member.get("end_date") or "")})
+    return {"slug": str(raw.get("slug") or "").strip(),
+            "end_date": str(raw.get("endDate") or raw.get("end_date") or ""),
+            "event_members": members}
+
+
+EVENT_MEMBER_LOOKUPS = 12
+
+
+def attach_event_members(markets, limit=EVENT_MEMBER_LOOKUPS):
+    """Give a market that has no slug of its own the members of its event.
+
+    The link for such a market is the member of its event whose end date is the
+    question's own date, and the /markets page does not carry the members. Only
+    the markets with no slug of their own pay for the extra request, and only up
+    to `limit` of them: an unbounded lookup loop over a feed of two thousand
+    markets is a run that spends its budget on links. A lookup that fails leaves
+    the market with no link, which the page and the file say in words.
+    """
+    lookups = 0
+    for market in markets or []:
+        if not isinstance(market, dict) or str(market.get("slug") or "").strip():
+            continue
+        if market.get("event_members"):
+            continue
+        event_slug = str(market.get("event_slug") or "").strip()
+        if not event_slug:
+            continue
+        if lookups >= limit:
+            break
+        lookups += 1
+        try:
+            events = get_json(f"{GAMMA}/events", params={"slug": event_slug},
+                              host="gamma-api.polymarket.com")
+        except Exception as exc:
+            log(f"  event members for {event_slug} could not be read: "
+                f"{exc.__class__.__name__}")
+            continue
+        if not isinstance(events, list) or not events or not isinstance(events[0], dict):
+            continue
+        members = []
+        for member in (events[0].get("markets") or []):
+            if not isinstance(member, dict):
+                continue
+            member_slug = str(member.get("slug") or "").strip()
+            if member_slug:
+                members.append({"slug": member_slug,
+                                "end_date": str(member.get("endDate")
+                                                or member.get("end_date") or "")})
+        market["event_members"] = members
+    return lookups
+
+
+def market_link(market):
+    """The market's own page on Polymarket, or "" when the feed gave no exact one.
+
+    The market's own slug first, at /market/<slug>, which opens that one outcome.
+    An event slug is not a substitute: an event holds every sibling of a dated
+    question, so /event/<event slug> put a real January 31, 2027 market on its
+    June 30 sibling ("Miguel Diaz-Canel out as leader of Cuba by January 31,
+    2027?" linked to .../miguel-daz-canel-out-as-leader-of-cuba-by-june-30). The
+    slug carries the date the question names; the event slug carries whichever
+    sibling the feed lists first.
+
+    When the feed gave no slug of its own, the members of the event are searched
+    for the one whose end date is this question's end date, and that member's own
+    slug is the link. When no member carries that date there is no exact link, so
+    there is no link: the page and the file say so in words rather than pointing
+    at a plausible sibling.
     """
     if not isinstance(market, dict):
         return ""
-    for key, template in (("event_slug", POLYMARKET_EVENT_URL),
-                          ("slug", POLYMARKET_OUTCOME_URL)):
-        slug = str(market.get(key) or "").strip()
-        if slug:
-            return template % quote(slug, safe="")
+    slug = str(market.get("slug") or "").strip()
+    if slug:
+        return POLYMARKET_OUTCOME_URL % quote(slug, safe="")
+    day = _link_day(market.get("end_date") or market.get("endDate"))
+    if day:
+        for member in market.get("event_members") or []:
+            if not isinstance(member, dict):
+                continue
+            member_slug = str(member.get("slug") or "").strip()
+            if (member_slug and _link_day(member.get("end_date")
+                                          or member.get("endDate")) == day):
+                return POLYMARKET_OUTCOME_URL % quote(member_slug, safe="")
     return ""
 
 
@@ -4966,9 +5071,9 @@ def untradable_tail(raw_markets, tradable_ids):
         # the extra column, not a replacement for the numbers.
         groups.setdefault(reason, []).append(
             {"question": (raw.get("question") or "").strip(), "price": price,
-             "link": market_link({"slug": raw.get("slug") or "",
-                                  "event_slug": ((raw.get("events") or [{}])[0] or {}).get("slug")
-                                  if raw.get("events") else raw.get("slug") or ""}),
+             # The link comes from the same helper the tradable pool uses, so
+             # the tail and the pool cannot disagree about where a market lives.
+             "link": market_link(feed_link_fields(raw)),
              "change_1d": _float_or_zero(raw.get("oneDayPriceChange")),
              "volume": _float_or_zero(raw.get("volume24hr")),
              "liquidity": _float_or_zero(raw.get("liquidity"))})
@@ -5675,12 +5780,15 @@ def message_row(estimate_row, raw=None, suggested_ids=None):
     if events and isinstance(events[0], dict) and events[0].get("slug"):
         event_slug = events[0]["slug"]
     estimate = estimate_row.get("estimate") or {}
+    _link = feed_link_fields(raw)
     market = {
         "condition_id": estimate_row.get("condition_id"),
         "question": estimate_row.get("question") or (raw.get("question") or ""),
         "market_yes_price": estimate_row.get("price"),
-        "slug": raw.get("slug") or "",
+        "slug": _link["slug"],
         "event_slug": event_slug,
+        "end_date": _link["end_date"],
+        "event_members": _link["event_members"],
     }
     return {
         **estimate_row,
@@ -5939,7 +6047,10 @@ def pick_row(suggestion):
         "estimate": {"p": probability, "why": why, "tier": tier},
         "market": {"condition_id": suggestion.get("condition_id"), "question": question,
                    "market_yes_price": suggestion.get("market_price_yes"),
-                   "slug": "", "event_slug": suggestion.get("event_slug") or ""},
+                   "slug": suggestion.get("slug") or "",
+                   "event_slug": suggestion.get("event_slug") or "",
+                   "end_date": suggestion.get("end_date") or "",
+                   "event_members": suggestion.get("event_members") or []},
     }
 
 
@@ -7811,6 +7922,11 @@ def full_analysis(context, budget):
         "category": market.get("category", "Other"),
         "side": best["side"],
         "event_slug": market["event_slug"],
+        # The market's own slug, not only its event's: the message row builds its
+        # link from the suggestion, and an event slug is the page for whichever
+        # sibling the feed lists first.
+        "slug": market.get("slug") or "",
+        "event_members": market.get("event_members") or [],
         "end_date": market["end_date"],
         "days_to_resolution": market["days_to_resolution"],
         "liquidity_usd": market["liquidity_usd"],
@@ -10232,6 +10348,11 @@ def cmd_scan():
         log(f"santiment refresh failed: {exc.__class__.__name__}")
 
     markets = collect_markets(raw_markets, coverage, counts, run_notes)
+    try:
+        counts["event_member_lookups"] = attach_event_members(markets)
+    except Exception as exc:
+        counts["errors"] += 1
+        log(f"event members could not be read: {exc.__class__.__name__}")
 
     # What the last run learned about the provider. A run that ended with the
     # provider down does not spend the whole news stage to find that out again:
@@ -18980,6 +19101,7 @@ def cmd_selftest():
         pick_row({"condition_id": "0xfed", "question": "Will the Fed cut in January?",
                   "side": "yes", "side_probability": 0.71, "best_ask": 0.62,
                   "market_price_yes": 0.62, "tier": "high", "event_slug": "will-the-fed-cut",
+                  "slug": "will-the-fed-cut",
                   "stake_usd": 12.4, "kelly_stake_usd": 12.4,
                   "reason": "the January meeting has no cut priced and two members said so; more"}),
         pick_row({"condition_id": "0xbtc", "question": "Will Bitcoin reach $52,500?",
@@ -19000,7 +19122,7 @@ def cmd_selftest():
     check("a row carries the side, the price of that side, the bot's number, the gap, "
           "the amount and the link",
           "@ 62%" in _hm and "bot 71%" in _hm and "gap +9" in _hm and "$12.40" in _hm
-          and "https://polymarket.com/event/will-the-fed-cut" in _hm, _hm)
+          and "https://polymarket.com/market/will-the-fed-cut" in _hm, _hm)
     check("a NO row prices the side it names, not the YES side",
           "@ 64%" in _hm and "bot 70%" in _hm and "gap +6" in _hm, _hm)
     check("an amount cut by the bankroll says the size it was cut from",
@@ -19053,7 +19175,9 @@ def cmd_selftest():
     # name one. The row is written whether or not the market became a pick.
     _high_row = tier_row(
         {"condition_id": "0xhi", "question": "Next Grok Model (4.8+) released by January 15?",
-         "market_yes_price": 0.34, "event_slug": "grok-48", "category": "Companies & Earnings"},
+         "market_yes_price": 0.34, "event_slug": "grok-48",
+         "slug": "next-grok-model-released-by-january-15",
+         "category": "Companies & Earnings"},
         {"tier": TIER_HIGH, "combined": 0.46},
         "defeated_by_adversary", None,
         {"deep_side": "yes", "deep_ask": 0.36, "deep_probability": 0.46})
@@ -19063,7 +19187,9 @@ def cmd_selftest():
           and abs(_high_row["gap"] - 0.10) < 1e-9
           and _high_row["stop"] == GATE_LABELS["defeated_by_adversary"]
           and _high_row["became_pick"] is False
-          and "grok-48" in (_high_row["link"] or ""), str(_high_row))
+          and _high_row["link"] ==
+          "https://polymarket.com/market/next-grok-model-released-by-january-15",
+          str(_high_row))
     _med_row = tier_row({"condition_id": "0xmd", "question": "Mid?", "market_yes_price": 0.5,
                          "event_slug": "mid"}, {"tier": TIER_MEDIUM, "combined": 0.5},
                         "no_fill_stake", None, {})
@@ -19253,7 +19379,7 @@ def cmd_selftest():
           _cuba_line.startswith("1. YES ") and "@ 25%" in _cuba_line
           and "bot 35%" in _cuba_line and "gap +10" in _cuba_line and "$4.50" in _cuba_line
           and "HIGH" in _cuba_line and "The reporting shows two carriers" in _cuba_line
-          and "polymarket.com/event/will-the-us-invade-cuba-in-2026" in _cuba_line,
+          and "polymarket.com/market/will-the-us-invade-cuba-in-2026" in _cuba_line,
           _cuba_line)
     # Built from a suggestion the deep stage actually produced, not from a dict
     # with the right keys: the tier lives on the suggestion now, and a fixture
@@ -19400,19 +19526,51 @@ def cmd_selftest():
         import shutil as _sh
         _sh.rmtree(_tmpdir, ignore_errors=True)
 
-    # Every market on the page is a link to that market, not a dead end.
-    check("a market with a slug gets a link to its own Polymarket page",
+    # Every market on the page is a link to that market, not a dead end. The
+    # market's own slug leads, because an event slug is the page of whichever
+    # sibling the feed lists first: the live event
+    # miguel-daz-canel-out-as-leader-of-cuba-by-june-30 held the January 31, 2027
+    # market, and the old rule linked that question to the June 30 sibling.
+    check("a market with a slug gets a link to its own page, not to its event",
           market_link({"slug": "will-x-happen", "event_slug": "will-x-happen"})
-          == "https://polymarket.com/event/will-x-happen"
+          == "https://polymarket.com/market/will-x-happen"
           and market_link({"slug": "one-outcome"})
           == "https://polymarket.com/market/one-outcome"
+          and market_link({"slug": "miguel-diaz-canel-out-as-leader-of-cuba-by-january-31-2027",
+                           "event_slug": "miguel-daz-canel-out-as-leader-of-cuba-by-june-30",
+                           "end_date": "2027-02-01T04:59:00+00:00"})
+          == ("https://polymarket.com/market/"
+              "miguel-diaz-canel-out-as-leader-of-cuba-by-january-31-2027"), "")
+    check("a market with no slug of its own takes the event member that carries its date",
+          market_link({"slug": "", "event_slug": "cuba-leader",
+                       "end_date": "2027-02-01T04:59:00+00:00",
+                       "event_members": [
+                           {"slug": "cuba-by-june-30",
+                            "end_date": "2026-07-01T03:59:00+00:00"},
+                           {"slug": "cuba-by-january-31-2027",
+                            "end_date": "2027-02-01T04:59:00+00:00"}]})
+          == "https://polymarket.com/market/cuba-by-january-31-2027", "")
+    check("with no slug and no member on its date a market gets no link, not a sibling's",
+          market_link({"slug": "", "event_slug": "cuba-leader",
+                       "end_date": "2027-02-01T04:59:00+00:00",
+                       "event_members": [
+                           {"slug": "cuba-by-june-30",
+                            "end_date": "2026-07-01T03:59:00+00:00"}]}) == ""
+          and market_link({"slug": "", "event_slug": "only-an-event"}) == ""
           and market_link({"slug": "", "event_slug": ""}) == ""
           and market_link({}) == "", "")
+    _fl = feed_link_fields({"slug": "own-slug", "endDate": "2027-01-31T00:00:00Z",
+                            "events": [{"slug": "event-slug",
+                                        "markets": [{"slug": "member-slug",
+                                                     "endDate": "2027-01-31T00:00:00Z"}]}]})
+    check("the feed row's own slug and its event's members travel together",
+          _fl["slug"] == "own-slug" and _fl["end_date"] == "2027-01-31T00:00:00Z"
+          and [m["slug"] for m in _fl["event_members"]] == ["member-slug"], str(_fl))
     check("the page never prints a price the market does not have",
           _price_cell(None) == "" and _price_cell(0.0) == "" and _price_cell(0.002) == "<1%"
           and _price_cell(0.42) == "42%", _price_cell(0.002))
     check("the page row carries the market's own link",
-          'href="https://polymarket.com/event/will-the-fed-cut"' in _html,
+          'href="https://polymarket.com/market/will-the-fed-cut"' in _html,
           _html[_html.find("will-the-fed-cut") - 60:_html.find("will-the-fed-cut") + 40])
     check("a market with no slug is left without a link rather than a guessed one",
           market_link({"slug": "", "event_slug": ""}) == "", "")
@@ -19463,7 +19621,7 @@ def cmd_selftest():
         check("the distance from the price is in points and named",
               _cand2[6] == "+10.0 points", _cand2[6])
         check("every candidate carries its link next to the question",
-              _cand2[2] == "https://polymarket.com/event/will-the-fed-cut", _cand2[2])
+              _cand2[2] == "https://polymarket.com/market/will-the-fed-cut", _cand2[2])
         check("every candidate carries the reason in a finished sentence",
               _cand2[10] == "The Fed has cut twice this quarter.", _cand2[10])
         check("the file says what the market is and when it settles",
