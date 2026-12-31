@@ -5016,6 +5016,9 @@ AR_GATE = {
     "Stopped by the bot's own record": "سجل البوت نفسه وقفه",
     "No bankroll left for this pick": "مفيش رصيد فاضي للاختيار ده",
     "Stake below the market's minimum order": "الستيك أقل من أقل أوردر في السوق",
+    "No reason given for the market being wrong": "مفيش سبب مقنع إن السوق غلط",
+    "No view on the market": "البوت مكوّنش رأي في السوق ده",
+    "The model had no view": "الموديل مكوّنش رأي في السوق",
 }
 _CSV_STATS = {"high": 0, "medium": 0, "low": 0, "unpriced": 0}
 _CSV_PATHS = {"en": "", "ar": ""}
@@ -5101,7 +5104,8 @@ def _taken_text(code, lang="en"):
         if kind == "taken":
             return "مأخوذ"
         if kind == "gate":
-            return "مش مأخوذ - " + AR_GATE.get(detail, detail)
+            return "مش مأخوذ - " + AR_GATE.get(
+                detail, "البوابة وقفتها، والسبب مش مترجم للعربي")
         if kind == "gap":
             return f"مش مأخوذ - الفرق أقل من {round(MIN_EDGE * 100)} نقط"
         if kind == "band":
@@ -5129,7 +5133,7 @@ def candidate_rows(markets, estimates=None, deep_rows=None, tail=None, previous=
     """
     estimates = estimates or {}
     previous = previous or {}
-    stats = {"high": 0, "medium": 0, "low": 0, "unpriced": 0}
+    stats = {"high": 0, "medium": 0, "low": 0, "unpriced": 0, "below_edge": 0}
     _deep_by_id = {row.get("condition_id"): row for row in (deep_rows or [])
                    if row.get("condition_id")}
     rows = []
@@ -5167,7 +5171,9 @@ def candidate_rows(markets, estimates=None, deep_rows=None, tail=None, previous=
             # probability, its gap. Inverting them again would flip a real edge.
             price, probability = deep["price"], deep["probability"]
             gap = deep.get("gap")
-            on_side = True
+            # The deep row stores the market's YES numbers, like the batch one:
+            # a NO pick read straight off them prints the edge backwards.
+            on_side = False
         if side not in ("YES", "NO"):
             side = _pick_side(probability, price)
         reason = " ".join(str(estimate_why(found) or "").split())
@@ -5216,6 +5222,17 @@ def candidate_rows(markets, estimates=None, deep_rows=None, tail=None, previous=
     # An untradable market carries no estimate of its own, so none of them can be
     # medium or high. They are counted in the first line, not written.
     stats["unpriced"] += sum(len(items or []) for items in (tail or {}).values())
+    # A row where the bot agrees with the market is not a candidate: it has no
+    # edge to report, and listing it made the file look like a shortlist of
+    # findings when it was a list of prices the bot had no quarrel with.
+    kept = []
+    for row in rows:
+        if row["taken"][0] != "taken" and (row["gap"] is None
+                                           or abs(float(row["gap"])) < MIN_EDGE):
+            stats["below_edge"] = stats.get("below_edge", 0) + 1
+            continue
+        kept.append(row)
+    rows = kept
     rows.sort(key=lambda row: (0 if row["tier"] == TIER_HIGH else 1,
                                -abs(row["gap"] or 0.0), -row["liquidity"]))
     return rows, stats
@@ -5280,10 +5297,13 @@ def _csv_note(stats, lang):
         return (f"{listed} مرشح: {stats['high']} ثقة عالية، "
                 f"{stats['medium']} متوسطة. مش في الملف: "
                 f"{stats['low']} سوق تقديرهم ضعيف بس، "
+                f"و{stats.get('below_edge', 0)} سوق فرقهم أقل من {round(MIN_EDGE * 100)} نقط، "
                 f"و{stats['unpriced']} سوق البوت مسعرهمش.")
     return (f"{_count(listed, 'candidate')}: {stats['high']} high confidence, "
             f"{stats['medium']} medium. Left out of this file: "
             f"{_count(stats['low'], 'market')} with only a low-confidence estimate, "
+            f"{_count(stats.get('below_edge', 0), 'market')} whose estimate is within "
+            f"{round(MIN_EDGE * 100)} points of the price, "
             f"and {_count(stats['unpriced'], 'market')} the bot did not price.")
 
 
@@ -19493,9 +19513,11 @@ def cmd_selftest():
             estimates={"g": {"p": 0.33, "tier": TIER_MEDIUM},
                        "b": {"p": 0.60, "tier": TIER_MEDIUM}})
         _brows = {r[1]: r for r in _csv2.reader(open(_bar_path, encoding="utf-8"))}
-        check("a gap under the bar is named as the reason it was not taken",
-              _brows["Will it drizzle?"][8] == "not taken - the gap is under the 6-point bar",
-              _brows["Will it drizzle?"][8])
+        _bar_note = list(_csv2.reader(open(_bar_path, encoding="utf-8")))[1][1]
+        check("a market the bot agrees with is not a candidate at all",
+              "Will it drizzle?" not in _brows
+              and "1 market whose estimate is within 6 points of the price" in _bar_note,
+              _bar_note[:200])
         check("a price outside the band is named as the reason it was not taken",
               _brows["Will it storm?"][8] == "not taken - the price is outside the 15-85 band",
               _brows["Will it storm?"][8])
