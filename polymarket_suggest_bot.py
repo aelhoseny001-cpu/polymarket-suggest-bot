@@ -7459,6 +7459,8 @@ def build_latest_report(run_started, counts, quota_hit, suggestions, state,
         *([f"- Files withheld by the check: "
            f"{', '.join(sorted(set(counts['markets_csv_withheld'].values())))}"]
           if counts.get("markets_csv_withheld") else []),
+        "",
+        prediction_block(state),
         *([f"- Deep prompt fingerprint: {counts['deep_fingerprint']}"] if counts.get("deep_fingerprint") else []),
         *([f"- Markets the message listed that cleared the pick bar: {counts['picks']}"]
           if counts.get("picks") and counts.get("picks") != counts.get("suggested", 0)
@@ -10111,6 +10113,21 @@ def record_estimate_prev(state, estimates, when=None):
     return len(kept)
 
 
+def bankroll_after(remaining, amount, accepted):
+    """What is left of the bankroll after one candidate.
+
+    A pick that did not survive its gates holds nothing: the reservation used to
+    be taken before the blind, distance, dead-reason, instability and repeat
+    gates, so a pick they then rejected kept its share and the next candidate was
+    told there was less money than there was. Reserving at the end is also the
+    release: nothing is ever held for a pick that falls, so there is nothing to
+    hand back.
+    """
+    if not accepted or not amount:
+        return remaining
+    return round(float(remaining) - float(amount), 2)
+
+
 def record_estimate_stability(state, estimates, when=None, previous=None):
     """The median move in the estimate since the last pass, kept across runs.
 
@@ -10906,6 +10923,254 @@ def cmd_blind_test(argv=None):
     return 0
 
 
+
+# ---------------------------------------------------------------------------
+# 4c. The calibration sample: what the bot predicted, next to the price
+# ---------------------------------------------------------------------------
+#
+# The record could not answer "is the bot any good": ten open picks, none
+# resolved. Every pass prices hundreds of markets, so the cheapest honest answer
+# is to write down what it said about a sample of them, next to the price at that
+# moment, and score those rows when the markets settle. Two weeks of that is a
+# calibration number instead of an opinion.
+#
+# The sample is biased on purpose and the report says so: every market the deep
+# stage answered, plus the batch-priced markets closest to settling. Markets that
+# settle soon produce a score soon; the number describes near-dated markets
+# better than the whole feed, and it is the only sample that can produce a number
+# at all in a fortnight.
+
+PREDICTION_BATCH_SAMPLE = 100
+PREDICTION_MAX_AGE_DAYS = 21
+PREDICTION_SCORE_LIMIT = 40
+CALIBRATION_MIN_MARKETS = 30
+PREDICTION_FIELDS = (("price", "the market price"), ("batch", "the batch estimate"),
+                     ("deep", "the deep estimate"))
+
+
+def prediction_key(market_id, when):
+    """One row per market per pass: the same market in the same pass replaces."""
+    return f"{market_id}@{when.isoformat()}"
+
+
+def sample_predictions(markets, batch_estimates, estimates, when):
+    """The rows this pass records: every deep answer, plus the nearest batch markets.
+
+    Deep first: those are the markets the bot has its most considered view on,
+    and every one of them is kept. Then the batch-priced markets with the fewest
+    days to resolution, up to the cap, because a market that settles in three
+    days can be scored this week and one that settles in three years cannot.
+    """
+    deep_ids = {condition_id for condition_id, item in (estimates or {}).items()
+                if isinstance(item, dict) and item.get("tier")}
+    by_id = {market.get("condition_id"): market for market in (markets or [])
+             if isinstance(market, dict) and market.get("condition_id")}
+    rows = []
+    for condition_id in deep_ids:
+        market = by_id.get(condition_id)
+        if not market:
+            continue
+        rows.append(prediction_row(market, batch_estimates, estimates, deep=True))
+    batch_only = [(market, _float_or_zero(market.get("days_to_resolution")))
+                  for condition_id, market in by_id.items()
+                  if condition_id in (batch_estimates or {}) and condition_id not in deep_ids]
+    batch_only.sort(key=lambda pair: pair[1])
+    for market, _days in batch_only[:PREDICTION_BATCH_SAMPLE]:
+        rows.append(prediction_row(market, batch_estimates, estimates, deep=False))
+    return rows
+
+
+def prediction_row(market, batch_estimates, estimates, deep=False):
+    """One row: the market, the day it settles, the price then, both estimates."""
+    condition_id = market.get("condition_id")
+    batch = (batch_estimates or {}).get(condition_id)
+    deep_value = None
+    if deep:
+        deep_value = (estimates.get(condition_id) or {}).get("p")
+    return {
+        "market_id": condition_id,
+        # 120 characters is enough to recognise the market in the report and
+        # short enough that a pass of rows stays around 40 KB in state.json.
+        "question": str(market.get("question") or "")[:120],
+        "resolves": str(market.get("end_date") or "")[:10],
+        "price": market.get("market_yes_price"),
+        "batch": batch if isinstance(batch, (int, float)) else None,
+        "deep": deep_value if isinstance(deep_value, (int, float)) else None,
+        "at": None,   # stamped by record_predictions, so one pass has one stamp
+    }
+
+
+def record_predictions(state, rows, when=None):
+    """Store this pass's rows and prune what can no longer be scored.
+
+    One row per market per pass: the key carries the pass timestamp, so recording
+    the same market twice in one pass replaces rather than appends.
+    """
+    when = when or now_utc()
+    stamp = when.isoformat()
+    store = state.get("predictions")
+    if not isinstance(store, dict):
+        store = {}
+    for row in rows or []:
+        if not isinstance(row, dict) or not row.get("market_id"):
+            continue
+        entry = dict(row)
+        entry["at"] = stamp
+        store[prediction_key(row["market_id"], when)] = entry
+    state["predictions"] = store
+    return prune_predictions(state, when)
+
+
+def prune_predictions(state, when=None):
+    """Delete the rows that are scored, and the ones too old to ever be scored.
+
+    Both are deletions, not a filter at read time: state.json is committed every
+    run, so a row that can never be scored is a cost paid on every commit until
+    it is gone. The expired ones are counted, because a row that aged out
+    unscored is a gap in the sample and the report has to be able to say so.
+    """
+    when = when or now_utc()
+    store = state.get("predictions")
+    if not isinstance(store, dict):
+        state["predictions"] = {}
+        return {"scored": 0, "expired": 0, "kept": 0}
+    scores = state.get("prediction_scores")
+    scored = set()
+    if isinstance(scores, dict):
+        scored = {str(market_id) for market_id in (scores.get("scored_ids") or [])}
+    cutoff = when - timedelta(days=PREDICTION_MAX_AGE_DAYS)
+    dropped_scored, expired = 0, 0
+    kept = {}
+    for key, row in store.items():
+        if not isinstance(row, dict):
+            continue
+        if str(row.get("market_id") or "") in scored:
+            dropped_scored += 1
+            continue
+        at = parse_iso(row.get("at"))
+        if at and at < cutoff:
+            expired += 1
+            continue
+        kept[key] = row
+    state["predictions"] = kept
+    if isinstance(scores, dict) and expired:
+        scores["expired"] = int(scores.get("expired") or 0) + expired
+    return {"scored": dropped_scored, "expired": expired, "kept": len(kept)}
+
+
+def score_predictions(state, fetch=None, limit=PREDICTION_SCORE_LIMIT):
+    """Score every stored prediction whose market has settled, against the outcome.
+
+    Three running totals, each kept as a Brier sum and a count so the mean is
+    exact however many rows arrive: the market's own price, the batch estimate
+    and the deep estimate. The price is the number the bot has to beat; a Brier
+    it cannot beat is noise with a reasoning step in front of it. Alongside each
+    one, the hit rate for the side that number favoured, with its count.
+
+    Capped per run: a market is one request, and a backlog of a thousand markets
+    must not turn the resolve step into a sweep. What is not scored stays stored
+    and is scored on a later run.
+    """
+    store = state.get("predictions")
+    if not isinstance(store, dict) or not store:
+        return {"markets": 0, "rows": 0, "failed": 0}
+    fetch = fetch or fetch_market_by_condition
+    scores = state.setdefault("prediction_scores", {})
+    if not isinstance(scores, dict):
+        scores = state["prediction_scores"] = {}
+    by_market = {}
+    for key, row in store.items():
+        if not isinstance(row, dict):
+            continue
+        market_id = str(row.get("market_id") or "")
+        if market_id:
+            by_market.setdefault(market_id, []).append(key)
+    scored_markets, scored_rows, failed, looked = 0, 0, 0, 0
+    for market_id, keys in sorted(by_market.items()):
+        if looked >= limit:
+            break
+        looked += 1
+        try:
+            raw = fetch(market_id)
+        except Exception as exc:
+            failed += 1
+            log(f"  calibration lookup failed for {market_id[:12]}: {exc.__class__.__name__}")
+            continue
+        outcome = outcome_from_market(raw)
+        if outcome is None:
+            continue
+        for key in keys:
+            row = store.get(key) or {}
+            for field, _label in PREDICTION_FIELDS:
+                value = row.get(field)
+                if not isinstance(value, (int, float)) or isinstance(value, bool):
+                    continue
+                bucket = scores.get(field)
+                if not isinstance(bucket, dict):
+                    bucket = scores[field] = {"brier_sum": 0.0, "n": 0, "hits": 0}
+                bucket["brier_sum"] = round(_float_or_zero(bucket.get("brier_sum"))
+                                            + (float(value) - outcome) ** 2, 6)
+                bucket["n"] = _int_or_zero(bucket.get("n")) + 1
+                if (float(value) >= 0.5) == (outcome == 1):
+                    bucket["hits"] = _int_or_zero(bucket.get("hits")) + 1
+            store.pop(key, None)
+            scored_rows += 1
+        scored_markets += 1
+        ids = scores.get("scored_ids")
+        if not isinstance(ids, list):
+            ids = scores["scored_ids"] = []
+        if market_id not in ids:
+            ids.append(market_id)
+    scores["markets"] = len({str(i) for i in (scores.get("scored_ids") or [])})
+    scores["rows"] = _int_or_zero(scores.get("rows")) + scored_rows
+    state["predictions"] = store
+    return {"markets": scored_markets, "rows": scored_rows, "failed": failed}
+
+
+def prediction_block(state):
+    """The calibration sample: the rule, what is stored, and the scores.
+
+    The three scores are printed only once 30 markets have been scored. Below
+    that the block prints the count and says it is too few to read: a Brier over
+    four markets is a number, and a number that means nothing read as a verdict
+    is worse than no number.
+    """
+    store = state.get("predictions") if isinstance(state.get("predictions"), dict) else {}
+    scores = (state.get("prediction_scores")
+              if isinstance(state.get("prediction_scores"), dict) else {})
+    markets = _int_or_zero(scores.get("markets"))
+    rows = _int_or_zero(scores.get("rows"))
+    waiting = len({str((row or {}).get("market_id")) for row in store.values()
+                   if isinstance(row, dict) and row.get("market_id")})
+    lines = [
+        "## Calibration sample",
+        "",
+        "- Sampling rule: every market the deep stage answered, plus the 100 batch-priced "
+        "markets closest to settling, one row per market per pass. By construction the "
+        "sample is weighted toward markets that settle soon, so these numbers describe "
+        "near-dated markets better than the whole feed.",
+        f"- Stored now: {_count(len(store), 'row')} over {_count(waiting, 'market')} waiting "
+        f"to settle; {_count(_int_or_zero(scores.get('expired')), 'row')} expired unscored "
+        f"since this record began (older than {PREDICTION_MAX_AGE_DAYS} days).",
+        f"- Scored: {_count(markets, 'market')}, {_count(rows, 'row')}.",
+    ]
+    if markets < CALIBRATION_MIN_MARKETS:
+        lines.append(f"- Too few to read: {_count(markets, 'market')} scored, "
+                     f"{CALIBRATION_MIN_MARKETS} needed before a score means anything.")
+        return "\n".join(lines)
+    for field, label in PREDICTION_FIELDS:
+        bucket = scores.get(field) if isinstance(scores.get(field), dict) else {}
+        count = _int_or_zero(bucket.get("n"))
+        if not count:
+            lines.append(f"- {label}: no scored rows yet.")
+            continue
+        hits = _int_or_zero(bucket.get("hits"))
+        lines.append(f"- {label}: Brier {_float_or_zero(bucket.get('brier_sum')) / count:.4f} "
+                     f"over {_count(count, 'row')}; side right {hits} of {count} "
+                     f"({100.0 * hits / count:.0f}%).")
+    return "\n".join(lines)
+
+
 def cmd_scan():
     state = load_state()
     recovered = state.pop("recovered_from", None)
@@ -11027,6 +11292,7 @@ def cmd_scan():
     # analysis; they no longer choose what the model is allowed to see.
     estimates, batch_stats, estimate_rows_now = {}, [], []
     _batch_items = []
+    _batch_estimates = {}
     # What the last pass stored, read before this pass writes anything: the
     # movement column, the stability line and the swing gate all compare against
     # it, and the batch stage stores its own numbers a few lines below.
@@ -11037,6 +11303,11 @@ def cmd_scan():
         try:
             _batch_items = batch_visible(raw_markets)
             estimates, batch_stats = estimate_all_markets(_batch_items, budget)
+            # The batch number before the deep stage replaces it: the calibration
+            # row needs both, and the deep merge overwrites this entry.
+            _batch_estimates = {condition_id: item.get("p")
+                                for condition_id, item in estimates.items()
+                                if isinstance(item, dict)}
             # A market whose batch answer carried no Arabic is asked again on its
             # own once, before the file's gate ever sees it: one row lost to a
             # formatting miss is a row he does not get.
@@ -11269,6 +11540,7 @@ def cmd_scan():
             counts["errors"] += 1
             log(f"error on '{context['market']['question'][:50]}': {exc.__class__.__name__}")
             continue
+        amount = 0.0
         if suggestion:
             # He gave the bankroll, not a stake: the amounts this run recommends
             # are shares of one cap and cannot sum past it. Allocated here, in
@@ -11293,7 +11565,6 @@ def cmd_scan():
                     counts["bankroll_short"] = counts.get("bankroll_short", 0) + 1
                     suggestion, reason = None, "no_fill_book"
                 else:
-                    remaining = round(remaining - amount, 2)
                     suggestion.update({
                         "stake_usd": amount,
                         "stake_wanted_usd": round(wanted, 2),
@@ -11360,6 +11631,9 @@ def cmd_scan():
                 log(f"  repeats agree: median {_repeat['p']}, stability {_repeat['stability']} "
                     f"({_repeat['usable']} of {_repeat['calls']} usable, deviation "
                     f"{_repeat['mad']}, range {_repeat['range']}, prompt {_repeat['prompt_hash']})")
+        # Reserved here, after the last gate. Every gate above can still drop
+        # the pick, and one that drops it must not keep its share of the cap.
+        remaining = bankroll_after(remaining, amount, bool(suggestion))
         counts[reason] = counts.get(reason, 0) + 1
         # The measurement entry, written whether or not the bankroll or the
         # exchange minimum would let him place it: the edge can only be measured
@@ -11584,6 +11858,18 @@ def cmd_scan():
             f"The message showed {counts['picks']} pick(s) and the ledger holds "
             f"{counts['picks_in_ledger']} of them: that is a defect, not a count.")
     counts["deep_merged"] = deep_merged
+    # The calibration sample for this pass, written before anything is sent.
+    try:
+        _prediction_rows = sample_predictions(markets, _batch_estimates, estimates,
+                                              run_started)
+        _pruned = record_predictions(state, _prediction_rows, run_started)
+        counts["predictions"] = {"rows": len(_prediction_rows), "kept": _pruned["kept"],
+                                 "expired": _pruned["expired"], "scored": _pruned["scored"]}
+        log(f"calibration sample: {len(_prediction_rows)} row(s) stored, "
+            f"{_pruned['kept']} kept, {_pruned['expired']} expired unscored")
+    except Exception as exc:
+        counts["errors"] += 1
+        log(f"the calibration sample could not be stored: {exc.__class__.__name__}")
 
     # The run's own numbers are settled here, before any surface prints them.
     # This used to happen after the page and the message, so the message read a
@@ -11712,6 +11998,31 @@ def cmd_scan():
     if counts.get("markets_csv") and "en" not in _csv_withheld:
         _csv_detail_files.append(MARKETS_CSV_EN)
 
+    # The record is written before anything is sent, and that order is
+    # deliberate. The failure it trades for is a state that saved with no message
+    # going out: a missing message can be noticed and re-sent, while a message
+    # about a state that was never written cannot be taken back. Do not "fix"
+    # this back to notify-then-save.
+    state["runs"].append({
+        "at": run_started.isoformat(),
+        "finished_at": now_utc().isoformat(),
+        "counts": counts,
+        "coverage": coverage,
+        "arbitrage": arb_stats,
+        # The ledger. Call counts are the honest number: the provider does not
+        # return a price with each answer, so a dollar figure here would be a
+        # guess dressed as an accounting entry.
+        "model_calls": budget.used,
+        "scan_calls": budget.used - equity_calls,
+        "equity_calls": equity_calls,
+        "markets_analysed": analysed,
+        "tier_rows": tier_rows[:40],
+        "budget_hit": budget_hit,
+        "quota_hit": quota_hit,
+    })
+    compact_runs(state)
+    save_state(state)
+
     today = now_utc().strftime("%Y-%m-%d")
     if model_setup_missing():
         log("no model provider is configured; latest report will say so")
@@ -11797,24 +12108,6 @@ def cmd_scan():
                 log(f"telegram file step failed: {exc.__class__.__name__}")
 
     counts["telegram"] = delivery_state()
-    state["runs"].append({
-        "at": run_started.isoformat(),
-        "finished_at": now_utc().isoformat(),
-        "counts": counts,
-        "coverage": coverage,
-        "arbitrage": arb_stats,
-        # The ledger. Call counts are the honest number: the provider does not
-        # return a price with each answer, so a dollar figure here would be a
-        # guess dressed as an accounting entry.
-        "model_calls": budget.used,
-        "scan_calls": budget.used - equity_calls,
-        "equity_calls": equity_calls,
-        "markets_analysed": analysed,
-        "tier_rows": tier_rows[:40],
-        "budget_hit": budget_hit,
-        "quota_hit": quota_hit,
-    })
-    compact_runs(state)
     arbitrage_section = render_arbitrage(arbitrage, arb_stats)
     weekly_section = ""
     if weekly_due(state):
@@ -12572,6 +12865,17 @@ def cmd_resolve():
         log(f"benchmark: scored {bench_resolved} market price(s), "
             f"{bench_stale} marked unresolved"
             + (f", {bench_failed} lookup(s) failed and stay open" if bench_failed else ""))
+    # The calibration sample is scored whether or not a suggestion is open: it
+    # is its own record, and the early return below is about suggestions.
+    try:
+        _calibration = score_predictions(state)
+        if _calibration.get("markets"):
+            log(f"calibration sample: scored {_calibration['markets']} market(s), "
+                f"{_calibration['rows']} row(s)")
+        if _calibration.get("failed"):
+            log(f"calibration sample: {_calibration['failed']} lookup(s) failed and stay stored")
+    except Exception as exc:
+        log(f"the calibration sample could not be scored: {exc.__class__.__name__}")
     stale = mark_unresolved(state["suggestions"])
     stale_shadow = mark_unresolved(state.get("shadow") or [])
     if stale or stale_shadow:
@@ -12580,6 +12884,7 @@ def cmd_resolve():
     open_items = [s for s in state["suggestions"] if s.get("status") == "open"]
     if not open_items:
         log("no open suggestions to resolve")
+        save_state(state)
         return 0
     by_condition = {}
     for item in open_items:
@@ -21276,6 +21581,29 @@ def cmd_selftest():
     # budgets are read: before that, a key that has spent its 450 is still offered.
     _scan_src = open(os.path.abspath(__file__), "r", encoding="utf-8").read()
     _scan_body = _scan_src[_scan_src.index("def cmd_scan"):]
+    # The two orderings that were wrong: the record before the message, and the
+    # stake after every gate.
+    # Scoped to the function itself: the checks below live in the same file and
+    # would otherwise match their own text.
+    _scan_code = _scan_body[:_scan_body.index("def cmd_selftest")]
+    _gate_at = _scan_code.index('counts["markets_csv_withheld"] = dict(_csv_withheld)')
+    _send_at = _scan_code.index("if send_telegram(line):")
+    _save_at = _scan_code.index("save_state(state)", _gate_at)
+    check("the run record is written before the message goes out",
+          _gate_at < _save_at < _send_at
+          and _scan_code.index('state["runs"].append(') < _send_at
+          and "The record is written before anything is sent" in _scan_code, "")
+    check("a pick's stake is taken out of the bankroll only after every gate",
+          _scan_code.count("remaining = bankroll_after(") == 1
+          and _scan_code.index("remaining = bankroll_after(")
+          > _scan_code.index("estimate_repeats(")
+          and "remaining = round(remaining - amount, 2)" not in _scan_code, "")
+    check("a pick rejected at a late gate leaves the bankroll unchanged, one that passes reserves once",
+          bankroll_after(100.0, 5.0, False) == 100.0
+          and bankroll_after(100.0, 5.0, True) == 95.0
+          and bankroll_after(100.0, 0.0, True) == 100.0
+          and bankroll_after(20.0, 20.0, True) == 0.0, "")
+
     check("the budgets are prepared before any batch is paid for",
           _scan_body.index("prepare_key_budgets(") < _scan_body.index("estimate_all_markets("),
           "")
@@ -22007,6 +22335,112 @@ def cmd_selftest():
                                        "0xb": {"p": 0.52}},
                                       _dt.datetime(2026, 12, 30, 21, 33,
                                                    tzinfo=_dt.timezone.utc))
+    # The calibration sample: what the bot said, next to the price, scored when
+    # the market settles. The sample is biased toward near-dated markets on
+    # purpose, and the checks pin the rule as written.
+    _cal_when = datetime(2026, 12, 31, 5, 0, tzinfo=timezone.utc)
+    _cal_markets = [{"condition_id": f"0xc{index:03d}",
+                     "question": f"Will event {index} happen?",
+                     "market_yes_price": 0.40, "days_to_resolution": 200 - index,
+                     "end_date": f"2027-03-{(index % 28) + 1:02d}T00:00:00Z"}
+                    for index in range(150)]
+    _cal_deep = {f"0xc{index:03d}": {"p": 0.62, "tier": TIER_HIGH} for index in range(5)}
+    _cal_batch = {f"0xc{index:03d}": 0.55 for index in range(150)}
+    _cal_rows = sample_predictions(_cal_markets, _cal_batch, _cal_deep, _cal_when)
+    _cal_ids = [row["market_id"] for row in _cal_rows]
+    _nearest = [f"0xc{index:03d}"
+                for index in sorted(range(5, 150), key=lambda i: 200 - i)[:100]]
+    check("the sample is every deep market plus the hundred batch markets closest to settling",
+          len(_cal_rows) == 105
+          and set(_cal_ids[:5]) == {f"0xc{index:03d}" for index in range(5)}
+          and _cal_ids[5:] == _nearest
+          and all(row["deep"] is not None and row["batch"] == 0.55
+                  for row in _cal_rows[:5])
+          and all(row["deep"] is None and row["batch"] == 0.55 for row in _cal_rows[5:])
+          and _cal_rows[0]["resolves"] and _cal_rows[0]["price"] == 0.40,
+          str(_cal_ids[:8]))
+    _cal_state = {}
+    record_predictions(_cal_state, [dict(row) for row in _cal_rows[:1]], _cal_when)
+    record_predictions(_cal_state, [dict(row, batch=0.66) for row in _cal_rows[:1]],
+                       _cal_when)
+    _same_pass = list(_cal_state["predictions"].values())
+    check("recording the same market twice in one pass keeps one row, the later one",
+          len(_same_pass) == 1 and _same_pass[0]["batch"] == 0.66
+          and _same_pass[0]["at"] == _cal_when.isoformat(), str(_same_pass))
+    record_predictions(_cal_state, [dict(row) for row in _cal_rows[:1]],
+                       _cal_when + timedelta(hours=4))
+    check("the same market in a later pass is its own row",
+          len(_cal_state["predictions"]) == 2, str(len(_cal_state["predictions"])))
+    _prune_state = {"predictions": {
+        "0xa@" + _cal_when.isoformat(): {"market_id": "0xa", "at": _cal_when.isoformat()},
+        "0xb@" + _cal_when.isoformat(): {"market_id": "0xb", "at": _cal_when.isoformat()},
+        "0cold@" + (_cal_when - timedelta(days=22)).isoformat(): {
+            "market_id": "0cold",
+            "at": (_cal_when - timedelta(days=22)).isoformat()}},
+        "prediction_scores": {"scored_ids": ["0xa"]}}
+    _pruned = prune_predictions(_prune_state, _cal_when)
+    check("a row whose market has been scored is deleted, and one past 21 days expires",
+          _pruned["scored"] == 1 and _pruned["expired"] == 1 and _pruned["kept"] == 1
+          and [row["market_id"] for row in _prune_state["predictions"].values()] == ["0xb"]
+          and _prune_state["prediction_scores"]["expired"] == 1, str(_pruned))
+    _fresh_state = {"predictions": {"0xn@x": {
+        "market_id": "0xn", "at": (_cal_when - timedelta(days=20)).isoformat()}}}
+    check("a row inside the 21 days is kept",
+          prune_predictions(_fresh_state, _cal_when)["expired"] == 0
+          and len(_fresh_state["predictions"]) == 1, str(_fresh_state))
+    _score_state = {"predictions": {
+        "0xa@" + _cal_when.isoformat(): {"market_id": "0xa", "at": _cal_when.isoformat(),
+                                         "price": 0.7, "batch": 0.4, "deep": None},
+        "0xa@later": {"market_id": "0xa", "at": _cal_when.isoformat(),
+                      "price": 0.6, "batch": 0.45, "deep": 0.55},
+        "0xb@" + _cal_when.isoformat(): {"market_id": "0xb", "at": _cal_when.isoformat(),
+                                         "price": 0.2, "batch": 0.3, "deep": None},
+        "0xc@" + _cal_when.isoformat(): {"market_id": "0xc", "at": _cal_when.isoformat(),
+                                         "price": 0.5, "batch": 0.5, "deep": None}}}
+    _settled = {"0xa": {"closed": True, "outcomePrices": json.dumps([1, 0])},
+                "0xb": {"closed": True, "outcomePrices": json.dumps([0, 1])},
+                "0xc": {"closed": False, "outcomePrices": json.dumps([0.5, 0.5])}}
+    _scored = score_predictions(_score_state, fetch=lambda cid: _settled[cid])
+    _scores = _score_state["prediction_scores"]
+    check("a settled market is scored on the price, the batch and the deep estimate",
+          _scored["markets"] == 2 and _scored["rows"] == 3
+          and _scores["markets"] == 2 and _scores["rows"] == 3
+          and _scores["price"]["n"] == 3 and _scores["batch"]["n"] == 3
+          and _scores["deep"]["n"] == 1, str(_scores))
+    check("the Brier score is the squared distance from the outcome",
+          abs(_scores["price"]["brier_sum"] - (0.09 + 0.16 + 0.04)) < 1e-9
+          and abs(_scores["batch"]["brier_sum"] - (0.36 + 0.3025 + 0.09)) < 1e-9
+          and abs(_scores["deep"]["brier_sum"] - 0.2025) < 1e-9, str(_scores))
+    check("the hit rate counts the side each number favoured",
+          _scores["price"]["hits"] == 3 and _scores["batch"]["hits"] == 1
+          and _scores["deep"]["hits"] == 1, str(_scores))
+    check("a market that has not settled is left stored, not scored",
+          any(key.startswith("0xc@") for key in _score_state["predictions"])
+          and "0xa@" not in "".join(_score_state["predictions"]), "")
+    _few_block = prediction_block({"predictions": {}, "prediction_scores": {
+        "markets": 12, "rows": 40, "expired": 3,
+        "price": {"brier_sum": 4.0, "n": 12, "hits": 7},
+        "batch": {"brier_sum": 5.0, "n": 12, "hits": 6},
+        "deep": {"brier_sum": 2.0, "n": 4, "hits": 3}}})
+    check("below 30 scored markets the report gives the count and says it is too few",
+          "12 markets" in _few_block and "Too few to read" in _few_block
+          and "Brier" not in _few_block, _few_block)
+    _many_block = prediction_block({"predictions": {}, "prediction_scores": {
+        "markets": 30, "rows": 90, "expired": 0,
+        "price": {"brier_sum": 4.5, "n": 30, "hits": 20},
+        "batch": {"brier_sum": 6.0, "n": 30, "hits": 18},
+        "deep": {"brier_sum": 1.5, "n": 6, "hits": 4}}})
+    check("at 30 scored markets the three scores are printed, with their counts",
+          "Too few" not in _many_block
+          and "the market price: Brier 0.1500 over 30 rows" in _many_block
+          and "the batch estimate: Brier 0.2000 over 30 rows" in _many_block
+          and "the deep estimate: Brier 0.2500 over 6 rows" in _many_block
+          and "side right 20 of 30 (67%)" in _many_block, _many_block)
+    check("the report states the sampling rule and its bias",
+          "every market the deep stage answered" in _many_block
+          and "weighted toward markets that settle soon" in _many_block,
+          _many_block[:200])
+
     check("stability: each stage is measured against its own last number",
           _stab["markets"] == 2 and _stab["deep_median_points"] == 67.0
           and _stab["batch_median_points"] == 2.0
