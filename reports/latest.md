@@ -1,22 +1,22 @@
 # Polymarket suggestions
 
-Updated: 2026-12-31 03:52 UTC
+Updated: 2026-12-31 05:20 UTC
 
 Paper only. No order was placed.
 
 **Nothing worth taking this run.** That is the normal case, and the counts below say where everything stopped.
-- Arithmetic mispricings: none, after checking 0 two-sided pairs and 68 multi-outcome sets.
-- Markets: 2,057 open markets listed, 77 passed the hard filters (31 distinct events after collapsing 46 duplicate markets of the same event), 13 reached the full analysis.
-- Companies: 10 watched companies, 19 stories, 17 new stories since the last check.
-- Closest call: Will FC Barcelona win on 2027\-01\-02? (stopped because no reason was given for the market being wrong).
+- Arithmetic mispricings: none, after checking 0 two-sided pairs and 64 multi-outcome sets.
+- Markets: 1,978 open markets listed, 62 passed the hard filters (28 distinct events after collapsing 34 duplicate markets of the same event), 14 reached the full analysis.
+- Companies: 10 watched companies, 19 stories, unchanged since the last check.
+- Closest call: Military action against Crimean Bridge by January 31, 2027? (stopped because the adversarial pass defeated the thesis).
 
 ## What one run of delay costs
 
-The bot decides at one price and could only act at another: the record shows a run every 66 minutes over the last 23 intervals (the floor skips any pass within 360 minutes of the last one). Across 12 markets it looked at, and 3,310 66-minute windows in their price paths, the YES price moved a median of 0.0 points in 66 minutes, and moved at least the 6 points it needs as a minimum edge in 67 of 3,310 (2.0%).
+The bot decides at one price and could only act at another: the record shows a run every 84 minutes over the last 23 intervals (the floor skips any pass within 360 minutes of the last one). Across 12 markets it looked at, and 3,276 84-minute windows in their price paths, the YES price moved a median of 0.0 points in 84 minutes, and moved at least the 6 points it needs as a minimum edge in 26 of 3,276 (0.8%).
 
 That drift is not a loss - it moves both ways - but it is the error the replay's "fill at the decision price" assumption introduces, and it is the size of the mistake when the edge is thin.
 
-- Price paths stored: 12 (asked as interval=1d at 300s, merged run over run so each reaches back to the first fetch of that market: 23.9 to 53.8 hours of it here, 1 of 12 thinned to one point every 600s, the rest kept at the 300s they were fetched at)
+- Price paths stored: 12 (asked as interval=1d at 300s, merged run over run so each reaches back to the first fetch of that market: 24.0 to 55.3 hours of it here, 2 of 12 thinned to one point every 600s, the rest kept at the 300s they were fetched at)
 - Paths fetched this run: 12
 
 A backtest cannot make the hit rate rise. It can say which rule would have done better on the data already in the record, and it can be overfitted to that data.
@@ -25,70 +25,70 @@ A backtest cannot make the hit rate rise. It can say which rule would have done 
 
 These need no view about the future. If a set of outcomes that must pay exactly $1 can be bought for less than $1 after fees, the profit is arithmetic. It is still paper only: nothing is bought here.
 
-None found this run. Looked at 0 two-sided pairs (0 order books fetched) and 68 multi-outcome sets, and priced 0 of them at the real asks.
+None found this run. Looked at 0 two-sided pairs (0 order books fetched) and 64 multi-outcome sets, and priced 0 of them at the real asks.
 
 ## This run
-- Started: 2026-12-31 03:45 UTC
-- Previous completed run: 2026-12-30 21:37 UTC (367 minutes before this one)
+- Started: 2026-12-31 05:16 UTC
+- Previous completed run: 2026-12-31 03:52 UTC (84 minutes before this one)
 - Telegram: sent.
-- Open markets listed: 2057
-- Markets passing the hard filters: 77
-- Market feed health: ok (2055 of 2057 markets well formed)
-- Duplicate markets of the same event: 46
-- Markets screened without a model call: 31
-- Markets that reached the full analysis: 13
-- Model calls spent: 52 (ceiling 560)
-- Markets that reached the model: 13 (ceiling 110)
+- Open markets listed: 1978
+- Markets passing the hard filters: 62
+- Market feed health: ok (1975 of 1978 markets well formed)
+- Duplicate markets of the same event: 34
+- Markets screened without a model call: 28
+- Markets that reached the full analysis: 14
+- Model calls spent: 57 (ceiling 560)
+- Markets that reached the model: 14 (ceiling 110)
 - Picks taken: 0
-- Measurement funnel: 3 sides priced, 3 inside the 15-85 band, 1 at the 6-point gap, 1 at the 6-point edge, 0 recorded
-- Distance from the price: the batch stage 19.3 points on average, the deep stage 13.2, over 7 markets that reached it
-- Where the blind estimate sits, by category (batch stage, kept over runs): Geopolitics 7 markets, 28.3 points on average; Sports 7 markets, 19.1 points on average; Other 3 markets, 27.2 points on average; Companies & Earnings 2 markets, 10.5 points on average
+- Measurement funnel: 3 sides priced, 3 inside the 15-85 band, 2 at the 6-point gap, 2 at the 6-point edge, 1 recorded
+- Distance from the price: the batch stage 21.2 points on average, the deep stage 17.9, over 6 markets that reached it
+- Where the blind estimate sits, by category (batch stage, kept over runs): Sports 9 markets, 15.2 points on average; Geopolitics 8 markets, 26.4 points on average; Other 4 markets, 21.0 points on average; Companies & Earnings 2 markets, 10.5 points on average
+- Estimate stability since the last pass: batch 485 markets, median 5.0 points (worst 80.0); deep 4 markets, median 0.0 points (worst 10.0)
 - Model provider: fallback-2 (gemini-3.5-flash-lite), because the primary refused
-- Model keys today: keys: fallback 11/450, fallback-2 11/450, fallback-3 10/450, fallback-4 10/450, fallback-5 10/450
+- Model keys today: keys: fallback 23/450, fallback-2 23/450, fallback-3 21/450, fallback-4 21/450, fallback-5 21/450
 
-Markets passing the filters, by category: Geopolitics 8, Crypto 7, Sports 7, Other 6, Companies & Earnings 2, Politics & Elections 1 (Other 6 of 31, 19%)
-Whole feed, by category: Other 650, Sports 644, Geopolitics 279, Crypto 192, Politics & Elections 115, Companies & Earnings 106, Economy & Fed 71 (Other 650 of 2057, 32%)
+Markets passing the filters, by category: Geopolitics 8, Sports 8, Crypto 5, Other 4, Companies & Earnings 2, Politics & Elections 1 (Other 4 of 28, 14%)
+Whole feed, by category: Other 687, Sports 513, Geopolitics 281, Crypto 198, Politics & Elections 121, Companies & Earnings 108, Economy & Fed 70 (Other 687 of 1978, 35%)
 
 Where the others went:
 - Rules could not settle the question: 0
 - No usable news: 0
 - News search failed: 0
-- News already priced in: 18
+- News already priced in: 14
 - No article could be read: 0
-- Model had no view: 6
+- Model had no view: 8
 - Model answer unusable: 0
 - Model confidence too low: 0
 - Model provider could not answer: 0
 - No model key configured: 0
 - Stopped by the bot's own record: 0
-- Blind estimate with no dated reason: 0
+- Blind estimate with no dated reason: 1
 - Too far from the market to recommend: 0
 - The reason says the market has already resolved: 0
 - The estimate moved 25 points or more since the last pass: 0
-- The same question answered too far apart: 0
-- The repeats could not be obtained: 0
+- The seven repeats did not support the pick: 0
 - Two estimates disagreed: 0
 - Rules could not be read with confidence: 0
-- No reason the market was wrong: 4
-- Adversary defeated the thesis: 0
+- No reason the market was wrong: 3
+- Adversary defeated the thesis: 1
 - Edge too small after fees: 0
 - Book could not fill the paper stake: 0
 - Filling would slip past the limit: 0
-- Edge too thin to size a stake: 2
+- Edge too thin to size a stake: 1
 - No bankroll left for this pick: 0
-- Stake below the market's minimum order: 1
+- Stake below the market's minimum order: 0
 
 Model answers this run came from the fallback provider (gemini-3.5-flash-lite). The primary was unavailable, so this is a different model from the one the prompts were written for.
 
 Run notes:
-- Santiment: cached from 2026\-12\-30 07:59 UTC \(20 hours old\); no call made this run\.
-- Batch estimates: 559 of 559 markets came back with a number in 23 batches \(largest 25, 145s of model time, 0 unanswered, 0 ids not asked for\)\.
+- Santiment: cached from 2026\-12\-30 07:59 UTC \(21 hours old\); no call made this run\.
+- Batch estimates: 605 of 605 markets came back with a number in 25 batches \(largest 25, 73s of model time, 0 unanswered, 0 ids not asked for\)\.
 - The estimate prompts carried no price this run: the model was asked blind, and the price was compared to the answer in code afterwards\.
 - 1 market where both readers agreed at least 15 points from the price\. Two readers who agree that far from the price are one model with one bias until the record says otherwise, not two confirmations\.
 
 ## Closest call this run
 
-Will FC Barcelona win on 2027\-01\-02? (Sports) stopped here: no reason given for the market being wrong. That is the furthest any market got this run.
+Military action against Crimean Bridge by January 31, 2027? (Geopolitics) stopped here: adversary defeated the thesis. That is the furthest any market got this run.
 
 ## Markets that reached the high tier
 
@@ -103,6 +103,8 @@ Will FC Barcelona win on 2027\-01\-02? (Sports) stopped here: no reason given fo
 Nothing worth taking today.
 
 ## Companies and sectors
+
+(unchanged since 2026-12-31 03:52 UTC, 88 minutes ago; the watch refreshes a few times a day, not every run. The NEW marks below are from that check.)
 
 Checked 2026-12-31 03:52 UTC. New since the last check is marked NEW.
 
@@ -168,7 +170,7 @@ This is a news watcher. It reports what happened and what it means for the busin
 - **NEW** [Why Is Microsoft Stock Up? MSFT Rises 0\.1% to $462\.17 \(Dec 30\) \- Gotrade](https://news.google.com/rss/articles/CBMihAFBVV95cUxQUERuM2xSTFZ0QWY0Tk53ZWpJNDhlcW5LS1N1UTVPbjJIdm4tVU9ORGRaeHpPR3FiUDU5WE44Z2lmempVQkx6bXdXOWVjSm5aVnZnUWczVlR0UlhGTUlPRzVscHpPc2tvUW80V2ZYRGNEbExCZjNSOG9DRlRPWHk4RncwUmU?oc=5) - Gotrade (2026\-12\-31); headline only
 - **NEW** [What Is Microsoft \(MSFT\) Signaling With Mustafa Suleyman’s 15 AI Predictions? \- Yahoo Finance](https://news.google.com/rss/articles/CBMiqAFBVV95cUxNbE1IbXdzdmQwUXFUVE9aMGFiTW9ka2JKdTlMTWliUmFqc0hYUDc4UUE2RHFoOEpMUnp0R0xSM2ItTnN1NndScmZMUU5WTlhvYTlvWlp1YkU5YzM5aFVCTE05d3E2V3VfTVVIZmpOODVtYTRaMV93U1NraGFhTVRYc2U4T0k5aDRMaF9RR3ltUmhYMjJsVnM2eEdFMmNDT2ZUM2xuWFphMkk?oc=5) - Yahoo Finance (2026\-12\-31); headline only
 
-Company watch: 10 companies, 19 stories, 17 new since the last check, 1 model call.
+Company watch: 10 companies, 19 stories, cached from the last check, 0 model calls.
 
 ## Experiments
 
@@ -181,11 +183,11 @@ No market in the record has resolved yet, so no variant can be scored. The ledge
 
 A variant graduates only by beating the active one on the same resolved markets, by at least 0.01 Brier points, with at least 20 trades on both sides. A variant that loses is retired and named here; nothing is dropped quietly.
 
-Cost of the record so far: 813 model calls and 6533 seconds over 117 runs for 3 findings - 271.0 calls and 2177.6 seconds per finding.
+Cost of the record so far: 870 model calls and 6742 seconds over 118 runs for 3 findings - 290.0 calls and 2247.2 seconds per finding.
 
 ## The ones that were dropped
 
-Dropped after a model probability: 32. Resolved since: 0.
+Dropped after a model probability: 36. Resolved since: 0.
 
 None of them have resolved yet. Until some do, there is no evidence either way about whether the gates were right to drop them.
 
@@ -193,7 +195,7 @@ None of them have resolved yet. Until some do, there is no evidence either way a
 
 Every side the deep stage took that cleared the pick bar, recorded at $5 a market whether or not his bankroll could size it. This is how the edge gets measured before anything can be placed, and none of it is a suggestion: his message and the page read the picks only.
 
-5 entries: 5 open, 0 settled.
+6 entries: 6 open, 0 settled.
 - 2 markets where the bot changed sides since it was recorded. Each is still one measurement, and the entry keeps the side and probability it held before.
 Of those entries, 1 could have been placed at the $20 bankroll (1 still open); the rest are measurement only.
 
@@ -201,31 +203,31 @@ Of those entries, 1 could have been placed at the $20 bankroll (1 still open); t
 
 Removals over the last 48 runs:
 
-- News the market has already priced: 171
-- Model had no view: 57
-- Edge too thin to size a stake: 33
-- No reason given for the market being wrong: 11
+- News the market has already priced: 180
+- Model had no view: 65
+- Edge too thin to size a stake: 34
+- No reason given for the market being wrong: 14
 - Book could not fill the stake: 10
 - Question date contradicts the resolution date: 8
 - Edge too small after fees: 6
-- Adversary defeated the thesis: 5
+- Adversary defeated the thesis: 6
 - Stake below the market's minimum order: 4
+- Blind estimate with no dated reason: 2
 - No article could be read: 1
 - No news found: 1
 - Spread too wide: 1
-- Blind estimate with no dated reason: 1
 - Picks made: 3
 
-Not gates: the model provider could not answer 10. Those are runs that could not ask the model, so no candidate was judged - they are left out of the counts above rather than counted as filters.
+Not gates: the model provider could not answer 8. Those are runs that could not ask the model, so no candidate was judged - they are left out of the counts above rather than counted as filters.
 
-Gates that have not fired yet: Model answer unusable; Order book could not be read; Two estimates disagreed; Model confidence too low; The reason says the market has already resolved; The news search failed (rate limit or network); and 12 more.
+Gates that have not fired yet: Model answer unusable; Order book could not be read; Two estimates disagreed; Model confidence too low; The reason says the market has already resolved; The news search failed (rate limit or network); and 11 more.
 
 A gate that never fires is not necessarily a dead gate. It may be the reason a bad suggestion was never sent, and a gate that stays quiet costs nothing. The number worth watching is not how often a gate fires but whether the suggestions that survive it are right.
 
 ## Calibration so far
 
 POLYMARKET SUGGESTION BOT -- RECORD
-Generated: 2026-12-31 03:52 UTC
+Generated: 2026-12-31 05:20 UTC
 
 Picks made: 3
 Resolved: 0
