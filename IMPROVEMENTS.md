@@ -5188,3 +5188,13 @@ Two more faults came out of the same read, both mine:
 **Measured.** Suite 1,287 -> 1,294 checks, green. Rendered on a live pass over the feed while writing this: 2,090 markets listed, 60 priced by the batch stage (0 high, 59 medium, 1 low), and the file it wrote holds 59 candidate rows, a note line saying one low-confidence market was left out, no bare fraction anywhere, and a link and a reason on every row. A NO pick at 8% against a 92% price prints "+84.0 points", not "-84".
 
 **Not claimed.** The tier is still the old tier: a batch estimate can reach medium and never high. Dropping low rows from the file does not drop them from the measurement record or the paper ledger - it changes what he reads, not what the bot keeps.
+
+## Round 186 - The file said what the bot thought, but not what it would do
+
+**The fault.** He read the file and asked the obvious question: "and the pick for each candidate - what exactly is it?" The `side` column said "none taken" on all 59 rows, because the batch stage is price-blind and takes no side, and the deep stage took none at all that run. He had a number and a price and no answer to "so what would you do".
+
+**The change.** Four columns do that job now. `pick` is YES or NO - the side the bot's own number favours against the price - filled whenever the market was priced. `market_price` and `bot_estimate` are that side's price and the bot's number for it, in percent, so the edge reads the same way round as the pick. `taken` says "taken", or "not taken - " and the gate in words: the deep stage's own gate when the market reached it, otherwise the gap being under the 6-point bar, the price being outside the 15-85 band, or the deep stage never reaching it this run. When the deep stage did reach a market its side, ask, probability and gap are used instead of the batch numbers, because it is the only stage that takes a side - and those numbers are not flipped again, or a real NO edge would come out backwards.
+
+**Measured.** Suite 1,294 -> 1,301 checks. Rendered on the live feed: 2,093 markets listed, 60 priced, 59 candidates; 33 pick YES and 26 pick NO, every one carrying a reason in `taken` (18 under the gap bar, 15 outside the price band, 26 the deep stage never reached). No candidate row is blank in `pick` or in `taken`.
+
+**Not claimed.** `pick` is the side the bot's number favours, not a recommendation: every row in this render is "not taken", and the row that says "taken" can only appear when a market clears every gate in a real pass.
