@@ -5297,11 +5297,18 @@ def candidate_rows(markets, estimates=None, deep_rows=None, tail=None, previous=
         except Exception:
             category = "Other"
         # How far this market's estimate moved since the pass before this one.
-        seen = previous.get(market.get("condition_id") or "") or {}
-        before = seen.get("p")
-        moved = None
-        if isinstance(before, (int, float)) and isinstance(found.get("p"), (int, float)):
-            moved = float(found["p"]) - float(before)
+        # The number compared against is the one the previous pass stored for this
+        # market id - the number the file showed him last pass, whatever stage
+        # produced it, because that is what he is reading against. A key that is
+        # absent is a first sighting, and only that.
+        seen = previous.get(market.get("condition_id") or "")
+        before = seen.get("p") if isinstance(seen, dict) else None
+        moved, moved_note = None, "first"
+        if isinstance(seen, dict):
+            moved_note = "unknown"
+            if (isinstance(before, (int, float)) and not isinstance(before, bool)
+                    and isinstance(found.get("p"), (int, float))):
+                moved, moved_note = float(found["p"]) - float(before), "moved"
         rows.append({
             "tier": tier,
             "market": market.get("question") or "",
@@ -5321,6 +5328,7 @@ def candidate_rows(markets, estimates=None, deep_rows=None, tail=None, previous=
             "flip": flip[:300],
             "flip_ar": flip_ar[:400],
             "moved": moved,
+            "moved_note": moved_note,
             "volume": _float_or_zero(market.get("volume_24h_usd")),
             "liquidity": _float_or_zero(market.get("liquidity_usd") or market.get("liquidity")),
         })
@@ -5352,11 +5360,13 @@ def _csv_row_values(row, lang):
             what += f"، بيتحسم {row['resolves_ar']}"
         confidence = "عالية" if row["tier"] == TIER_HIGH else "متوسطة"
         side = {"YES": "نعم", "NO": "لا"}.get(row["side"], row["side"])
-        if row["moved"] is None:
-            moved = "أول مرة"
-        else:
+        if row.get("moved_note") == "moved":
             points = row["moved"] * 100
             moved = ("مستقر" if abs(points) < 0.5 else f"{points:+.1f} نقطة")
+        elif row.get("moved_note") == "unknown":
+            moved = "مش متاح للمقارنة"
+        else:
+            moved = "أول مرة"
         reason = row["reason_ar"] or row["reason"]
         flip = row["flip_ar"] or row["flip"] or "مفيش"
         price, probability, gap = row["price"], row["probability"], row["gap"]
@@ -5377,11 +5387,13 @@ def _csv_row_values(row, lang):
                 f"{row['volume']:.0f}", f"{row['liquidity']:.0f}"]
     if row["resolves"]:
         what += f". Resolves {row['resolves']}."
-    if row["moved"] is None:
-        moved = "first sighting"
-    else:
+    if row.get("moved_note") == "moved":
         points = row["moved"] * 100
         moved = ("unchanged" if abs(points) < 0.5 else f"{points:+.1f} points")
+    elif row.get("moved_note") == "unknown":
+        moved = "not comparable"
+    else:
+        moved = "first sighting"
     price, probability, gap = row["price"], row["probability"], row["gap"]
     if (row["side"] == "NO" and not row["on_side"]
             and price is not None and probability is not None):
@@ -9500,7 +9512,46 @@ def category_distance_line(state):
             + "; ".join(parts))
 
 
-def record_estimate_stability(state, estimates, when=None):
+def record_estimate_prev(state, estimates, when=None):
+    """Store this pass's number for every market it priced, for the next pass.
+
+    Written on every pass, the batch stage included. The movement column read
+    "unchanged" on every row because the only writer ran at the end of the deep
+    stage, after the file had been built, so the file compared the pass with
+    itself; and a pass that never reached the deep stage stored nothing at all.
+    Called here, at the end of the batch stage, the number is on disk before the
+    next pass reads it.
+
+    A batch entry never replaces a deep entry recorded in the same pass: the two
+    are answers at different depth to the same question, and the deep one is what
+    stands behind a pick. A market this pass did not price keeps the number the
+    last pass stored for it.
+    """
+    when = when or now_utc()
+    stamp = when.isoformat()
+    previous = state.get("estimate_prev")
+    if not isinstance(previous, dict):
+        previous = {}
+    deep_ids = {condition_id for condition_id, item in (estimates or {}).items()
+                if isinstance(item, dict) and item.get("tier")}
+    kept = dict(previous)
+    for condition_id, item in (estimates or {}).items():
+        p = item.get("p") if isinstance(item, dict) else None
+        if not isinstance(p, (int, float)) or isinstance(p, bool):
+            continue
+        stage = "deep" if condition_id in deep_ids else "batch"
+        before = kept.get(condition_id)
+        if (stage == "batch" and isinstance(before, dict)
+                and before.get("stage") == "deep" and before.get("at") == stamp):
+            continue
+        kept[condition_id] = {"p": round(float(p), 4), "at": stamp, "stage": stage}
+    if len(kept) > ESTIMATE_PREV_KEPT:
+        kept = dict(list(kept.items())[-ESTIMATE_PREV_KEPT:])
+    state["estimate_prev"] = kept
+    return len(kept)
+
+
+def record_estimate_stability(state, estimates, when=None, previous=None):
     """The median move in the estimate since the last pass, kept across runs.
 
     This is the cheapest answer to "does the model have signal": a model whose
@@ -9509,7 +9560,11 @@ def record_estimate_stability(state, estimates, when=None):
     gate and nothing he reads about a market.
     """
     when = when or now_utc()
-    previous = state.get("estimate_prev") or {}
+    # The caller passes the map it read before this pass wrote anything: the
+    # batch stage stores its numbers before the deep stage runs, so reading the
+    # stored map here would compare this pass with itself.
+    if previous is None:
+        previous = state.get("estimate_prev") or {}
     if not isinstance(previous, dict):
         previous = {}
     # Stage matters: on 2026-12-30 the batch estimates over four markets held
@@ -9547,16 +9602,7 @@ def record_estimate_stability(state, estimates, when=None):
         history = state["estimate_stability"] = []
     history.append(summary)
     del history[:-ESTIMATE_HISTORY_KEPT]
-    kept = {}
-    for condition_id, item in (estimates or {}).items():
-        p = item.get("p") if isinstance(item, dict) else None
-        if isinstance(p, (int, float)):
-            kept[condition_id] = {
-                "p": round(float(p), 4), "at": when.isoformat(),
-                "stage": "deep" if isinstance(item, dict) and item.get("tier") else "batch"}
-    if len(kept) > ESTIMATE_PREV_KEPT:
-        kept = dict(list(kept.items())[-ESTIMATE_PREV_KEPT:])
-    state["estimate_prev"] = kept
+    record_estimate_prev(state, estimates, when)
     return summary
 
 
@@ -9575,15 +9621,24 @@ def stability_line(summary):
     return "- Estimate stability since the last pass: " + "; ".join(parts)
 
 
-def unstable_since_previous(state, context):
+def unstable_since_previous(state, context, previous=None):
     """The swing that disqualifies a pick, or None when there is nothing to compare.
 
     A move on its own is not the problem: a dated story can explain it, and the
     recency gate already judges that. What is left is a swing with nothing dated
     behind it, which is the model changing its mind about the same evidence.
+
+    `previous` is the map the pass read before it stored anything. The batch stage
+    writes its numbers to the state at the start of every pass, so reading the
+    state here would compare this pass's deep number with this pass's own batch
+    number - a stage difference, never a swing, and the gate would never fire.
     """
     condition_id = (context.get("market") or {}).get("condition_id")
-    previous = (state.get("estimate_prev") or {}).get(condition_id) or {}
+    if previous is None:
+        previous = state.get("estimate_prev") or {}
+    if not isinstance(previous, dict):
+        previous = {}
+    previous = previous.get(condition_id) or {}
     before = previous.get("p")
     now = (context.get("estimates") or {}).get("combined")
     if previous.get("stage") and previous.get("stage") != "deep":
@@ -10412,6 +10467,12 @@ def cmd_scan():
     # analysis; they no longer choose what the model is allowed to see.
     estimates, batch_stats, estimate_rows_now = {}, [], []
     _batch_items = []
+    # What the last pass stored, read before this pass writes anything: the
+    # movement column, the stability line and the swing gate all compare against
+    # it, and the batch stage stores its own numbers a few lines below.
+    _prev_estimates = state.get("estimate_prev")
+    if not isinstance(_prev_estimates, dict):
+        _prev_estimates = {}
     if not skip_model_stage:
         try:
             _batch_items = batch_visible(raw_markets)
@@ -10426,6 +10487,16 @@ def cmd_scan():
                 + ".")
             log(f"batch estimates failed: {exc.__class__.__name__}")
     counts["estimates"] = len(estimates)
+    if estimates:
+        # Stored here, at the end of the batch stage, and not only at the end of
+        # the deep stage: most passes have no deep merge, and those passes used
+        # to store nothing, so the next pass had no number to compare against.
+        try:
+            counts["estimate_prev_stored"] = record_estimate_prev(state, estimates,
+                                                                  run_started)
+        except Exception as exc:
+            counts["errors"] += 1
+            log(f"estimate previous values could not be stored: {exc.__class__.__name__}")
     counts["batch_stats"] = batch_stats
     counts["tier_summary"] = tier_summary(estimate_rows_now) if estimate_rows_now else ""
     if batch_stats:
@@ -10685,7 +10756,8 @@ def cmd_scan():
             log("  pick held back: the reason says the market has already resolved")
             suggestion, reason = None, "market_already_settled"
         if suggestion:
-            _unstable = unstable_since_previous(state, context)
+            _unstable = unstable_since_previous(state, context,
+                                                previous=_prev_estimates)
             if _unstable:
                 # A ceiling on instability, not a change to the bar: the same
                 # question answered far from its own last answer is the model
@@ -10916,8 +10988,8 @@ def cmd_scan():
         except Exception as exc:
             log(f"deep fingerprint failed: {exc.__class__.__name__}")
         try:
-            counts["estimate_stability"] = record_estimate_stability(state, estimates,
-                                                                      run_started)
+            counts["estimate_stability"] = record_estimate_stability(
+                state, estimates, run_started, previous=_prev_estimates)
             if stability_line(counts["estimate_stability"]):
                 log(stability_line(counts["estimate_stability"])[2:])
         except Exception as exc:
@@ -10992,7 +11064,7 @@ def cmd_scan():
     try:
         counts["markets_csv"] = write_markets_csv(
             markets, _tail, run_started, _coverage_text, estimates=estimates,
-            deep_rows=tier_rows, previous=state.get("estimate_prev") or {})
+            deep_rows=tier_rows, previous=_prev_estimates)
         counts["markets_csv_ar"] = _CSV_PATHS.get("ar")
     except Exception as exc:
         counts["errors"] += 1
@@ -19697,7 +19769,7 @@ def cmd_selftest():
             estimates={"m": {"p": 0.45, "tier": TIER_MEDIUM,
                              "flip": "A signed ceasefire.",
                              "flip_ar": "اتفاق وقف إطلاق نار موقّع."}},
-            previous={"m": {"p": 0.30, "stage": "batch"}})
+            previous={"m": {"p": 0.30, "stage": "deep"}})
         _mv_rows = list(_csv2.reader(open(_mv_path, encoding="utf-8")))
         _mv_ar = list(_csv2.reader(open(os.path.join(_os.getcwd(), "markets-ar.csv"),
                                         encoding="utf-8")))
@@ -19707,6 +19779,44 @@ def cmd_selftest():
               _mv_rows[2][11] == "A signed ceasefire.", _mv_rows[2][11])
         check("the Arabic file carries the Arabic of that fact, not the English",
               _mv_ar[2][11] == "اتفاق وقف إطلاق نار موقّع.", _mv_ar[2][11])
+        # The movement column, end to end: a pass stores its number, the next
+        # pass compares against the stored one. It read "unchanged" on every row
+        # because the only writer ran after the file was built.
+        _mv_state = {}
+        record_estimate_prev(_mv_state, {"0xmv": {"p": 0.30}}, _qr_when)
+        _stored = _mv_state["estimate_prev"]["0xmv"]
+        check("a pass stores the batch number for every market it priced",
+              _stored["p"] == 0.30 and _stored["stage"] == "batch"
+              and _stored["at"] == _qr_when.isoformat(), str(_stored))
+        # The same market answered at the same depth next pass: the column has a
+        # number to compare against and prints the signed move.
+        record_estimate_prev(_mv_state, {"0xmv": {"p": 0.30, "tier": TIER_MEDIUM}}, _qr_when)
+        _snapshot = dict(_mv_state["estimate_prev"])
+        record_estimate_prev(_mv_state, {"0xmv": {"p": 0.45, "tier": TIER_MEDIUM}}, _qr_when)
+        check("the stored number is replaced by the next pass's own",
+              _mv_state["estimate_prev"]["0xmv"]["p"] == 0.45,
+              str(_mv_state["estimate_prev"]))
+        _mv2_path = write_markets_csv(
+            [{"condition_id": "0xmv", "question": "Will it hold?", "market_yes_price": 0.30,
+              "liquidity_usd": 9000}], {}, _qr_when, "cov",
+            estimates={"0xmv": {"p": 0.45, "tier": TIER_MEDIUM}}, previous=_snapshot)
+        _mv2_rows = list(_csv2.reader(open(_mv2_path, encoding="utf-8")))
+        check("the file compares the estimate with the previous pass's stored number",
+              _mv2_rows[2][7] == "+15.0 points", _mv2_rows[2][7])
+        _mv3_path = write_markets_csv(
+            [{"condition_id": "0xnew", "question": "Never seen?", "market_yes_price": 0.30,
+              "liquidity_usd": 9000}], {}, _qr_when, "cov",
+            estimates={"0xnew": {"p": 0.45, "tier": TIER_MEDIUM}}, previous=_snapshot)
+        _mv3_rows = list(_csv2.reader(open(_mv3_path, encoding="utf-8")))
+        check("a market the last pass never priced is a first sighting, not a move of zero",
+              _mv3_rows[2][7] == "first sighting", _mv3_rows[2][7])
+        _deep_state = {"estimate_prev": {"0xd": {"p": 0.82, "at": _qr_when.isoformat(),
+                                                 "stage": "deep"}}}
+        record_estimate_prev(_deep_state, {"0xd": {"p": 0.15, "tier": ""}}, _qr_when)
+        check("a batch number never overwrites a deep entry from the same pass",
+              _deep_state["estimate_prev"]["0xd"]["p"] == 0.82
+              and _deep_state["estimate_prev"]["0xd"]["stage"] == "deep",
+              str(_deep_state["estimate_prev"]))
         # Two files that disagree about the same market are worse than one file.
         _par_path = write_markets_csv(
             [{"condition_id": "p", "question": "Will the sky fall?", "market_yes_price": 0.92,
@@ -21001,6 +21111,15 @@ def cmd_selftest():
                   "evidence": []}
     check("stability: a move inside the limit is not a swing",
           unstable_since_previous(_gate_state, _ctx_small) is None)
+    # The batch stage stores this pass's numbers before the deep stage runs, so
+    # the gate must read the map the pass read, not the state it has written.
+    _stored_now = {"estimate_prev": {"0xa": {"p": 0.15, "stage": "batch",
+                                             "at": "2026-12-31T05:00:00+00:00"}}}
+    check("stability: the swing gate reads the last pass, not this pass's batch number",
+          unstable_since_previous(
+              _stored_now, _ctx_move,
+              previous={"0xa": {"p": 0.15, "stage": "deep",
+                                "at": "2026-12-30T14:46:00+00:00"}}) is not None, "")
     check("stability: a market with no previous estimate is never called unstable",
           unstable_since_previous(_gate_state, {"market": {"condition_id": "0xzz"},
                                                 "estimates": {"combined": 0.9},
