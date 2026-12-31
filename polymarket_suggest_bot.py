@@ -3369,7 +3369,8 @@ def http_get_capped(url, params=None, timeout=HTTP_TIMEOUT, headers=None,
             raise RuntimeError("refusing a non-public address: "
                                f"{_display_domain(current) or 'that host'}")
         try:
-            resp = pinned_get(current, params, timeout, headers, _host, _addresses[0])
+            resp = pinned_get(current, params, timeout, headers, _host, _addresses[0],
+                              addresses=_addresses)
         except RuntimeError:
             raise
         except Exception as exc:
@@ -15456,6 +15457,17 @@ def resolve_addresses(host):
     return addresses
 
 
+def _host_key(host):
+    """A hostname as the pool and the connection compare it."""
+    text = str(host or "").strip().lower().rstrip(".")
+    if not text:
+        return ""
+    try:
+        return text.encode("idna").decode("ascii")
+    except (UnicodeError, ValueError):
+        return text
+
+
 def addresses_are_public(addresses):
     """True only when every address is public. One private answer refuses."""
     if not addresses:
@@ -15469,39 +15481,70 @@ def addresses_are_public(addresses):
     return True
 
 
-class PinnedHTTPConnection(urllib3.connection.HTTPConnection):
-    """A connection whose socket goes to a pinned address, not to its host.
+def _pinned_socket(conn):
+    """One socket to a validated address, with the host left alone.
 
-    The host stays the hostname, which is what the Host header is built from.
-    Only the socket connects to the address the guard validated, so a name whose
-    answer flips after the check cannot reach anywhere else.
+    urllib3's own `_new_conn` connects to `_dns_host`, and `_dns_host` is also
+    what the Host header is built from: pointing it at the address puts the
+    address in the header, which is how round 200 broke every virtual-hosted
+    site. So the socket is opened here and everything else stays stock - the same
+    create_connection with the connection's socket options, the same audit hook,
+    and the same error types, so retries behave as they always have. Each
+    validated address is tried in turn, so a host with a dead IPv4 and a live
+    IPv6 still connects without resolving the name again.
+
+    A refusal is a plain RuntimeError on purpose: urllib3 catches
+    (BaseSSLError, OSError, SocketTimeout) around the connection attempt and
+    retries, and a refusal must not be retried into a second attempt.
     """
+    if getattr(conn, "proxy", None) is not None:
+        raise RuntimeError("refusing a pinned connection through a proxy")
+    addresses = list(getattr(conn, "pin_addresses", None) or [])
+    if not addresses:
+        raise RuntimeError("refusing a connection with no pinned address")
+    last = None
+    for address in addresses:
+        try:
+            sock = urllib3.util.connection.create_connection(
+                (address, conn.port), conn.timeout,
+                source_address=conn.source_address,
+                socket_options=conn.socket_options)
+        except (OSError, socket.gaierror) as exc:
+            last = exc
+            continue
+        sys.audit("http.client.connect", conn, conn.host, conn.port)
+        return sock
+    raise urllib3.exceptions.NewConnectionError(
+        conn, "Failed to establish a new connection to any validated address: "
+              f"{last}")
 
-    def __init__(self, *args, pin_address=None, **kwargs):
-        self.pin_address = str(pin_address or "")
+
+class PinnedHTTPConnection(urllib3.connection.HTTPConnection):
+    """A connection whose socket goes to a validated address, not to its host."""
+
+    def __init__(self, *args, pin_addresses=None, pin_address=None, **kwargs):
+        addresses = list(pin_addresses or [])
+        if pin_address and pin_address not in addresses:
+            addresses.insert(0, pin_address)
+        self.pin_addresses = addresses
         super().__init__(*args, **kwargs)
 
     def _new_conn(self):
-        if not self.pin_address:
-            # No address means no pin, and a request without one is refused
-            # rather than resolved again.
-            raise RuntimeError("refusing a connection with no pinned address")
-        return socket.create_connection((self.pin_address, self.port), self.timeout,
-                                        self.source_address)
+        return _pinned_socket(self)
 
 
 class PinnedHTTPSConnection(urllib3.connection.HTTPSConnection):
     """The TLS half of the same pin: socket to the address, SNI from the host."""
 
-    def __init__(self, *args, pin_address=None, **kwargs):
-        self.pin_address = str(pin_address or "")
+    def __init__(self, *args, pin_addresses=None, pin_address=None, **kwargs):
+        addresses = list(pin_addresses or [])
+        if pin_address and pin_address not in addresses:
+            addresses.insert(0, pin_address)
+        self.pin_addresses = addresses
         super().__init__(*args, **kwargs)
 
     def _new_conn(self):
-        if not self.pin_address:
-            raise RuntimeError("refusing a connection with no pinned address")
-        return socket.create_connection((self.pin_address, self.port), self.timeout,
-                                        self.source_address)
+        return _pinned_socket(self)
 
 
 class PinnedPoolManager(urllib3.PoolManager):
@@ -15518,13 +15561,18 @@ class PinnedPoolManager(urllib3.PoolManager):
     refused.
     """
 
-    def __init__(self, host, address, **kwargs):
+    def __init__(self, host, address, addresses=None, **kwargs):
         self.pin_host = str(host or "").lower()
         self.pin_address = str(address or "")
+        # Every address the guard validated, in the order it resolved them.
+        self.pin_addresses = [str(a) for a in (addresses or [address]) if a]
         super().__init__(**kwargs)
 
     def connection_from_host(self, host, port=None, scheme="http", pool_kwargs=None):
-        if str(host or "").lower() != self.pin_host:
+        # Normalised the way the pool and the connection see the host: lower
+        # case, no trailing dot, IDNA for an international name. A lookup that
+        # misses refuses; it never falls back to a normal resolve.
+        if _host_key(host) != _host_key(self.pin_host):
             raise RuntimeError("refusing a connection the address pin was not made for")
         # The host is the hostname, deliberately: urllib3 builds the Host header
         # and the SNI from it. The pin is attached to the pool below, not passed
@@ -15545,20 +15593,27 @@ class PinnedPoolManager(urllib3.PoolManager):
         else:
             pool.ConnectionCls = PinnedHTTPConnection
             pool.connection_class = PinnedHTTPConnection
+        pool.conn_kw["pin_addresses"] = list(self.pin_addresses)
         pool.conn_kw["pin_address"] = self.pin_address
+        if getattr(pool, "proxy", None) is not None:
+            # A proxy would resolve the name on its own side. Refuse before any
+            # socket is opened, not only in the adapter.
+            raise RuntimeError("refusing a pinned pool with a proxy")
         return pool
 
 
 class PinnedAddressAdapter(requests.adapters.HTTPAdapter):
     """An HTTPAdapter that carries one host's pin for the life of one request."""
 
-    def __init__(self, host, address, **kwargs):
+    def __init__(self, host, address, addresses=None, **kwargs):
         self.pin_host = str(host or "").lower()
         self.pin_address = str(address or "")
+        self.pin_addresses = [str(a) for a in (addresses or [address]) if a]
         super().__init__(**kwargs)
 
     def init_poolmanager(self, connections, maxsize, block=False, **pool_kwargs):
         self.poolmanager = PinnedPoolManager(self.pin_host, self.pin_address,
+                                             addresses=self.pin_addresses,
                                              num_pools=connections, maxsize=maxsize,
                                              block=block, **pool_kwargs)
 
@@ -15568,14 +15623,14 @@ class PinnedAddressAdapter(requests.adapters.HTTPAdapter):
         raise RuntimeError("refusing to send a pinned request through a proxy")
 
 
-def pinned_get(url, params, timeout, headers, host, address):
+def pinned_get(url, params, timeout, headers, host, address, addresses=None):
     """GET with the connection pinned to one address, refusing anything else."""
     if _PINNED_TRANSPORT is not None:
         return _PINNED_TRANSPORT(url, params, timeout, headers, host, address)
     session = requests.Session()
     # An environment proxy would resolve the hostname again outside the pin.
     session.trust_env = False
-    adapter = PinnedAddressAdapter(host, address)
+    adapter = PinnedAddressAdapter(host, address, addresses=addresses)
     session.mount("http://", adapter)
     session.mount("https://", adapter)
     try:
@@ -22479,9 +22534,176 @@ def cmd_selftest():
     check("the pinned request sends the hostname as Host and keeps the address for the socket",
           b"Host: a.example" in _head and b"93.184.216.34" not in _head
           and _wire.server_hostname == "a.example"
-          and _wire.pin_address == "93.184.216.34",
+          and _wire.pin_addresses == ["93.184.216.34"],
           str((_head[:60], getattr(_wire, "server_hostname", None),
-               getattr(_wire, "pin_address", None))))
+               getattr(_wire, "pin_addresses", None))))
+
+    # The wire again, this time over a real socket: a listener on loopback, a
+    # pin to it, and the request head it actually receives.
+    import socket as _sk
+    import threading as _th
+    _srv = _sk.socket(_sk.AF_INET, _sk.SOCK_STREAM)
+    _srv.setsockopt(_sk.SOL_SOCKET, _sk.SO_REUSEADDR, 1)
+    _srv.bind(("127.0.0.1", 0))
+    _srv.listen(1)
+    _port = _srv.getsockname()[1]
+    _got = {}
+
+    def _serve_once():
+        try:
+            _c, _ = _srv.accept()
+            _c.settimeout(5)
+            _got["head"] = _c.recv(4096)
+            _c.sendall(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok")
+            _c.close()
+        except Exception as exc:
+            _got["error"] = exc.__class__.__name__
+        finally:
+            _srv.close()
+
+    _th.Thread(target=_serve_once, daemon=True).start()
+    _wire_body = b""
+    _wire_err = ""
+    _seam_off = _PINNED_TRANSPORT
+    try:
+        # The real pinned transport, not the suite's stand-in: this check is
+        # about the socket and the bytes on it.
+        globals()["_PINNED_TRANSPORT"] = None
+        _wire_body = read_capped_response(
+            pinned_get(f"http://example.test:{_port}/probe", None, 5.0, None,
+                       "example.test", "127.0.0.1"), 4096)
+    except Exception as exc:
+        _wire_err = f"{exc.__class__.__name__}: {exc}"
+    finally:
+        globals()["_PINNED_TRANSPORT"] = _seam_off
+    _head = _got.get("head") or b""
+    check("a real socket receives Host: <hostname> and never the address",
+          b"Host: example.test:%d" % _port in _head and b"127.0.0.1" not in _head
+          and _wire_body == b"ok" and not _wire_err,
+          str((_head[:80], _wire_body, _wire_err)))
+
+    # A redirect is followed by the loop in http_get_capped, which re-resolves
+    # and re-pins each hop. Cross-host to a name that resolves private: refused,
+    # and the second hop never asks for a connection.
+    _seam_resolve2, _seam_transport2 = _RESOLVE_OVERRIDE, _PINNED_TRANSPORT
+    try:
+        _hops = []
+
+        def _hop_resolve(host):
+            return ["10.9.9.9"] if "internal" in host else ["93.184.216.34"]
+
+        def _redirect_once(url, params, timeout, headers, host, address):
+            _hops.append((host, address))
+
+            class _R:
+                status_code = 302
+                headers = {"Location": "http://internal.example/next"}
+
+                def close(self):
+                    return None
+
+            return _R()
+
+        globals()["_RESOLVE_OVERRIDE"] = _hop_resolve
+        globals()["_PINNED_TRANSPORT"] = _redirect_once
+        _red_err = ""
+        try:
+            http_get_capped("http://public.example/start", limit=4096)
+        except RuntimeError as exc:
+            _red_err = str(exc)
+        check("a redirect to a private-resolving host is refused, and the second hop never connects",
+              "non-public address" in _red_err and _hops == [("public.example",
+                                                              "93.184.216.34")],
+              str((_red_err, _hops)))
+        # Cross-host to another public name: a second resolution, a new pin, a
+        # new Host.
+        _hops.clear()
+
+        def _redirect_public(url, params, timeout, headers, host, address):
+            _hops.append((host, address))
+            if len(_hops) == 1:
+                class _R:
+                    status_code = 302
+                    headers = {"Location": "http://other.example/next"}
+
+                    def close(self):
+                        return None
+                return _R()
+            return _PinResp()
+
+        globals()["_PINNED_TRANSPORT"] = _redirect_public
+        http_get_capped("http://public.example/start", limit=4096)
+        check("a redirect to another public host re-resolves and pins that host",
+              _hops == [("public.example", "93.184.216.34"),
+                        ("other.example", "93.184.216.34")], str(_hops))
+
+        # Two fetches, two different public answers: the second fetch must use
+        # the address it validated, not a pin kept in a cached pool.
+        _answers = [["93.184.216.34"], ["1.1.1.1"]]
+        _pins = []
+        globals()["_RESOLVE_OVERRIDE"] = lambda host: _answers.pop(0)
+        globals()["_PINNED_TRANSPORT"] = (
+            lambda url, params, timeout, headers, host, address:
+            (_pins.append(address), _PinResp())[1])
+        http_get_capped("http://public.example/one", limit=4096)
+        http_get_capped("http://public.example/two", limit=4096)
+        check("a second fetch uses the address it validated, not a cached pin",
+              _pins == ["93.184.216.34", "1.1.1.1"], str(_pins))
+
+        # An environment proxy must not be used: the session ignores the
+        # environment, and the request still goes to the pinned address.
+        _proxy_pins = []
+        globals()["_RESOLVE_OVERRIDE"] = lambda host: ["93.184.216.34"]
+        globals()["_PINNED_TRANSPORT"] = (
+            lambda url, params, timeout, headers, host, address:
+            (_proxy_pins.append(address), _PinResp())[1])
+        _env_saved = {k: os.environ.get(k) for k in ("HTTPS_PROXY", "HTTP_PROXY",
+                                                     "https_proxy", "http_proxy")}
+        try:
+            os.environ["HTTPS_PROXY"] = "http://127.0.0.1:9"
+            os.environ["HTTP_PROXY"] = "http://127.0.0.1:9"
+            http_get_capped("https://public.example/three", limit=4096)
+        finally:
+            for key, value in _env_saved.items():
+                if value is None:
+                    os.environ.pop(key, None)
+                else:
+                    os.environ[key] = value
+        check("an environment proxy cannot take over a pinned fetch",
+              _proxy_pins == ["93.184.216.34"], str(_proxy_pins))
+    finally:
+        globals()["_RESOLVE_OVERRIDE"] = _seam_resolve2
+        globals()["_PINNED_TRANSPORT"] = _seam_transport2
+
+    # Fail closed: no pin means no socket. create_connection must not be reached
+    # with a hostname to resolve.
+    _real_cc = urllib3.util.connection.create_connection
+
+    def _no_connect(*a, **k):
+        raise AssertionError("a connection with no pin reached create_connection")
+
+    _nopin_err = ""
+    try:
+        urllib3.util.connection.create_connection = _no_connect
+        try:
+            PinnedHTTPConnection("example.test", 80)._new_conn()
+        except RuntimeError as exc:
+            _nopin_err = str(exc)
+    finally:
+        urllib3.util.connection.create_connection = _real_cc
+    check("a pinned connection with no pin refuses before any socket",
+          "no pinned address" in _nopin_err, _nopin_err)
+
+    # A proxy - explicit, environment, or SOCKS - is refused at the adapter, so
+    # it never reaches a pool that could resolve the name on its own side.
+    _proxy_refused = ""
+    try:
+        PinnedAddressAdapter("example.test", "93.184.216.34").proxy_manager_for(
+            "socks5://127.0.0.1:1080")
+    except RuntimeError as exc:
+        _proxy_refused = str(exc)
+    check("a proxy of any kind is refused before a socket is opened",
+          "proxy" in _proxy_refused, _proxy_refused)
 
     check("the capped fetch goes through the pinned transport, not requests.get",
           len(re.findall(r"requests\.get\(", _get_src)) == 2
