@@ -6,3 +6,5 @@ state.json.corrupt
 .env.*
 *.env
 reports/latest.md.tmp
+markets-en.csv.tmp
+markets-ar.csv.tmp
