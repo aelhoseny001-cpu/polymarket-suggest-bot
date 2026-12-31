@@ -796,7 +796,14 @@ def get_json(url, params=None, host=None):
         close = getattr(resp, "close", None)
         if close:
             close()
-    return json.loads(bytes(raw).decode("utf-8", "replace"))
+    try:
+        return json.loads(bytes(raw).decode("utf-8", "replace"))
+    except RecursionError:
+        # A body nested deeper than the decoder's stack is not the shape any
+        # Polymarket endpoint returns. Named here so the run log says which
+        # answer was refused instead of showing a bare recursion error.
+        raise RuntimeError(
+            f"refusing a {parsed.netloc} response nested too deeply to read")
 
 
 def _empty_state():
@@ -2670,6 +2677,20 @@ def fetch_stories_gdelt(query_text, lookback, limit):
     return items[:limit]
 
 
+def _feed_xml(body):
+    """A feed's bytes, refused when they carry a document type definition.
+
+    Google News sends no DTD, and a DTD is the one way a kilobyte of feed
+    becomes a gigabyte of text: an internal entity can name ten copies of the
+    one before it, and the parser expands all of them before any code here sees
+    a single item. The bytes are already capped; this closes the expansion that
+    happens after the cap.
+    """
+    if b"<!doctype" in bytes(body or b"").lower() or b"<!entity" in bytes(body or b"").lower():
+        raise ValueError("a feed with a DTD is not a feed")
+    return body
+
+
 def fetch_stories_for(query_text, lookback, limit):
     """One Google News search, parsed and newest first.
 
@@ -2689,9 +2710,9 @@ def fetch_stories_for(query_text, lookback, limit):
     for attempt in (1, 2):
         _throttle_news()
         try:
-            root = ET.fromstring(http_get_capped(
+            root = ET.fromstring(_feed_xml(http_get_capped(
                 url, timeout=NEWS_TIMEOUT, headers={"User-Agent": USER_AGENT},
-                limit=FEED_MAX_BYTES))
+                limit=FEED_MAX_BYTES)))
             break
         except requests.HTTPError as exc:
             status = getattr(exc.response, "status_code", None)
@@ -3058,7 +3079,15 @@ def fetch_article(item):
     except requests.RequestException as exc:
         result["reason"] = exc.__class__.__name__
         return result
-    text, _blocks, _title = extract_article_text(raw.decode(encoding, "replace"))
+    try:
+        page = raw.decode(encoding, "replace")
+    except (LookupError, TypeError):
+        # The charset is the publisher's own claim in its response header, and a
+        # name the interpreter does not know - a typo, an old name, a made-up one
+        # - raised out of here and took the whole pass with it. The bytes are
+        # still readable as UTF-8, which is what almost every page is sent as.
+        page = raw.decode("utf-8", "replace")
+    text, _blocks, _title = extract_article_text(page)
     result["chars"] = len(text)
     if len(text) < ARTICLE_MIN_CHARS:
         result["reason"] = "thin_text"
@@ -5020,6 +5049,26 @@ def _html_escape(value):
             .replace(">", "&gt;").replace('"', "&quot;"))
 
 
+def _page_link(link):
+    """A URL the page may put in an href, or "" for anything else.
+
+    Every link on the page is built by market_link, which only ever produces a
+    polymarket.com https address - but the page is the artefact that gets
+    published, and a future caller that hands it a raw feed field would turn a
+    "javascript:" or "data:" URL into a clickable script. The check lives here,
+    at the point the string becomes markup, so the page cannot inherit that bug.
+    """
+    text = str(link or "").strip()
+    parsed = urlparse(text)
+    host = (parsed.netloc or "").lower()
+    # A suffix test alone would accept "evilpolymarket.com", which is a
+    # different owner's site.
+    if parsed.scheme != "https" or not (host == "polymarket.com"
+                                       or host.endswith(".polymarket.com")):
+        return ""
+    return text
+
+
 def untradable_reason(raw):
     """Why a raw market never reached the tradable pool, in the gate's own words.
 
@@ -6328,7 +6377,7 @@ def write_markets_page(markets, analysed_rows, coverage, when, provider_name="",
                            + (f" ${_float_or_zero(_stake):.2f}" if _stake else "")).strip()
             else:
                 verdict = GATE_LABELS.get(judged.get("reason"), judged.get("reason") or "")
-        link = market_link(market)
+        link = _page_link(market_link(market))
         question_html = _html_escape(market.get("question") or "")[:120]
         if link:
             question_html = '<a href="%s">%s</a>' % (_html_escape(link), question_html)
@@ -6357,8 +6406,9 @@ def write_markets_page(markets, analysed_rows, coverage, when, provider_name="",
                     _html_escape(reason), len(items)))
             for item in items[:400]:
                 _q = _html_escape(item["question"][:100])
-                if item.get("link"):
-                    _q = '<a href="%s">%s</a>' % (_html_escape(item["link"]), _q)
+                _tail_link = _page_link(item.get("link"))
+                if _tail_link:
+                    _q = '<a href="%s">%s</a>' % (_html_escape(_tail_link), _q)
                 tail_blocks.append("<li>%s <span class=p>%.0f%%</span></li>" % (
                     _q, _float_or_zero(item["price"]) * 100.0))
             if len(items) > 400:
@@ -7150,7 +7200,11 @@ def _live_secrets():
             FALLBACK_API_KEY_4, FALLBACK_API_KEY_5,
             os.environ.get("TELEGRAM_BOT_TOKEN", "").strip(),
             os.environ.get("TELEGRAM_CHAT_ID", "").strip(),
-            os.environ.get("SANTIMENT_API_KEY", "").strip())
+            os.environ.get("SANTIMENT_API_KEY", "").strip(),
+            # The same key when it comes from SANTIMENT_API_KEY_FILE instead of
+            # the environment. santiment_api_key() reads the env first, so this
+            # adds nothing when the env form is the one in use.
+            santiment_api_key())
 
 
 def redact(text):
@@ -24760,6 +24814,148 @@ def cmd_selftest():
                 os.environ.pop(k, None)
             else:
                 os.environ[k] = v
+
+    # ---- external input that must not take the pass with it ---------------
+    # A publisher names its own charset in the response header. A name the
+    # interpreter does not know used to raise out of fetch_article and end the
+    # whole pass, on every run, for as long as that article stayed in the feed.
+    class _BogusCharset:
+        status_code = 200
+        headers = {"Content-Type": "text/html; charset=x-not-a-codec"}
+        encoding = "x-not-a-codec"
+
+        def iter_content(self, size):
+            return iter((b"<html><body><p>"
+                         + b"Reporting that matters to the question. " * 40
+                         + b"</p></body></html>",))
+
+        def raise_for_status(self):
+            return None
+
+        def close(self):
+            pass
+
+    _sec_get = requests.get
+    _sec_resolve = globals()["resolve_publisher_url"]
+    try:
+        requests.get = lambda *a, **k: _BogusCharset()
+        globals()["resolve_publisher_url"] = lambda link: "https://publisher.example/a"
+        try:
+            _sec_article = fetch_article({"title": "t", "link": "https://publisher.example/a",
+                                          "publisher": "p"})
+            _sec_ok = _sec_article["parsed"] and _sec_article["chars"] > 0
+            _sec_why = str(_sec_article)[:140]
+        except Exception as _sec_exc:  # the crash this check exists to stop
+            _sec_ok, _sec_why = False, f"raised {type(_sec_exc).__name__}: {_sec_exc}"
+        check("an article whose publisher names an unknown charset is still read",
+              _sec_ok, _sec_why)
+    finally:
+        requests.get = _sec_get
+        globals()["resolve_publisher_url"] = _sec_resolve
+
+    # A body nested past the decoder's stack is refused with a reason, not with
+    # a bare recursion error that reads as a bug in the bot.
+    class _DeepJson:
+        status_code = 200
+        headers = {}
+
+        def iter_content(self, size):
+            return iter((b"[" * 60000 + b"]" * 60000,))
+
+        def raise_for_status(self):
+            return None
+
+        def close(self):
+            pass
+
+    try:
+        requests.get = lambda *a, **k: _DeepJson()
+        try:
+            get_json(f"{GAMMA}/markets")
+            _sec_deep = ""
+        except RuntimeError as exc:
+            _sec_deep = str(exc)
+        check("a feed body nested too deeply to read is refused with a reason",
+              "nested too deeply" in _sec_deep, _sec_deep[:120])
+    finally:
+        requests.get = _sec_get
+
+    # The published page turns a string into markup. Only a Polymarket https
+    # address may become an href, whatever a future caller hands it.
+    _sec_dir = tempfile.mkdtemp()
+    _sec_cwd = os.getcwd()
+    try:
+        os.chdir(_sec_dir)
+        _sec_market = {"condition_id": "0x1", "question": "Q?", "market_yes_price": 0.5,
+                       "change_1d": 0.0, "volume_24h_usd": 1.0, "liquidity_usd": 1.0,
+                       "rank_score": 1.0, "slug": "", "end_date": "2027-01-01"}
+        _sec_page = write_markets_page(
+            [_sec_market], [], "", now_utc(), "",
+            {"gate": [{"question": "Q?", "price": 0.5, "link": "javascript:alert(1)"}]})
+        _sec_html = open(_sec_page, encoding="utf-8").read()
+        check("the page refuses a link that is not a Polymarket https address",
+              "javascript:" not in _sec_html)
+        check("the page refuses a look-alike host",
+              _page_link("https://evilpolymarket.com/market/x") == ""
+              and _page_link("http://polymarket.com/market/x") == ""
+              and _page_link("https://polymarket.com/market/x")
+              == "https://polymarket.com/market/x")
+    finally:
+        os.chdir(_sec_cwd)
+
+    # manus_ask.py puts its key in a request header, and urllib copies headers
+    # onto a redirect. A 302 to another host would hand it the key.
+    import importlib.util as _sec_importlib
+    _sec_manus_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "manus_ask.py")
+    try:
+        _sec_spec = _sec_importlib.spec_from_file_location("_manus_ask", _sec_manus_path)
+        _sec_manus = _sec_importlib.module_from_spec(_sec_spec)
+        _sec_spec.loader.exec_module(_sec_manus)
+        try:
+            _sec_manus._NoRedirect().redirect_request(
+                None, None, 302, "", {}, "https://elsewhere.example/x")
+            _sec_manus_refused = False
+        except _sec_manus.ManusError:
+            _sec_manus_refused = True
+        check("the Manus helper refuses a redirect that would carry the key",
+              _sec_manus_refused)
+        check("the Manus helper's API calls go through that refusal",
+              "_OPENER.open(request" in open(_sec_manus_path, encoding="utf-8").read())
+    except Exception as _sec_exc:
+        check("the Manus helper refuses a redirect that would carry the key", False, str(_sec_exc))
+
+    # A feed carrying a DTD can expand a kilobyte into a gigabyte before any
+    # item is read. Google News sends none, so a feed with one is refused.
+    _sec_refused = False
+    try:
+        _feed_xml(b'<?xml version="1.0"?><!DOCTYPE rss [<!ENTITY a "x">]><rss/>')
+    except ValueError:
+        _sec_refused = True
+    check("a feed carrying a document type definition is refused", _sec_refused)
+    check("an ordinary feed is passed through", _feed_xml(b"<?xml?><rss/>") == b"<?xml?><rss/>")
+
+    # The Santiment key can arrive from a file instead of the environment, and
+    # the crash banner is committed to a public repo.
+    _sec_key = "santiment-file-key-9f3a2b7c1d"
+    _sec_keyfile = os.path.join(tempfile.mkdtemp(), "santiment.key")
+    with open(_sec_keyfile, "w", encoding="utf-8") as fh:
+        fh.write(_sec_key + "\n")
+    _sec_saved = {k: os.environ.get(k) for k in ("SANTIMENT_API_KEY",
+                                                 "SANTIMENT_API_KEY_FILE")}
+    try:
+        os.environ.pop("SANTIMENT_API_KEY", None)
+        os.environ["SANTIMENT_API_KEY_FILE"] = _sec_keyfile
+        check("a Santiment key read from a file is scrubbed like the env one",
+              _sec_key not in redact(f"provider echoed {_sec_key}"),
+              redact(f"provider echoed {_sec_key}"))
+        check("the crash banner scrubs a key read from a file",
+              _sec_key not in _crash_detail(RuntimeError(f"boom {_sec_key}")))
+    finally:
+        for _sec_k, _sec_v in _sec_saved.items():
+            if _sec_v is None:
+                os.environ.pop(_sec_k, None)
+            else:
+                os.environ[_sec_k] = _sec_v
 
     if failures:
         print(f"{len(failures)} check(s) failed: {', '.join(failures)}")

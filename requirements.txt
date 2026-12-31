@@ -1,3 +1,31 @@
 # Pinned: a range lets a compromised or broken release in on the next run, and
-# this installs on a public runner with the repository token in the job.
-requests==2.34.2
+# this installs on a public runner that later holds the bot's keys.
+#
+# Exact versions AND hashes, transitive dependencies included. A version pin on
+# its own still trusts whatever bytes PyPI serves for that version, and pip will
+# build an sdist if no wheel matches - which runs the package's setup.py on the
+# runner before the job's first line. --only-binary refuses to build anything,
+# and --require-hashes turns a hash that does not match into a refusal instead
+# of a warning. The hashes are the wheels for CPython 3.11 on linux/amd64, which
+# is the runner the workflow names; the four pure-Python wheels are the same
+# file on every platform.
+--only-binary :all:
+--require-hashes
+
+requests==2.34.2 \
+    --hash=sha256:2a0d60c172f83ac6ab31e4554906c0f3b3588d37b5cb939b1c061f4907e278e0
+certifi==2026.11.20 \
+    --hash=sha256:7422df25243767b9877031a2248cb14d09ddac9beee846f4cef3d5c9191d488f
+# charset-normalizer ships a compiled wheel per platform, so it carries one
+# hash per wheel: the CPython 3.11 linux/amd64 wheel the workflow resolves, and
+# the stable-ABI wheels for the other platforms a person might install on.
+charset-normalizer==3.5.3 \
+    --hash=sha256:2a6f937e0b70133d1f826d0a253331b6fe1a4c874808cc12e16f2fb8177042f4 \
+    --hash=sha256:26c6ad87bb79628954b52f8f7b9e18ab5cd9667546712ded9689fb7677e630d6 \
+    --hash=sha256:d4e7ecaa25f0dae672ac783c2e5aa9054a62e011749d64ff47b887af360a3e82 \
+    --hash=sha256:84356c7b7ddf090e3e4692cb99fc820e6189b5f6662ca7e8589f41095cc8efca \
+    --hash=sha256:a5a7e0326566759f9a7bc44f4b9a179cc40a297e09e759b0bc7c848c06347527
+idna==3.22 \
+    --hash=sha256:31a31af1332d71003834bba75d6ace36b5c68932a27e803d745d3fb0e78988e4
+urllib3==2.8.1 \
+    --hash=sha256:12e17a1ecf5a4b92c85b50e43c624b039033bf0ffadb98f77cd8e53fa57b0435

@@ -46,6 +46,25 @@ class ManusError(Exception):
     """Anything that should stop the run with a message and a non-zero exit."""
 
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """Refuse a redirect on an API call instead of following it.
+
+    The key travels in a request header. urllib carries every header over to the
+    address a redirect names, so a 302 from the API to any other host would hand
+    that host the key. A redirect here is not a shorter address for the same API;
+    it is the one response that must not be followed. The file upload below is a
+    separate case: it carries no key, and a presigned URL is allowed to move.
+    """
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        raise ManusError(
+            "%s -> refused a %s redirect to %s"
+            % (getattr(req, "full_url", "?"), code, newurl))
+
+
+_OPENER = urllib.request.build_opener(_NoRedirect)
+
+
 def api_key():
     key = (os.environ.get("MANUS_API_KEY") or "").strip()
     if key:
@@ -77,7 +96,7 @@ def call(method, path, key, payload=None, params=None, timeout=CREATE_TIMEOUT):
         headers["Content-Type"] = "application/json"
     request = urllib.request.Request(url, data=body, headers=headers, method=method)
     try:
-        with urllib.request.urlopen(request, timeout=timeout) as response:
+        with _OPENER.open(request, timeout=timeout) as response:
             raw = response.read().decode("utf-8", "replace")
     except urllib.error.HTTPError as exc:
         detail = ""
