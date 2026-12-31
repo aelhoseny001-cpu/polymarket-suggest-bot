@@ -21706,8 +21706,16 @@ def cmd_selftest():
             "bull": {"case": "claim", "sources": [9]},
             "bear": {"case": "counterclaim", "sources": [9]},
             "risk": {"verdict": "survived", "reason": "ok", "confidence": "high"}})
-        _cite = run_bull_bear({"question": "Q?", "description": "", "condition_id": "0xc"},
-                              [{"title": "one"}], "yes", 0.4, 0.6, 0.5, "w", None)
+        _cite = run_bull_bear({"question": "Q?", "description": "", "condition_id": "0xc",
+                               "end_date": "2027-01-10T00:00:00+00:00",
+                               "days_to_resolution": 10, "market_yes_price": 0.5,
+                               "resolution_source": "", "slug": "q", "category": "other"},
+                              [{"title": "one", "domain": "example.com", "publisher": "",
+                                "published_at": "2026-12-30", "published_ts": 0.0,
+                                "parsed": True, "text": "the reporting", "chars": 14,
+                                "truncated": False, "bytes": 14, "url": "https://example.com/a",
+                                "link": "https://example.com/a"}],
+                              "yes", 0.4, 0.6, 0.5, "w", None)
     finally:
         globals()["ask_model"] = _real_ask_cite
     check("a citation that points past the evidence is not a citation",
@@ -21749,7 +21757,9 @@ def cmd_selftest():
     _real_post = requests.post
     _saved_tg = {k: os.environ.get(k) for k in ("TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID")}
     _tg_dir = tempfile.mkdtemp()
+    _saved_dry = globals()["DRY_RUN"]
     try:
+        globals()["DRY_RUN"] = False
         os.environ["TELEGRAM_BOT_TOKEN"] = "tok"
         os.environ["TELEGRAM_CHAT_ID"] = "1"
         _tg_file = os.path.join(_tg_dir, "markets.csv")
@@ -21760,6 +21770,7 @@ def cmd_selftest():
               send_telegram_document(_tg_file) is False)
     finally:
         requests.post = _real_post
+        globals()["DRY_RUN"] = _saved_dry
         for k, v in _saved_tg.items():
             if v is None:
                 os.environ.pop(k, None)
