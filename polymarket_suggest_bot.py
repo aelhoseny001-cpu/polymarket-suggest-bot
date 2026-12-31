@@ -5110,6 +5110,11 @@ AR_CATEGORY = {
 }
 AR_MONTHS = ["يناير", "فبراير", "مارس", "أبريل", "مايو", "يونيو",
              "يوليو", "أغسطس", "سبتمبر", "أكتوبر", "نوفمبر", "ديسمبر"]
+# What an Arabic cell says when there is no Arabic for it. The English is never
+# carried across: a cell that reads "no translation" is honest and checkable,
+# and it keeps the row - its numbers, its pick and its link - in the file, so
+# the two files always list the same markets.
+AR_NO_TRANSLATION = "مفيش ترجمة"
 AR_GATE = {
     "Edge too thin to size a stake": "الفرق كبير بس مفيش حجم stake ينفع",
     "Edge too small after fees": "الفرق صغير بعد الرسوم",
@@ -5214,8 +5219,9 @@ def _taken_text(code, lang="en"):
         if kind == "taken":
             return "مأخوذ"
         if kind == "gate":
-            return "مش مأخوذ - " + AR_GATE.get(
-                detail, "البوابة وقفتها، والسبب مش مترجم للعربي")
+            # The gate's own label, or the marker when it has no Arabic. The
+            # taken/not-taken fact survives; only the untranslated part is marked.
+            return "مش مأخوذ - " + (AR_GATE.get(detail) or AR_NO_TRANSLATION)
         if kind == "gap":
             return f"مش مأخوذ - الفرق أقل من {round(MIN_EDGE * 100)} نقط"
         if kind == "band":
@@ -5361,7 +5367,7 @@ def _csv_row_values(row, lang):
     """One candidate as the cells of one language's file."""
     what = row["category"] or "Other"
     if lang == "ar":
-        what = AR_CATEGORY.get(what, what)
+        what = AR_CATEGORY.get(what) or AR_NO_TRANSLATION
         if row["resolves_ar"]:
             what += f"، بيتحسم {row['resolves_ar']}"
         confidence = "عالية" if row["tier"] == TIER_HIGH else "متوسطة"
@@ -5373,8 +5379,8 @@ def _csv_row_values(row, lang):
             moved = "مش متاح للمقارنة"
         else:
             moved = "أول مرة"
-        reason = row["reason_ar"] or row["reason"]
-        flip = row["flip_ar"] or row["flip"] or "مفيش"
+        reason = row["reason_ar"] or AR_NO_TRANSLATION
+        flip = row["flip_ar"] or ("مفيش" if not row["flip"] else AR_NO_TRANSLATION)
         price, probability, gap = row["price"], row["probability"], row["gap"]
         if (row["side"] == "NO" and not row["on_side"]
                 and price is not None and probability is not None):
@@ -5385,7 +5391,7 @@ def _csv_row_values(row, lang):
         else:
             points = gap * 100
             difference = ("زي سعر السوق" if abs(points) < 0.5 else f"{points:+.1f} نقطة")
-        return [confidence, _csv_text_cell(row["market_ar"] or row["market"]),
+        return [confidence, _csv_text_cell(row["market_ar"] or AR_NO_TRANSLATION),
                 _csv_text_cell(row["link"]) or "مفيش رابط من المصدر",
                 side, _percent_text(price), _percent_text(probability),
                 difference, moved, _csv_text_cell(_taken_text(row["taken"], "ar")),
@@ -20617,47 +20623,94 @@ def cmd_selftest():
         _one_est["0xd2"].pop("why_ar")
         _one_path = write_markets_csv(_drop_mk, {}, _qr_when, "cov", estimates=_one_est)
         _one_ar = os.path.join(_os.getcwd(), "markets-ar.csv")
+        _one_rows = list(_csv2.reader(open(_one_ar, encoding="utf-8")))
+        _one_en_rows = list(_csv2.reader(open(_one_path, encoding="utf-8")))
         _one_failures = validate_markets_csv_pair(_one_path, _one_ar)
-        _one = trim_arabic_file(_one_ar, _one_failures["ar"],
-                                questions={"0xd2": "Will event 2 happen?"})
-        _one_after = validate_markets_csv_pair(_one_path, _one_ar,
-                                               dropped_ids=_one["ids"])
-        _one_note = list(_csv2.reader(open(_one_ar, encoding="utf-8")))[1][1]
+        # The writer marks the cell instead of carrying the English across, so
+        # the two files keep the same rows and the same numbers, and nothing is
+        # dropped for a missing translation.
+        check("a missing translation is marked, not carried across, and the row stays",
+              len(_one_rows) == len(_one_en_rows)
+              and _one_rows[4][1] == AR_NO_TRANSLATION
+              and _one_rows[4][10] == AR_NO_TRANSLATION
+              and [row[-1] for row in _one_rows[2:]] == [row[-1] for row in _one_en_rows[2:]]
+              and not _one_failures["en"] and not _one_failures["ar"]
+              and trim_arabic_file(_one_ar, [])["dropped"] == 0,
+              str((_one_rows[4][1], _one_rows[4][10], _one_failures)))
+
+        def _hand_built(rows, column, value, row_index=4, name="hand-ar.csv"):
+            """The writer's own file with one cell changed, written back."""
+            changed = [list(row) for row in rows]
+            changed[row_index][column] = value
+            path = os.path.join(_os.getcwd(), name)
+            with open(path, "w", encoding="utf-8", newline="") as handle:
+                _csv2.writer(handle).writerows(changed)
+            return path
+
+        # A blank question cell is a hard defect: the whole file is withheld, and
+        # trim_arabic_file removes nothing, because a row that is wrong in that
+        # way is not a row to send without the rest of its line.
+        _blank_path = _hand_built(_one_rows, 1, "", name="hand-blank-ar.csv")
+        _blank_failures = validate_markets_csv_pair(_one_path, _blank_path)
+        _blank_trim = trim_arabic_file(_blank_path, _blank_failures["ar"])
+        _blank_notes, _blank_report, _blank_held = csv_gate_notes(_blank_failures)
+        check("a hard defect is not trimmed away: the whole file is withheld",
+              "empty" in [failure["code"] for failure in _blank_failures["ar"]]
+              and _blank_trim["dropped"] == 0 and _blank_trim["ids"] == []
+              and _blank_held.get("ar") == MARKETS_CSV_AR and _blank_notes,
+              str(([failure["code"] for failure in _blank_failures["ar"]],
+                   _blank_trim, _blank_held)))
+
+        # The drop path itself, on a hand-built file: an English question where
+        # the Arabic belongs is the one failure a row can be removed for.
+        _english_path = _hand_built(_one_rows, 1, _one_en_rows[4][1],
+                                    name="hand-english-ar.csv")
+        _english_failures = validate_markets_csv_pair(_one_path, _english_path)
+        _english = trim_arabic_file(_english_path, _english_failures["ar"],
+                                    questions={"0xd2": "Will event 2 happen?"})
+        _english_after = validate_markets_csv_pair(_one_path, _english_path,
+                                                   dropped_ids=_english["ids"])
+        _english_note = list(_csv2.reader(open(_english_path, encoding="utf-8")))[1][1]
         check("a row with no Arabic is dropped from the Arabic file, and the file says so",
-              _one["ids"] == ["0xd2"] and _one["dropped"] == 1 and _one["kept"] == 4
-              and "1 صف اتشال من الملف العربي" in _one_note
-              and not _one_after["ar"] and not _one_after["en"],
-              str((_one, _one_note[:80], _one_after)))
-        _one_record = (_one["rows"] or [{}])[0]
+              _english["ids"] == ["0xd2"] and _english["dropped"] == 1
+              and _english["kept"] == 4
+              and "1 صف اتشال من الملف العربي" in _english_note
+              and not _english_after["ar"] and not _english_after["en"],
+              str((_english, _english_note[:80], _english_after)))
+        _one_record = (_english["rows"] or [{}])[0]
         check("a dropped row is traceable: its market, its question and the field that removed it",
               _one_record.get("market_id") == "0xd2"
               and _one_record.get("question") == "Will event 2 happen?"
-              and "no Arabic for the question" in _one_record.get("phrases", [])
-              and "no Arabic for the reason" in _one_record.get("phrases", []),
+              and "no Arabic for the question" in _one_record.get("phrases", []),
               str(_one_record))
-        _drop_caption, _drop_notes = csv_drop_lines(_one["rows"])
+        _drop_caption, _drop_notes = csv_drop_lines(_english["rows"])
         _many_caption, _many_notes = csv_drop_lines(
             [{"market_id": f"0xm{i}", "question": f"Will thing {i} happen?",
               "phrases": ["no Arabic for the reason"]} for i in range(10)])
         check("the caption and the report name every dropped row, capped with a count",
-              "0xd2" in _drop_caption and "no Arabic for the reason" in _drop_caption
+              "0xd2" in _drop_caption and "no Arabic for the question" in _drop_caption
               and any("0xd2" in note and "no Arabic for the question" in note
                       for note in _drop_notes)
               and "and 7 more rows" in _many_caption and len(_many_notes) == 9
               and "2 more rows left out" in _many_notes[-1],
               str((_drop_caption, _drop_notes, _many_caption, _many_notes)))
-        _two_est = {key: dict(value) for key, value in _one_est.items()}
-        _two_est["0xd3"].pop("q_ar")
-        _two_est["0xd3"].pop("why_ar")
-        _two_path = write_markets_csv(_drop_mk, {}, _qr_when, "cov", estimates=_two_est)
-        _two_ar = os.path.join(_os.getcwd(), "markets-ar.csv")
-        _two_failures = validate_markets_csv_pair(_two_path, _two_ar)
-        _two = trim_arabic_file(_two_ar, _two_failures["ar"])
+        # Missing Arabic can no longer reach the gate, so the "more than a fifth"
+        # rule is measured on a defect that can: two broken links in five rows.
+        _two_path = os.path.join(_os.getcwd(), "hand-links-ar.csv")
+        _two_rows = [list(row) for row in _one_rows]
+        for _index in (2, 3):
+            _two_rows[_index][2] = "not a link at all"
+        with open(_two_path, "w", encoding="utf-8", newline="") as handle:
+            _csv2.writer(handle).writerows(_two_rows)
+        _two_failures = validate_markets_csv_pair(_one_path, _two_path)
+        _two = trim_arabic_file(_two_path, _two_failures["ar"])
         _two_notes, _two_report, _two_held = csv_gate_notes(_two_failures)
-        check("more than a fifth of the rows without Arabic withholds the whole file",
+        check("more than a fifth of the rows with a defect withholds the whole file",
               _two["ids"] == [] and _two["dropped"] == 0
               and _two_held.get("ar") == MARKETS_CSV_AR
-              and _two_notes and "markets-ar.csv" in _two_notes[0],
+              and _two_notes and "markets-ar.csv" in _two_notes[0]
+              and csv_rows_to_drop([{"code": "link", "row": 3},
+                                    {"code": "link", "row": 4}], 5) == [],
               str((_two, _two_held, _two_notes)))
         check("the drop rule never drops a row for a defect other than missing Arabic",
               csv_rows_to_drop([{"code": "link", "row": 3},
