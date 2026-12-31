@@ -3,6 +3,7 @@
 
     python manus_ask.py "Is this market overpriced at 62%?"
     python manus_ask.py "Is this market overpriced?" --context "$(cat notes.md)"
+    python manus_ask.py "Review the attached packet." --attach packet.md
     echo "Is this market overpriced?" | python manus_ask.py
 
 The answer is the only thing written to stdout, so a caller can pipe it
@@ -123,21 +124,45 @@ def read_with_retry(method, path, key, params, attempts=3):
     raise last
 
 
-def create_task(key, prompt):
-    data = call(
-        "POST",
-        "/task.create",
-        key,
-        payload={
-            "message": {
-                "content": [{"type": "text", "text": prompt, "visibility": "visible"}]
-            }
-        },
-    )
+def create_task(key, prompt, file_ids=None):
+    content = [{"type": "text", "text": prompt, "visibility": "visible"}]
+    for file_id in file_ids or []:
+        content.append({"type": "file", "file_id": file_id})
+    data = call("POST", "/task.create", key, payload={"message": {"content": content}})
     task_id = (data.get("task_id") or "").strip()
     if not task_id:
         raise ManusError("task.create returned no task_id")
     return task_id, (data.get("task_url") or "").strip()
+
+
+def upload_file(key, path):
+    """Upload one file and return its id, for a File content part.
+
+    A task message carries at most about 5,000 tokens of text, so anything
+    bigger than a short note has to travel as an attachment: file.upload makes
+    a record and a presigned URL, the bytes go to that URL with a PUT, and the
+    returned id is what task.create takes.
+    """
+    try:
+        with open(path, "rb") as handle:
+            payload = handle.read()
+    except OSError as exc:
+        raise ManusError("cannot read %s: %s" % (path, exc))
+    data = call("POST", "/file.upload", key, payload={"filename": os.path.basename(path)})
+    record = data.get("file") or {}
+    file_id = (record.get("id") or "").strip()
+    upload_url = (data.get("upload_url") or "").strip()
+    if not file_id or not upload_url:
+        raise ManusError("file.upload returned no file id or upload url")
+    request = urllib.request.Request(upload_url, data=payload, method="PUT")
+    try:
+        with urllib.request.urlopen(request, timeout=300) as response:
+            response.read()
+    except urllib.error.HTTPError as exc:
+        raise ManusError("uploading %s -> HTTP %s" % (path, exc.code))
+    except (urllib.error.URLError, OSError) as exc:
+        raise ManusError("uploading %s -> %s" % (path, exc))
+    return file_id
 
 
 def list_messages(key, task_id):
@@ -184,33 +209,64 @@ def scan(messages):
     return answer, status, waiting, error
 
 
-def wait_for_answer(key, task_id, timeout, interval, settle_polls):
-    """Poll until an assistant message carries content and has stopped changing."""
+def wait_for_answer(key, task_id, timeout, interval, settle_seconds):
+    """Poll until the task is finished and an assistant message carries content.
+
+    Two things stop a naive wait from working, both seen in testing. The first
+    assistant message is usually a one-line plan ("I'll review the packet..."),
+    so the first content is not the answer. And a task that has finished can
+    keep reporting "running", so a final status is not guaranteed either.
+
+    So: wait for a final status before printing, and if the status never
+    settles, print once the newest answer has been unchanged for
+    settle_seconds. Returns (answer, credit_usage).
+    """
     deadline = time.monotonic() + timeout
     answer = None
-    unchanged = 0
-    last_status = None
+    answer_at = None
+    status = None
+    credits = None
+    finished_at = None
     while True:
-        if time.monotonic() > deadline:
+        now = time.monotonic()
+        if now > deadline:
             if answer:
-                log("timed out after %ss but the last answer is complete enough to print" % timeout)
-                return answer
-            raise ManusError("no answer within %ss" % timeout)
+                log(
+                    "timed out after %ss; printing the newest answer, which may be incomplete"
+                    % timeout
+                )
+                return answer, credits
+            raise ManusError("no answer within %ss (task %s)" % (timeout, task_id))
         page = list_messages(key, task_id)
-        newest, status, waiting, error = scan(page.get("messages") or [])
-        if status:
-            last_status = status
+        newest, event_status, waiting, error = scan(page.get("messages") or [])
         if error:
             raise ManusError("Manus reported an error: %s" % error)
-        if newest is not None:
-            if newest == answer:
-                unchanged += 1
-            else:
-                answer = newest
-                unchanged = 0
-            if last_status in FINAL_STATUSES or unchanged >= settle_polls:
-                return answer
-        elif waiting is not None and answer is None:
+        if event_status:
+            status = event_status
+        detail = task_detail(key, task_id)
+        task = detail.get("task") or {}
+        detail_status = (task.get("status") or "").strip() or None
+        if detail_status:
+            status = detail_status
+        if task.get("credit_usage") is not None:
+            credits = task.get("credit_usage")
+        if newest is not None and newest != answer:
+            answer = newest
+            answer_at = now
+        if answer and status in FINAL_STATUSES:
+            return answer, credits
+        if answer and answer_at is not None and now - answer_at >= settle_seconds:
+            log(
+                "status stayed %r but the answer has not changed for %ss; printing it"
+                % (status, settle_seconds)
+            )
+            return answer, credits
+        if status in FINAL_STATUSES:
+            if finished_at is None:
+                finished_at = now
+            elif now - finished_at > 30:
+                raise ManusError("task finished with no answer text")
+        elif waiting is not None and answer is None and status == "waiting":
             description = (waiting.get("status_detail") or {}).get("waiting_description") or ""
             raise ManusError(
                 "Manus is waiting for a follow-up instead of answering%s"
@@ -241,15 +297,29 @@ def parse_args(argv):
     parser.add_argument("question", nargs="?", help="the question; omit to read it from stdin")
     parser.add_argument("--context", help="extra context placed above the question")
     parser.add_argument("--context-file", help="file whose contents are used as the context")
+    parser.add_argument(
+        "--attach",
+        action="append",
+        default=[],
+        metavar="PATH",
+        help="file to upload and attach to the task; repeat for more. Use this for "
+        "anything long, because the message text is capped near 5,000 tokens",
+    )
     parser.add_argument("--timeout", type=float, default=600.0, help="seconds to wait for an answer (default 600)")
     parser.add_argument("--poll-interval", type=float, default=3.0, help="seconds between polls (default 3)")
     parser.add_argument(
-        "--settle-polls",
-        type=int,
-        default=2,
-        help="polls with no change before an answer is treated as final (default 2)",
+        "--settle-seconds",
+        type=float,
+        default=120.0,
+        help="seconds an unchanged answer may sit without a final status before it is "
+        "printed anyway (default 120)",
     )
     parser.add_argument("--json", action="store_true", help="print a JSON object instead of the answer text")
+    parser.add_argument(
+        "--task-id",
+        help="poll an existing task instead of creating one; use it to pick up a task "
+        "whose first run was cut off",
+    )
     return parser.parse_args(argv)
 
 
@@ -267,15 +337,25 @@ def main(argv=None):
             if sys.stdin is None or sys.stdin.isatty():
                 raise ManusError("no question: pass one as an argument or pipe it on stdin")
             question = sys.stdin.read()
-        prompt = build_prompt(question, context)
-        task_id, task_url = create_task(key, prompt)
-        log("task %s created" % task_id)
-        answer = wait_for_answer(
-            key, task_id, args.timeout, args.poll_interval, max(0, args.settle_polls)
+        task_url = ""
+        if args.task_id:
+            task_id = args.task_id.strip()
+            log("resuming task %s" % task_id)
+        else:
+            prompt = build_prompt(question, context)
+            file_ids = []
+            for path in args.attach:
+                file_id = upload_file(key, path)
+                log("attached %s as %s" % (path, file_id))
+                file_ids.append(file_id)
+            task_id, task_url = create_task(key, prompt, file_ids)
+            log("task %s created" % task_id)
+        answer, credits = wait_for_answer(
+            key, task_id, args.timeout, args.poll_interval, max(0.0, args.settle_seconds)
         )
-        detail = task_detail(key, task_id)
-        task = detail.get("task") or {}
-        credits = task.get("credit_usage")
+        task = task_detail(key, task_id).get("task") or {}
+        if task.get("credit_usage") is not None:
+            credits = task.get("credit_usage")
         log(
             "done: task %s%s%s"
             % (
