@@ -4951,8 +4951,8 @@ def untradable_tail(raw_markets, tradable_ids):
 MARKETS_CSV = "markets.csv"
 
 
-CSV_HEADER = ["confidence", "market", "link", "side", "market_price", "bot_estimate",
-              "difference", "what_it_is", "why_the_bot_took_this_side",
+CSV_HEADER = ["confidence", "market", "link", "pick", "market_price", "bot_estimate",
+              "difference", "taken", "what_it_is", "why_the_bot_took_this_side",
               "volume_24h_usd", "liquidity_usd"]
 _CSV_STATS = {"high": 0, "medium": 0, "low": 0, "unpriced": 0}
 
@@ -4996,7 +4996,29 @@ def _csv_text_cell(value):
     return text
 
 
-def write_markets_csv(markets, tail, when, coverage, estimates=None):
+def _pick_side(probability, price):
+    """Which side the bot's own number favours. A tie goes to YES and is priced
+    as a gap of nothing, which the bar then refuses."""
+    if probability is None or price is None:
+        return "YES"
+    return "YES" if float(probability) >= float(price) else "NO"
+
+
+def _taken_text(deep, gap, price):
+    """Whether the bot would act on this row, and in words when it would not."""
+    if deep and deep.get("became_pick"):
+        return "taken"
+    if deep and deep.get("stop"):
+        return "not taken - " + _lower_first(str(deep.get("stop")))
+    if gap is not None and abs(float(gap)) < MIN_EDGE:
+        return f"not taken - the gap is under the {round(MIN_EDGE * 100)}-point bar"
+    if price is not None and not (PICK_PRICE_MIN <= float(price) <= PICK_PRICE_MAX):
+        return (f"not taken - the price is outside the "
+                f"{round(PICK_PRICE_MIN * 100)}-{round(PICK_PRICE_MAX * 100)} band")
+    return "not taken - the deep stage did not reach it this run"
+
+
+def write_markets_csv(markets, tail, when, coverage, estimates=None, deep_rows=None):
     """The candidates as a file he can open anywhere: medium and high only.
 
     The file used to carry every open market with a fraction in every number
@@ -5013,6 +5035,10 @@ def write_markets_csv(markets, tail, when, coverage, estimates=None):
     estimates = estimates or {}
     stats = {"high": 0, "medium": 0, "low": 0, "unpriced": 0}
     _CSV_STATS.update(stats)
+    # The deep stage's own rows, where a market reached it: they carry the side
+    # it took and the gate that stopped it, which a batch estimate cannot know.
+    _deep_by_id = {row.get("condition_id"): row for row in (deep_rows or [])
+                   if row.get("condition_id")}
     rows = []
     for market in markets or []:
         found = estimates.get(market.get("condition_id") or "")
@@ -5040,6 +5066,17 @@ def write_markets_csv(markets, tail, when, coverage, estimates=None):
             gap = probability - float(price) if price is not None else None
         except (TypeError, ValueError):
             probability, gap = None, None
+        deep = _deep_by_id.get(market.get("condition_id") or "")
+        side = str((deep or {}).get("side") or found.get("side") or "").upper()
+        on_side = False
+        if deep and deep.get("probability") is not None and deep.get("price") is not None:
+            # The deep row's numbers are already the side's own: its ask, its
+            # probability, its gap. Inverting them again would flip a real edge.
+            price, probability = deep["price"], deep["probability"]
+            gap = deep.get("gap")
+            on_side = True
+        if side not in ("YES", "NO"):
+            side = _pick_side(probability, price)
         reason = " ".join(str(estimate_why(found) or "").split())
         if not reason:
             reason = ("No reason was recorded with this estimate: it is a number "
@@ -5055,7 +5092,9 @@ def write_markets_csv(markets, tail, when, coverage, estimates=None):
             "price": price,
             "probability": probability,
             "gap": gap,
-            "side": str(found.get("side") or "").upper(),
+            "side": side,
+            "on_side": on_side,
+            "taken": _taken_text(deep, gap, price),
             "category": category,
             "resolves": _day_text(market),
             "reason": reason[:600],
@@ -5077,7 +5116,7 @@ def write_markets_csv(markets, tail, when, coverage, estimates=None):
             f"{stats['medium']} medium. Left out of this file: "
             f"{_count(stats['low'], 'market')} with only a low-confidence estimate, "
             f"and {_count(stats['unpriced'], 'market')} the bot did not price.",
-            "", "", "", "", "", "", "", "", ""])
+            "", "", "", "", "", "", "", "", "", ""])
         for row in rows:
             what = row["category"] or "Other"
             if row["resolves"]:
@@ -5085,15 +5124,16 @@ def write_markets_csv(markets, tail, when, coverage, estimates=None):
             # The price and the estimate are the side the bot took, not always
             # YES: a NO pick read against the YES price prints the edge backwards.
             price, probability, gap = row["price"], row["probability"], row["gap"]
-            if row["side"] == "NO" and price is not None and probability is not None:
+            if (row["side"] == "NO" and not row["on_side"]
+                    and price is not None and probability is not None):
                 price, probability = 1.0 - price, 1.0 - probability
                 gap = -gap if gap is not None else None
             writer.writerow([
                 row["tier"], _csv_text_cell(row["market"]),
                 _csv_text_cell(row["link"]) or "no link published by the feed",
-                row["side"] or "none taken",
+                row["side"],
                 _percent_text(price), _percent_text(probability),
-                _points_text(gap), what,
+                _points_text(gap), _csv_text_cell(row["taken"]), what,
                 _csv_text_cell(row["reason"]),
                 f"{row['volume']:.0f}", f"{row['liquidity']:.0f}"])
     os.replace(tmp, path)
@@ -10583,7 +10623,8 @@ def cmd_scan():
         log(f"markets page failed: {exc.__class__.__name__}")
     try:
         counts["markets_csv"] = write_markets_csv(markets, _tail, run_started,
-                                                  _coverage_text, estimates=estimates)
+                                                  _coverage_text, estimates=estimates,
+                                                  deep_rows=tier_rows)
     except Exception as exc:
         counts["errors"] += 1
         log(f"markets csv failed: {exc.__class__.__name__}")
@@ -19141,9 +19182,9 @@ def cmd_selftest():
                              "why": "A thin book and one headline."}})
         _rows2 = list(_csv2.reader(open(_csv_path, encoding="utf-8")))
         check("the file names each column in the words he reads",
-              _rows2[0][:7] == ["confidence", "market", "link", "side", "market_price",
-                                "bot_estimate", "difference"]
-              and _rows2[0][8] == "why_the_bot_took_this_side", str(_rows2[0]))
+              _rows2[0][:8] == ["confidence", "market", "link", "pick", "market_price",
+                                "bot_estimate", "difference", "taken"]
+              and _rows2[0][9] == "why_the_bot_took_this_side", str(_rows2[0]))
         check("the file carries only the medium and high candidates",
               [r[1] for r in _rows2 if r[0] in (TIER_HIGH, TIER_MEDIUM)]
               == ["Will the Fed cut?"],
@@ -19161,12 +19202,14 @@ def cmd_selftest():
         check("every candidate carries its link next to the question",
               _cand2[2] == "https://polymarket.com/event/will-the-fed-cut", _cand2[2])
         check("every candidate carries the reason in a finished sentence",
-              _cand2[8] == "The Fed has cut twice this quarter.", _cand2[8])
+              _cand2[9] == "The Fed has cut twice this quarter.", _cand2[9])
         check("the file says what the market is and when it settles",
-              _cand2[7].endswith("Resolves 31 Jan 2027."), _cand2[7])
-        check("the candidate row carries the side and the book size",
-              _cand2[3] == "YES" and _cand2[9] == "90000" and _cand2[10] == "400000",
+              _cand2[8].endswith("Resolves 31 Jan 2027."), _cand2[8])
+        check("the candidate row names the pick and the book size",
+              _cand2[3] == "YES" and _cand2[10] == "90000" and _cand2[11] == "400000",
               str(_cand2[3:]))
+        check("a candidate names the side its own estimate favours, never a blank",
+              _cand2[3] == "YES", str([r[3] for r in _rows2 if r[0] != "note"]))
         # A NO pick read against the YES price prints the edge backwards.
         _no_path = write_markets_csv(
             [{"condition_id": "n", "question": "Will the sky fall?", "market_yes_price": 0.92,
@@ -19178,13 +19221,58 @@ def cmd_selftest():
               _norows[2][3] == "NO" and _norows[2][4] == "8%"
               and _norows[2][5] == "92%" and _norows[2][6] == "+84.0 points",
               str(_norows[2]))
+        check("a row that was not taken says which gate stopped it",
+              _norows[2][7].startswith("not taken - "), _norows[2][7])
+        _side_path = write_markets_csv(
+            [{"condition_id": "y", "question": "Will it snow?", "market_yes_price": 0.3,
+              "liquidity_usd": 9000},
+             {"condition_id": "z", "question": "Will it hail?", "market_yes_price": 0.8,
+              "liquidity_usd": 9000}], {}, _qr_when, "cov",
+            estimates={"y": {"p": 0.45, "tier": TIER_MEDIUM},
+                       "z": {"p": 0.30, "tier": TIER_MEDIUM}})
+        _srows = {r[1]: r for r in _csv2.reader(open(_side_path, encoding="utf-8"))}
+        check("the pick is YES when the bot's number is above the price, NO when below",
+              _srows["Will it snow?"][3] == "YES" and _srows["Will it hail?"][3] == "NO"
+              and _srows["Will it hail?"][4] == "20%"
+              and _srows["Will it hail?"][5] == "70%"
+              and _srows["Will it hail?"][6] == "+50.0 points",
+              str((_srows["Will it snow?"][3:7], _srows["Will it hail?"][3:7])))
+        check("a candidate the deep stage never reached says so, not that it passed",
+              _srows["Will it snow?"][7] == "not taken - the deep stage did not reach it this run",
+              _srows["Will it snow?"][7])
+        _bar_path = write_markets_csv(
+            [{"condition_id": "g", "question": "Will it drizzle?", "market_yes_price": 0.30,
+              "liquidity_usd": 9000},
+             {"condition_id": "b", "question": "Will it storm?", "market_yes_price": 0.10,
+              "liquidity_usd": 9000}], {}, _qr_when, "cov",
+            estimates={"g": {"p": 0.33, "tier": TIER_MEDIUM},
+                       "b": {"p": 0.60, "tier": TIER_MEDIUM}})
+        _brows = {r[1]: r for r in _csv2.reader(open(_bar_path, encoding="utf-8"))}
+        check("a gap under the bar is named as the reason it was not taken",
+              _brows["Will it drizzle?"][7] == "not taken - the gap is under the 6-point bar",
+              _brows["Will it drizzle?"][7])
+        check("a price outside the band is named as the reason it was not taken",
+              _brows["Will it storm?"][7] == "not taken - the price is outside the 15-85 band",
+              _brows["Will it storm?"][7])
+        _taken_path = write_markets_csv(
+            [{"condition_id": "t", "question": "Will it freeze?", "market_yes_price": 0.4,
+              "liquidity_usd": 90000}], {}, _qr_when, "cov",
+            estimates={"t": {"p": 0.62, "tier": TIER_HIGH, "why": "The forecast says so."}},
+            deep_rows=[{"condition_id": "t", "tier": TIER_HIGH, "side": "NO",
+                        "price": 0.58, "probability": 0.34, "gap": 0.24,
+                        "stop": "edge_too_small", "became_pick": False,
+                        "question": "Will it freeze?"}])
+        _trows = list(_csv2.reader(open(_taken_path, encoding="utf-8")))
+        check("the deep stage's own side and gate win over the batch numbers",
+              _trows[2][3] == "NO" and _trows[2][7].startswith("not taken - ")
+              and _trows[2][7].lower().find("edge") >= 0, str(_trows[2][3:8]))
         _quiet_path = write_markets_csv(
             [{"condition_id": "q", "question": "Will it rain?", "market_yes_price": 0.3,
               "liquidity_usd": 9000}], {}, _qr_when, "cov",
             estimates={"q": {"p": 0.4, "tier": TIER_MEDIUM}})
         _qrows = list(_csv2.reader(open(_quiet_path, encoding="utf-8")))
         check("a candidate with no recorded reason says so instead of a blank cell",
-              "No reason was recorded" in _qrows[2][8], str(_qrows[2]))
+              "No reason was recorded" in _qrows[2][9], str(_qrows[2]))
         check("a candidate with no link says the feed gave none instead of a blank cell",
               _qrows[2][2] == "no link published by the feed", _qrows[2][2])
     finally:
