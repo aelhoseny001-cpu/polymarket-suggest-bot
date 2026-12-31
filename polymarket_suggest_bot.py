@@ -5285,15 +5285,30 @@ def candidate_rows(markets, estimates=None, deep_rows=None, tail=None, previous=
         side = str((deep or {}).get("side") or found.get("side") or "").upper()
         on_side = False
         if deep and deep.get("probability") is not None and deep.get("price") is not None:
-            # The deep row's numbers are already the side's own: its ask, its
-            # probability, its gap. Inverting them again would flip a real edge.
+            # tier_row stores the ask and the probability ON THE SIDE the deep
+            # stage took, so those numbers are the side's own and inverting them
+            # again flips a real edge. On 2026-12-31 every NO row was inverted
+            # twice: "Houthis capture Taiz" printed pick NO, market 56%, bot 5%,
+            # -51 points, when the deep row held NO at 44 cents with the bot at
+            # 95%. A deep row with no side is the one case that stored the YES
+            # price and the combined probability, and that one is inverted.
             price, probability = deep["price"], deep["probability"]
             gap = deep.get("gap")
-            # The deep row stores the market's YES numbers, like the batch one:
-            # a NO pick read straight off them prints the edge backwards.
-            on_side = False
+            on_side = bool(str((deep or {}).get("side") or "").strip())
         if side not in ("YES", "NO"):
             side = _pick_side(probability, price)
+        # The gap as the row will print it: a NO row's YES-relative numbers are
+        # inverted by the writer, so the sign is judged on the side's own numbers.
+        printed_gap = gap
+        if gap is not None and side == "NO" and not on_side:
+            printed_gap = -gap
+        if printed_gap is not None and printed_gap < 0:
+            # A row whose estimate sits below the price on the side it names
+            # contradicts itself, and no row is written that way: the side and
+            # its numbers come from one record, so a record that disagrees with
+            # itself is counted in the note line instead of printed as a pick.
+            stats["contradictory"] = stats.get("contradictory", 0) + 1
+            continue
         reason = " ".join(str(estimate_why(found) or "").split())
         if deep and deep.get("why"):
             reason = " ".join(str(deep.get("why")).split())
@@ -5431,12 +5446,15 @@ def _csv_note(stats, lang):
                 f"{stats['medium']} متوسطة. مش في الملف: "
                 f"{stats['low']} سوق تقديرهم ضعيف بس، "
                 f"و{stats.get('below_edge', 0)} سوق فرقهم أقل من {round(MIN_EDGE * 100)} نقط، "
+                f"و{stats.get('contradictory', 0)} سوق أرقامهم نفسها بتخالف الجهة اللي مكتوبة، "
                 f"و{stats['unpriced']} سوق البوت مسعرهمش.")
     return (f"{_count(listed, 'candidate')}: {stats['high']} high confidence, "
             f"{stats['medium']} medium. Left out of this file: "
             f"{_count(stats['low'], 'market')} with only a low-confidence estimate, "
             f"{_count(stats.get('below_edge', 0), 'market')} whose estimate is within "
             f"{round(MIN_EDGE * 100)} points of the price, "
+            f"{_count(stats.get('contradictory', 0), 'market')} whose own numbers "
+            "contradicted the side they named, "
             f"and {_count(stats['unpriced'], 'market')} the bot did not price.")
 
 
@@ -5510,6 +5528,8 @@ CSV_CHECK_TEXT = {
     "numbers": ("a price or an estimate is not a number from 0 to 100",
                 "السعر أو التقدير مش رقم بين ٠ و١٠٠"),
     "gap": ("a gap is past 100 points", "الفرق أكبر من ١٠٠ نقطة"),
+    "contradiction": ("the estimate is below the price on the side the row names",
+                      "التقدير أقل من السعر على نفس الجهة اللي مكتوبة في الصف"),
     "taken": ("the taken column says neither taken nor not taken",
               "خانة مأخوذ مش بتقول مأخوذ ولا مش مأخوذ"),
     "pair": ("the two files disagree about the same market",
@@ -5707,6 +5727,12 @@ def _csv_row_failures(number, row, lang, mirror=None):
     if points is not None and abs(points) > 100:
         fail("gap", f"difference {row[6]}", "difference",
              f"the gap is past 100 points ({row[6]})")
+    if points is not None and points < 0:
+        # The pick names the side the bot's own number favours, so its estimate
+        # cannot sit below that side's price. A negative difference is a row that
+        # contradicts its own pick, and seven of them reached him on 2026-12-31.
+        fail("contradiction", f"difference {row[6]}", "difference",
+             f"the estimate is below the price on the side it names ({row[6]})")
     taken = str(row[8]).strip()
     if not (taken.startswith("taken") or taken.startswith("not taken")
             or taken.startswith("مأخوذ") or taken.startswith("مش مأخوذ")):
@@ -7758,7 +7784,7 @@ STAGE_LABELS = {
     6: "the model had no usable view",
     7: "the two estimates disagreed",
     8: "the rules could not be read with confidence",
-    9: "no reason was given for the market being wrong",
+    9: "the analysis gave no reason for the price being wrong",
     10: "the edge was too small after fees",
     11: "the adversarial pass defeated the thesis",
     12: "it became a suggestion",
@@ -20741,6 +20767,53 @@ def cmd_selftest():
               str(_norows[2]))
         check("a row that was not taken says which gate stopped it",
               _norows[2][8].startswith("not taken - "), _norows[2][8])
+        # 2026-12-31: seven rows printed a negative difference beside their pick.
+        # The deep row already holds the side's own ask and probability, and the
+        # writer inverted them a second time: Taiz printed NO 56% / bot 5% / -51
+        # when the deep row held NO at 44 cents with the bot at 95%.
+        _deep_no_path = write_markets_csv(
+            [{"condition_id": "d", "question": "Will the Houthis capture Taiz?",
+              "market_yes_price": 0.44, "liquidity_usd": 40000}], {}, _qr_when, "cov",
+            estimates={"d": {"p": 0.05, "tier": TIER_HIGH, "side": "NO",
+                             "why": "Nothing in the record supports a capture."}},
+            deep_rows=[{"condition_id": "d", "tier": TIER_HIGH, "side": "NO",
+                        "price": 0.44, "probability": 0.95, "gap": 0.51,
+                        "why": "Nothing in the record supports a capture.",
+                        "stop": "too_far_from_market", "became_pick": False}])
+        _dnrows = list(_csv2.reader(open(_deep_no_path, encoding="utf-8")))
+        check("a deep NO row prints the side's own numbers, not the YES ones inverted twice",
+              _dnrows[2][3] == "NO" and _dnrows[2][4] == "44%"
+              and _dnrows[2][5] == "95%" and _dnrows[2][6] == "+51.0 points",
+              str(_dnrows[2]))
+        _contra_path = write_markets_csv(
+            [{"condition_id": "c", "question": "Will the sky be green?",
+              "market_yes_price": 0.70, "liquidity_usd": 40000}], {}, _qr_when, "cov",
+            estimates={"c": {"p": 0.30, "tier": TIER_MEDIUM, "side": "NO",
+                             "why": "Nothing in the record supports it."}},
+            deep_rows=[{"condition_id": "c", "tier": TIER_MEDIUM, "side": "NO",
+                        "price": 0.30, "probability": 0.10, "gap": -0.20,
+                        "why": "Nothing in the record supports it.",
+                        "stop": "no_fill", "became_pick": False}])
+        _crows = list(_csv2.reader(open(_contra_path, encoding="utf-8")))
+        check("a row whose own numbers contradict its pick is not written, and is counted",
+              "Will the sky be green?" not in [r[1] for r in _crows]
+              and "1 market whose own numbers contradicted the side they named" in _crows[1][1],
+              str(_crows[1][1]))
+        _good_row = ["high", "Will it snow?", "https://polymarket.com/market/will-it-snow",
+                     "YES", "30%", "45%", "+15.0 points", "first sighting",
+                     "not taken - the deep stage did not reach it this run",
+                     "Other. Resolves 1 Jan 2027.", "A reason that names a date.",
+                     "The 1 January forecast.", "9000", "40000", "cid"]
+        _bad_row = list(_good_row)
+        _bad_row[6] = "-15.0 points"
+        check("the validator refuses a difference that contradicts the pick",
+              _csv_row_failures(3, _good_row, "en") == []
+              and any(f["code"] == "contradiction" and f["field"] == "difference"
+                      for f in _csv_row_failures(3, _bad_row, "en")),
+              str(_csv_row_failures(3, _bad_row, "en")))
+        check("the closest-call line reads as a sentence, not a gate label",
+              stage_label({"stage": 9}) == "the analysis gave no reason for the price "
+              "being wrong", stage_label({"stage": 9}))
         _side_path = write_markets_csv(
             [{"condition_id": "y", "question": "Will it snow?", "market_yes_price": 0.3,
               "liquidity_usd": 9000},
