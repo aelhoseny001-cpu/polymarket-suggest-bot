@@ -263,7 +263,7 @@ you do not keep anything open.
    workflow** once. After it finishes, open `reports/latest.md` in the Code tab
    to read the latest output on your phone.
 6. After that the cron offers a slot every hour at minute 2 UTC (`cron: "2 * * * *"`)
-   and the bot takes a slot only when the last pass finished 720 minutes ago or more,
+   and the bot takes a slot only when the last pass finished 720 minutes ago or more. The one exception is resolution proximity: a surplus slot first reads the market feed (prices only, no model call), and if any market has crossed 48 hours, 12 hours or 3 hours to its resolution date without a deep look at that window, the pass runs anyway and that market is put in front of the deep stage. Each window is covered once per market.
    so it runs about four times a day. A slot inside that floor does nothing and
    writes nothing, which is why a dropped slot costs minutes rather than a pass.
    A concurrency lock prevents overlap;

@@ -5272,3 +5272,13 @@ Two more faults came out of the same read, both mine:
 **Measured.** Suite 1,369 checks, green, unchanged in count: the checks that used the old numbers were rewritten to follow the constants instead of typing 360 again. Rendered: the report line names 720 minutes and 2,552 720-minute windows; the slot gate refuses a slot 372 minutes after the last pass with "under the 720-minute floor".
 
 **Not claimed.** The saving is calls not spent, not calls proven better: the two passes a day have to be enough, and the resolution-proximity runs are what the freed calls are for. Nothing about which markets get analysed changed in this commit.
+
+## Round 194 - Between full passes, a market close to resolution is still looked at
+
+**The fault this answers.** With a full pass every 720 minutes, a market that resolves in three hours can go from priced to settled without the bot ever looking at it again. That is the one place where waiting for the floor costs more than the pass: the price is most likely to be stale, and the decision it drives is the nearest one.
+
+**The change.** Three windows, 48 hours, 12 hours and 3 hours before a market's resolution date, each crossed once per market. A surplus slot now reads the market feed before it goes quiet - prices only, the same feed the pass fetches, no model call - and if a market has crossed a window without a deep look at it, the slot runs instead of waiting for the floor and the log says why. The pass then puts those markets in front of the deep stage whether or not their expected value would have selected them, records the windows it covered in the state, and prints a line in the report: "Resolution windows: N markets within 48 hours of resolution, M added to the deep analysis". A window already covered cannot re-trigger a poll, and a market whose date cannot be read is not guessed at.
+
+**Measured.** Suite 1,369 -> 1,373 checks, green. On a fixture of four markets: one 45.6 hours out is due, one 3 days out is not, one 12 hours out is due from its end date alone, and one with no date is not due and does not crash; marking them makes the next poll quiet, and the same market 9.6 hours later is due again on the 12-hour window.
+
+**Not claimed.** The deep runs spend the calls the shorter cadence freed, and a pass triggered this way is a full pass, not a single-market one - the pipeline has no way to analyse one market in isolation yet. The 48/12/3 windows are a first guess at where staleness costs most, not a measured optimum.

@@ -923,6 +923,81 @@ def manual_dispatch():
     return (os.environ.get("GITHUB_EVENT_NAME") or "").strip() == "workflow_dispatch"
 
 
+# A market close to resolution is where a stale price costs the most, and a
+# 720-minute floor would otherwise leave it unlooked-at for half a day. Each
+# window is crossed once per market: 48 hours out, then 12, then 3. The poll that
+# notices a crossing costs no model call - it reads the resolution date the feed
+# already carries - and only the pass that follows spends any.
+RESOLUTION_WINDOWS_HOURS = (48, 12, 3)
+
+
+def hours_to_resolution(market, now=None):
+    """Hours until a market resolves, or None when the record cannot say."""
+    if not isinstance(market, dict):
+        return None
+    days = market.get("days_to_resolution")
+    if isinstance(days, (int, float)) and not isinstance(days, bool):
+        return max(0.0, float(days) * 24.0)
+    end = market.get("end_date") or market.get("endDate")
+    stamp = parse_iso(end) if end else None
+    if stamp is None:
+        return None
+    now = now or now_utc()
+    if stamp.tzinfo is None:
+        stamp = stamp.replace(tzinfo=timezone.utc)
+    return max(0.0, (stamp - now).total_seconds() / 3600.0)
+
+
+def resolution_windows_due(state, markets, now=None):
+    """Markets that crossed a resolution window since their last deep look.
+
+    Returns the markets due, nearest window first, each once. No model call is
+    spent deciding this: it reads the resolution date the feed already carries.
+    """
+    seen = state.get("resolution_windows")
+    if not isinstance(seen, dict):
+        seen = {}
+    now = now or now_utc()
+    due = []
+    for market in markets or []:
+        cid = (market or {}).get("condition_id")
+        if not cid:
+            continue
+        hours = hours_to_resolution(market, now)
+        if hours is None:
+            continue
+        done = seen.get(cid) or []
+        for window in RESOLUTION_WINDOWS_HOURS:
+            if hours <= window and window not in done:
+                due.append((window, market))
+                break
+    due.sort(key=lambda pair: pair[0])
+    return [market for _window, market in due]
+
+
+def mark_resolution_windows(state, markets, now=None):
+    """Record the windows a pass has covered, so a later poll cannot re-trigger it."""
+    seen = state.setdefault("resolution_windows", {})
+    if not isinstance(seen, dict):
+        seen = {}
+        state["resolution_windows"] = seen
+    now = now or now_utc()
+    marked = 0
+    for market in markets or []:
+        cid = (market or {}).get("condition_id")
+        if not cid:
+            continue
+        hours = hours_to_resolution(market, now)
+        if hours is None:
+            continue
+        done = seen.setdefault(cid, [])
+        for window in RESOLUTION_WINDOWS_HOURS:
+            if hours <= window and window not in done:
+                done.append(window)
+                marked += 1
+    return marked
+
+
 def slot_verdict(state, now=None, gap_minutes=None, manual=None):
     """Whether this slot should do the work, and one line saying why.
 
@@ -966,6 +1041,23 @@ def cmd_slot():
     """
     state = load_state()
     run, line = slot_verdict(state)
+    if not run:
+        # A surplus slot is surplus unless a market has crossed a resolution
+        # window: that is the one case where waiting for the floor costs more
+        # than the pass. The poll reads prices only - the feed the pass would
+        # fetch anyway - and spends no model call.
+        try:
+            _feed, _coverage = fetch_markets()
+            _due = resolution_windows_due(state, _feed)
+            if _due:
+                run = True
+                line = (f"resolution window: {_count(len(_due), 'market')} within "
+                        f"{RESOLUTION_WINDOWS_HOURS[0]} hours of resolution, so this "
+                        "poll runs instead of waiting for the floor")
+        except Exception as exc:
+            # A poll that cannot read the feed is not a reason to run: the floor
+            # still says what it said, and the next poll asks again.
+            log(f"resolution poll failed: {exc.__class__.__name__}; the slot stays surplus")
     log(line)
     out = os.environ.get("GITHUB_OUTPUT", "").strip()
     if out:
@@ -7472,6 +7564,12 @@ def build_latest_report(run_started, counts, quota_hit, suggestions, state,
         f"- Duplicate markets of the same event: {counts.get('duplicate_markets_dropped', 0)}",
         f"- Markets screened without a model call: {counts.get('candidates', 0)}",
         f"- Markets that reached the full analysis: {counts.get('shortlisted', 0)}",
+        # Why a pass can run inside the floor: a market crossed a resolution
+        # window, and the pass says so instead of looking like a broken schedule.
+        *([f"- Resolution windows: {_count(counts['resolution_due'], 'market')} within "
+           f"{RESOLUTION_WINDOWS_HOURS[0]} hours of resolution, "
+           f"{counts.get('resolution_added', 0)} added to the deep analysis"]
+          if counts.get("resolution_due") else []),
         f"- Model calls spent: {model_calls if model_calls is not None else 'not recorded'}"
         f" (ceiling {MODEL_CALLS_PER_RUN})",
         f"- Markets that reached the model: {counts.get('markets_analysed', 0)}"
@@ -11434,6 +11532,19 @@ def cmd_scan():
                                per_category=MAX_FULL_ANALYSIS_PER_RUN)
         counts["deep_selected_by"] = "expected value"
         counts["sweep_slice"] = 0
+        # A market inside a resolution window goes to the deep stage whether or
+        # not its expected value would have put it there: that is where a stale
+        # price is most likely and the decision it drives is the nearest one.
+        _due = resolution_windows_due(state, markets)
+        if _due:
+            _have = {m.get("condition_id") for m in pool}
+            _extra = [m for m in _due if m.get("condition_id") not in _have]
+            pool = _extra + pool
+            counts["resolution_due"] = len(_due)
+            counts["resolution_added"] = len(_extra)
+            counts["resolution_marked"] = mark_resolution_windows(state, _due)
+            log(f"resolution windows: {_count(len(_due), 'market')} due, "
+                f"{len(_extra)} added to the deep pool")
     else:
         _top = ranked[:TOP_MARKETS_PER_RUN]
         _slice = next_sweep_slice(sweep, ranked)
@@ -18509,6 +18620,29 @@ def cmd_selftest():
           f"{MIN_RUN_GAP_MINUTES - 30} minutes ago" in _gate_line
           and f"{MIN_RUN_GAP_MINUTES}-minute floor" in _gate_line,
           _gate_line)
+    # A market close to resolution is looked at between full passes: 48 hours
+    # out, then 12, then 3, once each, and a market with no date is not guessed.
+    _res_now = datetime(2026, 12, 31, 22, 0, tzinfo=timezone.utc)
+    _res_markets = [{"condition_id": "near", "days_to_resolution": 1.9},
+                    {"condition_id": "far", "days_to_resolution": 3.0},
+                    {"condition_id": "soon", "end_date": "2027-01-01T10:00:00Z"},
+                    {"condition_id": "undated"}]
+    _res_state = {}
+    _res_due = [m["condition_id"] for m in resolution_windows_due(_res_state, _res_markets,
+                                                                _res_now)]
+    check("a market inside a resolution window is due, and a distant one is not",
+          _res_due == ["near", "soon"], str(_res_due))
+    check("hours to resolution are read from the date when the feed gives no day count",
+          abs(hours_to_resolution({"end_date": "2027-01-01T10:00:00Z"}, _res_now) - 12.0) < 0.01
+          and hours_to_resolution({"condition_id": "x"}, _res_now) is None, "")
+    mark_resolution_windows(_res_state, [m for m in _res_markets
+                                         if m["condition_id"] in _res_due], _res_now)
+    check("a window already covered does not trigger the next poll",
+          resolution_windows_due(_res_state, _res_markets, _res_now) == [], "")
+    check("the next window is crossed later, and only then",
+          [m["condition_id"] for m in resolution_windows_due(
+              _res_state, [{"condition_id": "near", "days_to_resolution": 0.4}], _res_now)]
+          == ["near"], str(_res_state.get("resolution_windows")))
     _past = _now - timedelta(minutes=MIN_RUN_GAP_MINUTES + 175)
     _due = {"runs": [{"at": (_past - timedelta(minutes=20)).isoformat(),
                       "finished_at": _past.isoformat()}]}
