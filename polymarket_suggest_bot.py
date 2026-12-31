@@ -5132,6 +5132,7 @@ AR_GATE = {
 _CSV_STATS = {"high": 0, "medium": 0, "low": 0, "unpriced": 0}
 _CSV_PATHS = {"en": "", "ar": ""}
 _CSV_TOP = []
+_CSV_ROWS = []
 
 
 def _percent_text(value):
@@ -5448,6 +5449,7 @@ def write_markets_csv(markets, tail, when, coverage, estimates=None, deep_rows=N
     rows, stats = candidate_rows(markets, estimates, deep_rows, tail, previous)
     _CSV_STATS.update(stats)
     _CSV_TOP[:] = rows[:5]
+    _CSV_ROWS[:] = rows
     paths = {}
     for lang, name, header in (("en", MARKETS_CSV_EN, CSV_HEADER_EN),
                                ("ar", MARKETS_CSV_AR, CSV_HEADER_AR)):
@@ -5655,42 +5657,66 @@ def _csv_table(path, lang):
     return data, failures
 
 
+AR_NO_ARABIC = {
+    "question": "no Arabic for the question",
+    "reason": "no Arabic for the reason",
+    "taken": "no Arabic for the gate reason",
+    "category": "no Arabic for the category",
+    "what would change it": "no Arabic for what would change it",
+}
+
+
 def _csv_row_failures(number, row, lang, mirror=None):
     """Every failure in one row: the columns a row cannot do without, and the
-    shapes the file promises for the numbers, the link, the side and the gate."""
+    shapes the file promises for the numbers, the link, the side and the gate.
+
+    Each failure carries the field it was found in and a phrase naming it, so a
+    row that is removed can be reported by market, question and reason rather
+    than counted and forgotten.
+    """
     failures = []
 
-    def fail(code, detail=""):
+    def fail(code, detail="", field="", phrase=""):
         failures.append({"code": code, "row": number, "detail": detail,
+                         "field": field, "phrase": phrase or detail or code,
                          "en": CSV_CHECK_TEXT[code][0], "ar": CSV_CHECK_TEXT[code][1]})
 
     for name, index in CSV_LOAD_BEARING:
         if not str(row[index] or "").strip():
-            fail("empty", name)
+            fail("empty", name, name, f"empty {name}")
     if failures:
         return failures
     if str(row[3]).strip() not in CSV_PICKS[lang]:
-        fail("taken", f"pick {row[3]}")
+        fail("taken", f"pick {row[3]}", "pick", "the pick is neither YES nor NO")
     price, estimate = _csv_percent(row[4]), _csv_percent(row[5])
     if price is None or not 0 <= price <= 100:
-        fail("numbers", f"market price {row[4]}")
+        fail("numbers", f"market price {row[4]}", "market price",
+             f"the market price is not a percentage ({row[4]})")
     if estimate is None or not 0 <= estimate <= 100:
-        fail("numbers", f"estimate {row[5]}")
+        fail("numbers", f"estimate {row[5]}", "estimate",
+             f"the estimate is outside 0-100 ({row[5]})")
     points = _csv_points(row[6])
     if points is not None and abs(points) > 100:
-        fail("gap", f"difference {row[6]}")
+        fail("gap", f"difference {row[6]}", "difference",
+             f"the gap is past 100 points ({row[6]})")
     taken = str(row[8]).strip()
     if not (taken.startswith("taken") or taken.startswith("not taken")
             or taken.startswith("مأخوذ") or taken.startswith("مش مأخوذ")):
-        fail("taken", f"taken {taken[:40]}")
+        fail("taken", f"taken {taken[:40]}", "taken",
+             "the taken column says neither taken nor not taken")
     why = _csv_link_failure(row[2], row[1], lang)
     if why:
-        fail("link", why)
+        fail("link", why, "link",
+             "the link's date does not match the question" if "different date" in why
+             else why)
     for name, index in CSV_LANGUAGE_COLUMNS:
         other = (mirror or {}).get(index, "")
         why = _csv_foreign_prose(row[index], lang, other)
         if why:
-            fail("language", f"{name}: {why}")
+            phrase = (AR_NO_ARABIC.get(name) or f"no Arabic for the {name}") \
+                if not ARABIC_WORD.search(str(row[index])) \
+                else f"English text in the {name}"
+            fail("language", f"{name}: {why}", name, phrase)
     return failures
 
 
@@ -5794,29 +5820,47 @@ def csv_rows_to_drop(failures, total_rows):
     return rows
 
 
-def trim_arabic_file(path, failures):
+def trim_arabic_file(path, failures, questions=None):
     """Rewrite the Arabic file without the rows that carry no Arabic.
 
-    Returns (dropped_ids, dropped_count, kept_count). The file is written through
-    a temporary and replaced, like every other write here, so a crash leaves the
-    previous file rather than half of one. Its note line gains the count, so the
-    file itself says it is short by N rows instead of reading as complete.
+    Returns {"ids", "rows", "dropped", "kept"}: the markets removed, and for each
+    one its id, its question and the field that removed it, so a drop is a fact
+    that can be traced rather than a count that cannot. The file is written
+    through a temporary and replaced, like every other write here, so a crash
+    leaves the previous file rather than half of one. Its note line gains the
+    count, so the file itself says it is short by N rows instead of reading as
+    complete.
     """
     import csv as _csv
+    empty = {"ids": [], "rows": [], "dropped": 0, "kept": 0}
     try:
         with open(path, encoding="utf-8", newline="") as handle:
             rows = list(_csv.reader(handle))
     except Exception:  # silence-ok: an unreadable file is the gate's finding, not this function's
-        return [], 0, 0
+        return empty
     if len(rows) < 3:
-        return [], 0, max(0, len(rows) - 2)
+        return dict(empty, kept=max(0, len(rows) - 2))
     total = len(rows) - 2
     drop = csv_rows_to_drop(failures, total)
     if not drop:
-        return [], 0, total
+        return dict(empty, kept=total)
     drop_set = set(drop)
-    dropped_ids = [str(rows[number - 1][-1]).strip() for number in drop
-                   if 0 < number - 1 < len(rows)]
+    records = []
+    for number in drop:
+        if not 0 < number - 1 < len(rows):
+            continue
+        market_id = str(rows[number - 1][-1]).strip()
+        phrases = []
+        for failure in failures:
+            if int(failure.get("row") or 0) != number:
+                continue
+            phrase = failure.get("phrase") or failure.get("en") or ""
+            if phrase and phrase not in phrases:
+                phrases.append(phrase)
+        records.append({"market_id": market_id,
+                        "question": str((questions or {}).get(market_id)
+                                        or rows[number - 1][1]).strip(),
+                        "phrases": phrases})
     kept = [row for number, row in enumerate(rows, start=1) if number not in drop_set]
     if len(kept) > 1:
         kept[1] = list(kept[1])
@@ -5825,7 +5869,32 @@ def trim_arabic_file(path, failures):
     with open(tmp, "w", encoding="utf-8", newline="") as handle:
         _csv.writer(handle).writerows(kept)
     os.replace(tmp, path)
-    return dropped_ids, len(drop), len(kept) - 2
+    return {"ids": [record["market_id"] for record in records],
+            "rows": records, "dropped": len(drop), "kept": len(kept) - 2}
+
+
+def csv_drop_lines(records, cap=8):
+    """One line for the caption, and one note per dropped row for the report.
+
+    Capped, because a pass that drops forty rows must not print forty lines in
+    the report; the remainder is counted so the list cannot read as complete.
+    """
+    rows = [row for row in (records or []) if isinstance(row, dict)]
+    if not rows:
+        return "", []
+    shown = rows[:cap]
+    caption = "; ".join(
+        f"{row['market_id']} {str(row['question'])[:60]} ({', '.join(row['phrases'])})"
+        for row in shown[:3])
+    if len(rows) > 3:
+        caption += f"; and {_count(len(rows) - 3, 'more row')}"
+    notes = [f"Left out of {MARKETS_CSV_AR}: {row['market_id']} - "
+             f"{str(row['question'])[:90]} - {', '.join(row['phrases'])}"
+             for row in shown]
+    if len(rows) > cap:
+        notes.append(f"{_count(len(rows) - cap, 'more row')} left out of "
+                     f"{MARKETS_CSV_AR} and not listed here.")
+    return caption, notes
 
 
 def _csv_same_number(en_cell, ar_cell, kind):
@@ -7375,6 +7444,10 @@ def build_latest_report(run_started, counts, quota_hit, suggestions, state,
         *([category_distance_line(state)] if category_distance_line(state) else []),
         *([stability_line(counts.get("estimate_stability"))]
           if stability_line(counts.get("estimate_stability")) else []),
+        *([f"- Arabic asked again on {_count(counts['arabic_retry']['asked'], 'market')}: "
+           f"{counts['arabic_retry']['recovered']} came back with it, "
+           f"{counts['arabic_retry']['failed']} did not"]
+          if (counts.get("arabic_retry") or {}).get("asked") else []),
         *([f"- Files attached: {', '.join(counts['markets_csv_sent'])}"]
           if counts.get("markets_csv_sent") else []),
         *([f"- Files withheld by the check: "
@@ -9172,6 +9245,73 @@ def ev_score(estimate, item, tier):
     return max(0.0, gap - cost) * TIER_WEIGHT.get(tier, 0.0)
 
 
+ARABIC_RETRY_LIMIT = 20
+
+
+def arabic_missing(item):
+    """Which of the two Arabic fields an estimate came back without."""
+    if not isinstance(item, dict):
+        return []
+    missing = []
+    if not str(item.get("q_ar") or "").strip():
+        missing.append("question")
+    if not str(item.get("why_ar") or "").strip():
+        missing.append("reason")
+    return missing
+
+
+def retry_missing_arabic(items, estimates, budget=None, limit=ARABIC_RETRY_LIMIT):
+    """Ask once more, market by market, for the Arabic a batch answer left out.
+
+    The batch stage answers twenty-five markets in one call, and a model that
+    writes Arabic for twenty-four of them leaves the twenty-fifth with English
+    where the Arabic belongs - which the file's gate now refuses. One more call
+    for that market on its own is cheaper than losing the row, and a second miss
+    is a real model failure rather than a formatting accident, which is why the
+    two are counted apart. Capped: an unbounded retry loop on a feed of two
+    thousand markets is a pass that spends its budget asking for translations.
+
+    Returns {"asked", "recovered", "failed"}.
+    """
+    counts = {"asked": 0, "recovered": 0, "failed": 0}
+    by_id = {item.get("condition_id"): item for item in (items or [])
+             if isinstance(item, dict)}
+    for condition_id, estimate in list((estimates or {}).items()):
+        if not arabic_missing(estimate):
+            continue
+        if counts["asked"] >= limit:
+            break
+        item = by_id.get(condition_id)
+        if not item or not item.get("id"):
+            continue
+        counts["asked"] += 1
+        try:
+            if budget is not None:
+                budget.start_candidate()
+            text = ask_model(batch_prompt([item]),
+                             system=(BLIND_BATCH_SYSTEM if price_blind() else BATCH_SYSTEM),
+                             budget=budget,
+                             max_tokens=batch_output_tokens(1))
+            verdicts, _missing, _unknown, _error = parse_batch_answer(text, {item["id"]})
+        except Exception as exc:
+            log(f"  Arabic retry failed on {str(item.get('question'))[:50]}: "
+                f"{exc.__class__.__name__}")
+            counts["failed"] += 1
+            continue
+        verdict = verdicts.get(item["id"])
+        if not verdict:
+            counts["failed"] += 1
+            continue
+        filled = 0
+        for field in ("q_ar", "why_ar"):
+            if (not str(estimate.get(field) or "").strip()
+                    and str(verdict.get(field) or "").strip()):
+                estimate[field] = verdict[field]
+                filled += 1
+        counts["recovered" if filled else "failed"] += 1
+    return counts
+
+
 def estimate_all_markets(items, budget, batch_size=None):
     """One probability per market, in batches, with a record of what came back.
 
@@ -10891,6 +11031,19 @@ def cmd_scan():
         try:
             _batch_items = batch_visible(raw_markets)
             estimates, batch_stats = estimate_all_markets(_batch_items, budget)
+            # A market whose batch answer carried no Arabic is asked again on its
+            # own once, before the file's gate ever sees it: one row lost to a
+            # formatting miss is a row he does not get.
+            try:
+                counts["arabic_retry"] = retry_missing_arabic(_batch_items, estimates,
+                                                              budget)
+                _retry = counts["arabic_retry"]
+                if _retry.get("asked"):
+                    log(f"arabic retry: {_retry['asked']} asked, "
+                        f"{_retry['recovered']} came back with it, {_retry['failed']} did not")
+            except Exception as exc:
+                counts["errors"] += 1
+                log(f"the Arabic retry failed: {exc.__class__.__name__}")
             estimate_rows_now = estimate_rows(_batch_items, estimates)
         except Exception as exc:
             counts["errors"] += 1
@@ -11505,29 +11658,39 @@ def cmd_scan():
         # withhold the whole file: the file says how many rows it is short, the
         # caption says it too, and the rest of the rows still reach him. A file
         # that would lose more than a fifth of its rows is withheld whole.
-        _csv_dropped = 0
+        _csv_dropped, _csv_drop_rows, _drop_caption = 0, [], ""
+        _csv_questions = {str(row.get("market_id") or ""): str(row.get("market") or "")
+                          for row in (_CSV_ROWS or [])}
         if counts.get("markets_csv_ar") and _csv_failures.get("ar"):
             try:
-                _dropped_ids, _csv_dropped, _csv_kept = trim_arabic_file(
-                    counts["markets_csv_ar"], _csv_failures["ar"])
+                _trim = trim_arabic_file(counts["markets_csv_ar"], _csv_failures["ar"],
+                                         questions=_csv_questions)
             except Exception as exc:
                 counts["errors"] += 1
-                _dropped_ids, _csv_dropped = [], 0
+                _trim = {}
                 log(f"the Arabic file could not be trimmed: {exc.__class__.__name__}")
+            _csv_dropped = _trim.get("dropped", 0)
+            _csv_drop_rows = _trim.get("rows") or []
             if _csv_dropped:
                 counts["markets_csv_ar_dropped"] = _csv_dropped
-                counts["markets_csv_ar_rows"] = _csv_kept
-                log(f"csv gate: {_csv_dropped} row(s) left out of {MARKETS_CSV_AR}: "
-                    "no Arabic for the question or the reason")
-                run_notes.append(
-                    f"{_count(_csv_dropped, 'row')} left out of {MARKETS_CSV_AR}: no Arabic "
-                    f"for the question or the reason; {_count(_csv_kept, 'row')} still in it.")
+                counts["markets_csv_ar_rows"] = _trim.get("kept", 0)
+                # Every dropped row is named: its market, its question and the
+                # field that removed it, in the report and in the caption.
+                counts["markets_csv_ar_dropped_rows"] = [
+                    {"market_id": row["market_id"], "question": row["question"],
+                     "phrases": list(row["phrases"])} for row in _csv_drop_rows]
+                _drop_caption, _drop_notes = csv_drop_lines(_csv_drop_rows)
+                run_notes.extend(_drop_notes)
+                log(f"csv gate: {_count(_csv_dropped, 'row')} left out of {MARKETS_CSV_AR}: "
+                    + "; ".join(f"{row['market_id']} {row['question'][:40]} "
+                                f"({', '.join(row['phrases'])})"
+                                for row in _csv_drop_rows[:3]))
                 # The file on disk changed, so it is the file that is judged again:
                 # the rows that are left still have to agree with the English one.
                 try:
                     _csv_failures = validate_markets_csv_pair(
                         counts.get("markets_csv"), counts.get("markets_csv_ar"),
-                        dropped_ids=_dropped_ids)
+                        dropped_ids=_trim.get("ids") or [])
                 except Exception as exc:
                     counts["errors"] += 1
                     log(f"the trimmed Arabic file could not be checked: "
@@ -11613,16 +11776,14 @@ def cmd_scan():
                                 + " + ".join(_csv_detail_files))
                         if counts.get("markets_csv_ar_dropped"):
                             _cap += (f" {_count(counts['markets_csv_ar_dropped'], 'row')} "
-                                     "left out of the Arabic file: no Arabic for the "
-                                     "question or the reason.")
+                                     f"left out of the Arabic file: {_drop_caption}.")
                         if send_telegram_document(counts["markets_csv"], caption=_cap):
                             counts["markets_csv_sent"].append(MARKETS_CSV_EN)
                     if counts.get("markets_csv_ar") and "ar" not in _csv_withheld:
                         _ar_cap = MARKETS_CSV_AR
                         if counts.get("markets_csv_ar_dropped"):
                             _ar_cap += (f" - {_count(counts['markets_csv_ar_dropped'], 'row')} "
-                                        "left out of the Arabic file: no Arabic for the "
-                                        "question or the reason")
+                                        f"left out of the Arabic file: {_drop_caption}")
                         if send_telegram_document(counts["markets_csv_ar"],
                                                   caption=_ar_cap):
                             counts["markets_csv_sent"].append(MARKETS_CSV_AR)
@@ -20447,41 +20608,105 @@ def cmd_selftest():
         _drop_path = write_markets_csv(_drop_mk, {}, _qr_when, "cov", estimates=_drop_est)
         _drop_ar = os.path.join(_os.getcwd(), "markets-ar.csv")
         _drop_failures = validate_markets_csv_pair(_drop_path, _drop_ar)
-        _drop_ids, _drop_count, _drop_kept = trim_arabic_file(_drop_ar, [])
+        _clean = trim_arabic_file(_drop_ar, [])
         check("a clean pair drops nothing",
-              not _drop_failures["ar"] and _drop_ids == [] and _drop_count == 0
-              and _drop_kept == 5, str((_drop_ids, _drop_count, _drop_kept)))
+              not _drop_failures["ar"] and _clean["ids"] == []
+              and _clean["dropped"] == 0 and _clean["kept"] == 5, str(_clean))
         _one_est = {key: dict(value) for key, value in _drop_est.items()}
         _one_est["0xd2"].pop("q_ar")
         _one_est["0xd2"].pop("why_ar")
         _one_path = write_markets_csv(_drop_mk, {}, _qr_when, "cov", estimates=_one_est)
         _one_ar = os.path.join(_os.getcwd(), "markets-ar.csv")
         _one_failures = validate_markets_csv_pair(_one_path, _one_ar)
-        _one_ids, _one_dropped, _one_kept = trim_arabic_file(_one_ar, _one_failures["ar"])
-        _one_after = validate_markets_csv_pair(_one_path, _one_ar, dropped_ids=_one_ids)
+        _one = trim_arabic_file(_one_ar, _one_failures["ar"],
+                                questions={"0xd2": "Will event 2 happen?"})
+        _one_after = validate_markets_csv_pair(_one_path, _one_ar,
+                                               dropped_ids=_one["ids"])
         _one_note = list(_csv2.reader(open(_one_ar, encoding="utf-8")))[1][1]
         check("a row with no Arabic is dropped from the Arabic file, and the file says so",
-              _one_ids == ["0xd2"] and _one_dropped == 1 and _one_kept == 4
+              _one["ids"] == ["0xd2"] and _one["dropped"] == 1 and _one["kept"] == 4
               and "1 صف اتشال من الملف العربي" in _one_note
               and not _one_after["ar"] and not _one_after["en"],
-              str((_one_ids, _one_dropped, _one_kept, _one_note[:80], _one_after)))
+              str((_one, _one_note[:80], _one_after)))
+        _one_record = (_one["rows"] or [{}])[0]
+        check("a dropped row is traceable: its market, its question and the field that removed it",
+              _one_record.get("market_id") == "0xd2"
+              and _one_record.get("question") == "Will event 2 happen?"
+              and "no Arabic for the question" in _one_record.get("phrases", [])
+              and "no Arabic for the reason" in _one_record.get("phrases", []),
+              str(_one_record))
+        _drop_caption, _drop_notes = csv_drop_lines(_one["rows"])
+        _many_caption, _many_notes = csv_drop_lines(
+            [{"market_id": f"0xm{i}", "question": f"Will thing {i} happen?",
+              "phrases": ["no Arabic for the reason"]} for i in range(10)])
+        check("the caption and the report name every dropped row, capped with a count",
+              "0xd2" in _drop_caption and "no Arabic for the reason" in _drop_caption
+              and any("0xd2" in note and "no Arabic for the question" in note
+                      for note in _drop_notes)
+              and "and 7 more rows" in _many_caption and len(_many_notes) == 9
+              and "2 more rows left out" in _many_notes[-1],
+              str((_drop_caption, _drop_notes, _many_caption, _many_notes)))
         _two_est = {key: dict(value) for key, value in _one_est.items()}
         _two_est["0xd3"].pop("q_ar")
         _two_est["0xd3"].pop("why_ar")
         _two_path = write_markets_csv(_drop_mk, {}, _qr_when, "cov", estimates=_two_est)
         _two_ar = os.path.join(_os.getcwd(), "markets-ar.csv")
         _two_failures = validate_markets_csv_pair(_two_path, _two_ar)
-        _two_ids, _two_dropped, _two_kept = trim_arabic_file(_two_ar, _two_failures["ar"])
+        _two = trim_arabic_file(_two_ar, _two_failures["ar"])
         _two_notes, _two_report, _two_held = csv_gate_notes(_two_failures)
         check("more than a fifth of the rows without Arabic withholds the whole file",
-              _two_ids == [] and _two_dropped == 0 and _two_held.get("ar") == MARKETS_CSV_AR
+              _two["ids"] == [] and _two["dropped"] == 0
+              and _two_held.get("ar") == MARKETS_CSV_AR
               and _two_notes and "markets-ar.csv" in _two_notes[0],
-              str((_two_ids, _two_dropped, _two_held, _two_notes)))
+              str((_two, _two_held, _two_notes)))
         check("the drop rule never drops a row for a defect other than missing Arabic",
               csv_rows_to_drop([{"code": "link", "row": 3},
                                 {"code": "language", "row": 3}], 40) == []
               and csv_rows_to_drop([{"code": "language", "row": 3}], 5) == [3]
               and csv_rows_to_drop([{"code": "language", "row": 3}], 4) == [], "")
+        # A batch answer that comes back without Arabic is asked again once, on
+        # that market alone; a second miss is a model failure worth seeing.
+        _ar_items = [{"id": "m0000", "condition_id": "0xar", "question": "Will it rain?",
+                      "price": 0.4, "days": 10}]
+        _real_ask_ar = globals()["ask_model"]
+
+        def _ask_with_arabic(prompt, system=None, budget=None, max_tokens=None):
+            return json.dumps([{"id": "m0000", "p": 0.5, "why": "The season says so.",
+                                "why_ar": "الموسم بيقول كده.", "q_ar": "هل تمطر؟"}])
+
+        def _ask_without_arabic(prompt, system=None, budget=None, max_tokens=None):
+            return json.dumps([{"id": "m0000", "p": 0.5, "why": "The season says so."}])
+
+        def _ask_never(prompt, system=None, budget=None, max_tokens=None):
+            raise AssertionError("a market that already has its Arabic was asked again")
+
+        try:
+            globals()["ask_model"] = _ask_with_arabic
+            _ar_est = {"0xar": {"p": 0.5, "why": "The season says so.",
+                                "why_ar": "", "q_ar": ""}}
+            _ar_counts = retry_missing_arabic(_ar_items, _ar_est)
+            check("a batch answer with no Arabic is asked again, market by market",
+                  _ar_counts == {"asked": 1, "recovered": 1, "failed": 0}
+                  and _ar_est["0xar"]["why_ar"] == "الموسم بيقول كده."
+                  and _ar_est["0xar"]["q_ar"] == "هل تمطر؟",
+                  str((_ar_counts, _ar_est)))
+            globals()["ask_model"] = _ask_without_arabic
+            _ar_est2 = {"0xar": {"p": 0.5, "why": "The season says so.",
+                                 "why_ar": "", "q_ar": ""}}
+            _ar_counts2 = retry_missing_arabic(_ar_items, _ar_est2)
+            check("a retry that comes back without Arabic is a failure, not a recovery",
+                  _ar_counts2 == {"asked": 1, "recovered": 0, "failed": 1}
+                  and _ar_est2["0xar"]["why_ar"] == "", str((_ar_counts2, _ar_est2)))
+            globals()["ask_model"] = _ask_never
+            _ar_est3 = {"0xar": {"p": 0.5, "why": "x", "why_ar": "عربي", "q_ar": "عربي"}}
+            _ar_counts3 = retry_missing_arabic(_ar_items, _ar_est3)
+            _ar_counts4 = retry_missing_arabic(_ar_items, {"0xar": {"p": 0.5}}, limit=0)
+            check("a market that already has its Arabic is not asked again, and the retry is capped",
+                  _ar_counts3 == {"asked": 0, "recovered": 0, "failed": 0}
+                  and _ar_counts4 == {"asked": 0, "recovered": 0, "failed": 0},
+                  str((_ar_counts3, _ar_counts4)))
+        finally:
+            globals()["ask_model"] = _real_ask_ar
         _gate_notes, _gate_report, _gate_held = csv_gate_notes({"en": [], "ar": [
             {"code": "language", "row": 3, "en": "a cell is written in the other language",
              "ar": "فيه كلام بالإنجليزي في الملف العربي"}]})
