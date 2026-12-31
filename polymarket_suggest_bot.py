@@ -14945,6 +14945,27 @@ def efficiency_numbers(state):
             "seconds_per_finding": round(seconds / findings, 1) if findings else None}
 
 
+def experiments_empty_line(state):
+    """What the ledger says when it has nothing to score yet.
+
+    "No market in the record has resolved yet" was false on the 2026-12-31 22:31
+    report: the measurement record below it had one settled market and a Brier
+    score for it. This ledger replays suggestions and dropped candidates, which
+    is not the whole record, and it now says which part it is speaking for
+    instead of speaking for all of it.
+    """
+    settled = sum(1 for entry in (state.get("paper_record") or [])
+                  if isinstance(entry, dict) and entry.get("status") == "scored")
+    text = ("No suggestion and no dropped candidate has resolved yet, so no variant "
+            "can be scored.")
+    if settled:
+        text += (f" The measurement record has scored {_count(settled, 'market')}, "
+                 "reported under its own heading below; this ledger replays "
+                 "suggestions and dropped candidates, not that record.")
+    return (text + " The ledger is set up and empty: the first resolutions fill it "
+            "without anything else changing.")
+
+
 def render_experiments(state):
     """The ledger, as a table, plus what it cost to produce the record."""
     ensure_variant(state)
@@ -14957,9 +14978,7 @@ def render_experiments(state):
         update_experiments(state)
         variants = state.get("variants") or []
     if not items:
-        lines += ["No market in the record has resolved yet, so no variant can be "
-                  "scored. The ledger is set up and empty: the first resolutions fill "
-                  "it without anything else changing.", ""]
+        lines += [experiments_empty_line(state), ""]
     rows = ["| Variant | Assumptions | Trades | Hit rate | Brier | Paper P&L | Status |",
             "| --- | --- | --- | --- | --- | --- | --- |"]
     baseline = price_follower(items) if items else {"trades": 0, "hit_rate": None,
@@ -17993,6 +18012,22 @@ def cmd_selftest():
           "Nothing worth taking today." in _quiet_result, _quiet_result[-600:])
     check("a genuine quiet day still lists where the markets went",
           "Where the others went:" in _quiet_result)
+
+    # The ledger must not speak for the whole record. On 2026-12-31 22:31 the
+    # report said "No market in the record has resolved yet" while the
+    # measurement record below it reported one settled market and its Brier.
+    _empty_ledger = experiments_empty_line({})
+    check("an empty ledger says no variant can be scored",
+          "no variant can be scored" in _empty_ledger, _empty_ledger)
+    check("an empty ledger does not speak for the measurement record",
+          "No market in the record has resolved yet" not in _empty_ledger, _empty_ledger)
+    _settled_ledger = experiments_empty_line(
+        {"paper_record": [{"status": "scored"}, {"status": "open"}]})
+    check("the ledger names the scored measurement it is not replaying",
+          "scored 1 market" in _settled_ledger, _settled_ledger)
+    check("the ledger still says the variants cannot be scored",
+          "no variant can be scored" in _settled_ledger, _settled_ledger)
+
 
     # Every gate the bot can record has a line in the run breakdown. On
     # 2026-12-31 21:51 the spread gate removed a market and had no line: the

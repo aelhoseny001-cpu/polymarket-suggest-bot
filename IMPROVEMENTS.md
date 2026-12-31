@@ -5392,3 +5392,13 @@ Two more faults came out of the same read, both mine:
 **Measured.** Suite 1,411 -> 1,414 checks, green. Three new checks: every reason the gate table labels has a line in the breakdown; the live run's own counts (13 already priced, 1 spread, 1 no article, 4 no view, 1 provider, 1 blind, 1 too far, 1 no reason, 1 adversary, 2 thin, 2 below minimum) add up to the 28 it screened; and the report rendered from those counts carries "Spread too wide: 1". With the spread row removed the three checks go red with "27 for 28", which is the live report's own arithmetic.
 
 **Not claimed.** This makes the breakdown complete against the reasons the bot records today. It does not re-render past reports, and the archive files earlier runs wrote keep their numbers.
+
+## Round 205 - The report said nothing had resolved while a section below it scored a market
+
+**The fault, in the live run of 2026-12-31 22:31.** The Experiments section opened with "No market in the record has resolved yet, so no variant can be scored", and the measurement record further down the same page said "20 entries: 19 open, 1 settled. Right 1 of 1 (100%), Brier 0.0225 against the price's 0.0992". Both sentences were written from different records: the ledger replays suggestions and dropped candidates, and the settled market is a measurement entry, so the line was true about its own inputs and false as a sentence about the record. On a page whose whole value is being trusted about its own numbers, that is the kind of line that costs the reader's trust in the rest of it.
+
+**The change.** The line names what the ledger replays, and when the measurement record has scored markets it says how many and that they are reported under their own heading. It is built by its own function, so the sentence can be checked without building a whole report.
+
+**Measured.** Suite 1,414 -> 1,418 checks, green. Four new checks: an empty ledger still says no variant can be scored; an empty ledger no longer claims nothing in the record has resolved; a ledger beside one scored measurement names it ("scored 1 market"); and it still says the variants cannot be scored. On a build with the naming taken out, the check goes red with the sentence it produced.
+
+**Not claimed.** The ledger still replays only suggestions and dropped candidates. Whether a settled measurement should also feed a variant's trade count is a separate question and I did not change it here; the report no longer implies the two are the same record.
