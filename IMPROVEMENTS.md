@@ -5282,3 +5282,13 @@ Two more faults came out of the same read, both mine:
 **Measured.** Suite 1,369 -> 1,373 checks, green. On a fixture of four markets: one 45.6 hours out is due, one 3 days out is not, one 12 hours out is due from its end date alone, and one with no date is not due and does not crash; marking them makes the next poll quiet, and the same market 9.6 hours later is due again on the 12-hour window.
 
 **Not claimed.** The deep runs spend the calls the shorter cadence freed, and a pass triggered this way is a full pass, not a single-market one - the pipeline has no way to analyse one market in isolation yet. The 48/12/3 windows are a first guess at where staleness costs most, not a measured optimum.
+
+## Round 195 - The deep stage's number was a mean of two framings, and a mean shrinks toward the middle
+
+**The fault.** The deep stage sits a median 4.5 points from the price against the batch stage's 13.2, and the 6-point bar is what turns that into almost no picks. Reading the deep prompt for a real market ruled out the obvious cause: it carries the question, the rules, the date and the sources, and no price at all. The number the file reads is the MEAN of two framings, and a mean shrinks toward the middle whatever the evidence says. The seven-vote median was no better: at temperature zero the model returns the same number, so seven votes measured the sampler, not the model.
+
+**The change.** Four things. The primary framing's number, produced with no price in the prompt, is stored as `deep_blind` before anything is compared to a price; `combined` is untouched, so nothing downstream changes behaviour. Three samples at temperature 0.7 replace the seven temperature-zero votes as an uncertainty diagnostic: a spread past ten points abstains on a new `high_variance` gate instead of taking the median, and fewer than two usable samples abstains too. Both framings must now clear the 6-point bar on the same side, with a new `framings_disagree` gate, because acting on whichever framing cleared it is how a pipeline manufactures picks out of noise. And the report prints the deep stage's distance from the price twice - the blind median and the median after the evidence audit - so a stage that ratifies the market instead of disagreeing with it says so.
+
+**Measured.** Suite 1,373 -> 1,381 checks, green on a fresh clone of the pushed head. Landed as dea93b9, a fast-forward on 78cb184. Three model calls per deep market instead of seven.
+
+**Not claimed.** The 6-point bar, the abstention discipline and every other threshold are unchanged. Nothing here has produced a pick yet: the deep stage still has not run on a live pass with the new gates.
