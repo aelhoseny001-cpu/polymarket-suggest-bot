@@ -12672,15 +12672,15 @@
   "provider": {
     "down": false,
     "status": 503,
-    "checked_at": "2026-12-31T19:46:30.422278+00:00",
+    "checked_at": "2026-12-31T20:33:06.767185+00:00",
     "skipped_runs": 0,
     "probe_failures": 0,
     "providers": [
       "primary",
-      "fallback-2",
       "fallback-3",
       "fallback-4",
       "fallback-5",
+      "fallback-2",
       "fallback"
     ]
   },

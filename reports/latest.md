@@ -1,3 +1,7 @@
+> **This run failed before it finished.** 2026-12-31 20:47 UTC (scan): BudgetExhausted:
+>
+> Nothing below came from the failed run. Any report text that follows is from the last run that completed.
+
 # Polymarket suggestions
 
 Updated: 2026-12-31 20:33 UTC
