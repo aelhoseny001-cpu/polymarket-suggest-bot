@@ -5555,9 +5555,11 @@ def candidate_rows(markets, estimates=None, deep_rows=None, tail=None, previous=
             "volume": _float_or_zero(market.get("volume_24h_usd")),
             "liquidity": _float_or_zero(market.get("liquidity_usd") or market.get("liquidity")),
         })
-    # An untradable market carries no estimate of its own, so none of them can be
-    # medium or high. They are counted in the first line, not written.
-    stats["unpriced"] += sum(len(items or []) for items in (tail or {}).values())
+    # The untradable tail is not "markets the bot did not price": the batch stage
+    # priced them and the hard filters then dropped them, which is a different
+    # fact. Counting them here made the note say "539 markets the bot did not
+    # price" on a pass that priced 603.
+    stats["filtered"] = sum(len(items or []) for items in (tail or {}).values())
     # A row where the bot agrees with the market is not a candidate: it has no
     # edge to report, and listing it made the file look like a shortlist of
     # findings when it was a list of prices the bot had no quarrel with.
@@ -5641,6 +5643,7 @@ def _csv_note(stats, lang):
                 f"{stats['low']} سوق تقديرهم ضعيف بس، "
                 f"و{stats.get('below_edge', 0)} سوق فرقهم أقل من {round(MIN_EDGE * 100)} نقط، "
                 f"و{stats.get('contradictory', 0)} سوق أرقامهم نفسها بتخالف الجهة اللي مكتوبة، "
+                f"و{stats.get('filtered', 0)} سوق متسعّر بس مش عدّى الفلاتر، "
                 f"و{stats['unpriced']} سوق البوت مسعرهمش.")
     return (f"{_count(listed, 'candidate')}: {stats['high']} high confidence, "
             f"{stats['medium']} medium. Left out of this file: "
@@ -5649,7 +5652,9 @@ def _csv_note(stats, lang):
             f"{round(MIN_EDGE * 100)} points of the price, "
             f"{_count(stats.get('contradictory', 0), 'market')} whose own numbers "
             "contradicted the side they named, "
-            f"and {_count(stats['unpriced'], 'market')} the bot did not price.")
+            f"{_count(stats.get('filtered', 0), 'market')} it priced but the hard "
+            "filters dropped, "
+            f"and {_count(stats['unpriced'], 'market')} it did not price.")
 
 
 def write_markets_csv(markets, tail, when, coverage, estimates=None, deep_rows=None,
@@ -8015,6 +8020,10 @@ STAGE_LABELS = {
 # ordinary reason at that stage. "No model key is configured" must not be
 # reported as "the model had no usable view", which is a claim about an answer.
 REASON_STAGE_LABELS = {
+    # The closest-call line read "stopped because no news was found" while the
+    # section below it said the news search failed: two different faults, and the
+    # one the reader saw was the wrong one.
+    "news_fetch_failed": "the news search failed",
     "model_not_configured": "no model key is configured",
     # A provider that could not answer is not a model with nothing to say, and
     # the top line of the report is where that distinction matters most. "Could
@@ -15460,15 +15469,53 @@ def addresses_are_public(addresses):
     return True
 
 
+class PinnedHTTPConnection(urllib3.connection.HTTPConnection):
+    """A connection whose socket goes to a pinned address, not to its host.
+
+    The host stays the hostname, which is what the Host header is built from.
+    Only the socket connects to the address the guard validated, so a name whose
+    answer flips after the check cannot reach anywhere else.
+    """
+
+    def __init__(self, *args, pin_address=None, **kwargs):
+        self.pin_address = str(pin_address or "")
+        super().__init__(*args, **kwargs)
+
+    def _new_conn(self):
+        if not self.pin_address:
+            # No address means no pin, and a request without one is refused
+            # rather than resolved again.
+            raise RuntimeError("refusing a connection with no pinned address")
+        return socket.create_connection((self.pin_address, self.port), self.timeout,
+                                        self.source_address)
+
+
+class PinnedHTTPSConnection(urllib3.connection.HTTPSConnection):
+    """The TLS half of the same pin: socket to the address, SNI from the host."""
+
+    def __init__(self, *args, pin_address=None, **kwargs):
+        self.pin_address = str(pin_address or "")
+        super().__init__(*args, **kwargs)
+
+    def _new_conn(self):
+        if not self.pin_address:
+            raise RuntimeError("refusing a connection with no pinned address")
+        return socket.create_connection((self.pin_address, self.port), self.timeout,
+                                        self.source_address)
+
+
 class PinnedPoolManager(urllib3.PoolManager):
-    """A pool manager that connects to one validated address and resolves nothing.
+    """A pool manager that pins the socket and keeps the hostname everywhere else.
 
     requests hands the hostname to urllib3, which resolves it again after the
-    guard has judged the first answer. Here the connection is made to the address
-    the guard approved, while the hostname stays the TLS server name and the
-    certificate is checked against it, so virtual hosting and verification are
-    unchanged. The pin belongs to the instance, so it cannot leak into another
-    host's connection or another thread's: any other host is refused.
+    guard has judged the first answer. Here the connection object keeps the
+    hostname - so the Host header, SNI and the certificate check are all built
+    from it - and only the socket connects to the address the guard approved.
+    An earlier version gave urllib3 the address as the pool host and filled the
+    Host header with it, which broke every virtual-hosted site while the TLS
+    handshake still passed. The pin belongs to the instance, so it cannot leak
+    into another host's connection or another thread's: any other host is
+    refused.
     """
 
     def __init__(self, host, address, **kwargs):
@@ -15479,13 +15526,27 @@ class PinnedPoolManager(urllib3.PoolManager):
     def connection_from_host(self, host, port=None, scheme="http", pool_kwargs=None):
         if str(host or "").lower() != self.pin_host:
             raise RuntimeError("refusing a connection the address pin was not made for")
-        kwargs = dict(pool_kwargs or {})
+        # The host is the hostname, deliberately: urllib3 builds the Host header
+        # and the SNI from it. The pin is attached to the pool below, not passed
+        # through the request context, which urllib3 uses to build its pool key.
+        return super().connection_from_host(self.pin_host, port, scheme, pool_kwargs)
+
+    def _new_pool(self, scheme, host, port, request_context=None):
+        pool = super()._new_pool(scheme, host, port, request_context)
         if scheme == "https":
-            # The name, not the address: SNI and the certificate check stay on
-            # the host the caller asked for.
-            kwargs.setdefault("server_hostname", self.pin_host)
-            kwargs.setdefault("assert_hostname", self.pin_host)
-        return super().connection_from_host(self.pin_address, port, scheme, kwargs)
+            # ConnectionCls is what the pool actually instantiates; the
+            # connection_class attribute is what a reader looks at.
+            pool.ConnectionCls = PinnedHTTPSConnection
+            pool.connection_class = PinnedHTTPSConnection
+            # Set on the pool, not in conn_kw: the pool passes its own
+            # assert_hostname to the connection and two copies collide.
+            pool.server_hostname = self.pin_host
+            pool.assert_hostname = self.pin_host
+        else:
+            pool.ConnectionCls = PinnedHTTPConnection
+            pool.connection_class = PinnedHTTPConnection
+        pool.conn_kw["pin_address"] = self.pin_address
+        return pool
 
 
 class PinnedAddressAdapter(requests.adapters.HTTPAdapter):
@@ -21427,7 +21488,9 @@ def cmd_selftest():
               _rows2[1][0] == "note"
               and "1 candidate: 1 high confidence, 0 medium" in _rows2[1][1]
               and "1 market with only a low-confidence estimate" in _rows2[1][1]
-              and "3 markets the bot did not price" in _rows2[1][1], str(_rows2[1][1]))
+              and "2 markets it did not price" in _rows2[1][1]
+              and "1 market it priced but the hard filters dropped" in _rows2[1][1],
+              str(_rows2[1][1]))
         _cand2 = [r for r in _rows2 if r[0] in (TIER_HIGH, TIER_MEDIUM)][0]
         check("the price and the estimate are printed as percentages, not fractions",
               _cand2[4] == "62%" and _cand2[5] == "72%", str(_cand2[4:6]))
@@ -22398,9 +22461,27 @@ def cmd_selftest():
     _own = _pin_a.connection_from_host("a.example", 443, "https")
     check("a pin cannot be borrowed by another host, on any thread",
           _cross.get("a_asks_b") == "refused" and _cross.get("b_asks_a") == "refused"
-          and _own.host == "93.184.216.34"
-          and _own.conn_kw.get("server_hostname") == "a.example",
-          str((_cross, _own.host, _own.conn_kw.get("server_hostname"))))
+          and _own.host == "a.example"
+          and _own.conn_kw.get("pin_address") == "93.184.216.34"
+          and _own.server_hostname == "a.example"
+          and _own.assert_hostname == "a.example",
+          str((_cross, _own.host, _own.conn_kw.get("pin_address"),
+               getattr(_own, "server_hostname", None))))
+    # The wire, not the URL string: the Host header and the SNI are the hostname
+    # while the socket goes to the validated address. Giving urllib3 the address
+    # as the pool host sent "Host: 93.184.216.34" to every virtual-hosted site
+    # and the handshake still passed, which is how that shipped.
+    _wire = _own.connection_class("a.example", 443, **_own.conn_kw,
+                                  server_hostname=_own.server_hostname,
+                                  assert_hostname=_own.assert_hostname)
+    _wire.putrequest("GET", "/", skip_accept_encoding=True)
+    _head = b"".join(_wire._buffer)
+    check("the pinned request sends the hostname as Host and keeps the address for the socket",
+          b"Host: a.example" in _head and b"93.184.216.34" not in _head
+          and _wire.server_hostname == "a.example"
+          and _wire.pin_address == "93.184.216.34",
+          str((_head[:60], getattr(_wire, "server_hostname", None),
+               getattr(_wire, "pin_address", None))))
 
     check("the capped fetch goes through the pinned transport, not requests.get",
           len(re.findall(r"requests\.get\(", _get_src)) == 2
