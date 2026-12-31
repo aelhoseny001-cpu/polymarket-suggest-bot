@@ -5599,7 +5599,7 @@ def _csv_foreign_prose(text, lang, mirror=""):
     # Only the Arabic file can be the copy: the English question comes from the
     # feed and the English reason from the model, so a cell that is the other
     # file's text word for word is an Arabic cell that was never translated.
-    if (lang == "ar" and mirror and len(text.strip()) > 20
+    if (lang == "ar" and mirror and len(text.split()) >= 2
             and text.strip() == str(mirror).strip()):
         return "the cell is the other file's text word for word"
     if lang == "ar":
@@ -5694,7 +5694,7 @@ def _csv_row_failures(number, row, lang, mirror=None):
     return failures
 
 
-def validate_markets_csv_pair(en_path, ar_path):
+def validate_markets_csv_pair(en_path, ar_path, dropped_ids=()):
     """Both files: each on its own, and each against the other.
 
     Returns {lang: [failure]}, where a failure names the check in English and in
@@ -5744,9 +5744,13 @@ def validate_markets_csv_pair(en_path, ar_path):
     # side in the file's own words, and the three numbers are the same numbers.
     en_rows = {str(row[-1]).strip(): row for _, row in tables["en"] if str(row[-1]).strip()}
     ar_rows = {str(row[-1]).strip(): row for _, row in tables["ar"] if str(row[-1]).strip()}
-    if set(en_rows) != set(ar_rows):
-        only_en = sorted(set(en_rows) - set(ar_rows))
-        only_ar = sorted(set(ar_rows) - set(en_rows))
+    # A market the Arabic file is short by on purpose is not a disagreement: the
+    # drop is counted in that file's note line and in the caption. Anything else
+    # only one file lists is a defect in both.
+    dropped = {str(market_id) for market_id in (dropped_ids or ())}
+    only_en = sorted(set(en_rows) - set(ar_rows) - dropped)
+    only_ar = sorted(set(ar_rows) - set(en_rows))
+    if only_en or only_ar:
         for lang in ("en", "ar"):
             report[lang].append({
                 "code": "pair", "row": 0,
@@ -5766,6 +5770,62 @@ def validate_markets_csv_pair(en_path, ar_path):
                     "en": f"the two files disagree on the {label} for one market",
                     "ar": f"الملفين مختلفين على {label} لنفس السوق"})
     return report
+
+
+CSV_DROP_LIMIT = 5
+AR_DROP_NOTE = "{n} صف اتشال من الملف العربي: مفيش عربي للسؤال أو السبب"
+
+
+def csv_rows_to_drop(failures, total_rows):
+    """The rows a file can lose and still be the file he asked for.
+
+    Only a row whose whole failure is missing Arabic can be dropped. A broken
+    link, a number that disagrees with the other file or a duplicate is a defect
+    in a row that claims to be right, and a row that claims to be right does not
+    ship at all. A file that would lose more than a fifth of its rows is not the
+    file he asked for either, so that file is withheld whole rather than sent as
+    a fraction of itself.
+    """
+    if not failures or any(failure.get("code") != "language" for failure in failures):
+        return []
+    rows = sorted({int(failure["row"]) for failure in failures if failure.get("row")})
+    if not total_rows or len(rows) * CSV_DROP_LIMIT > int(total_rows):
+        return []
+    return rows
+
+
+def trim_arabic_file(path, failures):
+    """Rewrite the Arabic file without the rows that carry no Arabic.
+
+    Returns (dropped_ids, dropped_count, kept_count). The file is written through
+    a temporary and replaced, like every other write here, so a crash leaves the
+    previous file rather than half of one. Its note line gains the count, so the
+    file itself says it is short by N rows instead of reading as complete.
+    """
+    import csv as _csv
+    try:
+        with open(path, encoding="utf-8", newline="") as handle:
+            rows = list(_csv.reader(handle))
+    except Exception:  # silence-ok: an unreadable file is the gate's finding, not this function's
+        return [], 0, 0
+    if len(rows) < 3:
+        return [], 0, max(0, len(rows) - 2)
+    total = len(rows) - 2
+    drop = csv_rows_to_drop(failures, total)
+    if not drop:
+        return [], 0, total
+    drop_set = set(drop)
+    dropped_ids = [str(rows[number - 1][-1]).strip() for number in drop
+                   if 0 < number - 1 < len(rows)]
+    kept = [row for number, row in enumerate(rows, start=1) if number not in drop_set]
+    if len(kept) > 1:
+        kept[1] = list(kept[1])
+        kept[1][1] = (kept[1][1] + " " + AR_DROP_NOTE.format(n=len(drop))).strip()
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8", newline="") as handle:
+        _csv.writer(handle).writerows(kept)
+    os.replace(tmp, path)
+    return dropped_ids, len(drop), len(kept) - 2
 
 
 def _csv_same_number(en_cell, ar_cell, kind):
@@ -11441,6 +11501,37 @@ def cmd_scan():
                 "ar": [{"code": "header", "row": 0,
                         "en": f"the check itself failed ({exc.__class__.__name__})",
                         "ar": "الفحص نفسه وقع"}]}
+        # A row with no Arabic is dropped, not shipped and not a reason to
+        # withhold the whole file: the file says how many rows it is short, the
+        # caption says it too, and the rest of the rows still reach him. A file
+        # that would lose more than a fifth of its rows is withheld whole.
+        _csv_dropped = 0
+        if counts.get("markets_csv_ar") and _csv_failures.get("ar"):
+            try:
+                _dropped_ids, _csv_dropped, _csv_kept = trim_arabic_file(
+                    counts["markets_csv_ar"], _csv_failures["ar"])
+            except Exception as exc:
+                counts["errors"] += 1
+                _dropped_ids, _csv_dropped = [], 0
+                log(f"the Arabic file could not be trimmed: {exc.__class__.__name__}")
+            if _csv_dropped:
+                counts["markets_csv_ar_dropped"] = _csv_dropped
+                counts["markets_csv_ar_rows"] = _csv_kept
+                log(f"csv gate: {_csv_dropped} row(s) left out of {MARKETS_CSV_AR}: "
+                    "no Arabic for the question or the reason")
+                run_notes.append(
+                    f"{_count(_csv_dropped, 'row')} left out of {MARKETS_CSV_AR}: no Arabic "
+                    f"for the question or the reason; {_count(_csv_kept, 'row')} still in it.")
+                # The file on disk changed, so it is the file that is judged again:
+                # the rows that are left still have to agree with the English one.
+                try:
+                    _csv_failures = validate_markets_csv_pair(
+                        counts.get("markets_csv"), counts.get("markets_csv_ar"),
+                        dropped_ids=_dropped_ids)
+                except Exception as exc:
+                    counts["errors"] += 1
+                    log(f"the trimmed Arabic file could not be checked: "
+                        f"{exc.__class__.__name__}")
         _csv_notes, _csv_report_notes, _csv_withheld = csv_gate_notes(_csv_failures)
         run_notes.extend(_csv_report_notes)
         for _note in _csv_report_notes:
@@ -11520,11 +11611,20 @@ def cmd_scan():
                                 f"and {_st['unpriced']} unpriced left out. "
                                 f"{run_started.strftime('%H:%M')} UTC. "
                                 + " + ".join(_csv_detail_files))
+                        if counts.get("markets_csv_ar_dropped"):
+                            _cap += (f" {_count(counts['markets_csv_ar_dropped'], 'row')} "
+                                     "left out of the Arabic file: no Arabic for the "
+                                     "question or the reason.")
                         if send_telegram_document(counts["markets_csv"], caption=_cap):
                             counts["markets_csv_sent"].append(MARKETS_CSV_EN)
                     if counts.get("markets_csv_ar") and "ar" not in _csv_withheld:
+                        _ar_cap = MARKETS_CSV_AR
+                        if counts.get("markets_csv_ar_dropped"):
+                            _ar_cap += (f" - {_count(counts['markets_csv_ar_dropped'], 'row')} "
+                                        "left out of the Arabic file: no Arabic for the "
+                                        "question or the reason")
                         if send_telegram_document(counts["markets_csv_ar"],
-                                                  caption=MARKETS_CSV_AR):
+                                                  caption=_ar_cap):
                             counts["markets_csv_sent"].append(MARKETS_CSV_AR)
             except Exception as exc:
                 log(f"telegram file step failed: {exc.__class__.__name__}")
@@ -20329,6 +20429,59 @@ def cmd_selftest():
         _bad = _gate_run(lambda rows: rows["en"][0].__setitem__(0, "certainty"))
         check("a header that is not the promised columns is caught",
               "header" in _gate_codes(_bad, "en"), str(_gate_codes(_bad, "en")))
+        # A row with no Arabic is dropped rather than taking the whole file with
+        # it, up to one row in five; past that the file is not the file he asked
+        # for and is withheld whole.
+        _drop_mk = [{"condition_id": f"0xd{index}",
+                     "question": f"Will event {index} happen?",
+                     "market_yes_price": 0.30 + index * 0.05, "liquidity_usd": 40000,
+                     "volume_24h_usd": 50000, "slug": f"will-event-{index}-happen"}
+                    for index in range(5)]
+        _drop_est = {f"0xd{index}": {"p": 0.50 + index * 0.02, "tier": TIER_MEDIUM,
+                                     "why": f"Report {index} says so.",
+                                     "why_ar": f"تقرير {index} بيقول كده.",
+                                     "q_ar": f"هل الحدث {index} هيحصل؟",
+                                     "flip": f"Story {index} fails.",
+                                     "flip_ar": f"القصة {index} تفشل."}
+                     for index in range(5)}
+        _drop_path = write_markets_csv(_drop_mk, {}, _qr_when, "cov", estimates=_drop_est)
+        _drop_ar = os.path.join(_os.getcwd(), "markets-ar.csv")
+        _drop_failures = validate_markets_csv_pair(_drop_path, _drop_ar)
+        _drop_ids, _drop_count, _drop_kept = trim_arabic_file(_drop_ar, [])
+        check("a clean pair drops nothing",
+              not _drop_failures["ar"] and _drop_ids == [] and _drop_count == 0
+              and _drop_kept == 5, str((_drop_ids, _drop_count, _drop_kept)))
+        _one_est = {key: dict(value) for key, value in _drop_est.items()}
+        _one_est["0xd2"].pop("q_ar")
+        _one_est["0xd2"].pop("why_ar")
+        _one_path = write_markets_csv(_drop_mk, {}, _qr_when, "cov", estimates=_one_est)
+        _one_ar = os.path.join(_os.getcwd(), "markets-ar.csv")
+        _one_failures = validate_markets_csv_pair(_one_path, _one_ar)
+        _one_ids, _one_dropped, _one_kept = trim_arabic_file(_one_ar, _one_failures["ar"])
+        _one_after = validate_markets_csv_pair(_one_path, _one_ar, dropped_ids=_one_ids)
+        _one_note = list(_csv2.reader(open(_one_ar, encoding="utf-8")))[1][1]
+        check("a row with no Arabic is dropped from the Arabic file, and the file says so",
+              _one_ids == ["0xd2"] and _one_dropped == 1 and _one_kept == 4
+              and "1 صف اتشال من الملف العربي" in _one_note
+              and not _one_after["ar"] and not _one_after["en"],
+              str((_one_ids, _one_dropped, _one_kept, _one_note[:80], _one_after)))
+        _two_est = {key: dict(value) for key, value in _one_est.items()}
+        _two_est["0xd3"].pop("q_ar")
+        _two_est["0xd3"].pop("why_ar")
+        _two_path = write_markets_csv(_drop_mk, {}, _qr_when, "cov", estimates=_two_est)
+        _two_ar = os.path.join(_os.getcwd(), "markets-ar.csv")
+        _two_failures = validate_markets_csv_pair(_two_path, _two_ar)
+        _two_ids, _two_dropped, _two_kept = trim_arabic_file(_two_ar, _two_failures["ar"])
+        _two_notes, _two_report, _two_held = csv_gate_notes(_two_failures)
+        check("more than a fifth of the rows without Arabic withholds the whole file",
+              _two_ids == [] and _two_dropped == 0 and _two_held.get("ar") == MARKETS_CSV_AR
+              and _two_notes and "markets-ar.csv" in _two_notes[0],
+              str((_two_ids, _two_dropped, _two_held, _two_notes)))
+        check("the drop rule never drops a row for a defect other than missing Arabic",
+              csv_rows_to_drop([{"code": "link", "row": 3},
+                                {"code": "language", "row": 3}], 40) == []
+              and csv_rows_to_drop([{"code": "language", "row": 3}], 5) == [3]
+              and csv_rows_to_drop([{"code": "language", "row": 3}], 4) == [], "")
         _gate_notes, _gate_report, _gate_held = csv_gate_notes({"en": [], "ar": [
             {"code": "language", "row": 3, "en": "a cell is written in the other language",
              "ar": "فيه كلام بالإنجليزي في الملف العربي"}]})
