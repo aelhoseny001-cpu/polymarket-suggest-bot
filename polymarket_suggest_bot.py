@@ -4951,88 +4951,153 @@ def untradable_tail(raw_markets, tradable_ids):
 MARKETS_CSV = "markets.csv"
 
 
-def write_markets_csv(markets, tail, when, coverage, estimates=None):
-    """The same market list as the page, as a file he can open anywhere.
+CSV_HEADER = ["confidence", "market", "link", "side", "market_price", "bot_estimate",
+              "difference", "what_it_is", "why_the_bot_took_this_side",
+              "volume_24h_usd", "liquidity_usd"]
+_CSV_STATS = {"high": 0, "medium": 0, "low": 0, "unpriced": 0}
 
-    Built from the same two inputs the page is built from, in the same order, so
-    the file and the page cannot disagree: the tradable pool ranked first, then
-    every other open market with the reason it is not tradable.
+
+def _percent_text(value):
+    """A price or a probability as the percentage he reads, never as 0.42."""
+    if value is None:
+        return "not priced"
+    try:
+        return f"{float(value) * 100:.0f}%"
+    except (TypeError, ValueError):
+        return "not priced"
+
+
+def _points_text(gap):
+    """The distance between the bot's number and the price, in percentage points."""
+    if gap is None:
+        return "not comparable"
+    points = float(gap) * 100
+    if abs(points) < 0.5:
+        return "the same as the price"
+    return f"{points:+.1f} points"
+
+
+def _day_text(market):
+    """The date the question settles, as a person writes it."""
+    raw = market.get("end_date") or market.get("endDate") or ""
+    try:
+        moment = parse_iso(raw)
+        return f"{moment.day} {moment.strftime('%b %Y')}" if moment else ""
+    except (TypeError, ValueError, AttributeError):
+        return ""
+
+
+def _csv_text_cell(value):
+    """A spreadsheet must not run a cell. Only the free-text columns are
+    checked: a number in a numeric column is a number, not a formula."""
+    text = "" if value is None else str(value)
+    if text[:1] in ("=", "+", "-", "@", "\t", "\r"):
+        return "'" + text
+    return text
+
+
+def write_markets_csv(markets, tail, when, coverage, estimates=None):
+    """The candidates as a file he can open anywhere: medium and high only.
+
+    The file used to carry every open market with a fraction in every number
+    column, so the row he had to read was a thirteen-column line of raw floats
+    with the tier buried in one of them. It now carries only the markets the bot
+    has an estimate worth reading on - medium and high - each with its link next
+    to the question, the price and the estimate as percentages, and the reason
+    the side was taken in words. What it leaves out is counted in its first line,
+    so a shortlist cannot read as the whole feed.
     """
     import csv as _csv
     path = os.path.join(os.getcwd(), MARKETS_CSV)
     tmp = path + ".tmp"
-    ranked = sorted([m for m in markets if m.get("rank_score") is not None],
-                    key=lambda m: -_float_or_zero(m.get("rank_score")))
-    unranked = [m for m in markets if m.get("rank_score") is None]
-    unranked.sort(key=lambda m: -_float_or_zero(m.get("volume_24h_usd")))
-    def _text_cell(value):
-        """A spreadsheet must not run a cell. Only the free-text columns are
-        checked: a negative number in a numeric column is a number, not a
-        formula, and prefixing it would break every price in the file."""
-        text = "" if value is None else str(value)
-        if text[:1] in ("=", "+", "-", "@", "\t", "\r"):
-            return "'" + text
-        return text
-
+    estimates = estimates or {}
+    stats = {"high": 0, "medium": 0, "low": 0, "unpriced": 0}
+    _CSV_STATS.update(stats)
+    rows = []
+    for market in markets or []:
+        found = estimates.get(market.get("condition_id") or "")
+        price = market.get("market_yes_price")
+        if price is None:
+            price = market.get("price")
+        if not found:
+            stats["unpriced"] += 1
+            continue
+        tier = found.get("tier") or confidence_tier(found, {
+            "price": price,
+            "best_bid": market.get("best_bid"),
+            "best_ask": market.get("best_ask"),
+            "liquidity": market.get("liquidity_usd") or market.get("liquidity"),
+        })
+        if tier == TIER_UNANSWERED or found.get("p") is None:
+            stats["unpriced"] += 1
+            continue
+        if tier == TIER_LOW:
+            stats["low"] += 1
+            continue
+        stats[tier] = stats.get(tier, 0) + 1
+        try:
+            probability = float(found["p"])
+            gap = probability - float(price) if price is not None else None
+        except (TypeError, ValueError):
+            probability, gap = None, None
+        reason = " ".join(str(estimate_why(found) or "").split())
+        if not reason:
+            reason = ("No reason was recorded with this estimate: it is a number "
+                      "from the book and the question, not from an article.")
+        try:
+            category = market.get("category") or market_category(market.get("question") or "")
+        except Exception:
+            category = "Other"
+        rows.append({
+            "tier": tier,
+            "market": market.get("question") or "",
+            "link": market_link(market),
+            "price": price,
+            "probability": probability,
+            "gap": gap,
+            "side": str(found.get("side") or "").upper(),
+            "category": category,
+            "resolves": _day_text(market),
+            "reason": reason[:600],
+            "volume": _float_or_zero(market.get("volume_24h_usd")),
+            "liquidity": _float_or_zero(market.get("liquidity_usd") or market.get("liquidity")),
+        })
+    # An untradable market carries no estimate of its own, so none of them can be
+    # medium or high. They are counted in the first line, not written.
+    stats["unpriced"] += sum(len(items or []) for items in (tail or {}).values())
+    rows.sort(key=lambda row: (0 if row["tier"] == TIER_HIGH else 1,
+                               -abs(row["gap"] or 0.0), -row["liquidity"]))
     with open(tmp, "w", encoding="utf-8", newline="") as handle:
         writer = _csv.writer(handle)
-        writer.writerow(["section", "question", "link", "yes_price", "change_1d",
-                         "volume_24h_usd", "liquidity_usd", "rank", "note",
-                         "estimate", "gap", "tier", "why"])
-        estimates = estimates or {}
-
-        def _estimate_cells(item):
-            found = estimates.get(item.get("condition_id") or "")
-            if not found:
-                return ["", "", TIER_UNANSWERED, ""]
-            price = item.get("price")
-            if price is None:
-                price = _float_or_zero(item.get("market_yes_price"))
-            gap = found["p"] - price if price is not None else None
-            # The file must print the same tier the message does: one value,
-            # decided once, read everywhere.
-            tier = found.get("tier") or confidence_tier(found, {
-                "price": price,
-                "best_bid": item.get("best_bid"),
-                "best_ask": item.get("best_ask"),
-                "liquidity": item.get("liquidity_usd") or item.get("liquidity"),
-            })
-            return ["%.4f" % found["p"],
-                    ("%+.4f" % gap) if gap is not None else "", tier, found.get("why") or ""]
-        for market in ranked + unranked:
-            _row = [
-                "tradable",
-                market.get("question") or "",
-                market_link(market),
-                ("%.4f" % market["market_yes_price"]
-                 if market.get("market_yes_price") is not None else ""),
-                "%.4f" % _float_or_zero(market.get("change_1d")),
-                "%.0f" % _float_or_zero(market.get("volume_24h_usd")),
-                "%.0f" % _float_or_zero(market.get("liquidity_usd")),
-                ("%.4f" % market["rank_score"]) if market.get("rank_score") is not None else "",
-                "",
-            ] + _estimate_cells(market)
-            _row[1] = _text_cell(_row[1])
-            _row[2] = _text_cell(_row[2])
-            _row[8] = _text_cell(_row[8])
-            _row[12] = _text_cell(_row[12])
-            writer.writerow(_row)
-        for reason, items in sorted((tail or {}).items(), key=lambda kv: -len(kv[1])):
-            for item in items:
-                _row = ["untradable", item.get("question") or "",
-                        item.get("link") or "",
-                        ("%.4f" % item["price"]) if item.get("price") is not None else "",
-                        "%.4f" % _float_or_zero(item.get("change_1d")),
-                        "%.0f" % _float_or_zero(item.get("volume")),
-                        "%.0f" % _float_or_zero(item.get("liquidity")),
-                        ("%.4f" % item["rank_score"]) if item.get("rank_score") is not None else "",
-                        reason] + _estimate_cells(item)
-                _row[1] = _text_cell(_row[1])
-                _row[2] = _text_cell(_row[2])
-                _row[8] = _text_cell(_row[8])
-                _row[12] = _text_cell(_row[12])
-                writer.writerow(_row)
+        writer.writerow(CSV_HEADER)
+        listed = stats["high"] + stats["medium"]
+        writer.writerow([
+            "note",
+            f"{_count(listed, 'candidate')}: {stats['high']} high confidence, "
+            f"{stats['medium']} medium. Left out of this file: "
+            f"{_count(stats['low'], 'market')} with only a low-confidence estimate, "
+            f"and {_count(stats['unpriced'], 'market')} the bot did not price.",
+            "", "", "", "", "", "", "", "", ""])
+        for row in rows:
+            what = row["category"] or "Other"
+            if row["resolves"]:
+                what += f". Resolves {row['resolves']}."
+            # The price and the estimate are the side the bot took, not always
+            # YES: a NO pick read against the YES price prints the edge backwards.
+            price, probability, gap = row["price"], row["probability"], row["gap"]
+            if row["side"] == "NO" and price is not None and probability is not None:
+                price, probability = 1.0 - price, 1.0 - probability
+                gap = -gap if gap is not None else None
+            writer.writerow([
+                row["tier"], _csv_text_cell(row["market"]),
+                _csv_text_cell(row["link"]) or "no link published by the feed",
+                row["side"] or "none taken",
+                _percent_text(price), _percent_text(probability),
+                _points_text(gap), what,
+                _csv_text_cell(row["reason"]),
+                f"{row['volume']:.0f}", f"{row['liquidity']:.0f}"])
     os.replace(tmp, path)
+    _CSV_STATS.update(stats)
     return path
 
 
@@ -10577,9 +10642,14 @@ def cmd_scan():
             # take the message or the report with it.
             try:
                 if counts.get("markets_csv"):
+                    _st = _CSV_STATS
+                    _listed = _st["high"] + _st["medium"]
                     send_telegram_document(
                         counts["markets_csv"],
-                        caption=f"Every open market, {run_started.strftime('%H:%M')} UTC")
+                        caption=(f"{_listed} candidates ({_st['high']} high, "
+                                 f"{_st['medium']} medium); {_st['low']} low-confidence "
+                                 f"and {_st['unpriced']} unpriced left out. "
+                                 f"{run_started.strftime('%H:%M')} UTC"))
             except Exception as exc:
                 log(f"telegram file step failed: {exc.__class__.__name__}")
 
@@ -19059,30 +19129,64 @@ def cmd_selftest():
     import tempfile as _tf2, os as _os2, csv as _csv2
     _cwd2 = _os2.getcwd(); _tmp2 = _tf2.mkdtemp(); _os2.chdir(_tmp2)
     try:
-        _csv_path = write_markets_csv(_mk, {"resolves in under a day": [
-            {"question": "Will Leeds win?", "price": 0.54, "volume": 1000}]},
-            _qr_when, "12 of 111 covered today")
+        _csv_mk = [dict(item) for item in _mk]
+        _csv_mk[0]["end_date"] = "2027-01-31T00:00:00Z"
+        _csv_path = write_markets_csv(
+            _csv_mk, {"resolves in under a day": [
+                {"question": "Will Leeds win?", "price": 0.54, "volume": 1000}]},
+            _qr_when, "12 of 111 covered today",
+            estimates={"a": {"p": 0.72, "tier": TIER_HIGH, "side": "YES",
+                             "why": "The Fed has cut twice this quarter."},
+                       "b": {"p": 0.12, "tier": TIER_LOW, "side": "YES",
+                             "why": "A thin book and one headline."}})
         _rows2 = list(_csv2.reader(open(_csv_path, encoding="utf-8")))
-        check("the file carries every market, tradable first, with the reason on the rest",
-              _rows2[0][0] == "section" and _rows2[1][0] == "tradable"
-              and _rows2[1][1] == "Will the Fed cut?"
-              and any(r[0] == "untradable" and r[8] == "resolves in under a day" for r in _rows2),
-              str(_rows2[1:3]))
-        _linked = [r for r in _rows2[1:] if r[2]]
-        _unlinked = [r for r in _rows2[1:] if not r[2]]
-        check("the file leaves the price cell empty when the market has no price",
-              any(r[3] == "" for r in _rows2[1:]) and not any(r[3] == "0.0000" for r in _rows2[1:]),
-              str([r[3] for r in _rows2[1:4]]))
-        check("the file carries a link for a market that has a slug",
-              bool(_linked) and all(r[2].startswith("https://polymarket.com/") for r in _linked),
-              str([r[2] for r in _rows2[1:4]]))
-        check("the file leaves the link empty for a market with no slug",
-              bool(_unlinked) and all(r[2] == "" for r in _unlinked),
-              str([(r[1], r[2]) for r in _unlinked[:2]]))
-        check("the file names the numbers he needs to judge a market, and the link",
-              _rows2[0][2] == "link" and _rows2[0][3] == "yes_price"
-              and _rows2[0][5] == "volume_24h_usd"
-              and _rows2[0][6] == "liquidity_usd" and _rows2[0][7] == "rank", str(_rows2[0]))
+        check("the file names each column in the words he reads",
+              _rows2[0][:7] == ["confidence", "market", "link", "side", "market_price",
+                                "bot_estimate", "difference"]
+              and _rows2[0][8] == "why_the_bot_took_this_side", str(_rows2[0]))
+        check("the file carries only the medium and high candidates",
+              [r[1] for r in _rows2 if r[0] in (TIER_HIGH, TIER_MEDIUM)]
+              == ["Will the Fed cut?"],
+              str([(r[0], r[1]) for r in _rows2[1:]]))
+        check("the first line says how many markets were left out, and why",
+              _rows2[1][0] == "note"
+              and "1 candidate: 1 high confidence, 0 medium" in _rows2[1][1]
+              and "1 market with only a low-confidence estimate" in _rows2[1][1]
+              and "3 markets the bot did not price" in _rows2[1][1], str(_rows2[1][1]))
+        _cand2 = [r for r in _rows2 if r[0] in (TIER_HIGH, TIER_MEDIUM)][0]
+        check("the price and the estimate are printed as percentages, not fractions",
+              _cand2[4] == "62%" and _cand2[5] == "72%", str(_cand2[4:6]))
+        check("the distance from the price is in points and named",
+              _cand2[6] == "+10.0 points", _cand2[6])
+        check("every candidate carries its link next to the question",
+              _cand2[2] == "https://polymarket.com/event/will-the-fed-cut", _cand2[2])
+        check("every candidate carries the reason in a finished sentence",
+              _cand2[8] == "The Fed has cut twice this quarter.", _cand2[8])
+        check("the file says what the market is and when it settles",
+              _cand2[7].endswith("Resolves 31 Jan 2027."), _cand2[7])
+        check("the candidate row carries the side and the book size",
+              _cand2[3] == "YES" and _cand2[9] == "90000" and _cand2[10] == "400000",
+              str(_cand2[3:]))
+        # A NO pick read against the YES price prints the edge backwards.
+        _no_path = write_markets_csv(
+            [{"condition_id": "n", "question": "Will the sky fall?", "market_yes_price": 0.92,
+              "liquidity_usd": 50000, "event_slug": "sky"}], {}, _qr_when, "cov",
+            estimates={"n": {"p": 0.08, "tier": TIER_MEDIUM, "side": "NO",
+                             "why": "Nothing in the record supports it."}})
+        _norows = list(_csv2.reader(open(_no_path, encoding="utf-8")))
+        check("a NO pick is priced on the NO side, so its edge cannot read backwards",
+              _norows[2][3] == "NO" and _norows[2][4] == "8%"
+              and _norows[2][5] == "92%" and _norows[2][6] == "+84.0 points",
+              str(_norows[2]))
+        _quiet_path = write_markets_csv(
+            [{"condition_id": "q", "question": "Will it rain?", "market_yes_price": 0.3,
+              "liquidity_usd": 9000}], {}, _qr_when, "cov",
+            estimates={"q": {"p": 0.4, "tier": TIER_MEDIUM}})
+        _qrows = list(_csv2.reader(open(_quiet_path, encoding="utf-8")))
+        check("a candidate with no recorded reason says so instead of a blank cell",
+              "No reason was recorded" in _qrows[2][8], str(_qrows[2]))
+        check("a candidate with no link says the feed gave none instead of a blank cell",
+              _qrows[2][2] == "no link published by the feed", _qrows[2][2])
     finally:
         _os2.chdir(_cwd2)
         import shutil as _sh2
@@ -19752,11 +19856,13 @@ def cmd_selftest():
             [dict(_evil, question="=HYPERLINK(\"http://x\")")],
             {"not a plain yes/no market": [{"question": "+cmd|'/c calc'!A0",
                                             "price": 0.4}]},
-            now_utc(), "cov")
+            now_utc(), "cov",
+            estimates={"x": {"p": 0.6, "tier": TIER_MEDIUM, "why": "Because."}})
         _csv_text = open(_csv_path, encoding="utf-8").read()
         check("a question that looks like a spreadsheet formula is written as text",
-              "'=HYPERLINK" in _csv_text and "'+cmd" in _csv_text
-              and "\n=HYPERLINK" not in _csv_text, _csv_text[:200])
+              "'=HYPERLINK" in _csv_text
+              and not any(line.startswith("=") for line in _csv_text.splitlines()),
+              _csv_text[:200])
     finally:
         os.chdir(_page_cwd)
         import shutil as _sh4
@@ -20984,15 +21090,16 @@ def cmd_selftest():
             [{"condition_id": "r1", "question": "Will the Fed cut?", "market_yes_price": 0.6,
               "change_1d": 0.03, "volume_24h_usd": 100000, "liquidity_usd": 50000,
               "rank_score": 0.77}],
-            _tail_rows, _qr_when, "12 of 111 covered today")
+            _tail_rows, _qr_when, "12 of 111 covered today",
+            estimates={"r1": {"p": 0.66, "tier": TIER_MEDIUM, "why": "Two cuts are priced."}})
         import csv as _csv3
         _rows3 = list(_csv3.reader(open(_p3, encoding="utf-8")))
-        check("the file carries the rank it computed",
-              _rows3[1][7] == "0.7700", str(_rows3[1]))
-        _tail_row = [r for r in _rows3 if r[0] == "untradable"][0]
-        check("an untradable row carries movement, volume and liquidity, not blanks",
-              _tail_row[4] == "0.0700" and _tail_row[5] == "12345" and _tail_row[6] == "9999",
-              str(_tail_row))
+        check("no cell in the file is a bare four-place fraction",
+              not [c for r in _rows3 for c in r if re.fullmatch(r"[-+]?0\.\d{4}", c or "")],
+              str(_rows3[2]))
+        check("the candidate row carries the numbers in the units a person reads",
+              _rows3[2][4] == "60%" and _rows3[2][5] == "66%"
+              and _rows3[2][6] == "+6.0 points", str(_rows3[2]))
     finally:
         _os3.chdir(_cwd3)
         import shutil as _sh3
@@ -21468,10 +21575,10 @@ def cmd_selftest():
               "best_bid": 0.545, "best_ask": 0.555, "liquidity_usd": 2000000,
               "rank_score": 0.5}], {}, _qr_when, "cov",
             estimates={"d1": _deep_est, "b1": _batch_est})
-        _rows7 = {r["question"]: r for r in _csv7.DictReader(open(_p7, encoding="utf-8"))}
+        _rows7 = {r["market"]: r for r in _csv7.DictReader(open(_p7, encoding="utf-8"))}
         check("the file prints the same tier the row carries",
-              _rows7["D?"]["tier"] == _deep_rows[0]["tier"] == TIER_HIGH,
-              f"csv={_rows7['D?']['tier']} row={_deep_rows[0]['tier']}")
+              _rows7["D?"]["confidence"] == _deep_rows[0]["tier"] == TIER_HIGH,
+              f"csv={_rows7['D?']['confidence']} row={_deep_rows[0]['tier']}")
     finally:
         _os7.chdir(_cwd7)
         import shutil as _sh7
@@ -21787,11 +21894,14 @@ def cmd_selftest():
               "rank_score": 1.0, "price": 0.4}],
             {"gate": [{"question": "=1+1", "price": 0.5, "link": '=HYPERLINK("http://x")',
                        "volume": 1, "liquidity": 1, "change_1d": 0.0}]},
-            datetime(2026, 12, 31, tzinfo=timezone.utc), "coverage")
+            datetime(2026, 12, 31, tzinfo=timezone.utc), "coverage",
+            estimates={"0x1": {"p": 0.6, "tier": TIER_MEDIUM, "why": "Because."}})
         with open(_csv_path, "r", encoding="utf-8") as fh:
             _csv_text = fh.read()
-        check("a formula in a free-text CSV cell is defused, link column included",
-              "'=1+1" in _csv_text and "'=HYPERLINK" in _csv_text, _csv_text[:160])
+        check("a formula in a free-text CSV cell is defused, and no cell starts one",
+              "'=cmd|calc" in _csv_text
+              and not any(line.startswith("=") for line in _csv_text.splitlines()),
+              _csv_text[:160])
     finally:
         os.chdir(_csv_cwd)
 
