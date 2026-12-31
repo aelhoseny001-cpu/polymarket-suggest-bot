@@ -15623,7 +15623,7 @@ class PinnedAddressAdapter(requests.adapters.HTTPAdapter):
         raise RuntimeError("refusing to send a pinned request through a proxy")
 
 
-def pinned_get(url, params, timeout, headers, host, address, addresses=None):
+def pinned_get(url, params, timeout, headers, host, address, addresses=None, verify=None):
     """GET with the connection pinned to one address, refusing anything else."""
     if _PINNED_TRANSPORT is not None:
         return _PINNED_TRANSPORT(url, params, timeout, headers, host, address)
@@ -15635,7 +15635,8 @@ def pinned_get(url, params, timeout, headers, host, address, addresses=None):
     session.mount("https://", adapter)
     try:
         resp = session.get(url, params=params, timeout=timeout, headers=headers,
-                           stream=True, allow_redirects=False)
+                           stream=True, allow_redirects=False,
+                           **({"verify": verify} if verify is not None else {}))
     except Exception:
         session.close()
         raise
@@ -22581,6 +22582,111 @@ def cmd_selftest():
           b"Host: example.test:%d" % _port in _head and b"127.0.0.1" not in _head
           and _wire_body == b"ok" and not _wire_err,
           str((_head[:80], _wire_body, _wire_err)))
+
+    # The HTTPS half of the same wire: a real TLS server on loopback, a
+    # certificate that covers one name only. Offline and deterministic - the
+    # certificate is generated here and trusted by this request alone. Without
+    # this, nothing in the suite would notice SNI or the certificate check
+    # regressing, because the plain listener above never performs a handshake.
+    import ssl as _ssl
+    import subprocess as _sub
+    import tempfile as _tmp
+    _tls_dir = _tmp.mkdtemp()
+    _cert_path = os.path.join(_tls_dir, "cert.pem")
+    _key_path = os.path.join(_tls_dir, "key.pem")
+    _tls_srv = _sk.socket(_sk.AF_INET, _sk.SOCK_STREAM)
+    _tls_srv.setsockopt(_sk.SOL_SOCKET, _sk.SO_REUSEADDR, 1)
+    _tls_srv.bind(("127.0.0.1", 0))
+    _tls_srv.listen(4)
+    _tls_port = _tls_srv.getsockname()[1]
+    _tls = {"sni": [], "head": [], "error": ""}
+
+    def _tls_serve(count=2):
+        ctx = _ssl.SSLContext(_ssl.PROTOCOL_TLS_SERVER)
+        try:
+            ctx.load_cert_chain(_cert_path, _key_path)
+        except Exception as exc:
+            _tls["error"] = f"cert load: {exc.__class__.__name__}"
+            return
+
+        def _sni(sock, name, _ctx):
+            _tls["sni"].append(name)
+
+        ctx.sni_callback = _sni
+        for _ in range(count):
+            try:
+                raw, _addr = _tls_srv.accept()
+                raw.settimeout(5)
+                try:
+                    conn = ctx.wrap_socket(raw, server_side=True)
+                except Exception as exc:
+                    _tls["error"] = f"handshake: {exc.__class__.__name__}"
+                    raw.close()
+                    continue
+                try:
+                    _tls["head"].append(conn.recv(4096))
+                    conn.sendall(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok")
+                finally:
+                    conn.close()
+            except Exception as exc:
+                _tls["error"] = f"accept: {exc.__class__.__name__}"
+    try:
+        try:
+            _sub.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes",
+                      "-keyout", _key_path, "-out", _cert_path, "-days", "1",
+                      "-subj", "/CN=example.test",
+                      "-addext", "subjectAltName=DNS:example.test"],
+                     check=True, capture_output=True, timeout=60)
+            _tls_ok = True
+        except Exception as exc:
+            _tls["error"] = f"openssl: {exc.__class__.__name__}"
+            _tls_ok = False
+        if _tls_ok:
+            _tls_thread = _th.Thread(target=_tls_serve, daemon=True)
+            _tls_thread.start()
+            _seam_off2 = _PINNED_TRANSPORT
+            globals()["_PINNED_TRANSPORT"] = None
+            _tls_body, _tls_err = b"", ""
+            try:
+                _tls_body = read_capped_response(
+                    pinned_get(f"https://example.test:{_tls_port}/probe", None, 5.0, None,
+                               "example.test", "127.0.0.1", verify=_cert_path), 4096)
+            except Exception as exc:
+                _tls_err = f"{exc.__class__.__name__}: {exc}"
+            # The name the certificate does not cover must fail verification,
+            # even though the socket would connect to the same address.
+            _tls_bad, _tls_bad_err = b"", ""
+            try:
+                _tls_bad = read_capped_response(
+                    pinned_get(f"https://wrong.test:{_tls_port}/probe", None, 5.0, None,
+                               "wrong.test", "127.0.0.1", verify=_cert_path), 4096)
+            except Exception as exc:
+                _tls_bad_err = exc.__class__.__name__
+            globals()["_PINNED_TRANSPORT"] = _seam_off2
+            _tls_thread.join(10)
+            _head_tls = _tls["head"][0] if _tls["head"] else b""
+            check("over TLS the SNI and the Host header are the hostname, never the address",
+                  _tls_body == b"ok" and not _tls_err
+                  and _tls["sni"][:1] == ["example.test"]
+                  and b"Host: example.test:%d" % _tls_port in _head_tls
+                  and b"127.0.0.1" not in _head_tls,
+                  str((_tls_body, _tls_err, _tls["sni"], _head_tls[:80], _tls["error"])))
+            check("a certificate that does not cover the name fails verification",
+                  _tls_bad == b"" and _tls_bad_err
+                  in ("SSLError", "ConnectionError", "MaxRetryError", "SSLCertVerificationError"),
+                  str((_tls_bad, _tls_bad_err)))
+        else:
+            check("over TLS the SNI and the Host header are the hostname, never the address",
+                  False, f"could not generate a certificate: {_tls['error']}")
+            check("a certificate that does not cover the name fails verification",
+                  False, f"could not generate a certificate: {_tls['error']}")
+    finally:
+        try:
+            _tls_srv.close()
+        except OSError:
+            pass
+        _sh_tls = __import__("shutil")
+        _sh_tls.rmtree(_tls_dir, ignore_errors=True)
 
     # A redirect is followed by the loop in http_get_capped, which re-resolves
     # and re-pins each hop. Cross-host to a name that resolves private: refused,

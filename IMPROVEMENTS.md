@@ -5372,3 +5372,13 @@ Two more faults came out of the same read, both mine:
 **Measured.** Suite 1,402 -> 1,409 checks, green. New: a real TCP listener receives "Host: example.test:<port>" and the address appears nowhere in the request head; a redirect to a private-resolving name is refused with the second hop never asked for a connection; a redirect to another public name re-resolves and pins that host; two fetches with different answers use the address each one validated; an environment proxy cannot take over a pinned fetch; a SOCKS proxy is refused at the adapter; a connection with no pin refuses before `create_connection` is reached.
 
 **Not claimed.** The HTTPS twin test the reviewer suggested - a local TLS server with a SAN for the pinned name - was not written: it needs a certificate generated and trusted inside the suite, and the wire property it would prove is already proven over TLS against the real internet (Google News 127,977 bytes, gamma-api 5,924 bytes, both 200 through the pinned path).
+
+## Round 203 - Nothing in the suite would have noticed SNI breaking
+
+**The fault, in the tests rather than the code.** The pin was proven over a plain listener, which never performs a handshake. The wire property that matters over TLS - SNI and the certificate check built from the hostname while the socket goes to the validated address - was proven only by fetching from the real internet, which no test repeats. A change that made the connection present the address as the server name would have shipped green.
+
+**The change.** The suite now generates a self-signed certificate for `example.test` with `openssl` into a temporary directory, starts a TLS server on loopback with an SNI callback, and fetches through the pinned path trusting only that certificate. It asserts the body arrives, the server's SNI callback saw `example.test`, and the captured request head carries `Host: example.test:<port>` with the address nowhere in it. The negative case asks for `wrong.test` against the same certificate and must fail verification.
+
+**Measured.** Suite 1,409 -> 1,411 checks, green. Both checks fail on a deliberately broken build: with the pool's `server_hostname` set to the pinned address instead of the hostname, the suite reports `CertificateError("hostname '127.0.0.1' doesn't match 'example.test'")` and three checks go red, including the new TLS one. Restored, 1,411 green.
+
+**Not claimed.** The certificate is generated at test time, so the suite now needs the `openssl` binary - present on the runner image and on every machine this has run on, and it is not a Python dependency. If `openssl` is missing the two checks fail with that reason rather than passing quietly.
