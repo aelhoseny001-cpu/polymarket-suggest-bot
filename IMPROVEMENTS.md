@@ -5210,3 +5210,13 @@ Two more faults came out of the same read, both mine:
 **Measured.** Suite 1,308 -> 1,310 checks. On a live pass over the feed while writing this: 2,085 markets listed, 60 priced, 60 candidates written to both files; every batch answered 20 of 20, at 9.3 seconds a batch against 1.9-4.1 before, which is the longer answer, not a retry. A check pins the two files to the same numbers on a NO-side market, and another pins the message to five lines.
 
 **Not claimed.** A model that returns no Arabic leaves the English in that cell; the files do not invent a translation. Nothing about which markets are picked changed.
+
+## Round 188 - The row that pointed one way and priced the other
+
+**The fault, three of them, all in the file he reads.** A NO pick could print the market's YES price beside it: "Houthis capture Taiz city" read pick NO, market 56%, bot 15%, difference -40.5, which says the bot thinks NO is worth less than the market charges for it - so the row contradicted its own pick. Rows where the bot agreed with the market were listed as candidates, so the file read as a shortlist of findings when part of it was prices the bot had no quarrel with. And a gate label missing from the Arabic map fell through to English inside an Arabic sentence.
+
+**The change.** The deep row's price and probability are treated as the market's YES numbers, like the batch row's, and inverted once when the side is NO - one rule for both stages instead of an assumption about what the deep row stored. A row within 6 points of the price is not written at all, and both note lines count those markets separately from the low-confidence ones. A gate with no Arabic in the map now says so in Arabic rather than silently turning English, and the map gained the labels that were falling through.
+
+**Measured.** Suite 1,308 -> 1,310 checks. The check that a NO pick is priced on the NO side now runs on the deep path too, and a new one pins the note line to the count of markets dropped for sitting within 6 points of the price.
+
+**Not claimed.** The link still resolves through the event slug, so a dated question can land on a sibling market, and the movement column still reads "unchanged" because the batch estimate is not stored per market yet. Both are next.
