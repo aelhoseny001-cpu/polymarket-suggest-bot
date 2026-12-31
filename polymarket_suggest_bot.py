@@ -432,7 +432,11 @@ def _cron_interval_minutes(path=None, default=SCHEDULE_INTERVAL_FALLBACK_MINUTES
 
 
 RUN_INTERVAL_MIN_MINUTES = _cron_interval_minutes()   # the cron's interval: a faster median is a broken record
-RUN_INTERVAL_MAX_MINUTES = 720  # slower than twelve hours is a broken schedule, not a cadence
+# The ceiling on the measured cadence. A day is where a gap stops being a cadence
+# at all: measured_gap_median_minutes drops any gap of 24 hours or more, so a
+# median above this is a hole in the record rather than a rate. It has to stay
+# above the floor, or the "slower than the floor" line can never fire.
+RUN_INTERVAL_MAX_MINUTES = 1440
 PATH_RULES = ({"kind": "stop", "factor": 0.5},      # sell at half of what was paid
               {"kind": "target", "factor": 1.5})    # sell at one and a half times
 
@@ -602,12 +606,16 @@ SCHEDULE_GAP_WARN_MINUTES = 90  # three missed slots is worth saying out loud
 # Asking hourly and ignoring the surplus turns a dropped slot into a delay of
 # minutes instead of a lost pass, which is the failure this repo kept showing at
 # every cadence.
-# The floor between passes. Four a day, and the arithmetic that pays for it:
+# The floor between passes. Two a day, and the arithmetic that pays for it:
 # 84 batch calls for the whole feed plus 110 deep markets at up to 4 calls each
-# is 524 calls in the worst case for one pass; four passes is 2,096 of the 2,250
-# five keys carry in a day, leaving 154 for retries and probes. A longer interval
-# buys the deeper pool, and the deeper pool is what raises the hit rate.
-MIN_RUN_GAP_MINUTES = 360
+# is 524 calls in the worst case for one pass; two passes is 1,048 of the 2,250
+# five keys carry in a day. On 2026-12-31 the drift measurement said what the
+# extra passes bought: across 2,552 six-hour windows the YES price moved a median
+# of 0.0 points and reached the 6-point edge in 3.7% of them, so four passes a day
+# was re-pricing markets that had not moved. The remaining calls pay for the
+# resolution-proximity deep runs between passes, which is where a stale price
+# actually costs something.
+MIN_RUN_GAP_MINUTES = 720
 RUN_DUE_INTERVAL_MINUTES = max(SCHEDULE_INTERVAL_MINUTES, MIN_RUN_GAP_MINUTES)
 LLM_SLEEP_SECONDS = 4           # leave time between provider requests
 # The free tier allows ten requests a minute per key, so a key is asked at most
@@ -13664,7 +13672,7 @@ def fill_delay_minutes(run_interval):
     so a shorter median is a gap it could not have acted in. The median also lags
     a change to the floor by a day of runs: on 2026-12-31 it read 84 minutes while
     every pass since the floor ran 380-408 minutes apart, and the report priced
-    the fill at 84 minutes next to the sentence saying the floor is 360.
+    the fill at 84 minutes next to the sentence saying the floor is longer.
     """
     measured = FILL_DELAY_SECONDS / 60.0 if run_interval is None else float(run_interval)
     return round(max(measured, float(RUN_DUE_INTERVAL_MINUTES)), 1)
@@ -16624,30 +16632,34 @@ def cmd_selftest():
     check("a median faster than the cron asks is clamped to the cron",
           measured_run_interval_minutes(_runs(5))[0] == RUN_INTERVAL_MIN_MINUTES,
           str(measured_run_interval_minutes(_runs(5))))
-    # 390 minutes is the shape a run produces now: the floor is 360, and a pass
-    # lands 370-410 minutes after the last one.
+    # A pass lands one floor after the last one, which is the shape a run produces.
     _cadence_block = fill_cost_section({"n": 40, "median_abs_points": 0.4,
                                         "n_at_least_edge": 3, "share_at_least_edge": 7.5,
-                                        "edge_points": 6, "window_seconds": 390 * 60,
-                                        "runs_measured": 23, "median_gap_minutes": 390.0})
+                                        "edge_points": 6,
+                                        "window_seconds": RUN_DUE_INTERVAL_MINUTES * 60,
+                                        "runs_measured": 23,
+                                        "median_gap_minutes": float(RUN_DUE_INTERVAL_MINUTES)})
     check("the report prices the delay over the window it measured",
-          "390-minute windows" in _cadence_block and "in 390 minutes" in _cadence_block
+          f"{RUN_DUE_INTERVAL_MINUTES}-minute windows" in _cadence_block
+          and f"in {RUN_DUE_INTERVAL_MINUTES} minutes" in _cadence_block
           and "an hour" not in _cadence_block, _cadence_block[:400])
     check("the report names the cadence it measured",
-          "a run every 390 minutes over the last 23 intervals" in _cadence_block,
-          _cadence_block[:400])
+          f"a run every {RUN_DUE_INTERVAL_MINUTES} minutes over the last 23 intervals"
+          in _cadence_block, _cadence_block[:400])
     # 2026-12-31: the 24-run window still held the passes from before the floor, so
     # the median read 84 minutes while every pass since the floor ran 380-408
     # minutes apart, and the report said "a run every 84 minutes" beside the
     # sentence saying the floor is 360. The delay is the gap the bot can act in.
     _floor_block = fill_cost_section({"n": 40, "median_abs_points": 0.4,
                                       "n_at_least_edge": 3, "share_at_least_edge": 7.5,
-                                      "edge_points": 6, "window_seconds": 360 * 60,
+                                      "edge_points": 6,
+                                      "window_seconds": RUN_DUE_INTERVAL_MINUTES * 60,
                                       "runs_measured": 23, "median_gap_minutes": 84.1})
     check("a median faster than the floor names the floor as what priced the delay",
           "the record's median gap is 84.1 minutes over the last 23 intervals" in _floor_block
-          and "the delay is priced at 360 minutes" in _floor_block
-          and "a run every 360 minutes" not in _floor_block, _floor_block[:700])
+          and f"the delay is priced at {RUN_DUE_INTERVAL_MINUTES} minutes" in _floor_block
+          and f"a run every {RUN_DUE_INTERVAL_MINUTES} minutes" not in _floor_block,
+          _floor_block[:700])
     check("the floor rule is stated once, not as a contradiction",
           "the floor skips any pass within" in _floor_block
           and "at most once every" not in _floor_block, _floor_block[:700])
@@ -16666,17 +16678,19 @@ def cmd_selftest():
           repr(_keys_note[:120]))
     check("the fill delay is floored at the gap the bot can act in",
           fill_delay_minutes(84.1) == float(RUN_DUE_INTERVAL_MINUTES)
-          and fill_delay_minutes(390.0) == 390.0
+          and fill_delay_minutes(RUN_DUE_INTERVAL_MINUTES + 30.0)
+          == RUN_DUE_INTERVAL_MINUTES + 30.0
           and fill_delay_minutes(None) == float(RUN_DUE_INTERVAL_MINUTES)
           and fill_delay_minutes(RUN_INTERVAL_MAX_MINUTES + 300) == RUN_INTERVAL_MAX_MINUTES + 300,
-          str((fill_delay_minutes(84.1), fill_delay_minutes(390.0),
+          str((fill_delay_minutes(84.1), fill_delay_minutes(RUN_DUE_INTERVAL_MINUTES + 30.0),
                fill_delay_minutes(None))))
     _ceiling_block = fill_cost_section({"n": 40, "median_abs_points": 0.4,
                                         "n_at_least_edge": 3, "share_at_least_edge": 7.5,
-                                        "edge_points": 6, "window_seconds": 720 * 60,
-                                        "runs_measured": 23, "median_gap_minutes": 900})
+                                        "edge_points": 6,
+                                        "window_seconds": RUN_INTERVAL_MAX_MINUTES * 60,
+                                        "runs_measured": 23, "median_gap_minutes": 1800.0})
     check("a median slower than the ceiling names the ceiling",
-          "median gap is 900 minutes" in _ceiling_block
+          "median gap is 1800 minutes" in _ceiling_block
           and f"the {RUN_INTERVAL_MAX_MINUTES}-minute ceiling" in _ceiling_block,
           _ceiling_block[:600])
     check("the median is read before the clamp",
@@ -18461,13 +18475,17 @@ def cmd_selftest():
         base = last - timedelta(minutes=minutes_between * (count - 1))
         return {"runs": [{"at": (base + timedelta(minutes=minutes_between * i)).isoformat()}
                          for i in range(count)]}
-    _slow = schedule_lines(_steady(700), _run_at)
+    # A cadence 60% slower than the floor: every pass late by the same amount
+    # never leaves one gap twice the floor, so the rate is the only thing that
+    # can say it.
+    _slow_gap = int(RUN_DUE_INTERVAL_MINUTES * 1.6)
+    _slow = schedule_lines(_steady(_slow_gap), _run_at)
     check("a cadence slower than the floor is named even with no long gap",
-          f"every 700 minutes against the {RUN_DUE_INTERVAL_MINUTES}-minute floor" in _slow[0],
-          str(_slow))
+          f"every {_slow_gap} minutes against the {RUN_DUE_INTERVAL_MINUTES}-minute floor"
+          in _slow[0], str(_slow))
     check("the loss is given as the share of passes the floor allows",
-          f"about {round(100 * (1 - RUN_DUE_INTERVAL_MINUTES / 700))}% of the passes" in _slow[0],
-          str(_slow))
+          f"about {round(100 * (1 - RUN_DUE_INTERVAL_MINUTES / _slow_gap))}% of the passes"
+          in _slow[0], str(_slow))
     check("a cadence that keeps the floor says nothing about lost passes",
           "produced no run" not in schedule_lines(_steady(RUN_DUE_INTERVAL_MINUTES), _run_at)[0],
           str(schedule_lines(_steady(RUN_DUE_INTERVAL_MINUTES), _run_at)))

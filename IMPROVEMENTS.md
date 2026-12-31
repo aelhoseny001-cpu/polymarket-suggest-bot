@@ -5262,3 +5262,13 @@ Two more faults came out of the same read, both mine:
 **Measured.** Suite 1,367 -> 1,369 checks, green. Rendered the Taiz row through the writer with the batch Arabic and a deep answer that has only the Arabic reason: the Arabic file now carries "هل يحتلها الحوثيين؟" in the question cell and "مفيش حدث بتاريخ يدعم كده." as the reason, where the pass printed the marker. The two new checks pin the carry-over and pin that a deep entry with no Arabic anywhere is what the row retry sees.
 
 **Not claimed.** A batch answer that came back with no Arabic for a market the deep stage never reached is still retried by the batch path, and a second miss is still counted as a failure rather than retried again. The row-level retry inherits the same cap of 20 asks.
+
+## Round 193 - The floor moves to twelve hours, because four passes were re-pricing markets that had not moved
+
+**The fault this answers.** The drift measurement said what the extra passes bought: across 2,552 six-hour windows the YES price moved a median of 0.0 points and reached the 6-point edge in 3.7% of them. A pass every six hours was paying a full pass - 84 batch calls and up to 440 deep calls - to re-price markets that had not moved.
+
+**The change.** `MIN_RUN_GAP_MINUTES` is 720, so a full pass runs twice a day. The report's delay number follows the floor it always follows: "the record's median gap is 84.1 minutes over the last 23 intervals, but the floor skips any pass within 720 minutes of the last one, so the delay is priced at 720 minutes", and the drift is counted over 720-minute windows. The cadence ceiling moved with it: `RUN_INTERVAL_MAX_MINUTES` is 1440, because a ceiling equal to the floor would make the "slower than the floor" line unable to fire at all, and a day is where `measured_gap_median_minutes` already stops calling a gap a cadence. README's four documented mentions of 360 moved with the code, which the settings check compares.
+
+**Measured.** Suite 1,369 checks, green, unchanged in count: the checks that used the old numbers were rewritten to follow the constants instead of typing 360 again. Rendered: the report line names 720 minutes and 2,552 720-minute windows; the slot gate refuses a slot 372 minutes after the last pass with "under the 720-minute floor".
+
+**Not claimed.** The saving is calls not spent, not calls proven better: the two passes a day have to be enough, and the resolution-proximity runs are what the freed calls are for. Nothing about which markets get analysed changed in this commit.
