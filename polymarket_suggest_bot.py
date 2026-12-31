@@ -145,6 +145,19 @@ MIN_EDGE = 0.06                 # 6 points after fees, before we bother him
 # record says otherwise: it is measured and named, and it is not recommended.
 MAX_RECOMMEND_DISTANCE = 0.25
 
+# Stability, not level: an estimate that swings this far between two passes with
+# nothing dated to explain it is the model disagreeing with itself, and a pick is
+# not worth sending on it. Measured on 2026-12-30: one market went from P(YES)
+# 0.15 to 0.82 in seven hours on the same resolution text.
+ESTIMATE_MOVE_LIMIT = 0.25
+# How many extra blind samples a surviving pick has to agree with, and how far
+# apart they may be. A handful of calls per pass, only for the few that survive.
+REPEAT_COUNT = 2
+REPEAT_SPREAD = 0.05
+# How much of the per-market history is kept for the stability number.
+ESTIMATE_HISTORY_KEPT = 48
+ESTIMATE_PREV_KEPT = 1200
+
 # How many market distances the by-category line is computed over.
 BLIND_DISTANCE_KEPT = 800
 
@@ -6368,6 +6381,8 @@ def build_latest_report(run_started, counts, quota_hit, suggestions, state,
         *([paper_funnel_line(counts)] if paper_funnel_line(counts) else []),
         *([stage_distance_line(counts)] if stage_distance_line(counts) else []),
         *([category_distance_line(state)] if category_distance_line(state) else []),
+        *([stability_line(counts.get("estimate_stability"))]
+          if stability_line(counts.get("estimate_stability")) else []),
         *([f"- Markets the message listed that cleared the pick bar: {counts['picks']}"]
           if counts.get("picks") and counts.get("picks") != counts.get("suggested", 0)
           else []),
@@ -6396,6 +6411,10 @@ def build_latest_report(run_started, counts, quota_hit, suggestions, state,
         f"- Too far from the market to recommend: {counts.get('too_far_from_market', 0)}",
         f"- The reason says the market has already resolved: "
         f"{counts.get('market_already_settled', 0)}",
+        f"- The estimate moved 25 points or more since the last pass: "
+        f"{counts.get('unstable_estimate', 0)}",
+        f"- The same question answered too far apart: {counts.get('repeats_disagree', 0)}",
+        f"- The repeats could not be obtained: {counts.get('repeats_unavailable', 0)}",
         f"- Two estimates disagreed: {counts.get('estimates_disagree', 0)}",
         f"- Rules could not be read with confidence: {counts.get('rules_unclear', 0)}",
         f"- No reason the market was wrong: {counts.get('no_edge_reason', 0)}",
@@ -8893,6 +8912,150 @@ def category_distance_line(state):
             + "; ".join(parts))
 
 
+def record_estimate_stability(state, estimates, when=None):
+    """The median move in the estimate since the last pass, kept across runs.
+
+    This is the cheapest answer to "does the model have signal": a model whose
+    estimate jumps tens of points on the same question between two passes has no
+    stable view to sell, whatever its gaps say. Measurement only - it changes no
+    gate and nothing he reads about a market.
+    """
+    when = when or now_utc()
+    previous = state.get("estimate_prev") or {}
+    if not isinstance(previous, dict):
+        previous = {}
+    # Stage matters: on 2026-12-30 the batch estimates over four markets held
+    # still (median 1.5 points) while the deep ones moved 67 on one market and
+    # appeared from nothing on another. Comparing a deep number with last pass's
+    # batch number would report a stage difference as instability.
+    by_stage = {"batch": [], "deep": []}
+    for condition_id, item in (estimates or {}).items():
+        p = item.get("p") if isinstance(item, dict) else None
+        stage = "deep" if isinstance(item, dict) and item.get("tier") else "batch"
+        before = previous.get(condition_id) or {}
+        if before.get("stage") and before.get("stage") != stage:
+            continue
+        if isinstance(p, (int, float)) and isinstance(before.get("p"), (int, float)):
+            by_stage[stage].append(abs(float(p) - float(before["p"])) * 100.0)
+    summary = {"at": when.isoformat(), "markets": len(by_stage["batch"]) + len(by_stage["deep"])}
+    for stage, moves in by_stage.items():
+        if not moves:
+            continue
+        ordered = sorted(moves)
+        middle = len(ordered) // 2
+        median = (ordered[middle] if len(ordered) % 2
+                  else (ordered[middle - 1] + ordered[middle]) / 2.0)
+        summary[f"{stage}_markets"] = len(moves)
+        summary[f"{stage}_median_points"] = round(median, 1)
+        summary[f"{stage}_max_points"] = round(ordered[-1], 1)
+    if by_stage["batch"] or by_stage["deep"]:
+        every = sorted(by_stage["batch"] + by_stage["deep"])
+        summary["median_points"] = round(every[len(every) // 2] if len(every) % 2
+                                         else (every[len(every) // 2 - 1]
+                                               + every[len(every) // 2]) / 2.0, 1)
+        summary["max_points"] = round(every[-1], 1)
+    history = state.setdefault("estimate_stability", [])
+    if not isinstance(history, list):
+        history = state["estimate_stability"] = []
+    history.append(summary)
+    del history[:-ESTIMATE_HISTORY_KEPT]
+    kept = {}
+    for condition_id, item in (estimates or {}).items():
+        p = item.get("p") if isinstance(item, dict) else None
+        if isinstance(p, (int, float)):
+            kept[condition_id] = {
+                "p": round(float(p), 4), "at": when.isoformat(),
+                "stage": "deep" if isinstance(item, dict) and item.get("tier") else "batch"}
+    if len(kept) > ESTIMATE_PREV_KEPT:
+        kept = dict(list(kept.items())[-ESTIMATE_PREV_KEPT:])
+    state["estimate_prev"] = kept
+    return summary
+
+
+def stability_line(summary):
+    """One line: how far the estimate moved since the last pass, over how many."""
+    summary = summary or {}
+    parts = []
+    for stage in ("batch", "deep"):
+        count = _int_or_zero(summary.get(f"{stage}_markets"))
+        if count and summary.get(f"{stage}_median_points") is not None:
+            parts.append(f"{stage} {_count(count, 'market')}, median "
+                         f"{summary[f'{stage}_median_points']} points "
+                         f"(worst {summary.get(f'{stage}_max_points', 0)})")
+    if not parts:
+        return ""
+    return "- Estimate stability since the last pass: " + "; ".join(parts)
+
+
+def unstable_since_previous(state, context):
+    """The swing that disqualifies a pick, or None when there is nothing to compare.
+
+    A move on its own is not the problem: a dated story can explain it, and the
+    recency gate already judges that. What is left is a swing with nothing dated
+    behind it, which is the model changing its mind about the same evidence.
+    """
+    condition_id = (context.get("market") or {}).get("condition_id")
+    previous = (state.get("estimate_prev") or {}).get(condition_id) or {}
+    before = previous.get("p")
+    now = (context.get("estimates") or {}).get("combined")
+    if previous.get("stage") and previous.get("stage") != "deep":
+        # Only a deep number against a deep number is a swing; a batch estimate
+        # from last pass is a different question answered at a different depth.
+        return None
+    if not isinstance(before, (int, float)) or not isinstance(now, (int, float)):
+        return None
+    move = abs(float(now) - float(before))
+    if move <= ESTIMATE_MOVE_LIMIT:
+        return None
+    since = previous.get("at") or ""
+    explained = False
+    if since:
+        try:
+            cutoff = datetime.fromisoformat(since).timestamp()
+        except (TypeError, ValueError):
+            cutoff = None
+        if cutoff is not None:
+            for item in context.get("evidence") or []:
+                published = item.get("published_ts")
+                if isinstance(published, (int, float)) and published > cutoff:
+                    explained = True
+                    break
+    if explained:
+        return None
+    return {"move_points": round(move * 100, 1), "before": round(float(before), 4),
+            "now": round(float(now), 4), "since": since}
+
+
+def repeat_spread(answers):
+    """How far apart the same question was answered, in probability."""
+    values = [float(v) for v in (answers or []) if isinstance(v, (int, float))]
+    if len(values) < 2:
+        return None
+    return round(max(values) - min(values), 4)
+
+
+def repeat_estimates(context, budget, count=None):
+    """The same question, blind, asked again: does the answer hold still?"""
+    market = context["market"]
+    evidence = context.get("evidence") or []
+    data_block, _why = santiment_block(market, _SANTIMENT[0], index=len(evidence) + 1)
+    if price_blind():
+        asks = (None, None, None)
+    else:
+        asks = (f"{context['yes_ask']:.3f}", f"{context['no_ask']:.3f}",
+                market["market_yes_price"])
+    system = BLIND_SYSTEM_PROMPT if price_blind() else SYSTEM_PROMPT
+    prompt = build_prompt(market, evidence, asks[0], asks[1], asks[2],
+                          data_block=data_block)
+    out = []
+    for _ in range(REPEAT_COUNT if count is None else count):
+        answer = parse_model_answer(ask_model(prompt, system=system, budget=budget),
+                                    len(evidence))
+        if answer and answer.get("probability_yes") is not None:
+            out.append(round(float(answer["probability_yes"]), 4))
+    return out
+
+
 def paper_funnel_line(counts):
     """The four numbers of the measurement funnel, for the run that produced them.
 
@@ -9816,6 +9979,31 @@ def cmd_scan():
             # and neither is something to recommend on one reading of the rules.
             log("  pick held back: the reason says the market has already resolved")
             suggestion, reason = None, "market_already_settled"
+        if suggestion:
+            _unstable = unstable_since_previous(state, context)
+            if _unstable:
+                # A ceiling on instability, not a change to the bar: the same
+                # question answered far from its own last answer is the model
+                # disagreeing with itself, and nothing dated explains it.
+                log(f"  pick held back: the estimate moved {_unstable['move_points']} points "
+                    f"since {_unstable['since'][:16]} ({_unstable['before']} -> "
+                    f"{_unstable['now']}) with no dated story to explain it")
+                suggestion, reason = None, "unstable_estimate"
+        if suggestion:
+            # Only for the handful that survived everything else: ask the same
+            # question again and require the answers to hold still.
+            _repeats = repeat_estimates(context, budget)
+            if len(_repeats) < REPEAT_COUNT:
+                log("  pick held back: the repeats could not be obtained")
+                suggestion, reason = None, "repeats_unavailable"
+            else:
+                _answers = [float(suggestion.get("model_probability_yes") or 0.0)] + _repeats
+                _spread = repeat_spread(_answers) or 0.0
+                if _spread > REPEAT_SPREAD:
+                    log("  pick held back: the same question answered "
+                        + ", ".join(f"{value:.2f}" for value in _answers)
+                        + f" - {round(_spread * 100)} points apart")
+                    suggestion, reason = None, "repeats_disagree"
         counts[reason] = counts.get(reason, 0) + 1
         # The measurement entry, written whether or not the bankroll or the
         # exchange minimum would let him place it: the edge can only be measured
@@ -9994,6 +10182,13 @@ def cmd_scan():
         estimate_rows_now = estimate_rows(_batch_items, estimates)
         counts["tier_summary"] = tier_summary(estimate_rows_now)
         log(f"after the deep stage: {counts['tier_summary']}")
+        try:
+            counts["estimate_stability"] = record_estimate_stability(state, estimates,
+                                                                      run_started)
+            if stability_line(counts["estimate_stability"]):
+                log(stability_line(counts["estimate_stability"])[2:])
+        except Exception as exc:
+            log(f"estimate stability failed: {exc.__class__.__name__}")
     # One set, not two: the picks are the markets the deep stage took a side on,
     # and the message carries exactly those rows. Before this the message listed
     # markets that cleared the display bar on the batch numbers while the picks
@@ -11020,6 +11215,9 @@ GATE_LABELS = {
     "blind_reason_generic": "Blind estimate with no dated reason",
     "too_far_from_market": "Too far from the market to recommend",
     "market_already_settled": "The reason says the market has already resolved",
+    "unstable_estimate": "The estimate moved 25 points or more since the last pass",
+    "repeats_disagree": "The same question answered too far apart",
+    "repeats_unavailable": "The repeats could not be obtained",
     "suggested": "Reached the report",
 }
 
@@ -11035,7 +11233,7 @@ OPERATIONAL_COUNTERS = ("model_unavailable", "model_not_configured")
 SIDE_TAKEN_GATES = ("edge_too_small", "no_fill", "no_fill_book", "no_fill_slippage",
                     "no_fill_stake", "no_fill_bankroll", "no_fill_min_order",
                     "defeated_by_adversary", "record_stopped", "too_far_from_market",
-                    "market_already_settled")
+                    "market_already_settled", "unstable_estimate", "repeats_disagree")
 
 
 def side_stop_counts(counts):
@@ -19769,6 +19967,58 @@ def cmd_selftest():
                                                                   "side": "no",
                                                                   "status": "settled"})]},
                              _rec_ctx, None, "no_fill_min_order") == 1)
+    # Stability: the number, and the gate that uses it.
+    _stab_state = {"estimate_prev": {"0xa": {"p": 0.15, "stage": "deep",
+                                             "at": "2026-12-30T14:46:00+00:00"},
+                                     "0xb": {"p": 0.50, "stage": "batch",
+                                             "at": "2026-12-30T14:46:00+00:00"}}}
+    import datetime as _dt
+    _stab = record_estimate_stability(_stab_state,
+                                      {"0xa": {"p": 0.82, "tier": TIER_HIGH},
+                                       "0xb": {"p": 0.52}},
+                                      _dt.datetime(2026, 12, 30, 21, 33,
+                                                   tzinfo=_dt.timezone.utc))
+    check("stability: each stage is measured against its own last number",
+          _stab["markets"] == 2 and _stab["deep_median_points"] == 67.0
+          and _stab["batch_median_points"] == 2.0
+          and _stab_state["estimate_prev"]["0xa"]["stage"] == "deep", str(_stab))
+    check("stability: the line names both stages, their counts and their medians",
+          "deep 1 market, median 67.0 points" in stability_line(_stab)
+          and "batch 1 market, median 2.0 points" in stability_line(_stab),
+          stability_line(_stab))
+    check("stability: a deep number is not compared with last pass's batch number",
+          unstable_since_previous(_stab_state, {"market": {"condition_id": "0xb"},
+                                                "estimates": {"combined": 0.9},
+                                                "evidence": []}) is None)
+    # The gate reads the previous pass, so it is tested on a state that has not
+    # yet been overwritten by this pass's record.
+    _gate_state = {"estimate_prev": {"0xa": {"p": 0.15, "stage": "deep",
+                                             "at": "2026-12-30T14:46:00+00:00"},
+                                     "0xb": {"p": 0.50, "stage": "batch",
+                                             "at": "2026-12-30T14:46:00+00:00"}}}
+    _ctx_move = {"market": {"condition_id": "0xa"}, "estimates": {"combined": 0.82},
+                 "evidence": [{"published_ts": 1.0}]}
+    _swing = unstable_since_previous(_gate_state, _ctx_move)
+    check("stability: a 67-point swing with nothing dated behind it disqualifies a pick",
+          _swing and _swing["move_points"] == 67.0 and _swing["before"] == 0.15, str(_swing))
+    _ctx_fresh = dict(_ctx_move, evidence=[{"published_ts": 1893456000.0}])
+    check("stability: the same swing with a newer dated story is explained, not disqualifying",
+          unstable_since_previous(_gate_state, _ctx_fresh) is None)
+    _ctx_small = {"market": {"condition_id": "0xa"}, "estimates": {"combined": 0.20},
+                  "evidence": []}
+    check("stability: a move inside the limit is not a swing",
+          unstable_since_previous(_gate_state, _ctx_small) is None)
+    check("stability: a market with no previous estimate is never called unstable",
+          unstable_since_previous(_gate_state, {"market": {"condition_id": "0xzz"},
+                                                "estimates": {"combined": 0.9},
+                                                "evidence": []}) is None)
+    check("repeats: the spread is the distance between the furthest two answers",
+          repeat_spread([0.50, 0.52, 0.49]) == 0.03 and repeat_spread([0.5]) is None
+          and repeat_spread([0.4, 0.6]) > REPEAT_SPREAD, "")
+    check("repeats: the three gates have their own names in the table",
+          GATE_LABELS["unstable_estimate"] and GATE_LABELS["repeats_disagree"]
+          and GATE_LABELS["repeats_unavailable"]
+          and "unstable_estimate" in SIDE_TAKEN_GATES, str(sorted(SIDE_TAKEN_GATES)))
     check("the run writes a measurement entry and the resolve step scores it",
           "record_paper_entry(state, context, _record_suggestion,\n" in _paper_src
           and "paper_scored = score_paper_record(state)" in _paper_src,
