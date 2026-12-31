@@ -5312,3 +5312,15 @@ Two more faults came out of the same read, both mine:
 **Measured.** Suite 1,382 -> 1,384 checks, green. The raw feed shape `{"conditionId": ..., "endDate": ...}` now returns the due market, and the normalized shape still does.
 
 **Not claimed.** The poll still costs one feed walk (21 pages, no model call) on every surplus slot; at an hourly cron that is 21 pages an hour to answer a question whose answer changes at most three times per market.
+
+## Round 198 - A spent per-market ceiling killed the pass
+
+**The fault, from the 20:39Z manual run.** The pass died with a traceback: `estimate_variance` called `ask_model`, `ask_model` called `budget.spend()`, and `spend()` raised `BudgetExhausted` on the fifth call of a market that had already spent two framings, a follow-up and the adversarial pass. Nothing caught it, so the scan exited 1 and everything after the deep loop was lost - no report, no page, no files, no state save, no commit. The market it died on had just cleared every gate: "follow-up settles the 7-point gap at 0.950", "bull/bear: survived".
+
+**The arithmetic.** The run ceiling was never the problem: the pass had spent about 68 of 560 calls (27 batch answers, three primary refusals, and 38 deep calls across the 16 markets before it). The ceiling that raised was the per-market one, `MAX_MODEL_CALLS_PER_CANDIDATE`, still set at 4 from before the probe existed. A market's real cost now is two framings, a follow-up when they disagree, the adversarial pass and three variance samples: seven.
+
+**The change.** Two things, because either alone would leave the class open. `estimate_variance` catches `BudgetExhausted` and any provider exception and returns an abstention with the reason ("the budget ran out before the samples"), so a probe that cannot run records the market and lets the pass finish. And the per-market ceiling is 7, the number the pipeline actually needs, with the run ceiling following it to 890 (120 batch + 110 markets at 7). README's documented settings and prose moved with both, and the check that pins the documented number now pins 7.
+
+**Measured.** Suite 1,384 -> 1,385 checks, green. One check hands the probe a budget that raises on the first call and pins the abstention with its reason, instead of the traceback that ended the pass.
+
+**Not claimed.** The variance gate itself still has not produced a live reading: the pass died on its first sample, and the next pass is the first that can finish one. The run ceiling of 890 is above the 2,250 five keys carry in a day only when several passes run, which the 720-minute floor prevents.

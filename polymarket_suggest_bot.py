@@ -224,7 +224,12 @@ FULL_LINES_PER_MESSAGE = 3
 # link, the coverage line and the provider always survive.
 MESSAGE_CHAR_LIMIT = 3600
 TELEGRAM_TEXT_LIMIT = 4000
-MAX_MODEL_CALLS_PER_CANDIDATE = 4
+# A market's whole analysis: two framings, a follow-up when they disagree, the
+# adversarial pass, and the three-sample variance probe. That is seven, and the
+# probe is what took it past the old four: on 2026-12-31 a pass died on the
+# fifth call of a market that had cleared every gate, because the ceiling was
+# still the number from before the probe existed.
+MAX_MODEL_CALLS_PER_CANDIDATE = 7
 # A provider the record says is down is asked again on a clock, not on the
 # next run. A dead endpoint does not come back in ten minutes, and a run that
 # skipped learned nothing, so asking every second run paid the whole news
@@ -10624,9 +10629,21 @@ def estimate_variance(context, budget):
     prompt, known = strict_repeat_prompt(context)
     system = BLIND_SYSTEM_PROMPT if price_blind() else SYSTEM_PROMPT
     usable = []
+    stopped = ""
     for _ in range(VARIANCE_SAMPLES):
-        raw = ask_model(prompt, system=system, budget=budget,
-                        temperature=VARIANCE_TEMPERATURE)
+        try:
+            raw = ask_model(prompt, system=system, budget=budget,
+                            temperature=VARIANCE_TEMPERATURE)
+        except BudgetExhausted:
+            # The budget can run out between the two framings and the samples, and
+            # on 2026-12-31 it did: the pass died on the raise, taking the report,
+            # the files and the state with it. A probe that cannot run is an
+            # abstention, never a crash.
+            stopped = "the budget ran out before the samples"
+            break
+        except Exception as exc:
+            stopped = f"the provider raised {exc.__class__.__name__} on the samples"
+            break
         vote = parse_strict_vote(raw, known) if isinstance(raw, str) else None
         if vote and vote["p"] is not None:
             usable.append(vote["p"])
@@ -10638,7 +10655,9 @@ def estimate_variance(context, budget):
                   else round((ordered[middle - 1] + ordered[middle]) / 2.0, 4))
     spread = round(max(usable) - min(usable), 4) if len(usable) > 1 else None
     reasons = []
-    if len(usable) < MIN_VARIANCE_SAMPLES:
+    if stopped:
+        reasons.append(stopped)
+    elif len(usable) < MIN_VARIANCE_SAMPLES:
         reasons.append(f"{len(usable)} of {VARIANCE_SAMPLES} samples gave a supported "
                        f"number, need {MIN_VARIANCE_SAMPLES}")
     elif spread is not None and spread > HIGH_VARIANCE_POINTS:
@@ -18602,7 +18621,7 @@ def cmd_selftest():
             ("the gated pool, about forty markets",
              MAX_FULL_ANALYSIS_PER_RUN == DEEP_POOL_MAX),
             ("no market may spend more than four model calls",
-             MAX_MODEL_CALLS_PER_CANDIDATE == 4),
+             MAX_MODEL_CALLS_PER_CANDIDATE == 7),
             ("Below a 6-point gap", round(MIN_EDGE * 100) == 6),
             ("Under a 6-point gap after fees", round(MIN_EDGE * 100) == 6),
             ("(5 points)", round(ESTIMATE_TOLERANCE * 100) == 5),
@@ -22960,6 +22979,23 @@ def cmd_selftest():
     check("a spread past ten points abstains instead of taking the median",
           _var_wide["status"] == "abstain" and "spread 32 points" in _var_wide["reason"]
           and _var_wide["p"] == 0.48, str(_var_wide))
+
+    # 2026-12-31: the probe ran on a market whose per-market ceiling was already
+    # spent, ask_model raised BudgetExhausted, and the pass died with its report,
+    # files and state unwritten. A probe that cannot run is an abstention.
+    def _ask_exhausted(prompt, system=None, budget=None, temperature=None, max_tokens=None):
+        raise BudgetExhausted()
+
+    _real_ask_ex = globals()["ask_model"]
+    try:
+        globals()["ask_model"] = _ask_exhausted
+        _var_spent = estimate_variance(_rc, None)
+    finally:
+        globals()["ask_model"] = _real_ask_ex
+    check("a spent budget makes the variance probe abstain instead of raising",
+          _var_spent["status"] == "abstain"
+          and "budget ran out before the samples" in _var_spent["reason"],
+          str(_var_spent))
 
     def _ask_thin(prompt, system=None, budget=None, temperature=None, max_tokens=None):
         _var_state["n"] += 1

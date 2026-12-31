@@ -230,7 +230,7 @@ only one, which is the truth.
 
 Ahmed chose JarvisAI’s `gpt-6.3-astra` model. Its guide lists `https://jarvisai.to/v1` as the base URL and requires the Responses API with streaming. The project defaults to those settings; `API_KEY` is read from the environment.
 
-Up to 110 markets reach the full analysis in a pass - the whole gated pool - at four model calls each in the worst case, plus 84 batch calls to price the feed: 524 calls for a pass, two passes a day is 1,048 of the 2,250 that five free keys carry, and the rest pays for the deep runs on markets close to resolution between passes. The hourly cron is only the offer of a slot; the 720-minute floor in the code is what sets the delivered rate. JarvisAI’s Astra allowance and rate limits are account-controlled and can change; check its dashboard. The bot stops early when the provider returns a rate or usage-limit error.
+Up to 110 markets reach the full analysis in a pass - the whole gated pool - at seven model calls each in the worst case (two framings, a follow-up, the adversarial pass and three variance samples), plus 84 batch calls to price the feed: 890 calls is the ceiling for a pass, two passes a day stays inside the 2,250 that five free keys carry, and the rest pays for the deep runs on markets close to resolution between passes. The hourly cron is only the offer of a slot; the 720-minute floor in the code is what sets the delivered rate. JarvisAI’s Astra allowance and rate limits are account-controlled and can change; check its dashboard. The bot stops early when the provider returns a rate or usage-limit error.
 
 Scope note: JarvisAI describes keys as for personal coding, while this bot sends market questions and headlines through the service, so the key could be restricted.
 Data note: JarvisAI says requests may be routed upstream and authorized inputs may be used for model training or data products. This bot sends public market/news text, not private information.
@@ -360,8 +360,8 @@ this list cannot quietly go out of date.
 | `SCREENING_PER_CATEGORY` | `3` | So twelve slots are not twelve sports markets. |
 | `MAX_SUGGESTIONS_PER_RUN` | `3` | Never floods you. |
 | `MAX_FULL_ANALYSIS_PER_RUN` | `110` | Markets that may reach the deep stage: the whole gated pool. |
-| `MAX_MODEL_CALLS_PER_CANDIDATE` | `4` | Hard ceiling per market; the pipeline uses three. |
-| `MODEL_CALLS_PER_RUN` | `560` | Hard ceiling on paid calls for one run: 120 for the batch estimates that cover every open market, plus 440 for the deep analysis at four calls a market. The run stops when it is reached. |
+| `MAX_MODEL_CALLS_PER_CANDIDATE` | `7` | Hard ceiling per market: two framings, a follow-up, the adversarial pass and three variance samples. |
+| `MODEL_CALLS_PER_RUN` | `890` | Hard ceiling on paid calls for one run: 120 for the batch estimates that cover every open market, plus 770 for the deep analysis at seven calls a market. The run stops when it is reached. |
 | `BATCH_SIZE` | `25` | Markets per estimate call. The answer is matched back by an id the prompt supplied, never by position; every batch records how many ids came back so the size can be lowered on evidence. |
 | `PROVIDER_MIN_INTERVAL_SECONDS` | `6` | Shortest gap between two calls on the same key: ten requests a minute, the free tier's own ceiling. |
 | `HIGH_SPREAD_MAX` / `HIGH_LIQUIDITY_MIN` | `0.03` / `20000` | The book a high-confidence tier needs. |
@@ -514,7 +514,7 @@ not absorbed, a busy book, and more distinct stories to read. The top three of t
 nine markets the day's sweep has not judged yet.
 
 Spending is capped in code, not by intention: every market that passes the gate
-reaches the full analysis, up to forty a pass, at four model calls each - two
+reaches the full analysis, up to forty a pass, at seven model calls each - two
 estimates, one follow-up when they disagree, one adversary. The day is capped at
 450 calls per key in the state file, and no market may spend more than four
 model calls on itself.
