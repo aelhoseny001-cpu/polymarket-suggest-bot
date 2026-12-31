@@ -5168,3 +5168,13 @@ Two more faults came out of the same read, both mine:
 **Measured.** The case the change exists for: seven votes of four at 0.10 and three at 0.80 give a deviation of 0.05, which passes the old rule, and a range of 0.70, which fails the new one. The stability score moves as it should: 100 for seven identical votes, lower as the deviation grows, lower again when only four of seven are usable, and 0 with none. Suite is 1,264 checks, green with GITHUB_EVENT_NAME unset, `schedule` and `workflow_dispatch`. The estimator has not yet run on a live pass; the next real one exercises it at seven calls per surviving pick.
 
 **Not claimed.** This makes an unstable market abstain. It does not make the model a better forecaster, and zero picks will not become good picks because of it.
+
+## Round 184 - The fingerprint only existed on the passes that took a pick, which is the pass it was meant to compare
+
+**The fault.** Round 183 said every deep prompt is hashed and every pass carries a fingerprint. The 05:16Z pass, run by hand on that code, shows what it actually did: 6 markets reached the deep stage, none became a pick, and the report carries no fingerprint line at all. The hash was computed inside the branch that runs only after a market survives every gate, so the pass with the most to explain - the one that took nothing - is the one with no record of what the model was asked. 57 model calls in that pass, 0 hashed.
+
+**The change.** The deep prompt is now built by one function, `strict_repeat_prompt()`, used both by the seven repeats and by the pass hash, and the hash is taken for every market that reaches the deep stage, before any gate can drop it. The hash is wrapped: a market that cannot be prompted is logged and does not stop the pass.
+
+**Measured.** Suite 1,286 -> 1,287 checks, green with `GITHUB_EVENT_NAME=workflow_dispatch`. The new check asks for one repeat with the model stubbed out and compares the prompt the repeat actually sent against the prompt the hash covers: same string, and the returned `prompt_hash` is that string's first twelve hex characters. It fails against the round-183 code, where no such builder existed outside the pick branch, and passes now. On the shape of the 05:16Z pass - 6 deep markets, 0 picks - the pass records 6 prompt hashes and prints the fingerprint line instead of saying nothing.
+
+**Not claimed.** A fingerprint compares two passes; it does not make either one better. The seven-vote estimator still has not run on a live pick.
