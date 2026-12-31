@@ -11471,7 +11471,12 @@ def cmd_scan():
     run_interval, interval_gaps = measured_run_interval_minutes(state)
     counts["run_interval_minutes"] = run_interval
     counts["run_interval_gaps"] = interval_gaps
-    delay_seconds = int(round((run_interval or FILL_DELAY_SECONDS / 60.0) * 60))
+    # The median is a lagging number: on 2026-12-31 it read 84 minutes because
+    # the 24-run window still held the passes from before the 360-minute floor,
+    # while every pass since the floor ran 380-408 minutes apart. The delay the
+    # fill is priced over is the delay the bot can act in, so it is floored.
+    counts["delay_minutes"] = fill_delay_minutes(run_interval)
+    delay_seconds = int(round(counts["delay_minutes"] * 60))
     try:
         path_report = record_price_paths(state, shortlist or pool, delay_seconds=delay_seconds)
         counts["paths_fetched"] = path_report["fetched"]
@@ -13573,6 +13578,19 @@ def measured_run_interval_minutes(state, window=RUN_INTERVAL_WINDOW_RUNS):
     return round(max(RUN_INTERVAL_MIN_MINUTES, min(RUN_INTERVAL_MAX_MINUTES, median)), 1), measured
 
 
+def fill_delay_minutes(run_interval):
+    """The delay the fill is priced over: the measured cadence, floored.
+
+    The bot refuses any pass sooner than MIN_RUN_GAP_MINUTES after the last one,
+    so a shorter median is a gap it could not have acted in. The median also lags
+    a change to the floor by a day of runs: on 2026-12-31 it read 84 minutes while
+    every pass since the floor ran 380-408 minutes apart, and the report priced
+    the fill at 84 minutes next to the sentence saying the floor is 360.
+    """
+    measured = FILL_DELAY_SECONDS / 60.0 if run_interval is None else float(run_interval)
+    return round(max(measured, float(RUN_DUE_INTERVAL_MINUTES)), 1)
+
+
 def fetch_price_path(token_id, interval=PATH_INTERVAL,
                      bucket_seconds=PATH_BUCKET_SECONDS, timeout=PATH_TIMEOUT):
     """One token's price history. Never raises, and says why when it fails.
@@ -14229,20 +14247,24 @@ def fill_cost_section(summary, stored=0, fetched=0, markets=0, refused=0, blocke
     floor_rule = (f"the floor skips any pass within {RUN_DUE_INTERVAL_MINUTES} minutes of "
                   "the last one")
     if runs_measured and median_gap and abs(float(median_gap) - window_minutes) >= 0.5:
-        # The window and the record disagree because the window is clamped. Say
-        # both numbers and which one is which, instead of printing the clamp under
-        # the words "the record shows".
-        priced = ("the cron's interval" if window_minutes == SCHEDULE_INTERVAL_MINUTES
-                  else f"the {RUN_INTERVAL_MAX_MINUTES}-minute ceiling the record prices at")
-        cadence = (f"the record's median gap is {median_gap:g} minutes over the last "
-                   f"{_count(runs_measured, 'interval')}, and the delay is priced at "
-                   f"{_count(window_minutes, 'minute')}, {priced} ({floor_rule})")
+        # The window and the record disagree. Two reasons, said differently: a
+        # median faster than the floor is the lag in the record, and a median
+        # slower than the ceiling is a hole in the schedule.
+        if float(median_gap) < RUN_DUE_INTERVAL_MINUTES:
+            cadence = (f"the record's median gap is {median_gap:g} minutes over the last "
+                       f"{_count(runs_measured, 'interval')}, but {floor_rule}, so the "
+                       f"delay is priced at {_count(window_minutes, 'minute')}")
+        else:
+            priced = f"the {RUN_INTERVAL_MAX_MINUTES}-minute ceiling the record prices at"
+            cadence = (f"the record's median gap is {median_gap:g} minutes over the last "
+                       f"{_count(runs_measured, 'interval')}, and the delay is priced at "
+                       f"{_count(window_minutes, 'minute')}, {priced} ({floor_rule})")
     elif runs_measured:
         cadence = (f"the record shows a run every {_count(window_minutes, 'minute')} over "
                    f"the last {_count(runs_measured, 'interval')} ({floor_rule})")
     else:
-        cadence = (f"this run's record carries no measured cadence, so the window used "
-                   f"is {window_phrase}, the fallback")
+        cadence = (f"this run's record carries no measured cadence, so the delay is "
+                   f"priced at {window_phrase}, the floor the bot keeps between passes")
     lines = [
         "## What one run of delay costs",
         "",
@@ -16522,31 +16544,40 @@ def cmd_selftest():
     check("a median faster than the cron asks is clamped to the cron",
           measured_run_interval_minutes(_runs(5))[0] == RUN_INTERVAL_MIN_MINUTES,
           str(measured_run_interval_minutes(_runs(5))))
-    _half_hour_block = fill_cost_section({"n": 40, "median_abs_points": 0.4,
-                                          "n_at_least_edge": 3, "share_at_least_edge": 7.5,
-                                          "edge_points": 6, "window_seconds": 1800,
-                                          "runs_measured": 23})
-    check("the report prices the delay over the window it measured",
-          "30-minute windows" in _half_hour_block and "in 30 minutes" in _half_hour_block
-          and "an hour" not in _half_hour_block, _half_hour_block[:400])
-    check("the report names the cadence it measured",
-          "a run every 30 minutes over the last 23 intervals" in _half_hour_block,
-          _half_hour_block[:400])
-    # 2026-12-30: the median gap was 56.5 minutes and the delay was priced at 60,
-    # and the report printed 60 under the words "the record shows" - next to a
-    # parenthetical that read "the bot runs at most once every 360 minutes". Both
-    # numbers are named now, and the floor rule is stated once.
-    _clamped_block = fill_cost_section({"n": 40, "median_abs_points": 0.4,
+    # 390 minutes is the shape a run produces now: the floor is 360, and a pass
+    # lands 370-410 minutes after the last one.
+    _cadence_block = fill_cost_section({"n": 40, "median_abs_points": 0.4,
                                         "n_at_least_edge": 3, "share_at_least_edge": 7.5,
-                                        "edge_points": 6, "window_seconds": 3600,
-                                        "runs_measured": 23, "median_gap_minutes": 56.5})
-    check("a clamped window names the record's median and the window it used",
-          "the record's median gap is 56.5 minutes over the last 23 intervals" in _clamped_block
-          and "priced at 60 minutes, the cron's interval" in _clamped_block
-          and "a run every 60 minutes" not in _clamped_block, _clamped_block[:600])
+                                        "edge_points": 6, "window_seconds": 390 * 60,
+                                        "runs_measured": 23, "median_gap_minutes": 390.0})
+    check("the report prices the delay over the window it measured",
+          "390-minute windows" in _cadence_block and "in 390 minutes" in _cadence_block
+          and "an hour" not in _cadence_block, _cadence_block[:400])
+    check("the report names the cadence it measured",
+          "a run every 390 minutes over the last 23 intervals" in _cadence_block,
+          _cadence_block[:400])
+    # 2026-12-31: the 24-run window still held the passes from before the floor, so
+    # the median read 84 minutes while every pass since the floor ran 380-408
+    # minutes apart, and the report said "a run every 84 minutes" beside the
+    # sentence saying the floor is 360. The delay is the gap the bot can act in.
+    _floor_block = fill_cost_section({"n": 40, "median_abs_points": 0.4,
+                                      "n_at_least_edge": 3, "share_at_least_edge": 7.5,
+                                      "edge_points": 6, "window_seconds": 360 * 60,
+                                      "runs_measured": 23, "median_gap_minutes": 84.1})
+    check("a median faster than the floor names the floor as what priced the delay",
+          "the record's median gap is 84.1 minutes over the last 23 intervals" in _floor_block
+          and "the delay is priced at 360 minutes" in _floor_block
+          and "a run every 360 minutes" not in _floor_block, _floor_block[:700])
     check("the floor rule is stated once, not as a contradiction",
-          "the floor skips any pass within" in _clamped_block
-          and "at most once every" not in _clamped_block, _clamped_block[:600])
+          "the floor skips any pass within" in _floor_block
+          and "at most once every" not in _floor_block, _floor_block[:700])
+    check("the fill delay is floored at the gap the bot can act in",
+          fill_delay_minutes(84.1) == float(RUN_DUE_INTERVAL_MINUTES)
+          and fill_delay_minutes(390.0) == 390.0
+          and fill_delay_minutes(None) == float(RUN_DUE_INTERVAL_MINUTES)
+          and fill_delay_minutes(RUN_INTERVAL_MAX_MINUTES + 300) == RUN_INTERVAL_MAX_MINUTES + 300,
+          str((fill_delay_minutes(84.1), fill_delay_minutes(390.0),
+               fill_delay_minutes(None))))
     _ceiling_block = fill_cost_section({"n": 40, "median_abs_points": 0.4,
                                         "n_at_least_edge": 3, "share_at_least_edge": 7.5,
                                         "edge_points": 6, "window_seconds": 720 * 60,
@@ -16563,9 +16594,10 @@ def cmd_selftest():
     _fallback_block = fill_cost_section({"n": 40, "median_abs_points": 0.4,
                                          "n_at_least_edge": 3, "share_at_least_edge": 7.5,
                                          "edge_points": 6})
-    check("a run with no measured cadence says the window is a fallback",
-          "no measured cadence" in _fallback_block and "the fallback" in _fallback_block,
-          _fallback_block[:300])
+    check("a run with no measured cadence names the floor it priced instead",
+          "no measured cadence" in _fallback_block
+          and "the floor the bot keeps between passes" in _fallback_block
+          and "the fallback" not in _fallback_block, _fallback_block[:300])
     _refused_block = fill_cost_section({"n": 0}, refused=3, blocked=True)
     check("a run the price API refused says so instead of staying silent",
           "refused 3 requests" in _refused_block
