@@ -5230,3 +5230,15 @@ Two more faults came out of the same read, both mine:
 **Measured.** Suite 1,360 -> 1,361 checks, green. Rendered with the live numbers from the 12:45Z pass, the sentence above is what the report now prints, where it used to print 84. Re-priced the 12 stored paths at the real wait: 679 six-hour windows, median 0.0 points, 0 at the 6-point edge, against 1,015 84-minute windows with the same answer - so the conclusion holds and the window now matches the wait the bot actually has. The next live pass prints its own window count.
 
 **Not claimed.** The median gap is still a lagging statistic and will keep reading fast until 24 passes have landed after the floor; until then it is the floor, not the measurement, that decides the priced window, and the report says that in as many words. The backtest's replay still fills at decision + 60 minutes (`replay_with_paths` default), the same understatement inside the instrument that cannot run yet. That is the next round's change.
+
+## Round 190 - The report said the replay fills at the decision price, and it has not for weeks
+
+**The hunt.** v93 on the tree at f097b21: 29 probes, 0 proven, 10 leads, the same ten as every round since v88. No probe added; the set stays frozen.
+
+**The fault, two in the report he reads.** The drift block said the drift "is the error the replay's 'fill at the decision price' assumption introduces". The replay has filled one pass late since it was written: `replay_with_paths` fills at the price `delay` after the decision and falls back to the decision price only when the path does not reach that far, counting those fills separately. And the keys line printed "Model keys today: keys: fallback 62/450" - `keys_note` carried a label the report already prints above it.
+
+**The change.** The sentence now says what the instrument does: the drift is the error a replay pays when it fills a pass late instead of at the decision price, and where a path does not reach that far the fill is the decision price and the trade is counted as unmeasurable. `keys_note` returns the list alone.
+
+**Measured.** Suite 1,361 -> 1,363 checks, green. Rendered: the block prints the new sentence, and the keys line reads "fallback 62/450, ..." with the label once. One check pins the drift sentence and forbids the old claim; one pins `keys_note` to the exact join, so a doubled label cannot come back.
+
+**Not claimed.** The replay still fills 60 minutes late while the report prices the wait at 360. The sentence is true now; the instrument is still priced too close. That is the next round.

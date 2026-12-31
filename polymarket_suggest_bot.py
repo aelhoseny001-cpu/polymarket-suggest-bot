@@ -4334,7 +4334,9 @@ def keys_note(coverage):
     for name in fallback_key_names():
         entry = keys.get(name) or {}
         parts.append(f"{name} {_int_or_zero(entry.get('calls'))}/{key_day_budget()}")
-    return "keys: " + ", ".join(parts)
+    # The report prints this under "Model keys today: ", so a "keys: " prefix here
+    # put "Model keys today: keys: fallback 62/450" in front of him on every run.
+    return ", ".join(parts)
 
 
 def model_setup_missing() -> bool:
@@ -14275,9 +14277,10 @@ def fill_cost_section(summary, stored=0, fetched=0, markets=0, refused=0, blocke
         f"it needs as a minimum edge in {at_edge:,} of {n:,}"
         + (f" ({share}%)" if share is not None else "") + ".",
         "",
-        "That drift is not a loss - it moves both ways - but it is the error the "
-        "replay's \"fill at the decision price\" assumption introduces, and it is "
-        "the size of the mistake when the edge is thin.",
+        "That drift is not a loss - it moves both ways - but it is the error a replay "
+        "pays when it fills a pass late instead of at the decision price, and the size "
+        "of the mistake when the edge is thin. Where a path does not reach that far, "
+        "the fill is the decision price and the trade is counted as unmeasurable.",
         "",
         f"- Price paths stored: {stored} (asked as interval={PATH_INTERVAL} at "
         f"{PATH_BUCKET_SECONDS}s, merged run over run so each reaches back to the first "
@@ -16571,6 +16574,19 @@ def cmd_selftest():
     check("the floor rule is stated once, not as a contradiction",
           "the floor skips any pass within" in _floor_block
           and "at most once every" not in _floor_block, _floor_block[:700])
+    # The block used to say the drift was the error of the replay's "fill at the
+    # decision price" assumption, and the replay has filled a pass late since it
+    # was written: the decision price is only the fallback when the path is short.
+    check("the drift block describes the late fill the replay actually makes",
+          "fills a pass late" in _floor_block
+          and '"fill at the decision price"' not in _floor_block
+          and "counted as unmeasurable" in _floor_block, _floor_block[:900])
+    _keys_note = keys_note({"keys": {}})
+    check("the keys line does not repeat the label it is printed under",
+          "keys:" not in _keys_note
+          and _keys_note == ", ".join(f"{name} 0/{key_day_budget()}"
+                                      for name in fallback_key_names()),
+          repr(_keys_note[:120]))
     check("the fill delay is floored at the gap the bot can act in",
           fill_delay_minutes(84.1) == float(RUN_DUE_INTERVAL_MINUTES)
           and fill_delay_minutes(390.0) == 390.0
