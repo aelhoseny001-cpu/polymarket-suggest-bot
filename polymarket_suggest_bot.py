@@ -9284,6 +9284,37 @@ def ev_score(estimate, item, tier):
 ARABIC_RETRY_LIMIT = 20
 
 
+def merge_deep_estimate(previous, deep, market):
+    """The estimate entry a deep market keeps: its number, its Arabic, its flip.
+
+    This entry replaces the batch one that carried the Arabic question, and the
+    deep answer holds the Arabic reason, not the question. On 2026-12-31 eight
+    rows reached the file with no Arabic question for exactly that reason, and
+    the batch retry could not see them because it runs before this merge.
+    Whatever the deep answer does not carry is carried over from the batch entry.
+    """
+    previous = previous if isinstance(previous, dict) else {}
+    market = market if isinstance(market, dict) else {}
+    deep = deep if isinstance(deep, dict) else {}
+
+    def _text(value):
+        return " ".join(str(value or "").split())
+
+    return {
+        "p": deep.get("combined"),
+        "why": _text(deep.get("why_price_is_wrong")),
+        "q_ar": _text(deep.get("q_ar") or previous.get("q_ar")),
+        "why_ar": _text(deep.get("why_price_is_wrong_ar") or previous.get("why_ar")),
+        "flip": _text(deep.get("flip") or previous.get("flip")),
+        "flip_ar": _text(deep.get("flip_ar") or previous.get("flip_ar")),
+        "price": market.get("market_yes_price"),
+        "days": market.get("days_to_resolution"),
+        "question": market.get("question"),
+        "news_read": deep.get("news_read"), "agree": deep.get("agree"),
+        "tier": deep.get("tier"),
+    }
+
+
 def arabic_missing(item):
     """Which of the two Arabic fields an estimate came back without."""
     if not isinstance(item, dict):
@@ -11730,14 +11761,8 @@ def cmd_scan():
             # estimates, so it replaces the batch number in every surface: the
             # message rows, the page, the file and the ledger.
             _cid = context["market"].get("condition_id")
-            estimates[_cid] = {
-                "p": _deep.get("combined"), "why": _deep.get("why_price_is_wrong") or "",
-                "price": context["market"].get("market_yes_price"),
-                "days": context["market"].get("days_to_resolution"),
-                "question": context["market"].get("question"),
-                "news_read": _deep.get("news_read"), "agree": _deep.get("agree"),
-                "tier": _deep.get("tier"),
-            }
+            estimates[_cid] = merge_deep_estimate(estimates.get(_cid), _deep,
+                                                  context["market"])
             deep_merged += 1
         if stage_of(reason) > stage_of(closest.get("reason")):
             closest = {"reason": reason, "question": context["market"]["question"],
@@ -11965,6 +11990,32 @@ def cmd_scan():
     except Exception as exc:
         counts["errors"] += 1
         log(f"markets page failed: {exc.__class__.__name__}")
+    # The Arabic a deep row lost is invisible to the batch retry above: the deep
+    # entry replaces the batch one after that retry has run. The retry is pointed
+    # at the rows that will be written, so a row that reaches the writer without
+    # Arabic still gets its one ask.
+    try:
+        _rows_due = candidate_rows(markets, estimates, tier_rows, _tail,
+                                   _prev_estimates)[0]
+        _missing_rows = {row["market_id"]: estimates.get(row["market_id"]) or {}
+                         for row in _rows_due
+                         if arabic_missing(estimates.get(row["market_id"]) or {})}
+        if _missing_rows:
+            _by_id = {item.get("condition_id"): item for item in (_batch_items or [])
+                      if isinstance(item, dict)}
+            _ask_items = [_by_id[cid] for cid in _missing_rows if cid in _by_id]
+            _row_retry = retry_missing_arabic(_ask_items, _missing_rows, budget)
+            if _row_retry.get("asked"):
+                log(f"arabic retry (rows): {_row_retry['asked']} asked, "
+                    f"{_row_retry['recovered']} came back with it, "
+                    f"{_row_retry['failed']} did not")
+            _total_retry = counts.setdefault("arabic_retry",
+                                             {"asked": 0, "recovered": 0, "failed": 0})
+            for _key in ("asked", "recovered", "failed"):
+                _total_retry[_key] = _total_retry.get(_key, 0) + _row_retry.get(_key, 0)
+    except Exception as exc:
+        counts["errors"] += 1
+        log(f"the row Arabic retry failed: {exc.__class__.__name__}")
     try:
         counts["markets_csv"] = write_markets_csv(
             markets, _tail, run_started, _coverage_text, estimates=estimates,
@@ -21155,6 +21206,26 @@ def cmd_selftest():
                                 {"code": "language", "row": 3}], 40) == []
               and csv_rows_to_drop([{"code": "language", "row": 3}], 5) == [3]
               and csv_rows_to_drop([{"code": "language", "row": 3}], 4) == [], "")
+        # 2026-12-31: eight rows reached the file with no Arabic question. The
+        # deep entry replaces the batch one that carried it, and the deep answer
+        # holds the Arabic reason only, so both fields were lost on every market
+        # the deep stage touched.
+        _merged = merge_deep_estimate(
+            {"p": 0.35, "q_ar": "هل يحتلها الحوثيين؟", "why_ar": "سبب قديم"},
+            {"combined": 0.05, "why_price_is_wrong": "No dated event supports it.",
+             "why_price_is_wrong_ar": "مفيش حدث بتاريخ يدعم كده.",
+             "flip": "A capture is announced.", "tier": TIER_MEDIUM},
+            {"market_yes_price": 0.44, "question": "Will the Houthis capture Taiz?"})
+        check("a deep entry keeps the Arabic question the batch answer carried",
+              _merged["q_ar"] == "هل يحتلها الحوثيين؟"
+              and _merged["why_ar"] == "مفيش حدث بتاريخ يدعم كده."
+              and _merged["flip"] == "A capture is announced."
+              and _merged["p"] == 0.05, str(_merged))
+        check("a deep row with no Arabic anywhere is what the row retry looks at",
+              arabic_missing(merge_deep_estimate({}, {"combined": 0.05,
+                                                      "why_price_is_wrong": "x"}, {}))
+              == ["question", "reason"],
+              str(merge_deep_estimate({}, {"combined": 0.05}, {})))
         # A batch answer that comes back without Arabic is asked again once, on
         # that market alone; a second miss is a model failure worth seeing.
         _ar_items = [{"id": "m0000", "condition_id": "0xar", "question": "Will it rain?",
