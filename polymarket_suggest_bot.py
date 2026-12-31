@@ -153,6 +153,16 @@ ESTIMATE_MOVE_LIMIT = 0.25
 # How many extra blind samples a surviving pick has to agree with, and how far
 # apart they may be. A handful of calls per pass, only for the few that survive.
 REPEAT_COUNT = 2
+# The seven temperature-zero votes are gone: at zero the model returns the same
+# number, so the agreement they measured was the sampler's, not the model's. One
+# primary call and three warmer samples answer the only question worth asking of
+# repeats - how far does the answer move when the wording does - and a spread
+# past ten points is an abstention, not a median to trade.
+VARIANCE_SAMPLES = 3
+VARIANCE_TEMPERATURE = 0.7
+HIGH_VARIANCE_POINTS = 0.10
+MIN_VARIANCE_SAMPLES = 2
+
 REPEAT_SPREAD = 0.05
 # The deep estimate, asked seven times at temperature zero and judged on
 # agreement rather than on one answer. Thresholds are the reference design's
@@ -5227,6 +5237,10 @@ AR_GATE = {
     "Blind estimate with no dated reason": "تقدير أعمى من غير سبب بتاريخ",
     "The estimate moved 25 points or more since the last pass": "التقدير اتحرك 25 نقطة أو أكتر من آخر تشغيل",
     "The seven repeats did not support the pick": "التكرار السبعة مش داعمين الاختيار",
+    "The three samples spread more than 10 points":
+        "العينات التلاتة اختلفت أكتر من ١٠ نقط",
+    "The two framings did not both clear the bar on the same side":
+        "الصياغتين مش الاتنين عدّوا الحد على نفس الجهة",
     "Too far from the market to recommend": "بعيد أوي عن السوق عشان يُنصح بيه",
     "The reason says the market has already resolved": "السبب بيقول السوق اتحسم خلاص",
     "Stopped by the bot's own record": "سجل البوت نفسه وقفه",
@@ -7584,6 +7598,7 @@ def build_latest_report(run_started, counts, quota_hit, suggestions, state,
         *([category_distance_line(state)] if category_distance_line(state) else []),
         *([stability_line(counts.get("estimate_stability"))]
           if stability_line(counts.get("estimate_stability")) else []),
+        *([deep_audit_line(counts)] if deep_audit_line(counts) else []),
         *([f"- Arabic asked again on {_count(counts['arabic_retry']['asked'], 'market')}: "
            f"{counts['arabic_retry']['recovered']} came back with it, "
            f"{counts['arabic_retry']['failed']} did not"]
@@ -8151,6 +8166,11 @@ def run_estimates(context, budget):
     confidence = min((first["confidence"], second["confidence"]),
                      key=lambda name: CONFIDENCE_RANK.get(name, 0))
     estimates = {
+        # The primary framing's own number, produced with no price in the prompt
+        # and stored before anything is compared to a price: this is the "blind
+        # first" the diagnostic reads. `combined` stays exactly what it was, so
+        # nothing downstream changes behaviour.
+        "deep_blind": round(float(first["probability_yes"]), 4),
         "first": first["probability_yes"],
         "second": second["probability_yes"],
         "spread": spread,
@@ -8457,6 +8477,29 @@ def build_side_options(p_yes, context, market):
     return options, reason, best_attempt
 
 
+def framing_edges(estimates, side, cost):
+    """Each framing's edge on the side being considered, after the fee.
+
+    Two framings are two chances to be wrong, so the rule is that both have to
+    clear the same bar on the same side. Acting on whichever one cleared it is
+    how a pipeline manufactures picks out of noise: the false-positive rate of
+    two independent tests is roughly double the rate of one.
+    """
+    def side_probability(p_yes):
+        return float(p_yes) if side == "yes" else 1.0 - float(p_yes)
+
+    edges = {}
+    for name, p_yes in (("primary", estimates.get("deep_blind")),
+                        ("adversarial", estimates.get("second"))):
+        if not isinstance(p_yes, (int, float)):
+            edges[name] = None
+            continue
+        edges[name] = round(side_probability(p_yes) - float(cost), 4)
+    short = [name for name, edge in edges.items()
+             if edge is None or edge < MIN_EDGE]
+    return {"edges": edges, "short": short}
+
+
 def full_analysis(context, budget):
     """The expensive stage: evidence, two estimates, adversary, economics.
 
@@ -8543,6 +8586,16 @@ def full_analysis(context, budget):
         return None, "edge_too_small"
 
     evaluation = best["evaluation"]
+    # Both framings, on the side the combined number favours, against the same
+    # cost. One framing clearing the bar while the other sits under it is one
+    # model with two opinions, and that is not a pick.
+    _framings = framing_edges(estimates, best["side"], evaluation["effective_cost"])
+    if _framings["short"]:
+        log("  framings disagree on the side: "
+            + ", ".join(f"{name} {edge:+.3f}" if edge is not None else f"{name} none"
+                        for name, edge in _framings["edges"].items())
+            + f" against a {MIN_EDGE:.2f} bar")
+        return None, "framings_disagree"
     if ADVERSARY_MODE == "bull_bear":
         adversary = run_bull_bear(
             market, evidence, best["side"], evaluation["vwap"], p_yes,
@@ -8632,6 +8685,7 @@ def full_analysis(context, budget):
             ),
         },
         "estimates": {
+            "deep_blind": estimates.get("deep_blind"),
             "first": estimates["first"],
             "second": estimates["second"],
             "spread": estimates["spread"],
@@ -10348,6 +10402,34 @@ def record_estimate_stability(state, estimates, when=None, previous=None):
     return summary
 
 
+def deep_audit_line(counts):
+    """How far the blind deep number sat from the price, and after the audit.
+
+    This is the number that decides whether the deep stage can pick at all. The
+    batch stage is blind and sits far from the price; the deep stage reads the
+    news and lands close to it. If the second number is much smaller than the
+    first, the evidence is not moving the estimate away from the market, it is
+    moving it onto the market - and a stage that ratifies the price cannot beat
+    it. Said plainly, because it is the one line that answers "is this model any
+    good".
+    """
+    audit = (counts or {}).get("deep_audit") or {}
+    markets = _int_or_zero(audit.get("markets"))
+    blind = audit.get("blind_median_points")
+    audited = audit.get("audited_median_points")
+    if not markets or blind is None or audited is None:
+        return ""
+    line = (f"- Deep stage distance from the price: blind median {blind} points over "
+            f"{_count(markets, 'market')}; after the evidence audit "
+            f"{audited} points.")
+    if audited + 3.0 < blind:
+        line += (" The audit moved the estimate much closer to the price than the "
+                 "blind number was: on this evidence the deep stage is ratifying the "
+                 "market rather than disagreeing with it, and a stage that ratifies "
+                 "the price cannot beat it.")
+    return line
+
+
 def stability_line(summary):
     """One line: how far the estimate moved since the last pass, over how many."""
     summary = summary or {}
@@ -10492,8 +10574,57 @@ def strict_repeat_prompt(context):
     return prompt, known
 
 
+VARIANCE_PROBE_NOTE = (
+    "The scan no longer calls this: seven temperature-zero votes are one call "
+    "repeated, and estimate_variance replaced them. Kept because the stability "
+    "score it computes is still the record's measure of a set of votes.")
+
+
+def estimate_variance(context, budget):
+    """Three samples at temperature 0.7, as an uncertainty diagnostic only.
+
+    The question repeats can answer is not "is the answer right" but "does the
+    answer move when the wording does". At temperature zero it does not, which is
+    why seven votes agreed: that agreement was the sampler's, not the model's.
+    Three warmer samples measure the movement, and the number itself is never
+    traded - a spread past ten points is a market to abstain on, not a median to
+    act on. Costs three calls instead of seven.
+    """
+    prompt, known = strict_repeat_prompt(context)
+    system = BLIND_SYSTEM_PROMPT if price_blind() else SYSTEM_PROMPT
+    usable = []
+    for _ in range(VARIANCE_SAMPLES):
+        raw = ask_model(prompt, system=system, budget=budget,
+                        temperature=VARIANCE_TEMPERATURE)
+        vote = parse_strict_vote(raw, known) if isinstance(raw, str) else None
+        if vote and vote["p"] is not None:
+            usable.append(vote["p"])
+    ordered = sorted(usable)
+    median = None
+    if ordered:
+        middle = len(ordered) // 2
+        median = (ordered[middle] if len(ordered) % 2
+                  else round((ordered[middle - 1] + ordered[middle]) / 2.0, 4))
+    spread = round(max(usable) - min(usable), 4) if len(usable) > 1 else None
+    reasons = []
+    if len(usable) < MIN_VARIANCE_SAMPLES:
+        reasons.append(f"{len(usable)} of {VARIANCE_SAMPLES} samples gave a supported "
+                       f"number, need {MIN_VARIANCE_SAMPLES}")
+    elif spread is not None and spread > HIGH_VARIANCE_POINTS:
+        reasons.append(f"the samples spread {round(spread * 100)} points, past "
+                       f"{round(HIGH_VARIANCE_POINTS * 100)}")
+    return {"status": "abstain" if reasons else "estimate", "p": median,
+            "spread": spread, "usable": len(usable), "calls": VARIANCE_SAMPLES,
+            "reason": "; ".join(reasons) or "the samples hold still",
+            "prompt_hash": hashlib.sha256(prompt.encode("utf-8")).hexdigest()[:12],
+            "temperature": VARIANCE_TEMPERATURE}
+
+
 def estimate_repeats(context, budget):
-    """Seven same-prompt votes at temperature zero, or an abstention with reasons."""
+    """Seven same-prompt votes at temperature zero, or an abstention with reasons.
+
+    VARIANCE_PROBE_NOTE: the scan no longer calls this.
+    """
     prompt, known = strict_repeat_prompt(context)
     system = BLIND_SYSTEM_PROMPT if price_blind() else SYSTEM_PROMPT
     parsed, usable = [], []
@@ -11806,26 +11937,28 @@ def cmd_scan():
                     f"{_unstable['now']}) with no dated story to explain it")
                 suggestion, reason = None, "unstable_estimate"
         if suggestion:
-            # Seven same-prompt votes at temperature zero. One answer is an
-            # opinion; the agreement between seven is the only evidence that the
-            # opinion is repeatable at all, and a vote that cites no source does
-            # not count toward it.
-            _repeat = estimate_repeats(context, budget)
-            counts["repeat_calls"] = counts.get("repeat_calls", 0) + _repeat["calls"]
+            # Three warmer samples, as an uncertainty diagnostic: how far does the
+            # answer move when the wording does. A spread past ten points is a
+            # market to abstain on, never a median to trade.
+            _variance = estimate_variance(context, budget)
+            counts["variance_calls"] = (counts.get("variance_calls", 0)
+                                        + _variance["calls"])
             _hashes = counts.setdefault("deep_prompt_hashes", [])
-            _hashes.append(_repeat["prompt_hash"])
+            _hashes.append(_variance["prompt_hash"])
             del _hashes[:-40]
-            if _repeat["status"] != "estimate":
-                log(f"  pick held back: the repeats do not support it - {_repeat['reason']} "
-                    f"(stability {_repeat['stability']}, {_repeat['usable']} of "
-                    f"{_repeat['calls']} usable, prompt {_repeat['prompt_hash']})")
-                suggestion, reason = None, "repeats_disagree"
+            if _variance["status"] != "estimate":
+                counts["high_variance"] = counts.get("high_variance", 0) + 1
+                log(f"  pick held back: high variance - {_variance['reason']} "
+                    f"({_variance['usable']} of {_variance['calls']} usable, "
+                    f"prompt {_variance['prompt_hash']})")
+                suggestion, reason = None, "high_variance"
             else:
-                suggestion["repeat_median"] = _repeat["p"]
-                suggestion["stability"] = _repeat["stability"]
-                log(f"  repeats agree: median {_repeat['p']}, stability {_repeat['stability']} "
-                    f"({_repeat['usable']} of {_repeat['calls']} usable, deviation "
-                    f"{_repeat['mad']}, range {_repeat['range']}, prompt {_repeat['prompt_hash']})")
+                suggestion["variance_spread"] = _variance["spread"]
+                suggestion["variance_samples"] = _variance["usable"]
+                log(f"  samples hold still: spread {_variance['spread']} over "
+                    f"{_variance['usable']} of {_variance['calls']} at "
+                    f"temperature {VARIANCE_TEMPERATURE} "
+                    f"(prompt {_variance['prompt_hash']})")
         # Reserved here, after the last gate. Every gate above can still drop
         # the pick, and one that drops it must not keep its share of the cap.
         remaining = bankroll_after(remaining, amount, bool(suggestion))
@@ -11870,6 +12003,12 @@ def cmd_scan():
                 if isinstance(_batch_p, (int, float)):
                     _stage["batch_points"] += abs(_batch_p - _price) * 100
                 _stage["deep_points"] += abs(_deep_p - _price) * 100
+                _blind_p = (context.get("estimates") or {}).get("deep_blind")
+                if isinstance(_blind_p, (int, float)):
+                    _stage.setdefault("blind_points", []).append(
+                        abs(float(_blind_p) - _price) * 100)
+                    _stage.setdefault("audited_points", []).append(
+                        abs(float(_deep_p) - _price) * 100)
         except Exception as exc:
             log(f"evidence cache failed: {exc.__class__.__name__}")
         _deep = context.get("estimates") or {}
@@ -12016,7 +12155,8 @@ def cmd_scan():
             _hashes = counts.get("deep_prompt_hashes") or []
             if _hashes:
                 _settings = (f"{model_provider_line()}|temperature=0|"
-                             f"replicates={REPLICATES}|votes={MIN_USABLE_VOTES}")
+                             f"samples={VARIANCE_SAMPLES}@t{VARIANCE_TEMPERATURE}"
+                             f"|spread={HIGH_VARIANCE_POINTS}")
                 counts["deep_fingerprint"] = hashlib.sha256(
                     ("|".join(sorted(_hashes)) + "|" + _settings).encode("utf-8")
                 ).hexdigest()[:12]
@@ -12047,6 +12187,22 @@ def cmd_scan():
             f"The message showed {counts['picks']} pick(s) and the ledger holds "
             f"{counts['picks_in_ledger']} of them: that is a defect, not a count.")
     counts["deep_merged"] = deep_merged
+    try:
+        _stage = counts.get("stage_distance") or {}
+        _blind = sorted(_stage.get("blind_points") or [])
+        _audited = sorted(_stage.get("audited_points") or [])
+        if _blind and _audited:
+            def _median(values):
+                middle = len(values) // 2
+                return round(values[middle] if len(values) % 2
+                             else (values[middle - 1] + values[middle]) / 2.0, 1)
+            counts["deep_audit"] = {"markets": len(_blind),
+                                    "blind_median_points": _median(_blind),
+                                    "audited_median_points": _median(_audited)}
+            log(deep_audit_line(counts)[2:])
+    except Exception as exc:
+        counts["errors"] += 1
+        log(f"the deep audit line could not be computed: {exc.__class__.__name__}")
     # The calibration sample for this pass, written before anything is sent.
     try:
         _prediction_rows = sample_predictions(markets, _batch_estimates, estimates,
@@ -13210,6 +13366,8 @@ GATE_LABELS = {
     "market_already_settled": "The reason says the market has already resolved",
     "unstable_estimate": "The estimate moved 25 points or more since the last pass",
     "repeats_disagree": "The seven repeats did not support the pick",
+    "high_variance": "The three samples spread more than 10 points",
+    "framings_disagree": "The two framings did not both clear the bar on the same side",
     "suggested": "Reached the report",
 }
 
@@ -13225,7 +13383,8 @@ OPERATIONAL_COUNTERS = ("model_unavailable", "model_not_configured")
 SIDE_TAKEN_GATES = ("edge_too_small", "no_fill", "no_fill_book", "no_fill_slippage",
                     "no_fill_stake", "no_fill_bankroll", "no_fill_min_order",
                     "defeated_by_adversary", "record_stopped", "too_far_from_market",
-                    "market_already_settled", "unstable_estimate", "repeats_disagree")
+                    "market_already_settled", "unstable_estimate", "repeats_disagree",
+                    "high_variance", "framings_disagree")
 
 
 def side_stop_counts(counts):
@@ -21952,7 +22111,7 @@ def cmd_selftest():
     check("a pick's stake is taken out of the bankroll only after every gate",
           _scan_code.count("remaining = bankroll_after(") == 1
           and _scan_code.index("remaining = bankroll_after(")
-          > _scan_code.index("estimate_repeats(")
+          > _scan_code.index("estimate_variance(")
           and "remaining = round(remaining - amount, 2)" not in _scan_code, "")
     check("a pick rejected at a late gate leaves the bankroll unchanged, one that passes reserves once",
           bankroll_after(100.0, 5.0, False) == 100.0
@@ -22667,6 +22826,136 @@ def cmd_selftest():
           bool(_sent) and _sent[0] == _want
           and _got["prompt_hash"] == hashlib.sha256(_want.encode("utf-8")).hexdigest()[:12],
           f"{len(_sent)} calls, hash {_got.get('prompt_hash')}")
+    # 1. The blind deep number: stored before any price is compared, and the
+    #    number everything downstream reads is left exactly as it was.
+    _blind_sugg, _blind_reason, _blind_calls, _blind_budget = _run(
+        [0.55, 0.53], {"defeats_thesis": False, "reason": "no objection"})
+    check("the deep estimate is stored blind, before any price is compared",
+          bool(_blind_sugg)
+          and _blind_sugg["estimates"]["deep_blind"] == 0.55
+          and _blind_sugg["estimates"]["combined"] == 0.54,
+          str((_blind_sugg or {}).get("estimates")))
+
+    # 2. Three warm samples as an uncertainty probe: the answer is never traded.
+    _var_state = {"n": 0, "temperatures": []}
+
+    def _vote(p):
+        return json.dumps({"p_yes": p, "evidence_status": "sufficient",
+                           "resolution_status": "clear",
+                           "evidence_ids": [_ids[0]], "reason": "E1 reports it"})
+
+    def _ask_variance(prompt, system=None, budget=None, temperature=None, max_tokens=None):
+        _var_state["n"] += 1
+        _var_state["temperatures"].append(temperature)
+        return _vote([0.50, 0.54, 0.52][(_var_state["n"] - 1) % 3])
+
+    _real_ask_var = globals()["ask_model"]
+    try:
+        globals()["ask_model"] = _ask_variance
+        _var_ok = estimate_variance(_rc, None)
+    finally:
+        globals()["ask_model"] = _real_ask_var
+    check("the repeats are three warm samples, used only as a variance probe",
+          _var_ok["calls"] == VARIANCE_SAMPLES == 3 and _var_state["n"] == 3
+          and set(_var_state["temperatures"]) == {VARIANCE_TEMPERATURE}
+          and _var_ok["status"] == "estimate" and _var_ok["spread"] == 0.04
+          and _var_ok["p"] == 0.52, str(_var_ok))
+
+    def _ask_wide(prompt, system=None, budget=None, temperature=None, max_tokens=None):
+        _var_state["n"] += 1
+        return _vote([0.30, 0.62, 0.48][(_var_state["n"] - 1) % 3])
+
+    _var_state["n"] = 0
+    try:
+        globals()["ask_model"] = _ask_wide
+        _var_wide = estimate_variance(_rc, None)
+    finally:
+        globals()["ask_model"] = _real_ask_var
+    check("a spread past ten points abstains instead of taking the median",
+          _var_wide["status"] == "abstain" and "spread 32 points" in _var_wide["reason"]
+          and _var_wide["p"] == 0.48, str(_var_wide))
+
+    def _ask_thin(prompt, system=None, budget=None, temperature=None, max_tokens=None):
+        _var_state["n"] += 1
+        return _vote(0.5) if _var_state["n"] == 1 else "not json"
+
+    _var_state["n"] = 0
+    try:
+        globals()["ask_model"] = _ask_thin
+        _var_thin = estimate_variance(_rc, None)
+    finally:
+        globals()["ask_model"] = _real_ask_var
+    check("one usable sample is not a variance measurement",
+          _var_thin["status"] == "abstain"
+          and "1 of 3 samples gave a supported number" in _var_thin["reason"],
+          str(_var_thin))
+
+    # 3. Both framings must clear the bar on the same side.
+    check("each framing's edge is measured on the side being considered",
+          framing_edges({"deep_blind": 0.55, "second": 0.53}, "yes", 0.45)["short"] == []
+          and framing_edges({"deep_blind": 0.55, "second": 0.47}, "yes", 0.45)["short"]
+          == ["adversarial"]
+          and framing_edges({"deep_blind": 0.55, "second": 0.53}, "no", 0.45)["edges"]
+          == {"primary": 0.0, "adversarial": 0.02},
+          str(framing_edges({"deep_blind": 0.55, "second": 0.53}, "no", 0.45)))
+    _framing_calls = {"n": 0}
+
+    def _ask_framings(prompt, system=None, budget=None, temperature=None, max_tokens=None):
+        _framing_calls["n"] += 1
+        if _framing_calls["n"] == 1:
+            return json.dumps({"speaks_to_question": True, "probability_yes": 0.62,
+                               "confidence": "medium", "reason": "r", "base_rate": "b",
+                               "why_price_is_wrong": "the market is asleep",
+                               "used_sources": [1]})
+        if _framing_calls["n"] == 2:
+            return json.dumps({"speaks_to_question": True, "probability_yes": 0.44,
+                               "confidence": "medium", "reason": "r", "base_rate": "b",
+                               "why_price_is_wrong": "the market is asleep",
+                               "used_sources": [1]})
+        return json.dumps({"p": 0.60, "why": "the reporting supports it"})
+
+    _real_ask_fr = globals()["ask_model"]
+    _real_gather_fr = globals()["gather_evidence"]
+    _real_key_fr = globals()["API_KEY"]
+    _real_bankroll_fr = globals()["BANKROLL_MAX"]
+    try:
+        globals()["ask_model"] = _ask_framings
+        globals()["gather_evidence"] = _stub_gather
+        globals()["API_KEY"] = "test-key"
+        # A $100 cap, like the other suggestion-path checks: at $20 the Kelly
+        # stake on a real edge lands under the exchange minimum and the check
+        # measures the minimum instead of the framings.
+        globals()["BANKROLL_MAX"] = 100.0
+        _fr_sugg, _fr_reason = full_analysis(_test_context(0.40), ModelBudget())
+    finally:
+        globals()["ask_model"] = _real_ask_fr
+        globals()["gather_evidence"] = _real_gather_fr
+        globals()["API_KEY"] = _real_key_fr
+        globals()["BANKROLL_MAX"] = _real_bankroll_fr
+    check("a pick is taken only when both framings clear the bar on the same side",
+          _fr_sugg is None and _fr_reason == "framings_disagree"
+          and GATE_LABELS["framings_disagree"] and "framings_disagree" in SIDE_TAKEN_GATES,
+          str(_fr_reason))
+
+    # 4. The diagnostic that decides whether this model can pick at all.
+    _audit_ratify = deep_audit_line({"deep_audit": {"markets": 12,
+                                                    "blind_median_points": 13.2,
+                                                    "audited_median_points": 4.5}})
+    _audit_hold = deep_audit_line({"deep_audit": {"markets": 12,
+                                                  "blind_median_points": 13.2,
+                                                  "audited_median_points": 11.5}})
+    check("the report prints the blind and audited deep distance, and says when it is ratifying",
+          "blind median 13.2 points" in _audit_ratify
+          and "after the evidence audit 4.5 points" in _audit_ratify
+          and "ratifying the market" in _audit_ratify
+          and "ratifying" not in _audit_hold and deep_audit_line({}) == "",
+          _audit_ratify[:200])
+    check("the two new gates have their own names and an Arabic label",
+          GATE_LABELS["high_variance"] == "The three samples spread more than 10 points"
+          and "high_variance" in SIDE_TAKEN_GATES
+          and AR_GATE[GATE_LABELS["high_variance"]]
+          and AR_GATE[GATE_LABELS["framings_disagree"]], "")
+
     _bimodal = [0.10, 0.10, 0.10, 0.10, 0.80, 0.80, 0.80]
     _median = sorted(_bimodal)[3]
     _mad = sorted(abs(v - _median) for v in _bimodal)[3]
