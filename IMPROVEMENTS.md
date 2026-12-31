@@ -5198,3 +5198,15 @@ Two more faults came out of the same read, both mine:
 **Measured.** Suite 1,294 -> 1,301 checks. Rendered on the live feed: 2,093 markets listed, 60 priced, 59 candidates; 33 pick YES and 26 pick NO, every one carrying a reason in `taken` (18 under the gap bar, 15 outside the price band, 26 the deep stage never reached). No candidate row is blank in `pick` or in `taken`.
 
 **Not claimed.** `pick` is the side the bot's number favours, not a recommendation: every row in this render is "not taken", and the row that says "taken" can only appear when a market clears every gate in a real pass.
+
+## Round 187 - One file, one language, and no answer to "what would change your mind"
+
+**The fault.** Three things were missing from the file he reads. It was English only, and the market questions and the model's reasons are the two things he reads first. It never said how far a market's estimate had moved since the pass before, which is the number he cares about most: a 40-point move with no news is a defect, not a signal. And it never said what fact would flip the estimate, so a number read as a verdict rather than a reading.
+
+**The change.** Two files per run, markets-en.csv and markets-ar.csv, same rows in the same order. The Arabic is not a translation layer over the English file: the batch call and the deep call now return `q_ar`, `why_ar`, `flip` and `flip_ar` in the same answer, so the Arabic question and the Arabic reason are the model's own words from the call that priced the market. No call is added - the ceiling and the batch count are unchanged; the output budget per batch went from 96 to 190 tokens a market to hold five fields instead of two. Headers, category, resolution date, gate reason and the note line are all in the file's language, and the two files print the same numbers on the same market, NO side included. Two new columns in both: `moved_since_last_pass` ("first sighting" when the record has never seen the market) and `what_would_change_my_mind`.
+
+**The message.** The Telegram text is now the five markets whose estimate sits furthest from the price, one Arabic line each - question, side, market price, bot estimate, gap - and the names of the two files. The counters and the detail are in the files.
+
+**Measured.** Suite 1,308 -> 1,310 checks. On a live pass over the feed while writing this: 2,085 markets listed, 60 priced, 60 candidates written to both files; every batch answered 20 of 20, at 9.3 seconds a batch against 1.9-4.1 before, which is the longer answer, not a retry. A check pins the two files to the same numbers on a NO-side market, and another pins the message to five lines.
+
+**Not claimed.** A model that returns no Arabic leaves the English in that cell; the files do not invent a translation. Nothing about which markets are picked changed.
