@@ -10941,7 +10941,7 @@ def cmd_blind_test(argv=None):
 # at all in a fortnight.
 
 PREDICTION_BATCH_SAMPLE = 100
-PREDICTION_MAX_AGE_DAYS = 21
+PREDICTION_MAX_AGE_DAYS = 7
 PREDICTION_SCORE_LIMIT = 40
 CALIBRATION_MIN_MARKETS = 30
 PREDICTION_FIELDS = (("price", "the market price"), ("batch", "the batch estimate"),
@@ -10980,6 +10980,17 @@ def sample_predictions(markets, batch_estimates, estimates, when):
     return rows
 
 
+PREDICTION_QUESTION_CHARS = 90
+
+
+def _short_stored_question(question, limit=PREDICTION_QUESTION_CHARS):
+    """The stored copy of a question: 90 characters at most, cut with an ellipsis."""
+    text = " ".join(str(question or "").split())
+    if len(text) <= limit:
+        return text
+    return text[:limit - 1].rstrip() + "…"
+
+
 def prediction_row(market, batch_estimates, estimates, deep=False):
     """One row: the market, the day it settles, the price then, both estimates."""
     condition_id = market.get("condition_id")
@@ -10989,9 +11000,10 @@ def prediction_row(market, batch_estimates, estimates, deep=False):
         deep_value = (estimates.get(condition_id) or {}).get("p")
     return {
         "market_id": condition_id,
-        # 120 characters is enough to recognise the market in the report and
-        # short enough that a pass of rows stays around 40 KB in state.json.
-        "question": str(market.get("question") or "")[:120],
+        # 90 characters is enough to recognise the market; the full question is
+        # in the file he reads and in the report, and the stored copy exists to be
+        # recognised in a line of the record, not to be the record.
+        "question": _short_stored_question(market.get("question")),
         "resolves": str(market.get("end_date") or "")[:10],
         "price": market.get("market_yes_price"),
         "batch": batch if isinstance(batch, (int, float)) else None,
@@ -22359,6 +22371,12 @@ def cmd_selftest():
           and all(row["deep"] is None and row["batch"] == 0.55 for row in _cal_rows[5:])
           and _cal_rows[0]["resolves"] and _cal_rows[0]["price"] == 0.40,
           str(_cal_ids[:8]))
+    _long_question = _short_stored_question("Will " + "the thing " * 40 + "happen?")
+    check("the stored question is 90 characters at most, cut with an ellipsis",
+          len(_long_question) <= PREDICTION_QUESTION_CHARS and _long_question.endswith("…")
+          and _short_stored_question("Will it rain?") == "Will it rain?"
+          and len(_cal_rows[0]["question"]) <= PREDICTION_QUESTION_CHARS,
+          str(_long_question[-20:]))
     _cal_state = {}
     record_predictions(_cal_state, [dict(row) for row in _cal_rows[:1]], _cal_when)
     record_predictions(_cal_state, [dict(row, batch=0.66) for row in _cal_rows[:1]],
@@ -22374,18 +22392,18 @@ def cmd_selftest():
     _prune_state = {"predictions": {
         "0xa@" + _cal_when.isoformat(): {"market_id": "0xa", "at": _cal_when.isoformat()},
         "0xb@" + _cal_when.isoformat(): {"market_id": "0xb", "at": _cal_when.isoformat()},
-        "0cold@" + (_cal_when - timedelta(days=22)).isoformat(): {
+        "0cold@" + (_cal_when - timedelta(days=8)).isoformat(): {
             "market_id": "0cold",
-            "at": (_cal_when - timedelta(days=22)).isoformat()}},
+            "at": (_cal_when - timedelta(days=8)).isoformat()}},
         "prediction_scores": {"scored_ids": ["0xa"]}}
     _pruned = prune_predictions(_prune_state, _cal_when)
-    check("a row whose market has been scored is deleted, and one past 21 days expires",
+    check("a row whose market has been scored is deleted, and one past 7 days expires",
           _pruned["scored"] == 1 and _pruned["expired"] == 1 and _pruned["kept"] == 1
           and [row["market_id"] for row in _prune_state["predictions"].values()] == ["0xb"]
           and _prune_state["prediction_scores"]["expired"] == 1, str(_pruned))
     _fresh_state = {"predictions": {"0xn@x": {
-        "market_id": "0xn", "at": (_cal_when - timedelta(days=20)).isoformat()}}}
-    check("a row inside the 21 days is kept",
+        "market_id": "0xn", "at": (_cal_when - timedelta(days=6)).isoformat()}}}
+    check("a row inside the 7 days is kept",
           prune_predictions(_fresh_state, _cal_when)["expired"] == 0
           and len(_fresh_state["predictions"]) == 1, str(_fresh_state))
     _score_state = {"predictions": {
