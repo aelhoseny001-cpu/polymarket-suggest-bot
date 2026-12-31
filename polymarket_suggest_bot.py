@@ -5087,14 +5087,18 @@ MARKETS_CSV_AR = "markets-ar.csv"
 MARKETS_CSV_EN = "markets-en.csv"
 
 
+# The market id is the last column, not a new first one: the reading order he
+# already has does not change, and a row can be traced back to the market it
+# describes. Without it a duplicate market and a file that disagrees with itself
+# are invisible to any check that only reads the printed cells.
 CSV_HEADER_EN = ["confidence", "market", "link", "pick", "market_price", "bot_estimate",
                  "difference", "moved_since_last_pass", "taken", "what_it_is",
                  "why_the_bot_took_this_side", "what_would_change_my_mind",
-                 "volume_24h_usd", "liquidity_usd"]
+                 "volume_24h_usd", "liquidity_usd", "market_id"]
 CSV_HEADER_AR = ["الثقة", "السؤال", "الرابط", "الجهة", "سعر السوق", "تقدير البوت",
                  "الفرق", "الحركة من آخر تشغيل", "مأخوذ؟", "المجال والموعد",
                  "السبب", "اللي هيغيّر التقدير", "حجم ٢٤ ساعة (دولار)",
-                 "السيولة (دولار)"]
+                 "السيولة (دولار)", "معرف السوق"]
 AR_CATEGORY = {
     "Politics & Elections": "سياسة وانتخابات",
     "Economy & Fed": "اقتصاد والفيدرالي",
@@ -5312,6 +5316,7 @@ def candidate_rows(markets, estimates=None, deep_rows=None, tail=None, previous=
         rows.append({
             "tier": tier,
             "market": market.get("question") or "",
+            "market_id": market.get("condition_id") or "",
             "market_ar": " ".join(str(found.get("q_ar") or "").split()),
             "link": market_link(market),
             "price": price,
@@ -5384,7 +5389,8 @@ def _csv_row_values(row, lang):
                 side, _percent_text(price), _percent_text(probability),
                 difference, moved, _csv_text_cell(_taken_text(row["taken"], "ar")),
                 what, _csv_text_cell(reason), _csv_text_cell(flip),
-                f"{row['volume']:.0f}", f"{row['liquidity']:.0f}"]
+                f"{row['volume']:.0f}", f"{row['liquidity']:.0f}",
+                _csv_text_cell(row.get("market_id") or "")]
     if row["resolves"]:
         what += f". Resolves {row['resolves']}."
     if row.get("moved_note") == "moved":
@@ -5405,7 +5411,8 @@ def _csv_row_values(row, lang):
             _points_text(gap), moved, _csv_text_cell(_taken_text(row["taken"], "en")),
             what, _csv_text_cell(row["reason"]),
             _csv_text_cell(row["flip"] or "not recorded"),
-            f"{row['volume']:.0f}", f"{row['liquidity']:.0f}"]
+            f"{row['volume']:.0f}", f"{row['liquidity']:.0f}",
+            _csv_text_cell(row.get("market_id") or "")]
 
 
 def _csv_note(stats, lang):
@@ -5457,6 +5464,337 @@ def write_markets_csv(markets, tail, when, coverage, estimates=None, deep_rows=N
         paths[lang] = path
     _CSV_PATHS.update(paths)
     return paths["en"]
+
+
+
+# ---------------------------------------------------------------------------
+# The gate every file passes before it is attached
+# ---------------------------------------------------------------------------
+#
+# A file that is wrong in a way he cannot see is worse than no file: it reads as
+# the bot's own numbers. Both files are read back from disk before either is
+# attached, and a file that fails is withheld, named in the message and named in
+# the report. A failure is never silent and never reported as sent.
+#
+# The checks are the ones the file's own columns promise: every row the width of
+# the header, no blank cell in the columns a row cannot do without, a link that
+# agrees with the date the question names (or the words that say the feed
+# published none), the same market with the same numbers in both languages, no
+# English prose in the Arabic file and no Arabic prose in the English one, no
+# market listed twice, no gap past 100 points, no estimate outside 0-100.
+
+CSV_ID_COLUMN = {"en": "market_id", "ar": "معرف السوق"}
+CSV_NO_LINK = {"en": "no link published by the feed", "ar": "مفيش رابط من المصدر"}
+CSV_LOAD_BEARING = (("question", 1), ("link", 2), ("pick", 3), ("market price", 4),
+                    ("estimate", 5), ("difference", 6), ("taken", 8), ("reason", 10))
+CSV_LANGUAGE_COLUMNS = (("question", 1), ("taken", 8), ("category", 9),
+                        ("reason", 10), ("what would change it", 11))
+CSV_PICKS = {"en": ("YES", "NO"), "ar": ("نعم", "لا")}
+CSV_PICK_OF = {"YES": "YES", "NO": "NO", "نعم": "YES", "لا": "NO"}
+CSV_CHECK_TEXT = {
+    "header": ("the header is not the columns the file promises",
+               "عنوان الملف مش زي الأعمدة المتفق عليها"),
+    "columns": ("a row is not the width of the header", "صف مش بنفس عدد الأعمدة"),
+    "empty": ("a column a row cannot do without is empty", "فيه خانة أساسية فاضية"),
+    "link": ("a link does not agree with the question", "الرابط مش متوافق مع السؤال"),
+    "numbers": ("a price or an estimate is not a number from 0 to 100",
+                "السعر أو التقدير مش رقم بين ٠ و١٠٠"),
+    "gap": ("a gap is past 100 points", "الفرق أكبر من ١٠٠ نقطة"),
+    "taken": ("the taken column says neither taken nor not taken",
+              "خانة مأخوذ مش بتقول مأخوذ ولا مش مأخوذ"),
+    "pair": ("the two files disagree about the same market",
+             "الملفين مختلفين على نفس السوق"),
+    "language": ("a cell is written in the other language",
+                 "فيه كلام بالإنجليزي في الملف العربي"),
+    "duplicate": ("the same market is listed twice", "نفس السوق مكتوب مرتين"),
+}
+ENGLISH_MONTHS = {name.lower(): index for index, name in enumerate(
+    ("January", "February", "March", "April", "May", "June", "July", "August",
+     "September", "October", "November", "December"), 1)}
+ENGLISH_STOPWORDS = frozenset((
+    "the and of to in is are was were will would has have had not by for with "
+    "from that this it at on as but or if than then there their they we you he "
+    "she be been because after before under over more less its his her").split())
+ARABIC_STOPWORDS = frozenset((
+    "من في على إلى الى أن ان إن هذا هذه التي الذي هو هي مش كان كانت لا ما مع عن "
+    "بعد قبل كل بس ده دي").split())
+ARABIC_WORD = re.compile(r"[\u0600-\u06FF]+")
+LATIN_WORD = re.compile(r"[A-Za-z]+")
+
+
+def _csv_percent(text):
+    """A cell printed as a percentage, as a number from 0 to 100, or None."""
+    match = re.match(r"^\s*(\d+(?:\.\d+)?)\s*%\s*$", str(text or ""))
+    return float(match.group(1)) if match else None
+
+
+def _csv_points(text):
+    """A cell printed as points, as a number, or None when it is a word form."""
+    match = re.search(r"([+-]?\d+(?:\.\d+)?)", str(text or ""))
+    return float(match.group(1)) if match else None
+
+
+ARABIC_MONTHS = {name: index for index, name in enumerate(AR_MONTHS, 1)}
+ARABIC_DIGITS = {"٠": "0", "١": "1", "٢": "2", "٣": "3", "٤": "4",
+                 "٥": "5", "٦": "6", "٧": "7", "٨": "8", "٩": "9"}
+
+
+def _named_dates(text):
+    """Every month-and-day a question or a slug names, as (month, day) pairs.
+
+    Both languages the file is written in: the English question says "March 31",
+    the Arabic one says "٣١ مارس", and the link sits next to both of them.
+    """
+    words = str(text or "")
+    for arabic, latin in ARABIC_DIGITS.items():
+        words = words.replace(arabic, latin)
+    words = re.sub(r"[-_]", " ", words)
+    found = set()
+    for month, day in re.findall(
+            r"\b(" + "|".join(ENGLISH_MONTHS) + r")\b\.?\s+(\d{1,2})\b", words.lower()):
+        if 1 <= int(day) <= 31:
+            found.add((ENGLISH_MONTHS[month], int(day)))
+    for day, month in re.findall(
+            r"\b(\d{1,2})\s+(" + "|".join(ARABIC_MONTHS) + r")", words):
+        if 1 <= int(day) <= 31:
+            found.add((ARABIC_MONTHS[month], int(day)))
+    for month, day in re.findall(
+            r"(" + "|".join(ARABIC_MONTHS) + r")\s+(\d{1,2})\b", words):
+        if 1 <= int(day) <= 31:
+            found.add((ARABIC_MONTHS[month], int(day)))
+    return found
+
+
+def _csv_link_failure(link_cell, question, lang):
+    """Why a row's link does not agree with its question, or "" when it does."""
+    link = str(link_cell or "").strip()
+    if not link:
+        return "the link cell is empty"
+    if link == CSV_NO_LINK[lang]:
+        return ""
+    if not link.startswith("https://polymarket.com/"):
+        return "the link cell is neither a link nor the words for one"
+    asked = _named_dates(question)
+    offered = _named_dates(link)
+    # A link that names no date cannot be checked against a question that does;
+    # what is refused is a link that names a different date. Inventing a date to
+    # match would be the same fault as inventing a link.
+    if asked and offered and not (asked & offered):
+        return "the link names a different date from the question"
+    return ""
+
+
+def _csv_foreign_prose(text, lang, mirror=""):
+    """Why a cell is written in the other language, or "" when it is not.
+
+    A proper noun or a ticker is not prose: it is a name the other language does
+    not translate, and it arrives with the question from the feed or with the
+    reason from the model. What this refuses is prose - the other language's
+    function words, six of its words in a row, or a cell that is the other
+    file's cell word for word, which is exactly what a missing translation
+    leaves behind because the file falls back to the English when the model
+    wrote no Arabic.
+    """
+    text = str(text or "")
+    # Only the Arabic file can be the copy: the English question comes from the
+    # feed and the English reason from the model, so a cell that is the other
+    # file's text word for word is an Arabic cell that was never translated.
+    if (lang == "ar" and mirror and len(text.strip()) > 20
+            and text.strip() == str(mirror).strip()):
+        return "the cell is the other file's text word for word"
+    if lang == "ar":
+        foreign = LATIN_WORD.findall(text)
+        if len(foreign) >= 6:
+            return "six English words in a row"
+        if {word for word in foreign if word.islower()} & ENGLISH_STOPWORDS:
+            return "an English function word"
+        return ""
+    foreign = ARABIC_WORD.findall(text)
+    if len(foreign) >= 6:
+        return "six Arabic words in a row"
+    if set(foreign) & ARABIC_STOPWORDS:
+        return "an Arabic function word"
+    return ""
+
+
+def _csv_table(path, lang):
+    """One written file as data rows, with the failures that stop it being one."""
+    import csv as _csv
+    expected = CSV_HEADER_EN if lang == "en" else CSV_HEADER_AR
+    failures = []
+
+    def fail(code, row, detail="", en=None, ar=None):
+        failures.append({"code": code, "row": row, "detail": detail,
+                         "en": en or CSV_CHECK_TEXT[code][0],
+                         "ar": ar or CSV_CHECK_TEXT[code][1]})
+
+    try:
+        with open(path or "", encoding="utf-8", newline="") as handle:
+            rows = list(_csv.reader(handle))
+    except Exception as exc:
+        fail("header", 0, f"the file could not be read ({exc.__class__.__name__})",
+             en=f"the file could not be read ({exc.__class__.__name__})",
+             ar="الملف مش مقروء")
+        return [], failures
+    if not rows:
+        fail("header", 0, "the file has no rows",
+             en="the file has no rows", ar="الملف فاضي")
+        return [], failures
+    if rows[0] != expected:
+        fail("header", 1, f"header {rows[0]}")
+        return [], failures
+    width = len(expected)
+    data = []
+    for number, row in enumerate(rows[1:], start=2):
+        if len(row) != width:
+            fail("columns", number, f"{len(row)} cells, expected {width}")
+            continue
+        if number == 2 and row[0] in ("note", "ملاحظة"):
+            continue
+        data.append((number, row))
+    return data, failures
+
+
+def _csv_row_failures(number, row, lang, mirror=None):
+    """Every failure in one row: the columns a row cannot do without, and the
+    shapes the file promises for the numbers, the link, the side and the gate."""
+    failures = []
+
+    def fail(code, detail=""):
+        failures.append({"code": code, "row": number, "detail": detail,
+                         "en": CSV_CHECK_TEXT[code][0], "ar": CSV_CHECK_TEXT[code][1]})
+
+    for name, index in CSV_LOAD_BEARING:
+        if not str(row[index] or "").strip():
+            fail("empty", name)
+    if failures:
+        return failures
+    if str(row[3]).strip() not in CSV_PICKS[lang]:
+        fail("taken", f"pick {row[3]}")
+    price, estimate = _csv_percent(row[4]), _csv_percent(row[5])
+    if price is None or not 0 <= price <= 100:
+        fail("numbers", f"market price {row[4]}")
+    if estimate is None or not 0 <= estimate <= 100:
+        fail("numbers", f"estimate {row[5]}")
+    points = _csv_points(row[6])
+    if points is not None and abs(points) > 100:
+        fail("gap", f"difference {row[6]}")
+    taken = str(row[8]).strip()
+    if not (taken.startswith("taken") or taken.startswith("not taken")
+            or taken.startswith("مأخوذ") or taken.startswith("مش مأخوذ")):
+        fail("taken", f"taken {taken[:40]}")
+    why = _csv_link_failure(row[2], row[1], lang)
+    if why:
+        fail("link", why)
+    for name, index in CSV_LANGUAGE_COLUMNS:
+        other = (mirror or {}).get(index, "")
+        why = _csv_foreign_prose(row[index], lang, other)
+        if why:
+            fail("language", f"{name}: {why}")
+    return failures
+
+
+def validate_markets_csv_pair(en_path, ar_path):
+    """Both files: each on its own, and each against the other.
+
+    Returns {lang: [failure]}, where a failure names the check in English and in
+    Arabic and the row it was found on. A market whose numbers differ between the
+    two files fails both: the files disagree, and neither can be said to be the
+    right one.
+    """
+    report = {"en": [], "ar": []}
+    tables = {}
+    for lang, path in (("en", en_path), ("ar", ar_path)):
+        data, failures = _csv_table(path, lang)
+        tables[lang] = data
+        report[lang] = failures
+    # The other file's cell for the same market, by market id: a cell that is the
+    # other language's text word for word is a missing translation, not a name.
+    other = {"en": {}, "ar": {}}
+    for lang, data in tables.items():
+        for _, row in data:
+            other[lang][str(row[-1]).strip()] = row
+    for lang in ("en", "ar"):
+        mirror_lang = "ar" if lang == "en" else "en"
+        for number, row in tables[lang]:
+            market_id = str(row[-1]).strip()
+            mirror_row = other[mirror_lang].get(market_id) or []
+            mirror = ({index: mirror_row[index] for _, index in CSV_LANGUAGE_COLUMNS}
+                      if len(mirror_row) > max(i for _, i in CSV_LANGUAGE_COLUMNS) else {})
+            report[lang].extend(_csv_row_failures(number, row, lang, mirror))
+            if not market_id:
+                report[lang].append({"code": "duplicate", "row": number,
+                                     "detail": "no market id",
+                                     "en": "a row carries no market id",
+                                     "ar": "صف من غير معرف سوق"})
+    for lang, data in tables.items():
+        seen = {}
+        for number, row in data:
+            market_id = str(row[-1]).strip()
+            if not market_id:
+                continue
+            if market_id in seen:
+                report[lang].append({"code": "duplicate", "row": number,
+                                     "detail": f"{market_id} also on row {seen[market_id]}",
+                                     "en": CSV_CHECK_TEXT["duplicate"][0],
+                                     "ar": CSV_CHECK_TEXT["duplicate"][1]})
+            else:
+                seen[market_id] = number
+    # The same market, the same numbers. Language columns aside: the pick is the
+    # side in the file's own words, and the three numbers are the same numbers.
+    en_rows = {str(row[-1]).strip(): row for _, row in tables["en"] if str(row[-1]).strip()}
+    ar_rows = {str(row[-1]).strip(): row for _, row in tables["ar"] if str(row[-1]).strip()}
+    if set(en_rows) != set(ar_rows):
+        only_en = sorted(set(en_rows) - set(ar_rows))
+        only_ar = sorted(set(ar_rows) - set(en_rows))
+        for lang in ("en", "ar"):
+            report[lang].append({
+                "code": "pair", "row": 0,
+                "detail": f"only in one file: {(only_en + only_ar)[:4]}",
+                "en": "the two files do not list the same markets",
+                "ar": "الملفين مش فيهم نفس الأسواق"})
+    for market_id in sorted(set(en_rows) & set(ar_rows)):
+        for label, index, kind in (("pick", 3, "pick"), ("market price", 4, "percent"),
+                                   ("estimate", 5, "percent"), ("difference", 6, "points")):
+            if _csv_same_number(en_rows[market_id][index], ar_rows[market_id][index], kind):
+                continue
+            for lang in ("en", "ar"):
+                report[lang].append({
+                    "code": "pair", "row": 0,
+                    "detail": f"{market_id} {label}: {en_rows[market_id][index]!r} "
+                              f"vs {ar_rows[market_id][index]!r}",
+                    "en": f"the two files disagree on the {label} for one market",
+                    "ar": f"الملفين مختلفين على {label} لنفس السوق"})
+    return report
+
+
+def _csv_same_number(en_cell, ar_cell, kind):
+    """Whether two cells print the same number, each in its own language."""
+    if kind == "pick":
+        return CSV_PICK_OF.get(str(en_cell).strip()) == CSV_PICK_OF.get(str(ar_cell).strip())
+    if kind == "percent":
+        left, right = _csv_percent(en_cell), _csv_percent(ar_cell)
+        return left is not None and right is not None and abs(left - right) < 0.001
+    left, right = _csv_points(en_cell), _csv_points(ar_cell)
+    if left is None and right is None:
+        return True
+    return left is not None and right is not None and abs(left - right) < 0.001
+
+
+def csv_gate_notes(failures_by_lang):
+    """The one line per withheld file: for the message, and for the report."""
+    notes, report_notes, withheld = [], [], {}
+    for lang in ("en", "ar"):
+        failures = (failures_by_lang or {}).get(lang) or []
+        if not failures:
+            continue
+        first = failures[0]
+        name = MARKETS_CSV_EN if lang == "en" else MARKETS_CSV_AR
+        withheld[lang] = name
+        notes.append(f"⚠️ {name} مش اتبعت: {first['ar']}")
+        report_notes.append(f"{name} was not attached: {first['en']}"
+                            f" (row {first['row']}; {len(failures)} failed check(s) in the file).")
+    return notes, report_notes, withheld
 
 
 def send_telegram_document(path, caption=""):
@@ -6107,7 +6445,7 @@ def analysed_row(market, reason, suggestion=None, deep=None):
     }
 
 
-def top_five_message(rows, when, coverage=""):
+def top_five_message(rows, when, coverage="", notes=None, detail_files=None):
     """The five markets worth his eye, in Arabic, one line each.
 
     He asked for the message to stop being a wall of counters: the file carries
@@ -6130,14 +6468,22 @@ def top_five_message(rows, when, coverage=""):
         gap_text = "الفرق مش متاح" if gap is None else f"{gap * 100:+.1f} نقطة"
         lines.append(f"{index}. {question} — {side} — السوق {_percent_text(price)} — "
                      f"البوت {_percent_text(probability)} — {gap_text}")
-    lines.append("التفاصيل في markets-ar.csv و markets-en.csv")
+    for note in (notes or []):
+        lines.append(note)
+    # Only the files that are actually attached are named here: a file the gate
+    # withheld is named on its own line, above this one, with the check it failed.
+    files = list(detail_files) if detail_files is not None else [MARKETS_CSV_AR, MARKETS_CSV_EN]
+    if files:
+        lines.append("التفاصيل في " + " و ".join(files))
+    else:
+        lines.append("مفيش ملف اتبعت النهاردة.")
     return "\n".join(lines)
 
 
 def hourly_message(rows, coverage, when, provider_name="", budget_stopped=False,
                    estimate_lines=None, tier_line="", batch_note="",
                    page_failed=False, bankroll_note_text="", record_text=None,
-                   top=None) -> str:
+                   top=None, file_notes=None, detail_files=None) -> str:
     """The one message a run sends: the markets it judged, best first.
 
     The first few get a full line - price, the day's move, the rank, the model's
@@ -6150,7 +6496,8 @@ def hourly_message(rows, coverage, when, provider_name="", budget_stopped=False,
     """
     if top is not None:
         # The five lines he asked for, and nothing else: the file has the detail.
-        return top_five_message(top, when, coverage)
+        return top_five_message(top, when, coverage, notes=file_notes,
+                                detail_files=detail_files)
     header = [f"POLYMARKET {when.strftime('%H:%M')} UTC"]
     if batch_note:
         # A pass that priced nothing must not read like a pass that priced
@@ -6164,6 +6511,8 @@ def hourly_message(rows, coverage, when, provider_name="", budget_stopped=False,
         header.append(tier_line)
     if budget_stopped:
         header.append("The day's model budget is spent, so this is the record, not a fresh look.")
+    for note in (file_notes or []):
+        header.append(note)
     if not rows and not estimate_lines:
         # With the batch stage on, "nothing reached the model" would be false: the
         # whole feed was priced. Only say it when the model really was not asked.
@@ -6966,6 +7315,11 @@ def build_latest_report(run_started, counts, quota_hit, suggestions, state,
         *([category_distance_line(state)] if category_distance_line(state) else []),
         *([stability_line(counts.get("estimate_stability"))]
           if stability_line(counts.get("estimate_stability")) else []),
+        *([f"- Files attached: {', '.join(counts['markets_csv_sent'])}"]
+          if counts.get("markets_csv_sent") else []),
+        *([f"- Files withheld by the check: "
+           f"{', '.join(sorted(set(counts['markets_csv_withheld'].values())))}"]
+          if counts.get("markets_csv_withheld") else []),
         *([f"- Deep prompt fingerprint: {counts['deep_fingerprint']}"] if counts.get("deep_fingerprint") else []),
         *([f"- Markets the message listed that cleared the pick bar: {counts['picks']}"]
           if counts.get("picks") and counts.get("picks") != counts.get("suggested", 0)
@@ -11070,6 +11424,34 @@ def cmd_scan():
         counts["errors"] += 1
         log(f"markets csv failed: {exc.__class__.__name__}")
 
+    # The gate: both files are read back from disk and checked before either is
+    # attached. A file that fails is withheld and named in the message and in the
+    # report; a failure is never silent and never reported as sent.
+    _csv_notes, _csv_report_notes, _csv_withheld = [], [], {}
+    if counts.get("markets_csv") or counts.get("markets_csv_ar"):
+        try:
+            _csv_failures = validate_markets_csv_pair(counts.get("markets_csv"),
+                                                      counts.get("markets_csv_ar"))
+        except Exception as exc:
+            counts["errors"] += 1
+            _csv_failures = {
+                "en": [{"code": "header", "row": 0,
+                        "en": f"the check itself failed ({exc.__class__.__name__})",
+                        "ar": "الفحص نفسه وقع"}],
+                "ar": [{"code": "header", "row": 0,
+                        "en": f"the check itself failed ({exc.__class__.__name__})",
+                        "ar": "الفحص نفسه وقع"}]}
+        _csv_notes, _csv_report_notes, _csv_withheld = csv_gate_notes(_csv_failures)
+        run_notes.extend(_csv_report_notes)
+        for _note in _csv_report_notes:
+            log(f"csv gate: {_note}")
+    counts["markets_csv_withheld"] = dict(_csv_withheld)
+    _csv_detail_files = []
+    if counts.get("markets_csv_ar") and "ar" not in _csv_withheld:
+        _csv_detail_files.append(MARKETS_CSV_AR)
+    if counts.get("markets_csv") and "en" not in _csv_withheld:
+        _csv_detail_files.append(MARKETS_CSV_EN)
+
     today = now_utc().strftime("%Y-%m-%d")
     if model_setup_missing():
         log("no model provider is configured; latest report will say so")
@@ -11113,6 +11495,8 @@ def cmd_scan():
                                                                         counts=counts)
                                                   if not _message_rows else []),
                                   page_failed=not counts.get("markets_page"),
+                                  file_notes=_csv_notes,
+                                  detail_files=_csv_detail_files,
                                   top=(_CSV_TOP if counts.get("markets_csv") else None),
                                   tier_line=(counts.get("tier_summary") or "")
                                   + ("\n" + "\n".join(
@@ -11124,17 +11508,24 @@ def cmd_scan():
             # The list itself, as a file, after the text. A failed upload must not
             # take the message or the report with it.
             try:
-                if counts.get("markets_csv"):
+                if counts.get("markets_csv") or counts.get("markets_csv_ar"):
                     _st = _CSV_STATS
                     _listed = _st["high"] + _st["medium"]
-                    _cap = (f"{_listed} candidates ({_st['high']} high, "
-                            f"{_st['medium']} medium); {_st['low']} low-confidence "
-                            f"and {_st['unpriced']} unpriced left out. "
-                            f"{run_started.strftime('%H:%M')} UTC. "
-                            "markets-en.csv + markets-ar.csv")
-                    send_telegram_document(counts["markets_csv"], caption=_cap)
-                    if counts.get("markets_csv_ar"):
-                        send_telegram_document(counts["markets_csv_ar"], caption="markets-ar.csv")
+                    # Only a file the gate passed is attached, and only a file
+                    # Telegram accepted is recorded as sent.
+                    counts["markets_csv_sent"] = []
+                    if counts.get("markets_csv") and "en" not in _csv_withheld:
+                        _cap = (f"{_listed} candidates ({_st['high']} high, "
+                                f"{_st['medium']} medium); {_st['low']} low-confidence "
+                                f"and {_st['unpriced']} unpriced left out. "
+                                f"{run_started.strftime('%H:%M')} UTC. "
+                                + " + ".join(_csv_detail_files))
+                        if send_telegram_document(counts["markets_csv"], caption=_cap):
+                            counts["markets_csv_sent"].append(MARKETS_CSV_EN)
+                    if counts.get("markets_csv_ar") and "ar" not in _csv_withheld:
+                        if send_telegram_document(counts["markets_csv_ar"],
+                                                  caption=MARKETS_CSV_AR):
+                            counts["markets_csv_sent"].append(MARKETS_CSV_AR)
             except Exception as exc:
                 log(f"telegram file step failed: {exc.__class__.__name__}")
 
@@ -19848,6 +20239,110 @@ def cmd_selftest():
               "No reason was recorded" in _qrows[2][10], str(_qrows[2]))
         check("a candidate with no link says the feed gave none instead of a blank cell",
               _qrows[2][2] == "no link published by the feed", _qrows[2][2])
+
+        # The gate: both files are read back from disk and checked before either
+        # is attached, and a file that fails is withheld rather than sent. One
+        # fixture per way a file can fail, so the gate is proven to bite.
+        _gate_mk = [{"condition_id": "0xaa", "question": "Will the Fed cut by March 31, 2027?",
+                     "market_yes_price": 0.30, "liquidity_usd": 50000, "volume_24h_usd": 80000,
+                     "slug": "will-the-fed-cut-by-march-31-2027",
+                     "end_date": "2027-03-31T00:00:00Z"},
+                    {"condition_id": "0xbb", "question": "Will it snow in Cairo?",
+                     "market_yes_price": 0.80, "liquidity_usd": 20000, "volume_24h_usd": 30000}]
+        _gate_est = {"0xaa": {"p": 0.45, "tier": TIER_MEDIUM,
+                              "why": "Two members said a cut is coming.",
+                              "why_ar": "عضوين قالوا إن الخفض جاي.",
+                              "q_ar": "هل يخفض الفيدرالي بحلول ٣١ مارس ٢٠٢٧؟",
+                              "flip": "A hike instead.", "flip_ar": "رفع للفائدة بدل الخفض."},
+                     "0xbb": {"p": 0.30, "tier": TIER_MEDIUM,
+                              "why": "Cairo has had no snow in a century.",
+                              "why_ar": "القاهرة ما شافتش تلج من قرن.",
+                              "q_ar": "هل تتساقط الثلوج في القاهرة؟",
+                              "flip": "A freak cold snap.", "flip_ar": "موجة برد غريبة."}}
+        _gate_en = write_markets_csv(_gate_mk, {}, _qr_when, "cov", estimates=_gate_est)
+        _gate_ar = os.path.join(_os.getcwd(), "markets-ar.csv")
+        _gate_clean = validate_markets_csv_pair(_gate_en, _gate_ar)
+        check("both files pass the gate before anything is attached",
+              not _gate_clean["en"] and not _gate_clean["ar"], str(_gate_clean))
+        _gate_rows = {lang: list(_csv2.reader(open(path, encoding="utf-8")))
+                      for lang, path in (("en", _gate_en), ("ar", _gate_ar))}
+        check("both files carry the market id as the last column, so a row can be traced back",
+              _gate_rows["en"][0][-1] == "market_id"
+              and _gate_rows["ar"][0][-1] == "معرف السوق"
+              and [r[-1] for r in _gate_rows["en"][2:]] == [r[-1] for r in _gate_rows["ar"][2:]],
+              str((_gate_rows["en"][0][-1], _gate_rows["ar"][0][-1])))
+
+        def _gate_run(mutate):
+            """The same pair with one deliberate fault, through the gate."""
+            rows = {lang: [list(row) for row in table] for lang, table in _gate_rows.items()}
+            mutate(rows)
+            paths = {}
+            for lang, name in (("en", "gate-markets-en.csv"), ("ar", "gate-markets-ar.csv")):
+                paths[lang] = os.path.join(_os.getcwd(), name)
+                with open(paths[lang], "w", encoding="utf-8", newline="") as handle:
+                    _csv2.writer(handle).writerows(rows[lang])
+            return validate_markets_csv_pair(paths["en"], paths["ar"])
+
+        def _gate_codes(result, lang):
+            return [failure["code"] for failure in result[lang]]
+
+        _bad = _gate_run(lambda rows: rows["en"][2].pop())
+        check("a row that is not the width of the header is caught",
+              "columns" in _gate_codes(_bad, "en"), str(_gate_codes(_bad, "en")))
+        _bad = _gate_run(lambda rows: rows["en"][2].__setitem__(10, ""))
+        check("an empty load-bearing cell is caught",
+              "empty" in _gate_codes(_bad, "en"), str(_gate_codes(_bad, "en")))
+        _bad = _gate_run(lambda rows: rows["en"][3].__setitem__(
+            2, "https://polymarket.com/market/"
+               "miguel-daz-canel-out-as-leader-of-cuba-by-june-30"))
+        check("a link that names a different date from the question is caught",
+              "link" in _gate_codes(_bad, "en"), str(_gate_codes(_bad, "en")))
+        _bad = _gate_run(lambda rows: rows["en"][3].__setitem__(5, "145%"))
+        check("an estimate outside 0-100 is caught",
+              "numbers" in _gate_codes(_bad, "en"), str(_gate_codes(_bad, "en")))
+        _bad = _gate_run(lambda rows: rows["en"][3].__setitem__(6, "+180.0 points"))
+        check("a gap past 100 points is caught",
+              "gap" in _gate_codes(_bad, "en"), str(_gate_codes(_bad, "en")))
+        _bad = _gate_run(lambda rows: rows["ar"][3].__setitem__(4, "32%"))
+        check("the two files disagreeing on one market's numbers is caught",
+              "pair" in _gate_codes(_bad, "en") and "pair" in _gate_codes(_bad, "ar"),
+              str((_gate_codes(_bad, "en"), _gate_codes(_bad, "ar"))))
+        _bad = _gate_run(lambda rows: rows["ar"][2].__setitem__(
+            10, "Cairo has had no snow in a century."))
+        check("English prose in the Arabic file is caught",
+              "language" in _gate_codes(_bad, "ar"), str(_gate_codes(_bad, "ar")))
+        # The Arabic file is the one that falls back to English when the model
+        # wrote no Arabic, so the copy is the Arabic cell and the English file is
+        # not withheld for the Arabic file's fault.
+        _bad = _gate_run(lambda rows: rows["ar"][2].__setitem__(
+            1, rows["en"][2][1]))
+        check("an Arabic question left in English is caught, and only in the Arabic file",
+              "language" in _gate_codes(_bad, "ar") and not _gate_codes(_bad, "en"),
+              str((_gate_codes(_bad, "en"), _gate_codes(_bad, "ar"))))
+        _bad = _gate_run(lambda rows: rows["en"][2].__setitem__(
+            10, "القاهرة ما شافتش تلج من قرن."))
+        check("Arabic prose in the English file is caught",
+              "language" in _gate_codes(_bad, "en"), str(_gate_codes(_bad, "en")))
+        _bad = _gate_run(lambda rows: rows["en"].append(list(rows["en"][2])))
+        check("the same market listed twice is caught",
+              "duplicate" in _gate_codes(_bad, "en"), str(_gate_codes(_bad, "en")))
+        _bad = _gate_run(lambda rows: rows["en"][0].__setitem__(0, "certainty"))
+        check("a header that is not the promised columns is caught",
+              "header" in _gate_codes(_bad, "en"), str(_gate_codes(_bad, "en")))
+        _gate_notes, _gate_report, _gate_held = csv_gate_notes({"en": [], "ar": [
+            {"code": "language", "row": 3, "en": "a cell is written in the other language",
+             "ar": "فيه كلام بالإنجليزي في الملف العربي"}]})
+        _held_msg = top_five_message(
+            [{"market": "هل تمطر؟", "market_ar": "هل تمطر؟", "side": "YES", "price": 0.3,
+              "probability": 0.45, "gap": 0.15, "on_side": False}], _qr_when, "cov",
+            notes=_gate_notes, detail_files=[MARKETS_CSV_EN])
+        check("a withheld file is named in the message with the check it failed",
+              _gate_notes == ["⚠️ markets-ar.csv مش اتبعت: فيه كلام بالإنجليزي في الملف العربي"]
+              and "markets-ar.csv" not in _held_msg.splitlines()[-1]
+              and _held_msg.splitlines()[-1].endswith("markets-en.csv")
+              and any("markets-ar.csv was not attached" in note
+                      and "other language" in note for note in _gate_report),
+              str((_gate_notes, _gate_report, _held_msg)))
     finally:
         _os2.chdir(_cwd2)
         import shutil as _sh2
