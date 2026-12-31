@@ -139,11 +139,29 @@ jobs:
             if [ -s markets-ar.csv ]; then git add markets-ar.csv; fi
             # Each pass overwrites markets-en.csv and markets-ar.csv, so adding
             # them alone would keep only the newest copy. Archive the pair from
-            # every pass under reports/passes, and keep the last ten passes
-            # (twenty files, newest first).
-            mkdir -p reports/passes
-            for f in markets-en.csv markets-ar.csv; do [ -s "$f" ] && cp "$f" "reports/passes/${f%.csv}-$(date -u +%Y%m%dT%H%M).csv"; done
-            ls -1t reports/passes/*.csv | tail -n +21 | xargs -r rm -f
+            # every pass that actually rewrote them, keep 14 days of passes, and
+            # cap the directory at 60 files so a pathological night cannot fill
+            # the repository. A pass that failed before writing leaves the
+            # previous copy in place and archives nothing. The comparison is
+            # against HEAD, not the index: the two files are staged just above,
+            # so an index diff would always be empty here.
+            if ! git diff --quiet HEAD -- markets-en.csv markets-ar.csv; then
+              mkdir -p reports/passes
+              stamp=$(date -u +%Y%m%dT%H%M)
+              for f in markets-en.csv markets-ar.csv; do
+                prev=$(ls -1 "reports/passes/${f%.csv}-"*.csv 2>/dev/null | sort -r | head -1)
+                if [ -s "$f" ] && { [ -z "$prev" ] || ! cmp -s "$f" "$prev"; }; then
+                  cp "$f" "reports/passes/${f%.csv}-${stamp}.csv"
+                fi
+              done
+              cutoff=$(date -u -d '14 days ago' +%Y%m%dT%H%M)
+              for p in reports/passes/*.csv; do
+                [ -e "$p" ] || continue
+                s=${p##*-}; s=${s%.csv}
+                if [ "$s" \< "$cutoff" ]; then rm -f "$p"; fi
+              done
+              ls -1 reports/passes/*.csv | sort -t- -k3,3r | tail -n +61 | xargs -r rm -f
+            fi
             git add reports/passes
             if ! git diff --cached --quiet; then
               git commit -m "update: paper suggestions and report"
