@@ -135,6 +135,16 @@ jobs:
             if [ -s state.json.bak ]; then git add state.json.bak; fi
             if [ -s reports/latest.md ]; then git add reports/latest.md; fi
             if [ -s markets.html ]; then git add markets.html; fi
+            if [ -s markets-en.csv ]; then git add markets-en.csv; fi
+            if [ -s markets-ar.csv ]; then git add markets-ar.csv; fi
+            # Each pass overwrites markets-en.csv and markets-ar.csv, so adding
+            # them alone would keep only the newest copy. Archive the pair from
+            # every pass under reports/passes, and keep the last ten passes
+            # (twenty files, newest first).
+            mkdir -p reports/passes
+            for f in markets-en.csv markets-ar.csv; do [ -s "$f" ] && cp "$f" "reports/passes/${f%.csv}-$(date -u +%Y%m%dT%H%M).csv"; done
+            ls -1t reports/passes/*.csv | tail -n +21 | xargs -r rm -f
+            git add reports/passes
             if ! git diff --cached --quiet; then
               git commit -m "update: paper suggestions and report"
               # The repo can move between checkout and push (a person commits,
