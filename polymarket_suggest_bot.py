@@ -7581,8 +7581,10 @@ def build_latest_report(run_started, counts, quota_hit, suggestions, state,
         # Why a pass can run inside the floor: a market crossed a resolution
         # window, and the pass says so instead of looking like a broken schedule.
         *([f"- Resolution windows: {_count(counts['resolution_due'], 'market')} within "
-           f"{RESOLUTION_WINDOWS_HOURS[0]} hours of resolution, "
-           f"{counts.get('resolution_added', 0)} added to the deep analysis"]
+           f"{RESOLUTION_WINDOWS_HOURS[0]} hours of resolution; "
+           f"{counts.get('resolution_analysed', 0)} of them reached the deep analysis"
+           + (f" ({counts['resolution_added']} were added to the pool to get there)"
+              if counts.get("resolution_added") else "")]
           if counts.get("resolution_due") else []),
         f"- Model calls spent: {model_calls if model_calls is not None else 'not recorded'}"
         f" (ceiling {MODEL_CALLS_PER_RUN})",
@@ -7641,7 +7643,12 @@ def build_latest_report(run_started, counts, quota_hit, suggestions, state,
         f"{counts.get('market_already_settled', 0)}",
         f"- The estimate moved 25 points or more since the last pass: "
         f"{counts.get('unstable_estimate', 0)}",
-        f"- The seven repeats did not support the pick: {counts.get('repeats_disagree', 0)}",
+        # The seven temperature-zero votes are gone: three warmer samples replace
+        # them, and the gate that drops a pick on them is high_variance. The old
+        # line printed "The seven repeats did not support the pick: 0" on a run
+        # that could not produce a repeat at all.
+        *([f"- The three samples spread past the bar, so the pick was dropped: "
+           f"{counts['high_variance']}"] if counts.get("high_variance") else []),
         f"- Two estimates disagreed: {counts.get('estimates_disagree', 0)}",
         f"- Rules could not be read with confidence: {counts.get('rules_unclear', 0)}",
         f"- No reason the market was wrong: {counts.get('no_edge_reason', 0)}",
@@ -10422,6 +10429,17 @@ def deep_audit_line(counts):
     line = (f"- Deep stage distance from the price: blind median {blind} points over "
             f"{_count(markets, 'market')}; after the evidence audit "
             f"{audited} points.")
+    # Which model produced the number. A distance measured on the fallback is not
+    # comparable with one measured on the primary, and without this the change
+    # from 22.5 to something else could be a model change read as a pipeline one.
+    served = str(_ANSWERED_BY[0] or "").strip()
+    if served:
+        line += f" Measured on {served}"
+        if served.lower().startswith("fallback"):
+            line += (", not the primary: the primary refused this pass, so this "
+                     "number is not comparable with one measured on it.")
+        else:
+            line += "."
     if audited + 3.0 < blind:
         line += (" The audit moved the estimate much closer to the price than the "
                  "blind number was: on this evidence the deep stage is ratifying the "
@@ -11654,6 +11672,12 @@ def cmd_scan():
     if batch_stats:
         run_notes.append(batch_report_line(batch_stats).lstrip("- ").rstrip(".") + ".")
         log(f"estimates: {counts['tier_summary']}")
+    # The markets that crossed a resolution window, carried to the deep loop so
+    # the report can say how many of them actually reached it. On 2026-12-31 the
+    # line said "9 within 48 hours, 0 added" while one of the nine never reached
+    # the deep analysis at all: it was in the pool, so nothing was "added", and
+    # the line read as if the feature had worked.
+    _due_ids = set()
     if estimate_rows_now:
         # The deep stage reads news and asks two independent estimates, and that
         # is what can earn a high tier. It should go to the markets with the
@@ -11674,6 +11698,7 @@ def cmd_scan():
             counts["resolution_due"] = len(_due)
             counts["resolution_added"] = len(_extra)
             counts["resolution_marked"] = mark_resolution_windows(state, _due)
+            _due_ids = {m.get("condition_id") for m in _due}
             log(f"resolution windows: {_count(len(_due), 'market')} due, "
                 f"{len(_extra)} added to the deep pool")
     else:
@@ -11852,6 +11877,8 @@ def cmd_scan():
             break
         budget.start_candidate()
         log(f"analysing: {context['market']['question'][:80]}")
+        if context["market"].get("condition_id") in _due_ids:
+            counts["resolution_analysed"] = counts.get("resolution_analysed", 0) + 1
         try:
             suggestion, reason = full_analysis(context, budget)
         except BudgetExhausted:
@@ -13365,7 +13392,7 @@ GATE_LABELS = {
     "too_far_from_market": "Too far from the market to recommend",
     "market_already_settled": "The reason says the market has already resolved",
     "unstable_estimate": "The estimate moved 25 points or more since the last pass",
-    "repeats_disagree": "The seven repeats did not support the pick",
+    "repeats_disagree": "The three samples spread past the bar",
     "high_variance": "The three samples spread more than 10 points",
     "framings_disagree": "The two framings did not both clear the bar on the same side",
     "suggested": "Reached the report",
@@ -22542,6 +22569,26 @@ def cmd_selftest():
     check("the record keeps both stages' numbers against the price",
           _st.get("batch_p") == 0.70 and _st.get("deep_p") == 0.51
           and _st.get("price") == 0.50, str({k: _st.get(k) for k in ("batch_p", "deep_p", "price")}))
+    # Which model produced the deep-stage distance: on the fallback it is not
+    # comparable with one measured on the primary, and the report has to say so.
+    _answered_saved = _ANSWERED_BY[0]
+    try:
+        _ANSWERED_BY[0] = "fallback-3"
+        _audit_on_fallback = deep_audit_line({"deep_audit": {"markets": 10,
+                                                             "blind_median_points": 22.5,
+                                                             "audited_median_points": 22.0}})
+        _ANSWERED_BY[0] = "primary"
+        _audit_on_primary = deep_audit_line({"deep_audit": {"markets": 10,
+                                                            "blind_median_points": 22.5,
+                                                            "audited_median_points": 22.0}})
+        check("the deep-stage distance line names the model that produced it",
+              "Measured on fallback-3" in _audit_on_fallback
+              and "not comparable" in _audit_on_fallback
+              and "Measured on primary" in _audit_on_primary
+              and "not comparable" not in _audit_on_primary,
+              str((_audit_on_fallback[-120:], _audit_on_primary[-40:])))
+    finally:
+        _ANSWERED_BY[0] = _answered_saved
     _stage_line = stage_distance_line({"stage_distance": {"markets": 2, "batch_points": 40.0,
                                                           "deep_points": 2.0}})
     check("the run block says how far each stage sat from the price",
