@@ -9207,8 +9207,8 @@ def stability_score(usable, valid, mad):
     return round(100.0 * coverage * usable_share * dispersion, 1)
 
 
-def estimate_repeats(context, budget):
-    """Seven same-prompt votes at temperature zero, or an abstention with reasons."""
+def strict_repeat_prompt(context):
+    """The exact prompt the seven repeats send, and the source ids they may cite."""
     market = context["market"]
     evidence = (context.get("evidence") or [])[:5]
     data_block, _why = santiment_block(market, _SANTIMENT[0], index=len(evidence) + 1)
@@ -9224,6 +9224,12 @@ def estimate_repeats(context, budget):
         for index, item in enumerate(evidence)) or "E0: none"
     prompt = (build_prompt(market, evidence, asks[0], asks[1], asks[2], data_block=data_block)
               + "\n\n" + STRICT_VOTE_SHAPE.format(ids=listing))
+    return prompt, known
+
+
+def estimate_repeats(context, budget):
+    """Seven same-prompt votes at temperature zero, or an abstention with reasons."""
+    prompt, known = strict_repeat_prompt(context)
     system = BLIND_SYSTEM_PROMPT if price_blind() else SYSTEM_PROMPT
     parsed, usable = [], []
     for _ in range(REPLICATES):
@@ -10260,6 +10266,15 @@ def cmd_scan():
                            picked=bool(_record_suggestion))
             _price = context["market"].get("market_yes_price")
             _deep_p = (context.get("estimates") or {}).get("combined")
+            try:
+                # Every deep prompt is hashed, pick or no pick. The fingerprint is
+                # how two passes are compared like for like, and a pass that took
+                # nothing is exactly the pass worth comparing.
+                counts.setdefault("deep_prompt_hashes", []).append(
+                    hashlib.sha256(strict_repeat_prompt(context)[0].encode("utf-8")
+                                   ).hexdigest()[:12])
+            except Exception as exc:
+                log(f"prompt hash failed: {exc.__class__.__name__}")
             record_blind_distance(state, context.get("market"), _batch_p, _price, run_started)
             if isinstance(_price, (int, float)) and isinstance(_deep_p, (int, float)):
                 _stage = counts.setdefault("stage_distance", {"markets": 0, "batch_points": 0.0,
@@ -20244,6 +20259,37 @@ def cmd_selftest():
           and parse_strict_vote(_made_up, _ids) is None
           and parse_strict_vote("not json", _ids) is None
           and parse_strict_vote(_abstain, _ids)["p"] is None)
+    # The pass fingerprint is only worth comparing if the hash describes the
+    # prompt the repeats actually send. Ask for one repeat and compare.
+    # Built through parse_market, not by hand: a hand-built market dict drifts
+    # from the real shape and the check then tests the fixture.
+    _rc_market = parse_market({
+        "conditionId": "0xh", "question": "Will H happen?",
+        "description": "Resolves YES if H happens.",
+        "endDate": (now_utc() + timedelta(days=9)).isoformat().replace("+00:00", "Z"),
+        "outcomes": json.dumps(["Yes", "No"]), "outcomePrices": json.dumps(["0.40", "0.60"]),
+        "clobTokenIds": json.dumps(["1", "2"]),
+        "enableOrderBook": True, "acceptingOrders": True, "liquidityNum": 50000,
+        "volume24hr": 50000, "feesEnabled": False})
+    _rc = {"market": _rc_market,
+           "evidence": [fetch_article({"title": "H reported", "publisher": "E News",
+                                       "link": ""})],
+           "yes_ask": 0.41, "no_ask": 0.60}
+    _want, _ids = strict_repeat_prompt(_rc)
+    _sent = []
+    _real_ask = globals()["ask_model"]
+    try:
+        globals()["ask_model"] = lambda prompt, **kw: (
+            _sent.append(prompt) or json.dumps(
+                {"p_yes": 0.42, "evidence_status": "sufficient", "resolution_status": "clear",
+                 "evidence_ids": [_ids[0]], "reason": "E1 reports it"}))
+        _got = estimate_repeats(_rc, None)
+    finally:
+        globals()["ask_model"] = _real_ask
+    check("the fingerprint hashes the prompt the repeats actually send",
+          bool(_sent) and _sent[0] == _want
+          and _got["prompt_hash"] == hashlib.sha256(_want.encode("utf-8")).hexdigest()[:12],
+          f"{len(_sent)} calls, hash {_got.get('prompt_hash')}")
     _bimodal = [0.10, 0.10, 0.10, 0.10, 0.80, 0.80, 0.80]
     _median = sorted(_bimodal)[3]
     _mad = sorted(abs(v - _median) for v in _bimodal)[3]
