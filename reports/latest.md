@@ -1,25 +1,14 @@
 # Polymarket suggestions
 
-Updated: 2026-12-31 21:01 UTC
+Updated: 2026-12-31 21:29 UTC
 
 Paper only. No order was placed.
 
 **Nothing worth taking this run.** That is the normal case, and the counts below say where everything stopped.
 - Arithmetic mispricings: none, after checking 0 two-sided pairs and 61 multi-outcome sets.
-- Markets: 2,086 open markets listed, 67 passed the hard filters (29 distinct events after collapsing 38 duplicate markets of the same event), 19 reached the full analysis.
+- Markets: 2,089 open markets listed, 64 passed the hard filters (29 distinct events after collapsing 35 duplicate markets of the same event), 0 reached the full analysis.
 - Companies: 10 watched companies, 21 stories, unchanged since the last check.
-- Closest call: Military action against Crimean Bridge by January 31, 2027? (stopped because the adversarial pass defeated the thesis).
-
-## What one run of delay costs
-
-The bot decides at one price and could only act at another: the record's median gap is 66 minutes over the last 23 intervals, but the floor skips any pass within 720 minutes of the last one, so the delay is priced at 720 minutes. Across 12 markets it looked at, and 1,715 720-minute windows in their price paths, the YES price moved a median of 0.5 points in 720 minutes, and moved at least the 6 points it needs as a minimum edge in 129 of 1,715 (7.5%).
-
-That drift is not a loss - it moves both ways - but it is the error a replay pays when it fills a pass late instead of at the decision price, and the size of the mistake when the edge is thin. Where a path does not reach that far, the fill is the decision price and the trade is counted as unmeasurable.
-
-- Price paths stored: 12 (asked as interval=1d at 300s, merged run over run so each reaches back to the first fetch of that market: 20.9 to 71.0 hours of it here, 1 of 12 thinned to one point every 600s, the rest kept at the 300s they were fetched at)
-- Paths fetched this run: 12
-
-A backtest cannot make the hit rate rise. It can say which rule would have done better on the data already in the record, and it can be overfitted to that data.
+- Closest call: Congress passes Cuba War Powers Resolution by January 31, 2027? (stopped because no news was found).
 
 ## Arithmetic mispricings
 
@@ -28,100 +17,71 @@ These need no view about the future. If a set of outcomes that must pay exactly 
 None found this run. Looked at 0 two-sided pairs (0 order books fetched) and 61 multi-outcome sets, and priced 0 of them at the real asks.
 
 ## This run
-- Started: 2026-12-31 20:53 UTC
-- Previous completed run: 2026-12-31 20:33 UTC (20 minutes before this one)
+- Started: 2026-12-31 21:24 UTC
+- Previous completed run: 2026-12-31 21:01 UTC (23 minutes before this one)
+- Started by hand: this pass was dispatched manually, so the 720-minute floor did not apply and the gap above is not the schedule.
 - Telegram: sent.
-- Open markets listed: 2086
-- Markets passing the hard filters: 67
-- Market feed health: ok (2085 of 2086 markets well formed)
-- Duplicate markets of the same event: 38
+- Open markets listed: 2089
+- Markets passing the hard filters: 64
+- Market feed health: ok (2088 of 2089 markets well formed)
+- Duplicate markets of the same event: 35
 - Markets screened without a model call: 29
-- Markets that reached the full analysis: 19
-- Resolution windows: 1 market within 48 hours of resolution; 1 of them reached the deep analysis
-- Model calls spent: 71 (ceiling 890)
-- Markets that reached the model: 18 (ceiling 110)
+- Markets that reached the full analysis: 0
+- Model calls spent: 25 (ceiling 890)
+- Markets that reached the model: 0 (ceiling 110)
 - Picks taken: 0
-- Measurement funnel: 11 sides priced, 11 inside the 15-85 band, 9 at the 6-point gap, 9 at the 6-point edge, 3 recorded
-- Distance from the price: the batch stage 28.6 points on average, the deep stage 19.5, over 13 markets that reached it
 - Where the blind estimate sits, by category (batch stage, kept over runs): Sports 18 markets, 18.2 points on average; Geopolitics 11 markets, 33.0 points on average; Other 6 markets, 19.1 points on average; Crypto 4 markets, 24.0 points on average; Companies & Earnings 2 markets, 14.0 points on average
-- Estimate stability since the last pass: batch 627 markets, median 5.0 points (worst 60.0); deep 10 markets, median 0.8 points (worst 60.0)
-- Deep stage distance from the price: blind median 16.0 points over 13 markets; after the evidence audit 18.5 points. Measured on fallback-3, not the primary: the primary refused this pass, so this number is not comparable with one measured on it.
 - Files attached: markets-en.csv, markets-ar.csv
 
 ## Calibration sample
 
 - Sampling rule: every market the deep stage answered, plus the 100 batch-priced markets closest to settling, one row per market per pass. By construction the sample is weighted toward markets that settle soon, so these numbers describe near-dated markets better than the whole feed.
-- Stored now: 81 rows over 33 markets waiting to settle; 0 rows expired unscored since this record began (older than 7 days).
+- Stored now: 110 rows over 35 markets waiting to settle; 0 rows expired unscored since this record began (older than 7 days).
 - Scored: 0 markets, 0 rows.
 - Too few to read: 0 markets scored, 30 needed before a score means anything.
-- Deep prompt fingerprint: e95c3d7bb841
-- Model provider: fallback-3 (gemini-3.5-flash-lite), because the primary refused
-- Model keys today: fallback 104/450, fallback-2 103/450, fallback-3 102/450, fallback-4 101/450, fallback-5 100/450
+- Model provider: fallback-5 (gemini-3.5-flash-lite), because the primary refused
+- Model keys today: fallback 109/450, fallback-2 108/450, fallback-3 107/450, fallback-4 106/450, fallback-5 105/450
 
-Markets passing the filters, by category: Geopolitics 10, Sports 10, Other 4, Crypto 4, Companies & Earnings 1 (Other 4 of 29, 14%)
-Whole feed, by category: Sports 680, Other 660, Geopolitics 270, Crypto 188, Companies & Earnings 127, Politics & Elections 95, Economy & Fed 66 (Other 660 of 2086, 32%)
+Markets passing the filters, by category: Geopolitics 11, Sports 9, Other 4, Crypto 4, Companies & Earnings 1 (Other 4 of 29, 14%)
+Whole feed, by category: Sports 730, Other 640, Geopolitics 256, Crypto 183, Companies & Earnings 124, Politics & Elections 91, Economy & Fed 65 (Other 640 of 2089, 31%)
 
 Where the others went:
 - Rules could not settle the question: 0
 - No usable news: 0
-- News search failed: 0
-- News already priced in: 10
-- No article could be read: 1
-- Model had no view: 5
+- News search failed: 29
+- News already priced in: 0
+- No article could be read: 0
+- Model had no view: 0
 - Model answer unusable: 0
 - Model confidence too low: 0
 - Model provider could not answer: 0
 - No model key configured: 0
 - Stopped by the bot's own record: 0
 - Blind estimate with no dated reason: 0
-- Too far from the market to recommend: 2
+- Too far from the market to recommend: 0
 - The reason says the market has already resolved: 0
 - The estimate moved 25 points or more since the last pass: 0
 - Two estimates disagreed: 0
 - Rules could not be read with confidence: 0
-- No reason the market was wrong: 2
-- Adversary defeated the thesis: 2
+- No reason the market was wrong: 0
+- Adversary defeated the thesis: 0
 - Edge too small after fees: 0
 - Book could not fill the paper stake: 0
 - Filling would slip past the limit: 0
-- Edge too thin to size a stake: 4
+- Edge too thin to size a stake: 0
 - No bankroll left for this pick: 0
-- Stake below the market's minimum order: 3
+- Stake below the market's minimum order: 0
 
 Model answers this run came from the fallback provider (gemini-3.5-flash-lite). The primary was unavailable, so this is a different model from the one the prompts were written for.
 
 Run notes:
-- Santiment: cached from 2026\-12\-31 12:45 UTC \(8 hours old\); no call made this run\.
-- Batch estimates: 667 of 667 markets came back with a number in 27 batches \(largest 25, 240s of model time, 0 unanswered, 0 ids not asked for\)\.
+- Santiment: cached from 2026\-12\-31 12:45 UTC \(9 hours old\); no call made this run\.
+- Batch estimates: 603 of 603 markets came back with a number in 25 batches \(largest 25, 217s of model time, 0 unanswered, 0 ids not asked for\)\.
 - The estimate prompts carried no price this run: the model was asked blind, and the price was compared to the answer in code afterwards\.
-- 6 markets where both readers agreed at least 15 points from the price\. Two readers who agree that far from the price are one model with one bias until the record says otherwise, not two confirmations\.
 
 ## Closest call this run
 
-Military action against Crimean Bridge by January 31, 2027? (Geopolitics) stopped here: adversary defeated the thesis. That is the furthest any market got this run.
-
-## Markets that reached the high tier
-
-7 markets reached it this run. Every one is listed, including the ones that did not become a pick, with the gate that stopped it.
-
-| Market | Side | Price | Bot | Gap | Edge after fees | Kelly | Stopped at |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| [Will Hull City AFC win on 2027-01-02?](https://polymarket.com/market/epl-sun-hul-2027-01-02-hul) | YES | 23% | 32% | +9 | +8.1 | $0.53 | Edge too thin to size a stake |
-| [Will Arsenal FC win on 2027-01-02?](https://polymarket.com/market/epl-ars-ips-2027-01-02-ars) | NO | 16% | 20% | +4 | +3.3 | $0.20 | Edge too thin to size a stake |
-| [Military action against Crimean Bridge by January 31, 2027?](https://polymarket.com/market/military-action-against-crimean-bridge-by-january-31-2027) | NO | 31% | 55% | +24 | +24.0 | $1.70 | Adversary defeated the thesis |
-| [Will Chicago Bears win the 2026 NFC North?](https://polymarket.com/market/will-chicago-bears-win-the-2026-nfc-north) | NO | 31% | 50% | +19 | +17.9 | $1.32 | Stake below the market's minimum order |
-| [Will SS Lazio win on 2027-01-02?](https://polymarket.com/market/sea-fio-laz-2027-01-02-laz) | YES | 50% | 50% | +0 | -1.2 | $0.00 | Edge too thin to size a stake |
-| [Will the average Ornn B300 rental price in January 2027 be above $9.00?](https://polymarket.com/market/b300-average-rental-price-in-january-2027-above-9pt00) | NO | 29% | 65% | +36 | +35.9 | $2.50 | Too far from the market to recommend |
-| [Will the price of Bitcoin be between $48,000 and $50,000 on January 2?](https://polymarket.com/market/will-the-price-of-bitcoin-be-between-48000-50000-on-january-2-2027) | NO | 50% | 80% | +30 | +29.8 | $2.99 | Adversary defeated the thesis |
-
-## Held back: recorded, not recommended
-
-2 markets cleared every other gate and stopped here: the bot's own estimate sat more than 25 points from the price, or its reason said the market has already resolved. Each one is in the measurement record and is scored when it settles. None of them is a suggestion.
-
-| Market | Side | Price | Bot | Distance | Held back because | The reason it gave |
-| --- | --- | --- | --- | --- | --- | --- |
-| [Will Carlos Alcaraz win the 2027 Australian Open?](https://polymarket.com/market/will-carlos-alcaraz-win-the-2027-australian-open) | NO | 46% | 72% | 26 points | Too far from the market to recommend | The reporting highlights that Carlos Alcaraz heads into the Australian Open as the man to beat after ending 2026 on a stunning high, supporting the higher end o |
-| [Will the average Ornn B300 rental price in January 2027 be above $9.00?](https://polymarket.com/market/b300-average-rental-price-in-january-2027-above-9pt00) | NO | 29% | 65% | 36 points | Too far from the market to recommend | The market appears to anchor on historical highs rather than accounting for the ongoing downward trend in B300 rental rates reported in December. |
+Congress passes Cuba War Powers Resolution by January 31, 2027? (Geopolitics) stopped here: the news search failed \(rate limit or network\). That is the furthest any market got this run.
 
 ## Result
 
@@ -129,7 +89,7 @@ Nothing worth taking today.
 
 ## Companies and sectors
 
-(unchanged since 2026-12-31 19:46 UTC, 75 minutes ago; the watch refreshes a few times a day, not every run. The NEW marks below are from that check.)
+(unchanged since 2026-12-31 19:46 UTC, 2 hours ago; the watch refreshes a few times a day, not every run. The NEW marks below are from that check.)
 
 Checked 2026-12-31 19:46 UTC. New since the last check is marked NEW.
 
@@ -214,7 +174,7 @@ No market in the record has resolved yet, so no variant can be scored. The ledge
 
 A variant graduates only by beating the active one on the same resolved markets, by at least 0.01 Brier points, with at least 20 trades on both sides. A variant that loses is retired and named here; nothing is dropped quietly.
 
-Cost of the record so far: 1271 model calls and 9916 seconds over 124 runs for 3 findings - 423.7 calls and 3305.5 seconds per finding.
+Cost of the record so far: 1296 model calls and 10208 seconds over 125 runs for 3 findings - 432.0 calls and 3402.8 seconds per finding.
 
 ## The ones that were dropped
 
@@ -237,6 +197,7 @@ Removals over the last 48 runs:
 - News the market has already priced: 233
 - Model had no view: 99
 - Edge too thin to size a stake: 53
+- The news search failed (rate limit or network): 29
 - No reason given for the market being wrong: 22
 - Stake below the market's minimum order: 15
 - Book could not fill the stake: 10
@@ -252,14 +213,14 @@ Removals over the last 48 runs:
 
 Not gates: the model provider could not answer 12. Those are runs that could not ask the model, so no candidate was judged - they are left out of the counts above rather than counted as filters.
 
-Gates that have not fired yet: Model answer unusable; Order book could not be read; Two estimates disagreed; The two framings did not both clear the bar on the same side; The three samples spread more than 10 points; Model confidence too low; and 12 more.
+Gates that have not fired yet: Model answer unusable; Order book could not be read; Two estimates disagreed; The two framings did not both clear the bar on the same side; The three samples spread more than 10 points; Model confidence too low; and 11 more.
 
 A gate that never fires is not necessarily a dead gate. It may be the reason a bad suggestion was never sent, and a gate that stays quiet costs nothing. The number worth watching is not how often a gate fires but whether the suggestions that survive it are right.
 
 ## Calibration so far
 
 POLYMARKET SUGGESTION BOT -- RECORD
-Generated: 2026-12-31 21:01 UTC
+Generated: 2026-12-31 21:29 UTC
 
 Picks made: 3
 Resolved: 0
