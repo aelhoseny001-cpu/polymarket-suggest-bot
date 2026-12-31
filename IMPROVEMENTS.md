@@ -5139,3 +5139,16 @@ Two more faults came out of the same read, both mine:
 **Worth telling him, separate from the code:** the same market moved from P(YES) 0.15 to P(YES) 0.82 in seven hours (the NO entry at 33% priced it at 85% NO, the YES entry at 68% priced it at 82% YES) on the same resolution text. That is not a threshold or a gate problem; it is the model's estimate being unstable, and the record is the only place that can show it.
 
 **Tests.** Two new: one market is one measurement even when the bot changes sides; a record already holding both sides of one market is merged to one entry. Suite is 1,252 checks, green with GITHUB_EVENT_NAME unset, `schedule` and `workflow_dispatch`.
+
+## Round 182 - The estimate moved 67 points on one market, so instability became a number and a gate
+
+**The fault.** On 2026-12-30 the same market, on unchanged resolution text, went from P(YES) 0.15 at 14:46 to P(YES) 0.82 at 21:33. Nothing in the pipeline noticed: a market whose estimate swings that far is the model disagreeing with itself, and it was still eligible for a pick on the strength of whichever number came last.
+
+**The change, three parts.**
+1. A stability number. Every market measured on two passes has the absolute move in its estimate recorded, kept in its own store across runs (1,200 markets, 48 pass summaries), and each pass prints the median move for the batch stage and for the deep stage separately.
+2. A stability gate. A market whose deep estimate moved 25 points or more since the last pass, with no story published since then to explain it, is marked unstable: held back and recorded with the swing printed, like the too-far ones. The bar itself is untouched.
+3. Repeat sampling. A pick that survives every other gate is asked twice more, blind, in the same pass; if the three answers span more than 5 points it is held back with all three shown. A handful of calls, only for the few that get that far.
+
+**Measured, from the passes already stored.** The evidence caches of the 14:55 and 21:37 passes share four markets. The batch estimates moved 5.0, 3.0, 0.0 and 0.0 points: median 1.5, none past the 25-point limit. The deep estimates did not hold still: Cuba War Powers went 0.15 to 0.82, and Crimean Bridge went from no deep number to 0.85. So the instability is not in the stage that decides tiers, it is in the stage that decides picks - which is exactly where the gate now sits. Caveat: four markets is a small sample because the evidence cache keeps ten; the new store keeps 1,200, so the number becomes real from the next pass.
+
+**Tests.** Eight new: each stage measured against its own last number; the line names both stages with counts and medians; a deep number is not compared with last pass's batch number; a 67-point swing with nothing dated behind it disqualifies a pick; the same swing with a newer dated story does not; a move inside the limit is not a swing; a market with no previous estimate is never unstable; the repeat spread is the distance between the furthest two answers. Suite is 1,261 checks, green with GITHUB_EVENT_NAME unset, `schedule` and `workflow_dispatch`.
