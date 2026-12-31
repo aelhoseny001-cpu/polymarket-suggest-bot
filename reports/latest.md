@@ -1,12 +1,12 @@
 # Polymarket suggestions
 
-Updated: 2026-12-31 21:29 UTC
+Updated: 2026-12-31 21:35 UTC
 
 Paper only. No order was placed.
 
 **Nothing worth taking this run.** That is the normal case, and the counts below say where everything stopped.
-- Arithmetic mispricings: none, after checking 0 two-sided pairs and 61 multi-outcome sets.
-- Markets: 2,089 open markets listed, 64 passed the hard filters (29 distinct events after collapsing 35 duplicate markets of the same event), 0 reached the full analysis.
+- Arithmetic mispricings: none, after checking 0 two-sided pairs and 56 multi-outcome sets.
+- Markets: 2,090 open markets listed, 64 passed the hard filters (29 distinct events after collapsing 35 duplicate markets of the same event), 0 reached the full analysis.
 - Companies: 10 watched companies, 21 stories, unchanged since the last check.
 - Closest call: Congress passes Cuba War Powers Resolution by January 31, 2027? (stopped because no news was found).
 
@@ -14,16 +14,15 @@ Paper only. No order was placed.
 
 These need no view about the future. If a set of outcomes that must pay exactly $1 can be bought for less than $1 after fees, the profit is arithmetic. It is still paper only: nothing is bought here.
 
-None found this run. Looked at 0 two-sided pairs (0 order books fetched) and 61 multi-outcome sets, and priced 0 of them at the real asks.
+None found this run. Looked at 0 two-sided pairs (0 order books fetched) and 56 multi-outcome sets, and priced 0 of them at the real asks.
 
 ## This run
-- Started: 2026-12-31 21:24 UTC
-- Previous completed run: 2026-12-31 21:01 UTC (23 minutes before this one)
-- Started by hand: this pass was dispatched manually, so the 720-minute floor did not apply and the gap above is not the schedule.
+- Started: 2026-12-31 21:30 UTC
+- Previous completed run: 2026-12-31 21:29 UTC (0 minutes before this one)
 - Telegram: sent.
-- Open markets listed: 2089
+- Open markets listed: 2090
 - Markets passing the hard filters: 64
-- Market feed health: ok (2088 of 2089 markets well formed)
+- Market feed health: ok (2089 of 2090 markets well formed)
 - Duplicate markets of the same event: 35
 - Markets screened without a model call: 29
 - Markets that reached the full analysis: 0
@@ -36,14 +35,14 @@ None found this run. Looked at 0 two-sided pairs (0 order books fetched) and 61 
 ## Calibration sample
 
 - Sampling rule: every market the deep stage answered, plus the 100 batch-priced markets closest to settling, one row per market per pass. By construction the sample is weighted toward markets that settle soon, so these numbers describe near-dated markets better than the whole feed.
-- Stored now: 110 rows over 35 markets waiting to settle; 0 rows expired unscored since this record began (older than 7 days).
+- Stored now: 139 rows over 35 markets waiting to settle; 0 rows expired unscored since this record began (older than 7 days).
 - Scored: 0 markets, 0 rows.
 - Too few to read: 0 markets scored, 30 needed before a score means anything.
 - Model provider: fallback-5 (gemini-3.5-flash-lite), because the primary refused
-- Model keys today: fallback 109/450, fallback-2 108/450, fallback-3 107/450, fallback-4 106/450, fallback-5 105/450
+- Model keys today: fallback 114/450, fallback-2 113/450, fallback-3 112/450, fallback-4 111/450, fallback-5 110/450
 
 Markets passing the filters, by category: Geopolitics 11, Sports 9, Other 4, Crypto 4, Companies & Earnings 1 (Other 4 of 29, 14%)
-Whole feed, by category: Sports 730, Other 640, Geopolitics 256, Crypto 183, Companies & Earnings 124, Politics & Elections 91, Economy & Fed 65 (Other 640 of 2089, 31%)
+Whole feed, by category: Sports 737, Other 643, Geopolitics 251, Crypto 185, Companies & Earnings 118, Politics & Elections 91, Economy & Fed 65 (Other 643 of 2090, 31%)
 
 Where the others went:
 - Rules could not settle the question: 0
@@ -76,7 +75,7 @@ Model answers this run came from the fallback provider (gemini-3.5-flash-lite). 
 
 Run notes:
 - Santiment: cached from 2026\-12\-31 12:45 UTC \(9 hours old\); no call made this run\.
-- Batch estimates: 603 of 603 markets came back with a number in 25 batches \(largest 25, 217s of model time, 0 unanswered, 0 ids not asked for\)\.
+- Batch estimates: 609 of 609 markets came back with a number in 25 batches \(largest 25, 191s of model time, 0 unanswered, 0 ids not asked for\)\.
 - The estimate prompts carried no price this run: the model was asked blind, and the price was compared to the answer in code afterwards\.
 
 ## Closest call this run
@@ -174,7 +173,7 @@ No market in the record has resolved yet, so no variant can be scored. The ledge
 
 A variant graduates only by beating the active one on the same resolved markets, by at least 0.01 Brier points, with at least 20 trades on both sides. A variant that loses is retired and named here; nothing is dropped quietly.
 
-Cost of the record so far: 1296 model calls and 10208 seconds over 125 runs for 3 findings - 432.0 calls and 3402.8 seconds per finding.
+Cost of the record so far: 1321 model calls and 10476 seconds over 126 runs for 3 findings - 440.3 calls and 3491.8 seconds per finding.
 
 ## The ones that were dropped
 
@@ -194,10 +193,10 @@ Of those entries, 3 could have been placed at the $20 bankroll (3 still open); t
 
 Removals over the last 48 runs:
 
-- News the market has already priced: 233
+- News the market has already priced: 227
 - Model had no view: 99
+- The news search failed (rate limit or network): 58
 - Edge too thin to size a stake: 53
-- The news search failed (rate limit or network): 29
 - No reason given for the market being wrong: 22
 - Stake below the market's minimum order: 15
 - Book could not fill the stake: 10
@@ -211,7 +210,7 @@ Removals over the last 48 runs:
 - Spread too wide: 1
 - Picks made: 3
 
-Not gates: the model provider could not answer 12. Those are runs that could not ask the model, so no candidate was judged - they are left out of the counts above rather than counted as filters.
+Not gates: the model provider could not answer 10. Those are runs that could not ask the model, so no candidate was judged - they are left out of the counts above rather than counted as filters.
 
 Gates that have not fired yet: Model answer unusable; Order book could not be read; Two estimates disagreed; The two framings did not both clear the bar on the same side; The three samples spread more than 10 points; Model confidence too low; and 11 more.
 
@@ -220,7 +219,7 @@ A gate that never fires is not necessarily a dead gate. It may be the reason a b
 ## Calibration so far
 
 POLYMARKET SUGGESTION BOT -- RECORD
-Generated: 2026-12-31 21:29 UTC
+Generated: 2026-12-31 21:35 UTC
 
 Picks made: 3
 Resolved: 0
