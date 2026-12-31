@@ -5324,3 +5324,13 @@ Two more faults came out of the same read, both mine:
 **Measured.** Suite 1,384 -> 1,385 checks, green. One check hands the probe a budget that raises on the first call and pins the abstention with its reason, instead of the traceback that ended the pass.
 
 **Not claimed.** The variance gate itself still has not produced a live reading: the pass died on its first sample, and the next pass is the first that can finish one. The run ceiling of 890 is above the 2,250 five keys carry in a day only when several passes run, which the 720-minute floor prevents.
+
+## Round 199 - A hand-started pass looked like a schedule that broke
+
+**The fault.** Every pass tonight was dispatched by hand, and the run block said only "Previous completed run: 2026-12-31 19:46 UTC (38 minutes before this one)". The slot step's log says "manual request: ... the floor does not apply", but the report never did, so the one document he reads showed a pass 38 minutes after the last one with no explanation. The missed-pass line stays quiet for a gap that short, so nothing else in the report accounted for it either.
+
+**The change.** The pass records how it started and the run block says it: "Started by hand: this pass was dispatched manually, so the 720-minute floor did not apply and the gap above is not the schedule." The flag is set in `cmd_scan`, not read in the renderer, because the report is built by a separate command and only the pass itself knows how it was started.
+
+**Measured.** Suite 1,385 -> 1,386 checks, green. Rendered with a pass 28 minutes after the last one, the block now prints both lines; the same report built without the flag prints only the first.
+
+**Not claimed.** Nothing about the pass itself changes. This is the report telling the truth about how the pass began, not a change to how it runs.

@@ -7587,6 +7587,13 @@ def build_latest_report(run_started, counts, quota_hit, suggestions, state,
         "## This run",
         f"- Started: {run_started.strftime('%Y-%m-%d %H:%M UTC')}",
         *schedule_lines(state, run_started),
+        # A hand-started pass runs inside the floor, so the gap above it is not
+        # the schedule. Without this the report reads as a cadence that broke:
+        # on 2026-12-31 a manual pass ran 38 minutes after the last one and the
+        # run block said only "38 minutes before this one".
+        *(["- Started by hand: this pass was dispatched manually, so the "
+           f"{RUN_DUE_INTERVAL_MINUTES}-minute floor did not apply and the gap above "
+           "is not the schedule."] if counts.get("started_by_hand") else []),
         *([_delivery] if _delivery else []),
         f"- Open markets listed: {counts.get('markets_listed', 0)}"
         + (" (page cap reached, not all of the market)"
@@ -11547,7 +11554,10 @@ def cmd_scan():
               "bad_answer": 0, "low_confidence": 0, "model_unavailable": 0,
               "estimates_disagree": 0, "no_edge_reason": 0, "low_confidence": 0,
               "bad_answer": 0, "no_fill": 0, "edge_too_small": 0,
-              "defeated_by_adversary": 0, "suggested": 0, "errors": 0}
+              "defeated_by_adversary": 0, "suggested": 0, "errors": 0,
+              # Set here, not read in the renderer: the report is built by a
+              # separate command, and only the pass itself knows how it started.
+              "started_by_hand": manual_dispatch()}
     run_notes = []
     report_suggestions = []
     quota_hit = False
@@ -18753,6 +18763,19 @@ def cmd_selftest():
     # say how long it has been, and name a lost pass when the gap could have held
     # another whole pass at the floor the bot keeps.
     _run_at = datetime(2026, 12, 25, 9, 0, tzinfo=timezone.utc)
+    # A hand-started pass runs inside the floor, and the report has to say so:
+    # otherwise the gap above it reads as a schedule that broke.
+    _hand_report = build_latest_report(
+        _run_at, {"started_by_hand": True, "markets_listed": 10}, False, [],
+        {"runs": [{"at": (_run_at - timedelta(minutes=38)).isoformat(),
+                   "finished_at": (_run_at - timedelta(minutes=30)).isoformat()}]})
+    _auto_report = build_latest_report(
+        _run_at, {"markets_listed": 10}, False, [],
+        {"runs": [{"at": (_run_at - timedelta(minutes=38)).isoformat(),
+                   "finished_at": (_run_at - timedelta(minutes=30)).isoformat()}]})
+    check("a hand-started pass says the floor did not apply to it",
+          "Started by hand" in _hand_report and "not the schedule" in _hand_report
+          and "Started by hand" not in _auto_report, "")
     _fresh = schedule_lines({"runs": [{"at": "2026-12-25T08:47:00+00:00"}]}, _run_at)
     check("a run says when the previous run was",
           len(_fresh) == 1 and "13 minutes before this one" in _fresh[0], str(_fresh))
