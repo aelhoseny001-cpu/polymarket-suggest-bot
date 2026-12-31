@@ -12302,20 +12302,32 @@ def compact_path(points, keep=PATH_KEEP_POINTS):
     return kept
 
 
+def path_point_at(points, when, tolerance=900):
+    """The (timestamp, price) nearest `when`, or None when the path does not reach it.
+
+    The timestamp is returned as well as the price because a caller that scores
+    what happened after a fill needs to know when the fill was: a point a few
+    minutes either side of the target is the same fill, but it is not the same
+    moment to measure from.
+    """
+    best = None
+    for point in points or []:
+        gap = abs(point[0] - when)
+        if best is None or gap < best[0]:
+            best = (gap, point[0], point[1])
+    if best is None or best[0] > tolerance:
+        return None
+    return best[1], best[2]
+
+
 def path_price_at(points, when, tolerance=900):
     """The price nearest `when`, or None when the path does not reach it.
 
     Named apart from `price_at`, which walks a news-price history and returns the
     whole row; a shared name would have silently swapped one for the other.
     """
-    best = None
-    for point in points or []:
-        gap = abs(point[0] - when)
-        if best is None or gap < best[0]:
-            best = (gap, point[1])
-    if best is None or best[0] > tolerance:
-        return None
-    return best[1]
+    point = path_point_at(points, when, tolerance=tolerance)
+    return None if point is None else point[1]
 
 
 def fill_drift(points, delay=FILL_DELAY_SECONDS, tolerance=900):
@@ -12508,9 +12520,10 @@ def replay_with_paths(items, rules=None, variant=None, delay=FILL_DELAY_SECONDS,
             # Not `or`: a decision stamped at epoch 0 is a real timestamp, and
             # treating it as missing would silently fill at the last point instead.
             decided_ts = points[-1][0] if points else None
-        fill = None
+        fill_point = None
         if points and decided_ts is not None:
-            fill = path_price_at(points, decided_ts + delay)
+            fill_point = path_point_at(points, decided_ts + delay)
+        fill = fill_point[1] if fill_point else None
         if fill is None:
             fill = float(price)
             late["missing"] += 1
@@ -12527,9 +12540,14 @@ def replay_with_paths(items, rules=None, variant=None, delay=FILL_DELAY_SECONDS,
         hold["briers"].append((used - outcome) ** 2)
         settlements.append({"at": resolved_epoch(item) or decided_ts or 0,
                             "pnl_usd": pnl})
-        # The path after the fill is what a stop or a target would have seen.
+        # The path after the fill is what a stop or a target would have seen. It
+        # starts at the fill, not at the decision: the position does not exist
+        # during the delay, so a level touched before the fill was never touched
+        # by this trade. Without a measured fill there is no fill moment to
+        # measure from, and the decision is the only anchor there is.
+        anchor = fill_point[0] if fill_point else decided_ts
         after = [[ts, p] for ts, p in points
-                 if decided_ts is not None and ts >= decided_ts]
+                 if anchor is not None and ts >= anchor]
         for index, rule in enumerate(rules):
             # The range is exact however much the path was thinned; the path is the
             # fallback for a market whose range was never recorded.
@@ -22139,6 +22157,23 @@ def cmd_selftest():
     check("the replay describes the entry it actually makes",
           "first price the history has after that moment" in _replay_text,
           _replay_text[:300])
+
+    # A position does not exist during the one-run delay, so a level touched
+    # before the fill was never touched by this trade.
+    _late_item = {"model_probability_yes": 0.8, "market_price_yes": 0.5,
+                  "outcome_yes": 1, "confidence": "high", "decided_ts": 1000,
+                  "path": [[1000, 0.20], [4600, 0.50], [9000, 0.60]]}
+    _stop_rule = [{"kind": "stop", "level": 0.30}]
+    _late = replay_with_paths([dict(_late_item)], rules=_stop_rule, delay=3600,
+                              variant={"min_edge": 0.05, "min_confidence": "low"})
+    check("a stop touched before the fill is not an exit",
+          _late["rules"][0]["exits"] == 0, str(_late["rules"][0]))
+    _after_fill = replay_with_paths(
+        [dict(_late_item, path=[[1000, 0.60], [4600, 0.50], [9000, 0.20]])],
+        rules=_stop_rule, delay=3600,
+        variant={"min_edge": 0.05, "min_confidence": "low"})
+    check("a stop touched after the fill is an exit",
+          _after_fill["rules"][0]["exits"] == 1, str(_after_fill["rules"][0]))
 
     if failures:
         print(f"{len(failures)} check(s) failed: {', '.join(failures)}")
