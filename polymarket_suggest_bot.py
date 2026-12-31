@@ -54,6 +54,7 @@ from email.utils import parsedate_to_datetime
 from urllib.parse import quote, quote_plus, urljoin, urlparse
 
 import requests
+import urllib3
 
 # ---------------------------------------------------------------------------
 # CONFIG -- edit these at the top. Everything else is behaviour, not taste.
@@ -3357,11 +3358,23 @@ def http_get_capped(url, params=None, timeout=HTTP_TIMEOUT, headers=None,
         # The address is checked before every hop, not only the first one: a
         # public feed can answer 302 to 127.0.0.1 or to the cloud metadata
         # endpoint, and requests would follow it without asking again.
-        if not public_fetch_url(current):
+        # One resolution per hop, used for both the check and the connection.
+        # requests resolves the name a second time when it connects, and a name
+        # whose answer flips between the two lookups reaches loopback or the
+        # cloud metadata endpoint after passing the check.
+        _parsed = urlparse(current)
+        _host = (_parsed.hostname or "").strip().lower()
+        _addresses = resolve_addresses(_host)
+        if not public_fetch_url(current, addresses=_addresses):
             raise RuntimeError("refusing a non-public address: "
                                f"{_display_domain(current) or 'that host'}")
-        resp = requests.get(current, params=params, timeout=timeout, stream=True,
-                            headers=headers, allow_redirects=False)
+        try:
+            resp = pinned_get(current, params, timeout, headers, _host, _addresses[0])
+        except RuntimeError:
+            raise
+        except Exception as exc:
+            raise RuntimeError("refusing a request the address pin could not carry: "
+                               f"{exc.__class__.__name__}") from exc
         status = getattr(resp, "status_code", 200)
         location = (resp.headers.get("Location")
                     if status in (301, 302, 303, 307, 308) else None)
@@ -15350,8 +15363,12 @@ def _cache_host(host, resolved):
     _DNS_CACHE[host] = resolved
 
 
-def _is_private_host(host):
-    """True for loopback, private, link-local or non-public names."""
+def _is_private_host(host, resolve=True):
+    """True for loopback, private, link-local or non-public names.
+
+    `resolve=False` judges the string alone, for a caller that has already
+    resolved the name and checked the addresses itself.
+    """
     host = (host or "").strip().lower().strip("[]")
     if not host:
         return True
@@ -15371,6 +15388,8 @@ def _is_private_host(host):
         # address it answers with. A name that will not resolve here is left to
         # the fetch that follows, which fails on its own; the offline selftest
         # must not need DNS to answer this question.
+        if not resolve:
+            return False
         cached = _DNS_CACHE.get(host)
         if cached is None:
             try:
@@ -15393,7 +15412,130 @@ def _is_private_host(host):
     return not address.is_global
 
 
-def public_fetch_url(url):
+# Two seams, both for the offline suite: it has no DNS and no sockets, so it
+# cannot resolve a name or open a pinned connection. In a real run both stay None
+# and the pinned transport below is the only path. They are not a fallback: the
+# suite substitutes them, a run cannot.
+_RESOLVE_OVERRIDE = None
+_PINNED_TRANSPORT = None
+
+
+def resolve_addresses(host):
+    """Every address a host answers with, resolved once and not from a cache.
+
+    The guard and the connection have to judge and use the same answer. Reading
+    it twice is the rebinding hole: a name whose second answer is 127.0.0.1
+    passes a check made on its first.
+    """
+    if _RESOLVE_OVERRIDE is not None:
+        return list(_RESOLVE_OVERRIDE(host) or [])
+    host = (host or "").strip().strip("[]")
+    if not host:
+        return []
+    try:
+        infos = socket.getaddrinfo(host, None, proto=socket.IPPROTO_TCP)
+    except (socket.gaierror, UnicodeError, OSError):
+        return []
+    addresses = []
+    for info in infos:
+        try:
+            address = str(info[4][0]).split("%")[0]
+        except (IndexError, TypeError):
+            continue
+        if address and address not in addresses:
+            addresses.append(address)
+    return addresses
+
+
+def addresses_are_public(addresses):
+    """True only when every address is public. One private answer refuses."""
+    if not addresses:
+        return False
+    for address in addresses:
+        try:
+            if not ipaddress.ip_address(str(address).split("%")[0]).is_global:
+                return False
+        except ValueError:
+            return False
+    return True
+
+
+class PinnedPoolManager(urllib3.PoolManager):
+    """A pool manager that connects to one validated address and resolves nothing.
+
+    requests hands the hostname to urllib3, which resolves it again after the
+    guard has judged the first answer. Here the connection is made to the address
+    the guard approved, while the hostname stays the TLS server name and the
+    certificate is checked against it, so virtual hosting and verification are
+    unchanged. The pin belongs to the instance, so it cannot leak into another
+    host's connection or another thread's: any other host is refused.
+    """
+
+    def __init__(self, host, address, **kwargs):
+        self.pin_host = str(host or "").lower()
+        self.pin_address = str(address or "")
+        super().__init__(**kwargs)
+
+    def connection_from_host(self, host, port=None, scheme="http", pool_kwargs=None):
+        if str(host or "").lower() != self.pin_host:
+            raise RuntimeError("refusing a connection the address pin was not made for")
+        kwargs = dict(pool_kwargs or {})
+        if scheme == "https":
+            # The name, not the address: SNI and the certificate check stay on
+            # the host the caller asked for.
+            kwargs.setdefault("server_hostname", self.pin_host)
+            kwargs.setdefault("assert_hostname", self.pin_host)
+        return super().connection_from_host(self.pin_address, port, scheme, kwargs)
+
+
+class PinnedAddressAdapter(requests.adapters.HTTPAdapter):
+    """An HTTPAdapter that carries one host's pin for the life of one request."""
+
+    def __init__(self, host, address, **kwargs):
+        self.pin_host = str(host or "").lower()
+        self.pin_address = str(address or "")
+        super().__init__(**kwargs)
+
+    def init_poolmanager(self, connections, maxsize, block=False, **pool_kwargs):
+        self.poolmanager = PinnedPoolManager(self.pin_host, self.pin_address,
+                                             num_pools=connections, maxsize=maxsize,
+                                             block=block, **pool_kwargs)
+
+    def proxy_manager_for(self, *args, **kwargs):
+        # A proxy resolves the name again on its own side, which is the hole this
+        # closes. Refuse rather than route around the pin.
+        raise RuntimeError("refusing to send a pinned request through a proxy")
+
+
+def pinned_get(url, params, timeout, headers, host, address):
+    """GET with the connection pinned to one address, refusing anything else."""
+    if _PINNED_TRANSPORT is not None:
+        return _PINNED_TRANSPORT(url, params, timeout, headers, host, address)
+    session = requests.Session()
+    # An environment proxy would resolve the hostname again outside the pin.
+    session.trust_env = False
+    adapter = PinnedAddressAdapter(host, address)
+    session.mount("http://", adapter)
+    session.mount("https://", adapter)
+    try:
+        resp = session.get(url, params=params, timeout=timeout, headers=headers,
+                           stream=True, allow_redirects=False)
+    except Exception:
+        session.close()
+        raise
+    close = resp.close
+
+    def close_with_session(*args, **kwargs):
+        try:
+            close(*args, **kwargs)
+        finally:
+            session.close()
+
+    resp.close = close_with_session
+    return resp
+
+
+def public_fetch_url(url, addresses=None):
     """The URL if it points at a public http(s) host, otherwise None.
 
     Article links arrive from a news feed and are fetched by a machine that also
@@ -15416,7 +15558,15 @@ def public_fetch_url(url):
         return None
     if port not in (None, 80, 443):
         return None
-    if _is_private_host(parsed.hostname):
+    if addresses is None:
+        if _is_private_host(parsed.hostname):
+            return None
+        return url
+    # The caller resolved this host once and hands the same answer here, so the
+    # guard and the connection cannot disagree about it.
+    if not addresses_are_public(addresses):
+        return None
+    if _is_private_host(parsed.hostname, resolve=False):
         return None
     return url
 
@@ -15868,6 +16018,24 @@ def cmd_selftest():
     # the pacing check puts the real sleep back for its own two calls.
     _real_sleep = time.sleep
     time.sleep = lambda *args, **kwargs: None
+    # The suite has no DNS and no sockets, so the two transport seams are filled
+    # here and emptied at the end. A run never sets either of them: the resolver
+    # and the pinned connection are the only path outside the suite.
+    _real_resolve_override = globals().get("_RESOLVE_OVERRIDE")
+    _real_pin_transport = globals().get("_PINNED_TRANSPORT")
+
+    def _suite_resolve(host):
+        try:
+            infos = socket.getaddrinfo(host, None, proto=socket.IPPROTO_TCP)
+        except Exception:
+            return ["93.184.216.34"]
+        return [str(info[4][0]).split("%")[0] for info in infos]
+
+    globals()["_RESOLVE_OVERRIDE"] = _suite_resolve
+    globals()["_PINNED_TRANSPORT"] = (
+        lambda url, params, timeout, headers, host, address:
+        globals()["requests"].get(url, params=params, timeout=timeout, stream=True,
+                                  headers=headers, allow_redirects=False))
     failures = []
 
     def check(name, condition, detail=""):
@@ -22133,8 +22301,110 @@ def cmd_selftest():
     finally:
         globals()["requests"] = _real_req_cap
     _get_src = open(os.path.abspath(__file__), "r", encoding="utf-8").read()
-    check("only the three capped readers call requests.get directly",
-          len(re.findall(r"requests\.get\(", _get_src)) == 3,
+    # The capped fetch no longer calls requests.get at all: it goes through
+    # pinned_get, whose connection is pinned to the address the guard checked.
+    # The two that remain are the readers that never leave the capped path.
+    # DNS rebinding: the guard judges the addresses the name answers with, and
+    # requests resolved the name a second time when it connected. These five
+    # checks pin the fix, and each one fails on the code before it.
+    class _PinResp:
+        status_code = 200
+        headers = {}
+
+        def raise_for_status(self):
+            return None
+
+        def iter_content(self, size=65536):
+            yield b"{}"
+
+        def close(self):
+            return None
+
+    _seam_resolve, _seam_transport = _RESOLVE_OVERRIDE, _PINNED_TRANSPORT
+    try:
+        # 1. The resolver answers public, then private. The request must go to
+        # the public address and the second answer must never be asked for.
+        _flip = {"n": 0}
+        _used = {}
+
+        def _flip_resolve(host):
+            _flip["n"] += 1
+            return ["93.184.216.34"] if _flip["n"] == 1 else ["127.0.0.1"]
+
+        globals()["_RESOLVE_OVERRIDE"] = _flip_resolve
+        globals()["_PINNED_TRANSPORT"] = (
+            lambda url, params, timeout, headers, host, address:
+            (_used.update({"address": address, "url": url, "host": host}), _PinResp())[1])
+        http_get_capped("https://example.com/feed", limit=4096)
+        check("a name that answers public then private is fetched at the public address",
+              _used.get("address") == "93.184.216.34" and _flip["n"] == 1,
+              str((_used, _flip["n"])))
+        # 3. The hostname stays the URL and the Host header: only the connection
+        # target is the address, so SNI and virtual hosting still work.
+        check("the pinned request keeps the hostname in the URL, not the address",
+              "example.com" in str(_used.get("url"))
+              and "93.184.216.34" not in str(_used.get("url")),
+              str(_used.get("url")))
+
+        # 2. A name that answers only with a private address never connects.
+        _touched = {"n": 0}
+        globals()["_RESOLVE_OVERRIDE"] = lambda host: ["10.1.2.3"]
+        globals()["_PINNED_TRANSPORT"] = (
+            lambda *a, **k: (_touched.__setitem__("n", _touched["n"] + 1), _PinResp())[1])
+        _refused = ""
+        try:
+            http_get_capped("https://internal.example/feed", limit=4096)
+        except RuntimeError as exc:
+            _refused = str(exc)
+        check("a name that answers only with a private address is refused before any connection",
+              "non-public address" in _refused and _touched["n"] == 0,
+              str((_refused, _touched["n"])))
+
+        # 5. A pin that cannot be applied refuses; it never falls back to a
+        # plain resolve.
+        globals()["_RESOLVE_OVERRIDE"] = lambda host: ["93.184.216.34"]
+
+        def _pin_fails(*a, **k):
+            raise OSError("no route")
+
+        globals()["_PINNED_TRANSPORT"] = _pin_fails
+        _fallback = ""
+        try:
+            http_get_capped("https://example.com/feed", limit=4096)
+        except RuntimeError as exc:
+            _fallback = str(exc)
+        check("a pin that cannot be applied is a refusal, not a plain fetch",
+              "could not carry" in _fallback, _fallback)
+    finally:
+        globals()["_RESOLVE_OVERRIDE"] = _seam_resolve
+        globals()["_PINNED_TRANSPORT"] = _seam_transport
+
+    # 4. The pin belongs to one manager: two hosts, two threads, no leak.
+    _pin_a = PinnedPoolManager("a.example", "93.184.216.34")
+    _pin_b = PinnedPoolManager("b.example", "1.1.1.1")
+    _cross = {}
+
+    def _ask_pin(manager, host, label):
+        try:
+            manager.connection_from_host(host, 443, "https")
+            _cross[label] = "allowed"
+        except RuntimeError:
+            _cross[label] = "refused"
+
+    import threading as _threading
+    _t1 = _threading.Thread(target=_ask_pin, args=(_pin_a, "b.example", "a_asks_b"))
+    _t2 = _threading.Thread(target=_ask_pin, args=(_pin_b, "a.example", "b_asks_a"))
+    _t1.start(); _t2.start(); _t1.join(); _t2.join()
+    _own = _pin_a.connection_from_host("a.example", 443, "https")
+    check("a pin cannot be borrowed by another host, on any thread",
+          _cross.get("a_asks_b") == "refused" and _cross.get("b_asks_a") == "refused"
+          and _own.host == "93.184.216.34"
+          and _own.conn_kw.get("server_hostname") == "a.example",
+          str((_cross, _own.host, _own.conn_kw.get("server_hostname"))))
+
+    check("the capped fetch goes through the pinned transport, not requests.get",
+          len(re.findall(r"requests\.get\(", _get_src)) == 2
+          and "pinned_get(current" in _get_src,
           str(len(re.findall(r"requests\.get\(", _get_src))))
 
     # The safety property this whole file is built around
@@ -24957,6 +25227,8 @@ def cmd_selftest():
             else:
                 os.environ[_sec_k] = _sec_v
 
+    globals()["_RESOLVE_OVERRIDE"] = _real_resolve_override
+    globals()["_PINNED_TRANSPORT"] = _real_pin_transport
     if failures:
         print(f"{len(failures)} check(s) failed: {', '.join(failures)}")
         return 1

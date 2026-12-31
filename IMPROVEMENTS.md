@@ -5334,3 +5334,13 @@ Two more faults came out of the same read, both mine:
 **Measured.** Suite 1,385 -> 1,386 checks, green. Rendered with a pass 28 minutes after the last one, the block now prints both lines; the same report built without the flag prints only the first.
 
 **Not claimed.** Nothing about the pass itself changes. This is the report telling the truth about how the pass began, not a change to how it runs.
+
+## Round 200 - The address was checked once and resolved again
+
+**The fault.** `http_get_capped` resolved the hostname, judged every address, and then handed the *hostname* to requests, which resolved it a second time when it connected. A name whose answer flips between the two lookups passed the check and then reached loopback or 169.254.169.254. The comment in `_is_private_host` had admitted it for weeks.
+
+**The change.** One resolution per hop, used for both the check and the connection. `resolve_addresses` resolves once and uncached, `addresses_are_public` refuses the name if any answer is private, and `public_fetch_url` accepts that same list so the guard cannot disagree with itself. The connection is pinned: `PinnedPoolManager` connects to the validated address while the hostname stays the TLS server name and the certificate check, and `PinnedAddressAdapter` carries one host's pin for one request on a session with `trust_env` off, so no environment proxy can resolve the name again. A host other than the pinned one, or a proxy, is refused rather than routed around. The old checks are untouched: this closes the race, it does not replace them.
+
+**Measured.** Suite 1,396 -> 1,401 checks, green. Five checks, each of which fails without the pin: a resolver that answers public then private is fetched at the public address and asked once; the URL keeps the hostname and never the address; a name answering only with 10.1.2.3 is refused with no connection attempted; a pin that cannot be applied raises "refusing a request the address pin could not carry" instead of a plain fetch; and two managers on two threads cannot borrow each other's pin, while the owning manager connects to its address with its hostname as `server_hostname`.
+
+**Not claimed.** The pin protects the connection this code opens. A redirect is still followed by the loop above, which re-resolves and re-pins each hop, so the property holds per hop rather than per request. IPv6 answers are pinned the same way, but the checks exercise IPv4.
