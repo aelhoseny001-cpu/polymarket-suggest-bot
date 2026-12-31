@@ -126,7 +126,7 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           git remote set-url origin "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
-          if [ -s state.json ] || [ -s reports/latest.md ]; then
+          if [ -s state.json ] || [ -s reports/latest.md ] || [ -s markets-en.csv ] || [ -s markets-ar.csv ]; then
             git config user.name "suggestion-bot"
             git config user.email "actions@users.noreply.github.com"
             if [ -s state.json ]; then git add state.json; fi
