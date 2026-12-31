@@ -941,6 +941,19 @@ def manual_dispatch():
 RESOLUTION_WINDOWS_HOURS = (48, 12, 3)
 
 
+def market_condition_id(market):
+    """A market's id, from either shape the code holds markets in.
+
+    The scan works on normalized markets (`condition_id`); the slot's poll reads
+    the feed's own payload, where the same field is `conditionId`. Reading only
+    the normalized key made the poll find nothing at all, and the first scheduled
+    slot after the feature landed went quiet with nine markets inside the window.
+    """
+    if not isinstance(market, dict):
+        return ""
+    return str(market.get("condition_id") or market.get("conditionId") or "").strip()
+
+
 def hours_to_resolution(market, now=None):
     """Hours until a market resolves, or None when the record cannot say."""
     if not isinstance(market, dict):
@@ -970,7 +983,7 @@ def resolution_windows_due(state, markets, now=None):
     now = now or now_utc()
     due = []
     for market in markets or []:
-        cid = (market or {}).get("condition_id")
+        cid = market_condition_id(market)
         if not cid:
             continue
         hours = hours_to_resolution(market, now)
@@ -994,7 +1007,7 @@ def mark_resolution_windows(state, markets, now=None):
     now = now or now_utc()
     marked = 0
     for market in markets or []:
-        cid = (market or {}).get("condition_id")
+        cid = market_condition_id(market)
         if not cid:
             continue
         hours = hours_to_resolution(market, now)
@@ -18818,6 +18831,14 @@ def cmd_selftest():
                                                                 _res_now)]
     check("a market inside a resolution window is due, and a distant one is not",
           _res_due == ["near", "soon"], str(_res_due))
+    # The slot's poll reads the feed's own payload, where the id is `conditionId`
+    # and the date is `endDate`. Reading only the normalized keys made the poll
+    # find nothing: the first scheduled slot after the feature landed went quiet
+    # with nine markets inside the window.
+    check("the resolution poll reads the feed's own market shape",
+          [m.get("conditionId") for m in resolution_windows_due(
+              {}, [{"conditionId": "0xraw", "endDate": "2027-01-01T10:00:00Z"}], _res_now)]
+          == ["0xraw"], "")
     check("hours to resolution are read from the date when the feed gives no day count",
           abs(hours_to_resolution({"end_date": "2027-01-01T10:00:00Z"}, _res_now) - 12.0) < 0.01
           and hours_to_resolution({"condition_id": "x"}, _res_now) is None, "")
@@ -18861,6 +18882,12 @@ def cmd_selftest():
         # the event name so cmd_slot reads this as a scheduled slot even when the
         # suite itself is running inside a manual dispatch.
         os.environ.pop("GITHUB_EVENT_NAME", None)
+        # The slot now reads the feed before it goes quiet, to see whether a
+        # market crossed a resolution window. The suite must not reach the
+        # network for that, so the feed is stubbed: empty here, and one due
+        # market in the check below.
+        _real_fetch = globals()["fetch_markets"]
+        globals()["fetch_markets"] = lambda: ([], {})
         globals()["STATE_PATH"] = os.path.join(_gate_dir, "state.json")
         _just_finished = {"runs": [{
             "at": (now_utc() - timedelta(minutes=12)).isoformat(),
@@ -18879,7 +18906,19 @@ def cmd_selftest():
         check("a surplus slot tells the workflow to skip the work",
               open(_out_path, encoding="utf-8").read().strip() == "run=false",
               open(_out_path, encoding="utf-8").read())
+        # The one reason a surplus slot runs: a market inside a resolution window.
+        globals()["fetch_markets"] = lambda: ([{
+            "conditionId": "0xdue",
+            "endDate": (now_utc() + timedelta(hours=5)).isoformat()}], {})
+        with open(STATE_PATH, "w", encoding="utf-8") as fh:
+            json.dump(_just_finished, fh)
+        open(_out_path, "w", encoding="utf-8").close()
+        check("a surplus slot runs when a market crossed a resolution window",
+              cmd_slot() == 0
+              and open(_out_path, encoding="utf-8").read().strip() == "run=true",
+              open(_out_path, encoding="utf-8").read())
     finally:
+        globals()["fetch_markets"] = _real_fetch
         globals()["STATE_PATH"] = _real_state
         if _real_out is None:
             os.environ.pop("GITHUB_OUTPUT", None)

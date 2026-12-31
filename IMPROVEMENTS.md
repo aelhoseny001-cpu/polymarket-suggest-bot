@@ -5302,3 +5302,13 @@ Two more faults came out of the same read, both mine:
 **Measured.** Suite 1,381 -> 1,382 checks, green. The line renders as "blind median 22.5 points over 10 markets; after the evidence audit 22.0 points. Measured on fallback-3, not the primary: the primary refused this pass, so this number is not comparable with one measured on it", and on the primary without the warning. The one check that carries the change pins both forms.
 
 **Not claimed.** The ninth market still did not get a deep look this pass: the line now says so instead of hiding it, and why it was cut (screened out or below the pool's expected-value line) is not recorded anywhere yet. The three-sample path itself did not run - the pass took no pick, and the sampling sits after the pick gate - so the new gates have still not fired live.
+
+## Round 197 - The resolution poll read the wrong key and found nothing
+
+**The fault, caught by the first scheduled slot after the feature landed (20:33Z).** The slot went quiet with "surplus slot: the last pass finished 47 minutes ago, under the 720-minute floor - nothing to do", and no resolution line at all, while nine markets were inside the 48-hour window. The poll reads the feed's own payload, where a market's id is `conditionId` and its date is `endDate`; the helper read `condition_id`, which is the name the scan's normalized markets use. Every market came back with no id, so the poll found nothing and the slot exited as if no window existed. The scan-side call worked because it passes normalized markets, which is why the same feature printed "9 markets due" in the pass and nothing in the poll.
+
+**The change.** `market_condition_id` reads either shape, and both the poll and the marking use it. The suite now stubs the feed for the gate checks, because the slot reaches for the network before it goes quiet: one check pins an empty feed as a surplus slot that writes nothing, and one pins a market five hours from resolution as a slot that runs.
+
+**Measured.** Suite 1,382 -> 1,384 checks, green. The raw feed shape `{"conditionId": ..., "endDate": ...}` now returns the due market, and the normalized shape still does.
+
+**Not claimed.** The poll still costs one feed walk (21 pages, no model call) on every surplus slot; at an hourly cron that is 21 pages an hour to answer a question whose answer changes at most three times per market.
