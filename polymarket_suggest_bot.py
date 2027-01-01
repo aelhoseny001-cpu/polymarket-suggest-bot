@@ -250,7 +250,26 @@ MODEL_CALLS_PER_RUN = (BATCH_CALL_CEILING
 # supplied, never by position and never by name. The size is a measurement, not
 # a taste: every batch records how many ids came back, and the report carries
 # that table so the size can be lowered on evidence instead of by feel.
-BATCH_SIZE = int(os.environ.get("BATCH_SIZE", "25"))
+def _env_int(name, default):
+    """An integer setting from the environment, or the default when it is not one.
+
+    Read at import, so a value that is not a number used to kill the module
+    before any command ran - including the one that tells him a run failed. A
+    typo in a workflow variable is the default and one line on stderr, not a
+    bot that cannot start.
+    """
+    raw = (os.environ.get(name) or "").strip()
+    if not raw:
+        return default
+    try:
+        return int(raw)
+    except ValueError:
+        print(f"[startup] {name}={raw!r} is not a number; using {default}",
+              file=sys.stderr, flush=True)
+        return default
+
+
+BATCH_SIZE = _env_int("BATCH_SIZE", 25)
 BATCH_MIN_SIZE = 10
 # BATCH_MAX_SIZE is set below, after the answer-token budget it has to fit: a
 # batch larger than that budget cannot be answered in one reply, and the cut
@@ -29171,6 +29190,23 @@ def cmd_selftest():
     # A batch bigger than the answer budget cannot be answered in one reply, and
     # the cut reply reads as a dead provider: 2,091 markets went unanswered that
     # way once. The largest batch a run can ask for has to fit the budget.
+    # A typo in a workflow variable used to kill the module at import: int("abc")
+    # raised before any command ran, including the one that reports a failed run.
+    _env_saved = os.environ.get("BATCH_SIZE")
+    try:
+        os.environ["BATCH_SIZE"] = "abc"
+        _bad = _env_int("BATCH_SIZE", 25)
+        os.environ["BATCH_SIZE"] = " 30 "
+        _good = _env_int("BATCH_SIZE", 25)
+        os.environ["BATCH_SIZE"] = ""
+        _empty = _env_int("BATCH_SIZE", 25)
+    finally:
+        if _env_saved is None:
+            os.environ.pop("BATCH_SIZE", None)
+        else:
+            os.environ["BATCH_SIZE"] = _env_saved
+    check("a setting that is not a number falls back to the default",
+          (_bad, _good, _empty) == (25, 30, 25), str((_bad, _good, _empty)))
     check("the largest batch a run can ask for fits the answer budget",
           BATCH_OUTPUT_TOKENS_BASE + BATCH_MAX_SIZE * BATCH_OUTPUT_TOKENS_PER_MARKET
           <= BATCH_OUTPUT_TOKENS_CAP

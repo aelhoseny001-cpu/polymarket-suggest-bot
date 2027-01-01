@@ -5792,3 +5792,13 @@ Two more faults came out of the same read, both mine:
 **Measured.** A fresh anonymous clone of main: 1,632 pass, 6 fail before this round. After it, the same clone runs `python3 polymarket_suggest_bot.py selftest` with 1,642 pass, 0 fail. Four new checks translate a line of each shape written in the check, so the rule is proved without depending on what the last pass produced.
 
 **Not claimed.** A cached company section still carries headlines and no summary line; the Arabic page now says the same, which is honest but is not a summary.
+
+## Round 244 - A typo in one workflow variable stopped the bot from starting at all
+
+**The fault.** `BATCH_SIZE` was read at import with `int(os.environ.get("BATCH_SIZE", "25"))`. Any value that is not a number - a stray space, a typo, a variable set to "25 markets" - raised before a single command ran. The failure mode is the bad one: the workflow step dies with a Python traceback, and the command that exists to tell him a run failed cannot start either, so a typo in a variable turns into a silent outage.
+
+**The change.** One reader for an integer setting from the environment: a value that is not a number is the default and one line on stderr naming the variable and the value it ignored, and the bot starts.
+
+**Measured.** Suite 1,642 -> 1,643 checks, green on a fresh clone. `BATCH_SIZE=abc python3 polymarket_suggest_bot.py version` printed the startup line and ran; before, it died on line 253 with `ValueError: invalid literal for int()`. The new check reads a bad value, a padded good one and an empty one through the reader and requires 25, 30, 25.
+
+**Not claimed.** This is the only integer setting read straight from the environment today; a new one has to use the same reader, and nothing yet enforces that.
