@@ -6543,3 +6543,13 @@ Two couplings this exposed and fixed. `framing_edges` read the primary framing's
 **Measured.** Suite 1,791 -> 1,794 checks, green. The report now prints "43 of those markets passed the filters and were not ranked this pass: the pool is the top of the ranking, so the rows above do not add up to the filter count." and nothing when the pool took everything; suppressing the line fails the named check, and the Arabic report carries it.
 
 **Not claimed.** That the rows and the two halves now reconcile with the pipeline: this round says why they cannot, and leaves the counts where they are.
+
+## Round 319 - My own new line was English inside the Arabic report
+
+**The fault.** Round 315 added the "Not gates" line under the run's gate table and gave it no Arabic template, so the Arabic report carried "Not gates: model provider could not answer 2. Those markets were not judged, so they are not filters." in English and counted it at the bottom. The same mistake round 302 fixed for the tier line, made again by the same hand.
+
+**The change.** Three templates, for the provider counter alone, the missing-key counter alone, and both together, since the line joins whichever of the two fired.
+
+**Measured.** Suite 1,794 -> 1,797 checks, green. All three shapes now come out Arabic and none is counted as a leftover; the check renders each of them rather than trusting that a template exists.
+
+**Not claimed.** That no line added from now on will miss its template: the check is written per line, and the rule that every new line ships with its template is a habit, not a guard.

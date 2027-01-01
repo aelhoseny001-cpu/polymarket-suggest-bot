@@ -9076,6 +9076,15 @@ AR_SENTENCES = {
         'مش متفحص (مفيش أسواق رجعت، فشكل الفيد ما اتقدرش يتقيّم)',
     '{n} of {n} markets well formed, and nothing recorded a problem: the count is what the record shows.':
         '{0} من {1} سوق سليمين، ومفيش حاجة سجلت مشكلة: العد هو اللي السجل بيوريه.',
+    # Round 315 added the "Not gates" line under the run table and gave it no
+    # Arabic template, so the Arabic report carried it in English - the same
+    # mistake round 302 fixed for the tier line.
+    'Not gates: model provider could not answer {n}. Those markets were not judged, so they are not filters.':
+        'مش بوابات: مزوّد الموديل مردّش {0}. الأسواق دي ماتحكمش عليها، فهي مش فلاتر.',
+    'Not gates: no model key configured {n}. Those markets were not judged, so they are not filters.':
+        'مش بوابات: مفيش مفتاح موديل متظبط {0}. الأسواق دي ماتحكمش عليها، فهي مش فلاتر.',
+    'Not gates: model provider could not answer {n}, no model key configured {n}. Those markets were not judged, so they are not filters.':
+        'مش بوابات: مزوّد الموديل مردّش {0}، ومفيش مفتاح موديل متظبط {1}. الأسواق دي ماتحكمش عليها، فهي مش فلاتر.',
     # The line that explains why the gate rows do not reach the filter count.
     '{n} of those markets passed the filters and were not ranked this pass: the pool is the top of the ranking, so the rows above do not add up to the filter count.':
         '{0} من الأسواق دي عدّت الفلاتر ومش دخلت الترتيب الدورة دي: البولة هي أعلى الترتيب، فالسطور اللي فوق مش بتوصل لعدد الفلاتر.',
@@ -22467,6 +22476,16 @@ def cmd_selftest():
     _gap_ar, _gap_left = render_arabic_report(
         "43 of those markets passed the filters and were not ranked this pass: the pool "
         "is the top of the ranking, so the rows above do not add up to the filter count.\n")
+    # Round 315's line had no template: the Arabic report carried it in English.
+    for _line in ("Not gates: model provider could not answer 2. Those markets were not "
+                  "judged, so they are not filters.",
+                  "Not gates: no model key configured 1. Those markets were not judged, so "
+                  "they are not filters.",
+                  "Not gates: model provider could not answer 2, no model key configured 1. "
+                  "Those markets were not judged, so they are not filters."):
+        _ng_ar, _ng_left = render_arabic_report(_line + "\n")
+        check(f"the not-gates line is Arabic: {_line[10:40]}",
+              not _ng_left and "مش بوابات" in _ng_ar, str(_ng_left)[:160])
     check("the unranked line is Arabic",
           not _gap_left and "مش دخلت الترتيب" in _gap_ar, str(_gap_left)[:160])
     check("a pass that ranked everything carries no unranked line",
