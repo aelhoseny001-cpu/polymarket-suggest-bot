@@ -4912,6 +4912,31 @@ def key_calls_left(coverage):
     return left
 
 
+def _rejected_today(coverage):
+    """The keys the provider rejected today, not the ones it rejected before.
+
+    record_key_calls keeps the day a key was rejected on, and prepare_key_budgets
+    reads it, so a key rejected yesterday is offered again today. The stop note
+    did not read it: it counted every key that had ever been rejected. On the
+    first run of a new day it therefore said every key had been rejected today
+    when none had been asked yet, and it said that instead of the line describing
+    what actually happened - a stale rejection pointing the reader at a key
+    problem that was not there. A record from before the day was kept has no
+    rejected_day, and is read as today.
+    """
+    today = (coverage or {}).get("day")
+    keys = (coverage or {}).get("keys") or {}
+    out = []
+    for name in key_labels():
+        entry = keys.get(name) or {}
+        if not _int_or_zero(entry.get("rejected")):
+            continue
+        if (entry.get("rejected_day") or today) != today:
+            continue
+        out.append(name)
+    return out
+
+
 def budget_stop_note(coverage, calls_left=None):
     """Why this run asked no model, in the words of the thing that happened.
 
@@ -4926,8 +4951,7 @@ def budget_stop_note(coverage, calls_left=None):
                 "No model key is configured, so this run asked nothing. Add a key and "
                 "the next run asks normally.")
     keys = (coverage or {}).get("keys") or {}
-    rejected = [name for name in labels
-                if _int_or_zero((keys.get(name) or {}).get("rejected"))]
+    rejected = _rejected_today(coverage)
     left = key_calls_left(coverage) if calls_left is None else calls_left
     if left <= 0:
         return ("budget_spent",
@@ -21221,6 +21245,17 @@ def cmd_selftest():
         check("a rejected key is called rejected, not spent",
               _g_code == "keys_rejected" and "rejected" in _g_note
               and "daily budget" not in _g_note, _g_note)
+        # A rejection is a fact about one day. The record keeps the day it
+        # happened on, and the note that reads the record has to read the day
+        # too, or the first run of a new day blames a rejection that has expired.
+        _g_code, _g_note = budget_stop_note(
+            {"day": "2027-01-02",
+             "keys": {"primary": {"calls": 1, "rejected": 401,
+                                  "rejected_day": "2027-01-01"}}})
+        check("a key rejected on an earlier day is not called rejected today",
+              _g_code == "providers_unavailable"
+              and "Every configured model key was rejected" not in _g_note
+              and "0 of 1 key(s) rejected today" in _g_note, _g_note)
         globals()["API_KEY"] = ""
         _g_code, _g_note = budget_stop_note({})
         check("no key configured is not called a spent budget",
