@@ -5422,3 +5422,23 @@ Two more faults came out of the same read, both mine:
 **Measured.** Suite 1,422 -> 1,424 checks, green. Two new checks: a dropped candidate keeps the price it was dropped at (0.40 on a market built as the parser builds it), and a drop with no price at all is still kept with no price, so the existing "no comparison" path still means what it says. With the old read restored the first check goes red with `None`, which is what every entry in the live record holds.
 
 **Not claimed.** The three drops that have already resolved stay unscoreable: their price at drop time was never written and cannot be recovered now. Every drop from this build forward can be compared with the price it was dropped at, and it will take a few weeks of resolutions before that shows anything.
+
+## Round 208 - The review's seven findings
+
+**1. The 720-minute floor was not in force.** The gate polled the whole feed and asked whether any market had crossed a resolution window; the pass booked windows only for the markets that passed its own filters. On 2027-01-01 the gate found 1,150 markets due against 13 windows booked, so the exception opened every hourly slot: eight scheduled passes between 21:30 and 03:50 with gaps of 1, 34, 51, 71, 64, 45 and 55 minutes. Two things kept it open. A market whose end date had already passed was clamped to zero hours, so it sat inside the nearest window for ever (643 of 2,079 feed markets carry a past end date right now), and the pass never booked a window for a market it drops before any gate sees it. The gate now polls the same universe the pass books - the markets a pass would actually look at - and an expired end date returns no window at all instead of zero. A pass that runs inside the floor because a window opened now says so in its notes, which none of those five silent passes did.
+
+**2. The news-failure rule never fired.** It read `screened`, which counts markets that reached the deep stage, and on a total news failure none do. Fed the real counts of the 21:29 run (candidates 29, screened absent, news_fetch_failed 29) it returned false, so the top line still said "Nothing worth taking this run. That is the normal case". It reads the larger of `screened` and `candidates`, and its test now uses that real shape instead of one the pipeline cannot produce.
+
+**3. The calibration block still spoke for the whole record.** It said "Nothing has resolved yet, so there is no score" on a page whose measurement record reported a settled market with a Brier score. It says "No suggestion has resolved yet" and names the scored measurement above it.
+
+**4. Two broken-pin passes told him the market was quiet when nothing had been read.** Historical, covered by 2; no separate change.
+
+**5. One file, two candidate counts.** The file caption said "29 candidates" where the report said 31 distinct events, because the file carries the high and medium rows and leaves the low-confidence and unpriced ones out. It now says "29 of 31 candidates", so the two numbers are the same number said two ways.
+
+**6. "Markets screened without a model call: 32" on a pass whose own notes say all 630 markets got a batch answer.** The line counts the pool selected for the deep stage, not markets that went unasked. It reads "Markets selected for the full analysis: 32", and the line under it still says how many reached it.
+
+**7. Two cosmetic faults.** "Book could not fill the stake" and "Book could not fill the paper stake" were two rows a reader could not tell apart, and they say the same thing; they are one row now. And the per-finding seconds divided an unrounded total, so a line printing 13,114 seconds divided by 3 gave 4,371.2; it divides the seconds it prints, and gives 4,371.3.
+
+**Measured.** Suite 1,424 -> 1,439 checks, green. Each fix has a check that fails without it, and the new fixtures are the shape the feed really carries: a raw market with prices, tokens, a book, `liquidityNum` and an end date inside the resolution range, because a fixture of a bare id and a date is not a market any pass would ever see. The gate's wiring has its own check, built from parts so a search-and-replace cannot edit the string it looks for.
+
+**Not claimed.** The floor still opens for genuine crossings: of 2,050 feed markets, 59 are ones a pass would look at, 12 of those are inside 48 hours, and about one market an hour crosses into that band, so the gate can still open roughly a dozen passes a day on top of the floor's two. Whether the exception should be that wide - or narrowed to markets the record already holds - is a decision about the cadence, not a defect, and it is not mine to take.

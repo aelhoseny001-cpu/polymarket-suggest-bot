@@ -971,9 +971,15 @@ def hours_to_resolution(market, now=None):
     """Hours until a market resolves, or None when the record cannot say."""
     if not isinstance(market, dict):
         return None
+    # A market whose end date is already past resolves None, not zero. Zero put
+    # every expired market inside the nearest window for ever: 283 feed markets
+    # already had an end date in the past on 2027-01-01, so the gate found them
+    # "within 48 hours" on every poll and the 720-minute floor never held once.
     days = market.get("days_to_resolution")
     if isinstance(days, (int, float)) and not isinstance(days, bool):
-        return max(0.0, float(days) * 24.0)
+        if float(days) < 0:
+            return None
+        return float(days) * 24.0
     end = market.get("end_date") or market.get("endDate")
     stamp = parse_iso(end) if end else None
     if stamp is None:
@@ -981,7 +987,10 @@ def hours_to_resolution(market, now=None):
     now = now or now_utc()
     if stamp.tzinfo is None:
         stamp = stamp.replace(tzinfo=timezone.utc)
-    return max(0.0, (stamp - now).total_seconds() / 3600.0)
+    seconds = (stamp - now).total_seconds()
+    if seconds <= 0:
+        return None
+    return seconds / 3600.0
 
 
 def resolution_windows_due(state, markets, now=None):
@@ -1068,6 +1077,65 @@ def slot_verdict(state, now=None, gap_minutes=None, manual=None):
     return True, f"slot due: the last pass finished {age:.0f} minutes ago"
 
 
+def floor_exception_note(due_count, gap_minutes, manual=False):
+    """The line a pass owes the reader when the gate let it run inside the floor.
+
+    A pass that runs inside the 720-minute floor is either started by hand or let
+    through because a market crossed a resolution window. The first says so; the
+    second said nothing, and five of the eight hourly passes on 2027-01-01 ran
+    inside the floor with no line explaining why.
+    """
+    if manual or not due_count or gap_minutes is None:
+        return ""
+    if gap_minutes >= MIN_RUN_GAP_MINUTES:
+        return ""
+    return (f"This pass ran {gap_minutes} minutes after the last one, inside the "
+            f"{MIN_RUN_GAP_MINUTES}-minute floor, because {_count(due_count, 'market')} in "
+            "the feed had crossed a resolution window since that pass. This pass booked "
+            "them.")
+
+
+def live_feed_markets(raw_markets):
+    """The markets in the feed a pass would actually look at.
+
+    The gate and the pass have to count the same universe. The pass drops a
+    market the feed calls finished - `closed`, or an end date already past - and
+    one priced outside the pick band, before any gate sees it; the gate polled the
+    raw feed instead, so on 2027-01-01 it found 1,150 markets due against 13
+    windows booked. Every hourly slot was let through by the exception and the
+    720-minute floor never held once. Dedupe is not applied here: a duplicate is
+    still a market the feed carries, and the pass books its window with its own.
+    """
+    live = []
+    for raw in raw_markets or []:
+        if market_is_dead(raw) or market_out_of_band(raw):
+            continue
+        market = parse_market(raw)
+        if not market:
+            continue
+        live.append(market)
+    return live
+
+
+def slot_decision(state, markets=None, now=None, gap_minutes=None, manual=None):
+    """The slot verdict with the resolution-window exception folded in.
+
+    A slot inside the floor runs anyway when a market has crossed a resolution
+    window since the last pass: that is the one case where waiting costs more than
+    the pass. It lives here rather than inside cmd_slot so the rule can be checked
+    with a plain list of markets and no feed and no network call.
+    """
+    run, line = slot_verdict(state, now=now, gap_minutes=gap_minutes, manual=manual)
+    if run or markets is None:
+        return run, line
+    due = resolution_windows_due(state, markets, now)
+    if due:
+        return True, (f"resolution window: {_count(len(due), 'market')} within "
+                      f"{RESOLUTION_WINDOWS_HOURS[0]} hours of resolution, so this "
+                      "poll runs instead of waiting for the floor")
+    return run, line
+
+
 def cmd_slot():
     """The workflow's gate: decide whether this slot is surplus.
 
@@ -1084,12 +1152,7 @@ def cmd_slot():
         # fetch anyway - and spends no model call.
         try:
             _feed, _coverage = fetch_markets()
-            _due = resolution_windows_due(state, _feed)
-            if _due:
-                run = True
-                line = (f"resolution window: {_count(len(_due), 'market')} within "
-                        f"{RESOLUTION_WINDOWS_HOURS[0]} hours of resolution, so this "
-                        "poll runs instead of waiting for the floor")
+            run, line = slot_decision(state, live_feed_markets(_feed))
         except Exception as exc:
             # A poll that cannot read the feed is not a reason to run: the floor
             # still says what it said, and the next poll asks again.
@@ -2331,7 +2394,13 @@ def news_failed_everywhere(counts):
     model-refusal branch above exists. This is the sentence that let a broken
     pipeline read as a quiet market for a whole pass.
     """
+    # `screened` counts the markets that reached the deep stage, and on a total
+    # news failure none do: the pool the free stage screened is `candidates`. Fed
+    # the real counts of the 2026-12-31 21:29 run (candidates 29, screened absent,
+    # news_fetch_failed 29) the first version returned False, so the report went
+    # on calling a dead news pipeline a normal quiet day.
     screened = int((counts or {}).get("screened") or 0)
+    screened = max(screened, int((counts or {}).get("candidates") or 0))
     failed = int((counts or {}).get("news_fetch_failed") or 0)
     return bool(screened and failed >= screened)
 
@@ -5657,6 +5726,22 @@ def _csv_row_values(row, lang):
             _csv_text_cell(row.get("market_id") or "")]
 
 
+def markets_csv_caption(stats, when_text, detail_files=()):
+    """The line that travels with the file, saying which candidates of how many.
+
+    It read "29 candidates" on a pass whose report said 31 distinct events, and
+    the two numbers were both true of different things: the file carries the high
+    and medium rows and leaves the low-confidence and unpriced ones out. A reader
+    comparing the file with the report could not tell which number was wrong.
+    """
+    listed = int(stats.get("high", 0)) + int(stats.get("medium", 0))
+    total = listed + int(stats.get("low", 0)) + int(stats.get("unpriced", 0))
+    return (f"{listed} of {total} candidates ({stats.get('high', 0)} high, "
+            f"{stats.get('medium', 0)} medium); {stats.get('low', 0)} low-confidence "
+            f"and {stats.get('unpriced', 0)} unpriced left out. "
+            f"{when_text} UTC. " + " + ".join(detail_files))
+
+
 def _csv_note(stats, lang):
     listed = stats["high"] + stats["medium"]
     if lang == "ar":
@@ -7706,8 +7791,12 @@ def gate_breakdown(counts):
         ("No reason the market was wrong", counts.get("no_edge_reason", 0)),
         ("Adversary defeated the thesis", counts.get("defeated_by_adversary", 0)),
         ("Edge too small after fees", counts.get("edge_too_small", 0)),
-        ("Book could not fill the stake", counts.get("no_fill", 0)),
-        ("Book could not fill the paper stake", counts.get("no_fill_book", 0)),
+        # One row for both fill counters. "Book could not fill the stake" and
+        # "The book could not fill the paper stake" were two rows a reader could
+        # not tell apart, and they say the same thing to the person reading: the
+        # book would not take the stake.
+        ("Book could not fill the stake",
+         counts.get("no_fill", 0) + counts.get("no_fill_book", 0)),
         ("Filling would slip past the limit", counts.get("no_fill_slippage", 0)),
         ("Edge too thin to size a stake", counts.get("no_fill_stake", 0)),
         ("No bankroll left for this pick", counts.get("no_fill_bankroll", 0)),
@@ -7765,7 +7854,7 @@ def build_latest_report(run_started, counts, quota_hit, suggestions, state,
         f"- Markets passing the hard filters: {counts.get('markets_found', 0)}",
         f"- Market feed health: {_feed_health_line(feed_health)}",
         f"- Duplicate markets of the same event: {counts.get('duplicate_markets_dropped', 0)}",
-        f"- Markets screened without a model call: {counts.get('candidates', 0)}",
+        f"- Markets selected for the full analysis: {counts.get('candidates', 0)}",
         f"- Markets that reached the full analysis: {counts.get('shortlisted', 0)}",
         # Why a pass can run inside the floor: a market crossed a resolution
         # window, and the pass says so instead of looking like a broken schedule.
@@ -11704,6 +11793,12 @@ def cmd_scan():
               # separate command, and only the pass itself knows how it started.
               "started_by_hand": manual_dispatch()}
     run_notes = []
+    # How long before this pass the last one finished, for the line a pass owes the
+    # reader when it runs inside the floor. The gate opens a slot when a market in
+    # the feed crosses a resolution window, and that is not the schedule.
+    _last_finished = last_finished_run(state)
+    _gap_minutes = (round((run_started - _last_finished).total_seconds() / 60.0)
+                    if _last_finished else None)
     report_suggestions = []
     quota_hit = False
     budget = ModelBudget()
@@ -11878,13 +11973,26 @@ def cmd_scan():
         # not its expected value would have put it there: that is where a stale
         # price is most likely and the decision it drives is the nearest one.
         _due = resolution_windows_due(state, markets)
+        # The gate polls the whole feed, so this pass books windows over the whole
+        # feed too. Marking only the markets that passed the hard filters left
+        # every other due market due for ever, and the gate's exception then
+        # opened every hourly slot: on 2027-01-01 it found 1,150 markets due
+        # against 13 windows marked, and the 720-minute floor never held.
+        # The same list the gate polls: the markets a pass would look at, before
+        # dedupe. Booking anything narrower leaves the rest due for ever.
+        _live_feed = live_feed_markets(raw_markets)
+        _due_feed = resolution_windows_due(state, _live_feed)
+        counts["resolution_marked"] = mark_resolution_windows(state, _live_feed)
+        _floor_note = floor_exception_note(len(_due_feed), _gap_minutes,
+                                           bool(counts.get("started_by_hand")))
+        if _floor_note:
+            run_notes.append(_floor_note)
         if _due:
             _have = {m.get("condition_id") for m in pool}
             _extra = [m for m in _due if m.get("condition_id") not in _have]
             pool = _extra + pool
             counts["resolution_due"] = len(_due)
             counts["resolution_added"] = len(_extra)
-            counts["resolution_marked"] = mark_resolution_windows(state, _due)
             _due_ids = {m.get("condition_id") for m in _due}
             log(f"resolution windows: {_count(len(_due), 'market')} due, "
                 f"{len(_extra)} added to the deep pool")
@@ -12671,11 +12779,8 @@ def cmd_scan():
                     # Telegram accepted is recorded as sent.
                     counts["markets_csv_sent"] = []
                     if counts.get("markets_csv") and "en" not in _csv_withheld:
-                        _cap = (f"{_listed} candidates ({_st['high']} high, "
-                                f"{_st['medium']} medium); {_st['low']} low-confidence "
-                                f"and {_st['unpriced']} unpriced left out. "
-                                f"{run_started.strftime('%H:%M')} UTC. "
-                                + " + ".join(_csv_detail_files))
+                        _cap = markets_csv_caption(
+                            _st, run_started.strftime('%H:%M'), _csv_detail_files)
                         if counts.get("markets_csv_ar_dropped"):
                             _cap += (f" {_count(counts['markets_csv_ar_dropped'], 'row')} "
                                      f"left out of the Arabic file: {_drop_caption}.")
@@ -14974,10 +15079,14 @@ def efficiency_numbers(state):
         started, finished = parse_iso(run.get("at")), parse_iso(run.get("finished_at"))
         if started and finished:
             seconds += max(0.0, (finished - started).total_seconds())
+    # The total is printed as whole seconds, so the per-finding number divides the
+    # same whole seconds: 13,113.6 s printed as 13,114 divided by 3 is 4,371.3, and
+    # the line said 4,371.2 because it divided the unrounded total.
     return {"runs": len(runs), "calls": calls, "findings": findings,
             "seconds": round(seconds, 1),
             "calls_per_finding": round(calls / findings, 1) if findings else None,
-            "seconds_per_finding": round(seconds / findings, 1) if findings else None}
+            "seconds_per_finding": (round(round(seconds) / findings, 1)
+                                    if findings else None)}
 
 
 def experiments_empty_line(state):
@@ -15359,8 +15468,19 @@ def calibration_report(state):
         lines += ["", "A Brier score only means something after a few dozen resolved"]
         lines.append("suggestions. Before that it is noise.")
     else:
-        lines += ["", "Nothing has resolved yet, so there is no score. That is not"]
-        lines.append("evidence either way. Come back after a few weeks.")
+        # This section scores suggestions. The measurement record above scores the
+        # sides the deep stage took, and on 2027-01-01 it had one settled with a
+        # Brier score while this block said "Nothing has resolved yet". Same
+        # defect the Experiments section was fixed for, in the other place.
+        _measure_scored = sum(1 for entry in (state.get("paper_record") or [])
+                              if isinstance(entry, dict) and entry.get("status") == "scored")
+        _no_score = "No suggestion has resolved yet, so there is no score."
+        if _measure_scored:
+            _no_score += (f" The measurement record above has scored "
+                          f"{_count(_measure_scored, 'market')}; suggestions are what "
+                          "this section scores.")
+        lines += ["", _no_score, "That is not evidence either way. Come back after a "
+                  "few weeks."]
 
     _factor, _code, _note = record_stake_factor(state)
     _stake_word = {0.0: "stopped", 0.5: "half size"}.get(_factor, "base size")
@@ -18010,7 +18130,7 @@ def cmd_selftest():
     check("the report says when the provider is asked again",
           "It is asked again at" in _skipped_report, _skipped_report[:600])
     check("a skipped run does not claim it screened markets",
-          "Markets screened without a model call: 0" in _skipped_report,
+          "Markets selected for the full analysis: 0" in _skipped_report,
           _skipped_report[:900])
     check("a skipped run does not print sixteen gates that never ran",
           "No market was screened this run, so no gate fired." in _skipped_report
@@ -18051,17 +18171,21 @@ def cmd_selftest():
     # A run whose news search failed for every market read nothing, so it did not
     # find out whether anything was worth taking. On 2026-12-31 21:29 that run
     # opened "Nothing worth taking this run. That is the normal case".
+    # The real shape of that run: the pool the free stage screened is `candidates`,
+    # and `screened` is absent because nothing reached the deep stage. A test that
+    # fed `screened` agreed with a rule that never fired in production.
     check("a total news failure counts as one",
-          news_failed_everywhere({"screened": 29, "news_fetch_failed": 29})
-          and not news_failed_everywhere({"screened": 30, "news_fetch_failed": 4})
+          news_failed_everywhere({"candidates": 29, "news_fetch_failed": 29})
+          and not news_failed_everywhere({"candidates": 30, "screened": 12,
+                                          "news_fetch_failed": 4})
           and not news_failed_everywhere({"screened": 0, "news_fetch_failed": 0}))
-    _news_gone = render_morning_summary({"screened": 29, "news_fetch_failed": 29,
+    _news_gone = render_morning_summary({"candidates": 29, "news_fetch_failed": 29,
                                          "markets_listed": 2090, "markets_found": 64})
     check("a total news failure does not read as a quiet market",
           "the news search failed for every market" in _news_gone.splitlines()[0]
           and "That is the normal case" not in _news_gone, _news_gone)
     _news_gone_report = build_latest_report(
-        now_utc(), {"markets_listed": 2090, "markets_found": 64, "screened": 29,
+        now_utc(), {"markets_listed": 2090, "markets_found": 64, "candidates": 29,
                     "news_fetch_failed": 29}, False, [], {},
         feed_health={"listed": 2090, "well_formed": 2089, "problems": []})
     check("the result section does not call a total news failure a quiet day",
@@ -18069,13 +18193,125 @@ def cmd_selftest():
           and "Nothing worth taking today." not in _news_gone_report,
           _news_gone_report[-600:])
     _part_news = build_latest_report(
-        now_utc(), {"markets_listed": 2090, "markets_found": 64, "screened": 30,
-                    "news_fetch_failed": 4, "already_priced": 26}, False, [], {},
+        now_utc(), {"markets_listed": 2090, "markets_found": 64, "candidates": 30,
+                    "screened": 12, "news_fetch_failed": 4, "already_priced": 26},
+        False, [], {},
         feed_health={"listed": 2090, "well_formed": 2089, "problems": []})
     check("a partial news failure still reads as a quiet day",
           "Nothing worth taking today." in _part_news
           and "not a quiet market" not in _part_news, _part_news[-600:])
 
+
+    # The gate and the pass must count the same universe, or the floor never
+    # holds: on 2027-01-01 the gate found 1,150 markets due against 13 windows
+    # marked, and eight scheduled passes ran hourly under a 720-minute floor.
+    def _feed_market(cid, hours=30, price="0.45", **overrides):
+        """One market as the feed really carries it, so the gate is tested on
+        something a pass could actually see: prices, tokens, a book, an end date
+        inside the resolution range."""
+        raw = {"conditionId": cid, "question": f"Will {cid} happen by then?",
+               "outcomes": '["Yes", "No"]',
+               "outcomePrices": json.dumps([price, str(round(1 - float(price), 2))]),
+               "clobTokenIds": json.dumps([cid + "-yes", cid + "-no"]),
+               "enableOrderBook": True, "acceptingOrders": True,
+               "volume24hr": "50000", "liquidityNum": "50000",
+               "endDate": (now_utc() + timedelta(hours=hours)).isoformat()}
+        raw.update(overrides)
+        return raw
+
+    _slot_now = now_utc()
+    _slot_state = {"runs": [{"at": (_slot_now - timedelta(minutes=60)).isoformat(),
+                             "finished_at": (_slot_now - timedelta(minutes=59)).isoformat(),
+                             "counts": {}}]}
+    _feed_marked = [{"conditionId": "0xnear",
+                     "endDate": (_slot_now + timedelta(hours=20)).isoformat()}]
+    mark_resolution_windows(_slot_state, _feed_marked, _slot_now)
+    _slot_run, _slot_why = slot_decision(_slot_state, _feed_marked, _slot_now)
+    check("a slot inside the floor stays surplus when nothing new crossed a window",
+          _slot_run is False and "surplus slot" in _slot_why, _slot_why)
+    _feed_new = _feed_marked + [{"conditionId": "0xnew",
+                                 "endDate": (_slot_now + timedelta(hours=30)).isoformat()}]
+    _slot_run2, _slot_why2 = slot_decision(_slot_state, _feed_new, _slot_now)
+    check("a newly crossed resolution window opens the slot",
+          _slot_run2 is True and "resolution window" in _slot_why2, _slot_why2)
+    check("an expired market is not inside a resolution window",
+          hours_to_resolution({"end_date": (_slot_now - timedelta(hours=2)).isoformat()},
+                              _slot_now) is None
+          and hours_to_resolution({"days_to_resolution": -1.5}, _slot_now) is None
+          and abs(hours_to_resolution({"days_to_resolution": 2.0}, _slot_now) - 48.0) < 1e-6)
+    check("a feed of expired markets does not open the gate",
+          slot_decision({"runs": _slot_state["runs"]},
+                        live_feed_markets([_feed_market("0xgone", hours=-3)]),
+                        _slot_now)[0] is False)
+    # The loop that never closed: a pass books the feed's windows, and the next
+    # slot on the same feed must then be surplus.
+    _booked_state = {"runs": _slot_state["runs"]}
+    mark_resolution_windows(_booked_state, _feed_new, _slot_now)
+    _booked_run, _booked_why = slot_decision(_booked_state, _feed_new, _slot_now)
+    check("a booked feed leaves the next slot surplus",
+          _booked_run is False and "surplus slot" in _booked_why, _booked_why)
+    check("an expired market is never due",
+          resolution_windows_due({}, [{"conditionId": "0xold",
+                                       "endDate": (_slot_now - timedelta(hours=2)).isoformat()}],
+                                 _slot_now) == [])
+
+    # The calibration block scores suggestions; it must not speak for the
+    # measurement record, which had a settled market while it said nothing had
+    # resolved.
+    _cal = calibration_report({"paper_record": [{"status": "scored"}]})
+    check("the calibration block says no suggestion has resolved, not nothing",
+          "No suggestion has resolved yet, so there is no score." in _cal
+          and "Nothing has resolved yet" not in _cal, _cal[:600])
+    check("the calibration block names the scored measurement above it",
+          "The measurement record above has scored 1 market" in _cal, _cal[:600])
+
+    # One file, one count: the caption says which candidates of how many.
+    _cap_text = markets_csv_caption({"high": 20, "medium": 9, "low": 2, "unpriced": 0},
+                                    "23:35", ["markets-en.csv"])
+    check("the file caption says which candidates of how many",
+          "29 of 31 candidates" in _cap_text and "2 low-confidence" in _cap_text,
+          _cap_text)
+
+    # The per-finding number divides the seconds the line prints.
+    _eff_runs = []
+    for _i in range(3):
+        _start = _slot_now - timedelta(seconds=4371.2 * (3 - _i) + 60)
+        _eff_runs.append({"at": _start.isoformat(),
+                          "finished_at": (_start + timedelta(seconds=4371.2)).isoformat(),
+                          "model_calls": 10, "counts": {"suggested": 1}})
+    _eff = efficiency_numbers({"runs": _eff_runs})
+    check("the per-finding seconds divide the printed total",
+          _eff["seconds_per_finding"] == round(round(_eff["seconds"]) / 3, 1),
+          f"{_eff['seconds']} -> {_eff['seconds_per_finding']}")
+
+    # Two book gates that read as the same sentence are one gate to a reader.
+    _book_rows = [(label, value) for label, value in gate_breakdown({"no_fill": 1,
+                                                                    "no_fill_book": 1})
+                  if value]
+    check("the two book-fill counters are one row a reader can act on",
+          len(_book_rows) == 1 and _book_rows[0][1] == 2, str(_book_rows))
+
+
+    # The gate and the pass must count the same universe. The pass drops a
+    # finished market and one outside the price band; the gate used to see both.
+    _live_now = now_utc()
+    _live = live_feed_markets([
+        _feed_market("0xalive", hours=30),
+        _feed_market("0xexpired", hours=-2),
+        _feed_market("0xclosed", hours=30, closed=True),
+        _feed_market("0xthin", hours=30, price="0.02"),
+    ])
+    _live_ids = sorted(m.get("condition_id") for m in _live)
+    check("the gate sees only the markets a pass would look at",
+          _live_ids == ["0xalive"], str(_live_ids))
+
+    # A pass inside the floor owes the reader a line saying why it ran.
+    check("a pass inside the floor names the window that opened it",
+          "inside the 720-minute floor" in floor_exception_note(3, 60)
+          and "3 markets" in floor_exception_note(3, 60), floor_exception_note(3, 60))
+    check("a pass past the floor owes no such line",
+          floor_exception_note(3, 800) == "" and floor_exception_note(0, 60) == ""
+          and floor_exception_note(3, 60, manual=True) == "")
 
     # The ledger must not speak for the whole record. On 2026-12-31 22:31 the
     # report said "No market in the record has resolved yet" while the
@@ -19460,9 +19696,10 @@ def cmd_selftest():
               open(_out_path, encoding="utf-8").read().strip() == "run=false",
               open(_out_path, encoding="utf-8").read())
         # The one reason a surplus slot runs: a market inside a resolution window.
-        globals()["fetch_markets"] = lambda: ([{
-            "conditionId": "0xdue",
-            "endDate": (now_utc() + timedelta(hours=5)).isoformat()}], {})
+        # A market as the feed carries it, not a bare id and a date: the gate now
+        # filters the feed the way a pass does, and a fixture without prices,
+        # tokens and a book is not a market any pass would ever see.
+        globals()["fetch_markets"] = lambda: ([_feed_market("0xdue", hours=30)], {})
         with open(STATE_PATH, "w", encoding="utf-8") as fh:
             json.dump(_just_finished, fh)
         open(_out_path, "w", encoding="utf-8").close()
@@ -23121,6 +23358,16 @@ def cmd_selftest():
           _gate_at < _save_at < _send_at
           and _scan_code.index('state["runs"].append(') < _send_at
           and "The record is written before anything is sent" in _scan_code, "")
+    # The gate must poll the same universe the pass books, which is the wiring
+    # that broke the floor: it polled the raw feed and saw markets the pass drops.
+    _slot_src = _scan_src[_scan_src.index("def cmd_slot"):]
+    _slot_code = _slot_src.split("\ndef ", 1)[0]
+    # Built from parts: written whole, the string this check looks for would also
+    # be the string a search-and-replace edits, and the check would agree with the
+    # change it exists to catch.
+    _expected_call = "slot_decision(state, " + "live_feed_markets(_feed))"
+    check("the gate polls the same universe the pass books",
+          _expected_call in _slot_code, "")
     check("a pick's stake is taken out of the bankroll only after every gate",
           _scan_code.count("remaining = bankroll_after(") == 1
           and _scan_code.index("remaining = bankroll_after(")
