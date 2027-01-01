@@ -6553,3 +6553,13 @@ Two couplings this exposed and fixed. `framing_edges` read the primary framing's
 **Measured.** Suite 1,794 -> 1,797 checks, green. All three shapes now come out Arabic and none is counted as a leftover; the check renders each of them rather than trusting that a template exists.
 
 **Not claimed.** That no line added from now on will miss its template: the check is written per line, and the rule that every new line ships with its template is a habit, not a guard.
+
+## Round 320 - Two lines the last run wrote stayed English in the Arabic report
+
+**The fault.** The Arabic report from run 188 counted two lines it could not translate, and both were mine. The first is the delay sentence: round 313 moved the priced window to the cadence, which for a one-hour cadence prints "hour-long windows" and "in an hour" instead of "60-minute windows" and "in 60 minutes", and the template only covered the numbered form. The second is the deep stage's distance: the sentence names the provider, and "fallback-3" carries a digit, so the shape reads it as a number and "fallback," never matches it.
+
+**The change.** A template for the hour-long shape, and one written against "fallback-{n}" so it covers every numbered fallback rather than one name.
+
+**Measured.** Suite 1,797 -> 1,799 checks, green. The live report from run 188, which carried two English lines, now translates with 0 left; a placeholder broken in the new Arabic brings both back as leftovers and fails the named check.
+
+**Not claimed.** That a line with a digit in a name will match from now on: this round added the shape it met, and the next name with a digit needs its own.

@@ -9085,6 +9085,13 @@ AR_SENTENCES = {
         'مش بوابات: مفيش مفتاح موديل متظبط {0}. الأسواق دي ماتحكمش عليها، فهي مش فلاتر.',
     'Not gates: model provider could not answer {n}, no model key configured {n}. Those markets were not judged, so they are not filters.':
         'مش بوابات: مزوّد الموديل مردّش {0}، ومفيش مفتاح موديل متظبط {1}. الأسواق دي ماتحكمش عليها، فهي مش فلاتر.',
+    # Two shapes the report writes that had no template: the hour-long window the
+    # delay is priced over now that it is the cadence, and a fallback provider
+    # whose name carries a digit, which the shape reads as a number.
+    "The bot decides at one price and could only act at another: the record's median gap is {n} minutes over the last {n} intervals, but the floor skips any scheduled pass within {n} minutes of the last one, and a pass still runs inside it when a market crosses a resolution window, so the delay is priced at {n} minutes. Across {n} markets it looked at, and {n} hour-long windows in their price paths, the YES price moved a median of {n} points in an hour, and moved at least the {n} points it needs as a minimum edge in {n} of {n} ({n}%).":
+        'البوت بيقرر على سعر ومش قادر ينفذ غير على سعر تاني: الوسيط في السجل {0} دقيقة على آخر {1} فترة، بس الحد الأدنى بينطّي أي تشغيل مجدول جوه {2} دقيقة من اللي قبله، والتشغيل لسه بيحصل جواه لما سوق يعدّي نافذة حل، فالتأخير متسعر على {3} دقيقة. على {4} سوق بص عليهم، و{5} نافذة ساعة في مسارات سعرهم، سعر YES اتحرك وسيط {6} نقطة في ساعة، ووصل على الأقل لـ{7} نقطة اللي محتاجها كحد أدنى للميزة في {8} من {9} ({10}%).',
+    '- Deep stage distance from the price: {n} points median over {n} markets with the price in the prompt; after the evidence audit {n} points, and {n}% of them more than {n} points away. Measured on fallback-{n}, not the primary: the primary refused this pass, so this number is not comparable with one measured on it.':
+        '- بعد التحليل العميق عن السعر: الوسيط {0} نقطة على {1} سوق السعر كان في البرومبت بتاعهم؛ بعد تدقيق الأدلة {2} نقطة، و{3}% منهم أبعد من {4} نقطة. مقاس على fallback-{5} مش الأساسي: الأساسي رفض الدورة دي، فالرقم ده مش قابل للمقارنة برقم مقاس عليه.',
     # The line that explains why the gate rows do not reach the filter count.
     '{n} of those markets passed the filters and were not ranked this pass: the pool is the top of the ranking, so the rows above do not add up to the filter count.':
         '{0} من الأسواق دي عدّت الفلاتر ومش دخلت الترتيب الدورة دي: البولة هي أعلى الترتيب، فالسطور اللي فوق مش بتوصل لعدد الفلاتر.',
@@ -22486,6 +22493,19 @@ def cmd_selftest():
         _ng_ar, _ng_left = render_arabic_report(_line + "\n")
         check(f"the not-gates line is Arabic: {_line[10:40]}",
               not _ng_left and "مش بوابات" in _ng_ar, str(_ng_left)[:160])
+    # Two shapes the run wrote and the Arabic report carried in English: the
+    # hour-long window the delay is priced over now that it is the cadence, and a
+    # fallback provider whose name carries a digit, which the shape reads as a
+    # number - so "fallback," never matched "fallback-3,".
+    _live_two = "\n".join([
+        "The bot decides at one price and could only act at another: the record's median gap is 60.5 minutes over the last 23 intervals, but the floor skips any scheduled pass within 720 minutes of the last one, and a pass still runs inside it when a market crosses a resolution window, so the delay is priced at 60 minutes. Across 12 markets it looked at, and 3,324 hour-long windows in their price paths, the YES price moved a median of 0.0 points in an hour, and moved at least the 6 points it needs as a minimum edge in 18 of 3,324 (0.5%).",
+        '- Deep stage distance from the price: 15.5 points median over 11 markets with the price in the prompt; after the evidence audit 9.4 points, and 0% of them more than 25 points away. Measured on fallback-5, not the primary: the primary refused this pass, so this number is not comparable with one measured on it.'])
+    _live_ar, _live_left = render_arabic_report(_live_two)
+    check("the hour-window delay line and the fallback distance line are translated",
+          _live_left == [], str(_live_left)[:300])
+    check("both read as Arabic",
+          "نافذة ساعة" in _live_ar and "fallback-" in _live_ar
+          and "بعد التحليل العميق" in _live_ar, _live_ar[:300])
     check("the unranked line is Arabic",
           not _gap_left and "مش دخلت الترتيب" in _gap_ar, str(_gap_left)[:160])
     check("a pass that ranked everything carries no unranked line",
