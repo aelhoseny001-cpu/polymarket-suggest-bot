@@ -8843,6 +8843,10 @@ AR_SENTENCES = {
     # because a pass can report one market.
     "- The audit moved the estimate much closer to the price than the model's own first number was: on this evidence the deep stage is ratifying the market rather than disagreeing with it, and a stage that ratifies the price cannot beat it.":
         'المراجعة قرّبت التقدير من السعر أوي أكتر من أول رقم طلعه الموديل نفسه: بالأدلة دي المرحلة العميقة بتصادق على السوق مش بتختلف معاه، ومرحلة بتصادق على السعر مش هتقدر تغلبه\\.',
+    '- Estimate bias, batch stage: {n} rows, mean distance {n} points before the correction and {n} after, {n}% clearing the {n}-point bar before and {n}% after; the fitted correction is estimate = {n} + {n} x price.':
+        '- انحياز التقدير، مرحلة الدفعة: {0} صف، متوسط البعد {1} نقطة قبل التصحيح و{2} بعده، و{3}% عدّوا حد {4} نقطة قبل و{5}% بعده؛ التصحيح المظبوط من السجل هو التقدير = {6} + {7} × السعر.',
+    '- Estimate bias, deep stage: {n} rows, mean distance {n} points before the correction and {n} after, {n}% clearing the {n}-point bar before and {n}% after; the fitted correction is estimate = {n} + {n} x price.':
+        '- انحياز التقدير، المرحلة العميقة: {0} صف، متوسط البعد {1} نقطة قبل التصحيح و{2} بعده، و{3}% عدّوا حد {4} نقطة قبل و{5}% بعده؛ التصحيح المظبوط من السجل هو التقدير = {6} + {7} × السعر.',
     '- Deep stage distance from the price: {n} points median over {n} markets with the price in the prompt; after the evidence audit {n} points, and {n}% of them more than {n} points away.':
         '- بعد المرحلة العميقة عن السعر: وسيط {0} نقطة على {1} سوق والسعر في البرومبت؛ بعد مراجعة الأدلة {2} نقطة، و{3}% منهم أبعد من {4} نقطة\\.',
     '- Deep stage distance from the price: {n} points median over {n} market with the price in the prompt; after the evidence audit {n} points, and {n}% of them more than {n} points away.':
@@ -9692,6 +9696,7 @@ def build_latest_report(run_started, counts, quota_hit, suggestions, state,
         *([stability_line(counts.get("estimate_stability"))]
           if stability_line(counts.get("estimate_stability")) else []),
         *([deep_audit_line(counts)] if deep_audit_line(counts) else []),
+        *([bias_line(state)] if bias_line(state) else []),
         *([f"- Arabic asked again on {_count(counts['arabic_retry']['asked'], 'market')}: "
            f"{counts['arabic_retry']['recovered']} came back with it, "
            f"{counts['arabic_retry']['failed']} did not"]
@@ -10676,6 +10681,21 @@ def full_analysis(context, budget):
             f"{(estimates.get('resolution_note') or 'no note')[:80]}")
         return None, "rules_unclear"
     p_yes = estimates["combined"]
+    # The record's measured bias against the price, removed before anything is
+    # compared: the estimate is compressed toward the model's own centre, and the
+    # comparison the pick rests on is the gap this leaves. The raw number stays
+    # in the record, because a correction fitted on corrected numbers shrinks
+    # toward nothing and calls it convergence.
+    estimates["combined_raw"] = p_yes
+    _bias = _BIAS_CURVES.get("deep")
+    if _bias:
+        _corrected = correct_estimate(p_yes, market_price_yes, _bias)
+        if abs(_corrected - p_yes) >= 0.001:
+            log(f"  bias correction {p_yes:.3f} -> {_corrected:.3f} from "
+                f"{_bias['n']} stored rows")
+        estimates["bias_points"] = round((_corrected - p_yes) * 100, 1)
+        p_yes = _corrected
+        estimates["combined"] = p_yes
     calibrated = apply_calibration(p_yes)
     if abs(calibrated - p_yes) >= 0.005:
         log(f"  calibrated {p_yes:.3f} -> {calibrated:.3f} from the resolved record")
@@ -11639,6 +11659,12 @@ def merge_deep_estimate(previous, deep, market):
 
     return {
         "p": deep.get("combined"),
+        # The number before the bias correction, and whether the deep prompt
+        # carried the price: the record needs both to be able to re-fit the
+        # correction later without feeding on its own output.
+        "p_raw": deep.get("combined_raw", deep.get("combined")),
+        "combined_raw": deep.get("combined_raw"),
+        "deep_priced": deep.get("deep_priced"),
         "why": _text(deep.get("why_price_is_wrong")),
         "q_ar": _text(deep.get("q_ar") or previous.get("q_ar")),
         "why_ar": _text(deep.get("why_price_is_wrong_ar") or previous.get("why_ar")),
@@ -12453,6 +12479,134 @@ def stage_distance_line(counts):
     deep = round(_float_or_zero(stage.get("deep_points")) / markets, 1)
     return (f"- Distance from the price: the batch stage {batch} points on average, "
             f"the deep stage {deep}, over {_count(markets, 'market')} that reached it")
+
+
+# ---------------------------------------------------------------------------
+# 4c. The estimate's bias against the price, fitted from the record
+# ---------------------------------------------------------------------------
+# The bot's number is not unbiased against the market, and the bias is not one
+# number. On 2027-01-01 the record held 431 batch rows with a signed bias of
+# -10.2 points overall, which reads like a constant offset and is not one:
+# +12.0 points at prices under 0.20, +8.8 at 0.20-0.35, -12.0 at 0.35-0.50,
+# -24.0 at 0.50-0.65, -24.1 at 0.65-0.80, -13.8 at 0.80 and up. The estimate is
+# compressed toward the model's own centre - the fitted relation is
+# estimate = 0.181 + 0.455 * price, R2 0.15 - so a flat correction removes the
+# average and leaves the structure: +10 on every row gave a signed bias of -0.4
+# with 36.7% of rows still more than 25 points away and a mean distance of 21.2
+# against 23.5 before. What the data supports is the affine correction, which is
+# also the "shrink toward the price" the audit asked for: keep the part of the
+# estimate the price does not already explain, and put it back on the price.
+#
+# The curve is fitted from the record at run time, not hard-coded, because a
+# constant measured on today's record is wrong the moment the prompts change -
+# and they just did: the deep stage now sees the price. A fit over too few rows
+# is noise, so below the floor there is no correction and the report says so.
+BIAS_MIN_ROWS = 40          # rows before a fit is worth applying
+BIAS_MAX_POINTS = 30.0      # a correction larger than this is a broken record
+BIAS_SLOPE_RANGE = (0.0, 1.2)   # a slope outside this is not a compression
+_BIAS_CURVES = {"batch": None, "deep": None}
+
+
+def _bias_pairs(state, stage):
+    """(price, raw estimate) for every stored row of one stage."""
+    rows = (state or {}).get("predictions")
+    if not isinstance(rows, dict):
+        return []
+    pairs = []
+    for row in rows.values():
+        if not isinstance(row, dict):
+            continue
+        raw = row.get(f"{stage}_raw")
+        if not isinstance(raw, (int, float)) or isinstance(raw, bool):
+            # A row written before the correction existed has no raw field: the
+            # number it stores was the raw one when it was written.
+            raw = row.get(stage)
+        price = row.get("price")
+        if (not isinstance(raw, (int, float)) or isinstance(raw, bool)
+                or not isinstance(price, (int, float)) or isinstance(price, bool)):
+            continue
+        pairs.append((float(price), float(raw)))
+    return pairs
+
+
+def bias_curve(state, stage):
+    """The fitted relation for one stage, or None when the record cannot say.
+
+    Fitted on the raw numbers only, never on the corrected ones: a correction
+    fitted on its own output would shrink toward nothing and call it convergence.
+    """
+    pairs = _bias_pairs(state, stage)
+    if len(pairs) < BIAS_MIN_ROWS:
+        return None
+    count = float(len(pairs))
+    mean_price = sum(price for price, _ in pairs) / count
+    mean_est = sum(est for _, est in pairs) / count
+    sxx = sum((price - mean_price) ** 2 for price, _ in pairs)
+    if sxx <= 0:
+        return None
+    slope = sum((price - mean_price) * (est - mean_est) for price, est in pairs) / sxx
+    intercept = mean_est - slope * mean_price
+    low, high = BIAS_SLOPE_RANGE
+    if not low <= slope <= high:
+        # A slope outside this is not the compression the record shows: it is a
+        # feed of prices against estimates that do not belong to them, and a
+        # correction built on it would move every number the wrong way.
+        return None
+    return {"stage": stage, "a": round(intercept, 4), "b": round(slope, 4),
+            "n": len(pairs)}
+
+
+def correct_estimate(probability, price, curve):
+    """The estimate with the record's measured bias against the price removed.
+
+    p' = p - a + (1 - b) * price: the residual of the fitted relation, put back
+    on the price. With b at 1 and a at 0 it changes nothing. With the batch
+    stage's measured 0.455 it removes 55% of the distance as bias and keeps the
+    rest as the model's own disagreement with the market.
+    """
+    if (not isinstance(probability, (int, float)) or isinstance(probability, bool)
+            or not isinstance(price, (int, float)) or isinstance(price, bool)
+            or not isinstance(curve, dict)):
+        return probability
+    a = float(curve.get("a") or 0.0)
+    b = float(curve.get("b") if curve.get("b") is not None else 1.0)
+    corrected = float(probability) - a + (1.0 - b) * float(price)
+    limit = BIAS_MAX_POINTS / 100.0
+    corrected = max(float(probability) - limit, min(float(probability) + limit, corrected))
+    return round(min(0.99, max(0.01, corrected)), 4)
+
+
+def bias_line(state):
+    """What the correction does to the record it was fitted on, in one line.
+
+    The number the audit asked for: the distance distribution before and after,
+    and how many rows would clear the pick bar either way. Measured on the stored
+    rows, not on a live pass, so it says what the correction does and not what the
+    next pass will do.
+    """
+    lines = []
+    for stage, label in (("batch", "batch stage"), ("deep", "deep stage")):
+        curve = bias_curve(state, stage)
+        if not curve:
+            continue
+        pairs = _bias_pairs(state, stage)
+        if not pairs:
+            continue
+        count = float(len(pairs))
+        before = [abs(est - price) for price, est in pairs]
+        after = [abs(correct_estimate(est, price, curve) - price)
+                 for price, est in pairs]
+        bar = MIN_EDGE
+        before_bar = sum(1 for value in before if value >= bar) / count
+        after_bar = sum(1 for value in after if value >= bar) / count
+        lines.append(
+            f"- Estimate bias, {label}: {len(pairs)} rows, mean distance "
+            f"{100.0 * sum(before) / count:.1f} points before the correction and "
+            f"{100.0 * sum(after) / count:.1f} after, "
+            f"{round(100 * before_bar)}% clearing the {round(bar * 100)}-point bar "
+            f"before and {round(100 * after_bar)}% after; the fitted correction is "
+            f"estimate = {curve['a']:.3f} + {curve['b']:.3f} x price.")
+    return "\n".join(lines)
 
 
 def record_blind_distance(state, market, batch_p, price, when=None):
@@ -13643,10 +13797,15 @@ def _short_stored_question(question, limit=PREDICTION_QUESTION_CHARS):
 def prediction_row(market, batch_estimates, estimates, deep=False):
     """One row: the market, the day it settles, the price then, both estimates."""
     condition_id = market.get("condition_id")
+    entry = estimates.get(condition_id) or {}
     batch = (batch_estimates or {}).get(condition_id)
-    deep_value = None
-    if deep:
-        deep_value = (estimates.get(condition_id) or {}).get("p")
+    deep_value = entry.get("p") if deep else None
+    # The number the model gave, before the bias correction. A row written
+    # before the correction existed has none, and its stored number is the raw
+    # one: the fit reads whichever is there, so the record stays one series.
+    batch_raw = entry.get("p_raw") if isinstance(entry.get("p_raw"), (int, float)) else None
+    deep_raw = (entry.get("combined_raw")
+                if isinstance(entry.get("combined_raw"), (int, float)) else None)
     return {
         "market_id": condition_id,
         # 90 characters is enough to recognise the market; the full question is
@@ -13656,7 +13815,10 @@ def prediction_row(market, batch_estimates, estimates, deep=False):
         "resolves": str(market.get("end_date") or "")[:10],
         "price": market.get("market_yes_price"),
         "batch": batch if isinstance(batch, (int, float)) else None,
+        "batch_raw": batch_raw,
         "deep": deep_value if isinstance(deep_value, (int, float)) else None,
+        "deep_raw": deep_raw,
+        "deep_priced": (not deep_price_blind()) if deep else None,
         "at": None,   # stamped by record_predictions, so one pass has one stamp
     }
 
@@ -13980,6 +14142,13 @@ def cmd_scan():
     # What the last pass stored, read before this pass writes anything: the
     # movement column, the stability line and the swing gate all compare against
     # it, and the batch stage stores its own numbers a few lines below.
+    # The bias curves, fitted from the record before either stage runs: one fit
+    # for the batch numbers and one for the deep ones, because the two prompts
+    # are not the same question and the deep one now carries the price.
+    for _stage in ("batch", "deep"):
+        _BIAS_CURVES[_stage] = bias_curve(state, _stage)
+    counts["bias_curves"] = {stage: dict(curve) for stage, curve in _BIAS_CURVES.items()
+                             if curve}
     _prev_estimates = state.get("estimate_prev")
     if not isinstance(_prev_estimates, dict):
         _prev_estimates = {}
@@ -13992,6 +14161,22 @@ def cmd_scan():
         try:
             _batch_items = batch_visible(raw_markets)
             estimates, batch_stats = estimate_all_markets(_batch_items, budget)
+            # The record's bias against the price, removed from every number the
+            # batch stage returned. The raw one is kept beside it: the fit reads
+            # raw numbers only, so the correction cannot feed on itself, and the
+            # record can still say what the model actually said.
+            _batch_bias = _BIAS_CURVES.get("batch")
+            if _batch_bias:
+                _corrected_count = 0
+                for _entry in estimates.values():
+                    if (isinstance(_entry, dict)
+                            and isinstance(_entry.get("p"), (int, float))
+                            and not isinstance(_entry.get("p"), bool)):
+                        _entry["p_raw"] = _entry["p"]
+                        _entry["p"] = correct_estimate(_entry["p"], _entry.get("price"),
+                                                       _batch_bias)
+                        _corrected_count += 1
+                counts["bias_corrected"] = _corrected_count
             # The batch number before the deep stage replaces it: the calibration
             # row needs both, and the deep merge overwrites this entry.
             _batch_estimates = {condition_id: item.get("p")
@@ -27945,6 +28130,83 @@ def cmd_selftest():
     # The page writes these lines as they come: no parentheses, so nothing to
     # escape, and the template keys are the plain shape.
     _audit_priced_ar, _audit_priced_left = render_arabic_report(_audit_priced)
+    # The bias correction: fitted from the record, applied to the number that is
+    # compared to the price, never fitted on its own output.
+    _bias_rows = {}
+    for _i in range(50):
+        _price = 0.10 + 0.015 * _i
+        _bias_rows[f"m{_i}@t"] = {"market_id": f"m{_i}", "price": round(_price, 3),
+                                  "batch": round(0.2 + 0.5 * _price, 4),
+                                  "deep": None}
+    _bias_state = {"predictions": _bias_rows}
+    _bias_fit = bias_curve(_bias_state, "batch")
+    check("the bias curve is fitted from the record",
+          _bias_fit is not None and abs(_bias_fit["a"] - 0.2) < 0.01
+          and abs(_bias_fit["b"] - 0.5) < 0.01 and _bias_fit["n"] == 50,
+          str(_bias_fit))
+    _bias_pair_list = _bias_pairs(_bias_state, "batch")
+    _before = sum(abs(est - price) for price, est in _bias_pair_list) / len(_bias_pair_list)
+    _after = sum(abs(correct_estimate(est, price, _bias_fit) - price)
+                 for price, est in _bias_pair_list) / len(_bias_pair_list)
+    check("the correction takes the measured bias out of the distance",
+          _after < _before / 10.0, f"{_before:.3f} -> {_after:.3f}")
+    check("too few rows is no correction at all",
+          bias_curve({"predictions": dict(list(_bias_rows.items())[:BIAS_MIN_ROWS - 1])},
+                     "batch") is None, "")
+    check("a slope that is not a compression is refused",
+          bias_curve({"predictions": {
+              f"x{i}@t": {"price": 0.2 + 0.01 * i, "batch": 0.05 + 0.02 * i}
+              for i in range(50)}}, "batch") is None, "")
+    # The fit reads the raw number, so a record already carrying corrected values
+    # cannot pull the correction toward nothing.
+    _mixed = {key: dict(row, batch=0.5) for key, row in _bias_rows.items()}
+    _raw_kept = {key: dict(row, batch=0.5, batch_raw=row["batch"])
+                 for key, row in _bias_rows.items()}
+    check("the fit reads the raw number, not the corrected one",
+          bias_curve({"predictions": _raw_kept}, "batch") == _bias_fit
+          and bias_curve({"predictions": _mixed}, "batch") is not None, "")
+    check("a correction is bounded and stays inside the book",
+          abs(correct_estimate(0.5, 0.9, {"a": -0.5, "b": 0.0}) - 0.5) <= BIAS_MAX_POINTS / 100.0 + 1e-9
+          and correct_estimate(0.99, 0.99, {"a": -0.4, "b": 0.2}) <= 0.99
+          and correct_estimate(None, 0.5, _bias_fit) is None, "")
+    _bias_text = bias_line({"predictions": dict(
+        _bias_rows, **{f"d{i}@t": {"market_id": f"d{i}", "price": 0.10 + 0.015 * i,
+                                   "deep": 0.4 + 0.002 * i}
+                       for i in range(45)})})
+    check("the report line says what the correction does to the record",
+          "Estimate bias, batch stage: 50 rows" in _bias_text
+          and "Estimate bias, deep stage: 45 rows" in _bias_text
+          and "clearing the 6-point bar" in _bias_text, _bias_text)
+    _bias_ar, _bias_left = render_arabic_report(_bias_text)
+    check("the bias line is Arabic too",
+          not _bias_left and "انحياز التقدير" in _bias_ar,
+          str((_bias_left, _bias_ar[-120:])))
+    check("no record means no bias line",
+          bias_line({}) == "" and bias_line({"predictions": {}}) == "", "")
+
+    # The batch stage's numbers are corrected once, in the scan, and the raw one
+    # is kept beside them: the row that decides a pick reads the corrected gap.
+    _corr_est = {"c1": {"p": 0.62, "price": 0.5, "why": "a dated event"}}
+    _corr_curve = {"a": 0.18, "b": 0.46}
+    _corr_est["c1"]["p_raw"] = _corr_est["c1"]["p"]
+    _corr_est["c1"]["p"] = correct_estimate(_corr_est["c1"]["p"], 0.5, _corr_curve)
+    _corr_rows = estimate_rows([{"condition_id": "c1", "question": "Q?",
+                                 "price": 0.5, "liquidity": 90000,
+                                 "best_bid": 0.49, "best_ask": 0.51}], _corr_est)
+    # 0.62 at a 0.50 price is 0.21 above the fitted line (0.18 + 0.46 * 0.50), so
+    # the residual is what stays: the correction puts the number back on the price
+    # and keeps the part the price does not explain.
+    check("the row a pick reads carries the corrected gap and the raw number",
+          abs(_corr_est["c1"]["p"] - 0.71) < 1e-9
+          and abs(_corr_rows[0]["gap"] - 0.21) < 1e-9
+          and _corr_est["c1"]["p_raw"] == 0.62, str(_corr_rows[0]["gap"]))
+    _pred_row = prediction_row({"condition_id": "c1", "question": "Q?", "price": 0.5,
+                                "market_yes_price": 0.5, "end_date": "2027-02-01"},
+                               {"c1": _corr_est["c1"]["p"]}, _corr_est, deep=False)
+    check("the record keeps the raw number beside the corrected one",
+          _pred_row["batch"] == 0.71 and _pred_row["batch_raw"] == 0.62,
+          str((_pred_row["batch"], _pred_row["batch_raw"])))
+
     check("the priced deep line is Arabic too",
           not _audit_priced_left and "والسعر في البرومبت" in _audit_priced_ar,
           str((_audit_priced_left, _audit_priced_ar[-160:])))
