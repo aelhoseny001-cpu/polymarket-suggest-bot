@@ -8492,7 +8492,20 @@ def render_arabic_report(english):
         out.append("")
         out.append(f"سطور لسه بالإنجليزي في التقرير ده: {len(leftovers)}. "
                    "دي بتتصلّح في الدورة اللي بعدها، ومش بتتشال من غير ما تتقال.")
-    return "\n".join(out) + "\n", leftovers
+    return "\n".join(_arabic_page_plain(line) for line in out) + "\n", leftovers
+
+
+# The English page escapes a bracket, a full stop and a hyphen so markdown prints
+# them instead of eating them. Those backslashes are markdown syntax, not words,
+# and the Arabic page carried them straight through: its reader saw
+# "2027\-01\-02" where the English reader saw a date, and "\(" where the English
+# reader saw a bracket. They are dropped from the Arabic page. A pipe keeps its
+# backslash, because that is what holds a table cell together.
+_AR_ESCAPE = re.compile(r"\\([().!+\-#\[\]_*])")
+
+
+def _arabic_page_plain(line):
+    return _AR_ESCAPE.sub(r"\1", line)
 
 
 # Numbers as the reports print them: Latin digits only. Arabic-Indic digits are
@@ -28794,6 +28807,15 @@ def cmd_selftest():
     check("a one-batch Arabic line names the batch size and the model time",
           not _one_left and "أكبر 25" in _one_ar and "8 ثانية" in _one_ar
           and "أكبر 1" not in _one_ar, _one_ar[:200])
+    # The escapes the English page needs for markdown were printed on the Arabic
+    # page as if they were part of the words: 28 of its lines carried them.
+    _esc_ar, _esc_left = render_arabic_report(_one_batch)
+    check("the Arabic page carries no markdown backslashes",
+          not _esc_left and "\\(" not in _esc_ar and "\\)" not in _esc_ar
+          and "\\." not in _esc_ar, _esc_ar[:160])
+    _pipe_ar, _ = render_arabic_report("- a \\| b\n")
+    check("a table pipe keeps its backslash on the Arabic page",
+          "\\|" in _pipe_ar, _pipe_ar[:80])
 
     # The tier is evidence, so a batched estimate cannot be high: nothing was
     # read about it and there is no second independent estimate to agree with.
