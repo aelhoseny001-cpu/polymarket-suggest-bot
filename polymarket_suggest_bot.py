@@ -218,7 +218,9 @@ MAX_FULL_ANALYSIS_PER_RUN = DEEP_POOL_MAX
 DEEP_PER_CATEGORY = 3
 # The free tier allows 500 requests a day. This stops well short of it so a busy
 # day of runs, a retry or a manual run cannot spend the ceiling by accident.
-DAILY_CALL_BUDGET = 450
+# Set below, once the fallback model is known: the day's budget comes from that
+# model's free-tier requests per day, not from a number that was sized for a model
+# Google has since retired.
 # The body budget for one message. Telegram's own limit is 4,096 characters and
 # the old code cut at 4,000 with no notice; this leaves room for the tail so the
 # link, the coverage line and the provider always survive.
@@ -595,6 +597,23 @@ FALLBACK_API_KEY_5 = os.environ.get("FALLBACK_API_KEY_5", "").strip()
 # another, and the report named the one it asked for. This is the model that
 # actually answers, is live, and is free on the free tier.
 FALLBACK_MODEL = os.environ.get("FALLBACK_MODEL", "gemini-3.5-flash-lite").strip()
+
+# Free-tier requests per day, per project, for the models a key here can ask for.
+# From Google's Gemini API pricing page and the AI Studio rate limits, read
+# 2027-01-01. Google does not promise these numbers, and they are counted per
+# project rather than per key: several keys inside one project share one bucket,
+# so this budget is only a key's own budget when that key is its own project.
+FREE_TIER_RPD = {
+    "gemini-3.5-flash-lite": 500,
+    "gemini-3.6-flash": 20,
+    "gemini-3.8-flash": 20,
+    "gemini-4-hydrogen": 20,
+    "gemini-helium": 20,
+}
+# Retries, the Arabic re-ask and the follow-up all come out of the same day, so a
+# key stops short of its limit rather than exactly at it.
+KEY_BUDGET_HEADROOM = 50
+DAILY_CALL_BUDGET = max(20, FREE_TIER_RPD.get(FALLBACK_MODEL, 500) - KEY_BUDGET_HEADROOM)
 FALLBACK_PROTOCOL = os.environ.get("FALLBACK_PROTOCOL", "chat_completions").strip()
 
 # The adversarial stage. "single" asks one reader to break the thesis; "bull_bear"
@@ -28908,6 +28927,14 @@ def cmd_selftest():
         globals()["_ANSWERED_BY"][0] = _ab_real
     check("the provider line names the model that answered, not the one asked for",
           "gemini-3.5-flash-lite-002" in _am_line, _am_line)
+
+    # The per-key day budget was a flat 450, sized on the quota of a model that
+    # was retired on 2026-12-01. It is derived from the live model's free-tier
+    # requests per day now, with headroom for the retries and re-asks.
+    check("a key's day budget sits under the live model's free-tier limit",
+          DAILY_CALL_BUDGET < FREE_TIER_RPD.get(FALLBACK_MODEL, 500)
+          and DAILY_CALL_BUDGET >= 20,
+          f"{DAILY_CALL_BUDGET} against {FREE_TIER_RPD.get(FALLBACK_MODEL)}")
 
     # One number, one word: the message count, the ledger and the report.
     _agree_rows = [{"condition_id": "p1", "question": "P1?", "estimate": {"p": 0.7, "why": "w"},
