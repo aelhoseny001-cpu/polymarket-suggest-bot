@@ -6247,7 +6247,7 @@ def _filtered_sentence(count):
             "the shortlist this file is drawn from.")
 
 
-def _csv_note(stats, lang):
+def _csv_note(stats, lang, duplicates=0):
     _nums = csv_candidate_counts(stats)
     listed = _nums["listed"]
     if lang == "ar":
@@ -6258,7 +6258,9 @@ def _csv_note(stats, lang):
                 f"و{_nums['contradictory']} سوق أرقامهم نفسها بتخالف الجهة اللي مكتوبة، "
                 f"و{_nums['unpriced']} سوق البوت مسعرهمش. "
                 f"وفيه كمان {_int_or_zero(stats.get('filtered'))} سوق "
-                "متسعّرين بس مش عدّوا الفلاتر، فمش داخلين في العد ده.")
+                "متسعّرين بس مش عدّوا الفلاتر، فمش داخلين في العد ده."
+                + (f" والفيد كان فيه كمان {_int_or_zero(duplicates)} سوق مكرر لنفس الحدث اللي هنا؛ "
+                   "دول مش أسواق منفصلة." if _int_or_zero(duplicates) else ""))
     # The markets the hard filters dropped are counted after this sentence, not
     # inside it. The caption's denominator is the rows plus the four reasons
     # below; a fifth group in the same list made the note enumerate 14 left out
@@ -6272,11 +6274,17 @@ def _csv_note(stats, lang):
             f"{_count(_nums['contradictory'], 'market')} whose own numbers "
             "contradicted the side they named, "
             f"and {_count(_nums['unpriced'], 'market')} it did not price. "
-            + _filtered_sentence(_int_or_zero(stats.get("filtered"))))
+            + _filtered_sentence(_int_or_zero(stats.get("filtered")))
+            # The feed also carried listings of events already here. They are not
+            # markets and they are not in any count above, so a reader adding the
+            # note to the priced total came up short with nothing to explain it.
+            + (f" The feed also carried {_count(_int_or_zero(duplicates), 'duplicate listing', 'duplicate listings')} "
+               "of an event already here; those are not separate markets."
+               if _int_or_zero(duplicates) else ""))
 
 
 def write_markets_csv(markets, tail, when, coverage, estimates=None, deep_rows=None,
-                      previous=None, last_pass=None):
+                      previous=None, last_pass=None, duplicates=0):
     """The candidates as two files he can open anywhere: one English, one Arabic.
 
     Same rows, same order, both languages: the headers, the category, the date,
@@ -6311,7 +6319,8 @@ def write_markets_csv(markets, tail, when, coverage, estimates=None, deep_rows=N
         with open(tmp, "w", encoding="utf-8", newline="") as handle:
             writer = _csv.writer(handle)
             writer.writerow(header)
-            note = ["note" if lang == "en" else "ملاحظة", _csv_note(stats, lang)]
+            note = ["note" if lang == "en" else "ملاحظة",
+                    _csv_note(stats, lang, duplicates=duplicates)]
             writer.writerow(note + [""] * (len(header) - 2))
             for row in rows:
                 writer.writerow(_csv_row_values(row, lang))
@@ -15672,7 +15681,8 @@ def cmd_scan():
         counts["markets_csv"] = write_markets_csv(
             markets, _tail, run_started, _coverage_text, estimates=estimates,
             deep_rows=tier_rows, previous=_prev_estimates,
-            last_pass=_last_pass)
+            last_pass=_last_pass,
+            duplicates=_int_or_zero(counts.get("duplicate_markets_dropped")))
         counts["markets_csv_ar"] = _CSV_PATHS.get("ar")
         # The file is the record of what he saw. The next pass reads its numbers
         # for the movement column, so a row the capped estimate store drops is
@@ -31147,6 +31157,22 @@ def cmd_selftest():
     # The sampling rule promised every deep answer and 100 batch rows; run 188
     # kept 8 deep rows of 29 answered and 26 batch rows.
     _sample_text = prediction_block({"predictions": {}})
+    # The note's counts left the feed's duplicate listings out, so adding it to the
+    # priced total came up short with nothing to explain the difference.
+    _dup_note = _csv_note({"high": 2, "medium": 3, "low": 0, "below_edge": 1,
+                           "contradictory": 0, "unpriced": 0, "filtered": 4},
+                          "en", duplicates=7)
+    check("the file's note accounts for the feed's duplicate listings",
+          "7 duplicate listings of an event already here" in _dup_note
+          and "not separate markets" in _dup_note, _dup_note[-260:])
+    check("a pass with no duplicates adds no sentence",
+          "duplicate listing" not in _csv_note({"high": 1, "medium": 1, "low": 0,
+                                                "below_edge": 0, "contradictory": 0,
+                                                "unpriced": 0, "filtered": 0}, "en"), "")
+    check("the Arabic note says it too",
+          "سوق مكرر" in _csv_note({"high": 1, "medium": 1, "low": 0, "below_edge": 0,
+                                   "contradictory": 0, "unpriced": 0, "filtered": 0},
+                                  "ar", duplicates=3), "")
     check("the sampling rule states the condition and the cap, not a promise",
           "answered and had a price for" in _sample_text and "up to the 100" in _sample_text,
           _sample_text[:400])

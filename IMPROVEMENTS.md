@@ -6583,3 +6583,13 @@ Two couplings this exposed and fixed. `framing_edges` read the primary framing's
 **Measured.** Suite 1,800 -> 1,802 checks, green. The section now reads "answered and had a price for" and "up to the 100", and the Arabic report carries it; removing the condition fails the named check.
 
 **Not claimed.** That the sample is big enough to be a calibration number: at 34 rows a pass it will take weeks, and the section already says so.
+
+## Round 323 - The file's note left the feed's duplicate listings out of its own arithmetic
+
+**The fault.** The first line of the CSV accounts for the candidates, the four reasons a market is left out, and the markets the hard filters dropped. It did not account for the duplicate listings the feed carries: run 188 priced 857 markets, the note added up to 824, and the other 33 were duplicate listings of events already in the file. A reader adding the note to the priced total came up 33 short with nothing to explain it, in the one line that exists so a shortlist cannot read as the whole feed.
+
+**The change.** The note says how many duplicate listings the feed carried and that they are not separate markets, in both files, and only when there are any. The count travels from the run, which already knew it.
+
+**Measured.** Suite 1,802 -> 1,805 checks, green. With seven duplicates the English note ends "The feed also carried 7 duplicate listings of an event already here; those are not separate markets."; with none it adds no sentence; the Arabic note carries the same. Dropping the sentence fails the named check.
+
+**Not claimed.** That the note now totals the priced count exactly: it states the duplicate group, and the page states the same 33 in its own words.
