@@ -8888,6 +8888,12 @@ AR_SENTENCES = {
         'الجدول بيعد كل سوق التشغيل حكم عليه. الملف سايب برّه {0} سوق تقديرهم كان جوه {1} نقط من السعر، فعدّ صفوفه مش هيطابق الجدول ده.',
     '- Measurement funnel: {n} sides priced, {n} inside the {n}-{n} band, {n} at the {n}-point gap, {n} at the {n}-point edge, {n} recorded':
         '- مسار القياس: {0} جهة اتسعّرت، {1} جوه نطاق {2}-{3}، {4} عند فرق {5} نقطة، {6} عند ميزة {7} نقطة، {8} اتسجلوا',
+    '- Distance from the price: the batch stage {n} points on average over {n} markets, the deep stage {n} over {n} markets of the {n} markets that reached it':
+        '- البعد عن السعر: مرحلة الدفعة {0} نقطة في المتوسط على {1} سوق، والمرحلة العميقة {2} على {3} من {4} وصلوا للتحليل العميق',
+    # The shape the page carried before this run. The committed page is the last
+    # run's own words and stays there until the next run writes a new one, so the
+    # old shape keeps its template rather than showing English in the Arabic page
+    # for the hours in between.
     '- Distance from the price: the batch stage {n} points on average, the deep stage {n}, over {n} markets that reached it':
         '- البعد عن السعر: مرحلة الدفعة {0} نقطة في المتوسط، المرحلة العميقة {1}، على {2} سوق وصلوا ليها',
     '- Estimate stability since the last pass: batch {n} markets, median {n} points (worst {n}); deep {n} markets, median {n} points (worst {n})':
@@ -12616,10 +12622,20 @@ def stage_distance_line(counts):
     markets = _int_or_zero(stage.get("markets"))
     if not markets:
         return ""
-    batch = round(_float_or_zero(stage.get("batch_points")) / markets, 1)
-    deep = round(_float_or_zero(stage.get("deep_points")) / markets, 1)
-    return (f"- Distance from the price: the batch stage {batch} points on average, "
-            f"the deep stage {deep}, over {_count(markets, 'market')} that reached it")
+    batch_markets = _int_or_zero(stage.get("batch_markets")) or markets
+    deep_markets = _int_or_zero(stage.get("deep_markets")) or markets
+    batch = round(_float_or_zero(stage.get("batch_points")) / batch_markets, 1)
+    deep = round(_float_or_zero(stage.get("deep_points")) / deep_markets, 1)
+    # The old line said "over N markets that reached it", and N was the markets
+    # with a number on both sides - 9 in a pass where the same report said 17
+    # reached the deep stage. The line now names the count it divided by and the
+    # count that reached the stage, so the two lines cannot be read as a
+    # contradiction, and the batch average says how many markets it covers.
+    reached = _int_or_zero((counts or {}).get("markets_analysed")) or deep_markets
+    return (f"- Distance from the price: the batch stage {batch} points on average over "
+            f"{_count(batch_markets, 'market')}, the deep stage {deep} over "
+            f"{_count(deep_markets, 'market')} of the {_count(reached, 'market')} "
+            "that reached it")
 
 
 # ---------------------------------------------------------------------------
@@ -14742,7 +14758,13 @@ def cmd_scan():
                 _stage = counts.setdefault("stage_distance", {"markets": 0, "batch_points": 0.0,
                                                               "deep_points": 0.0})
                 _stage["markets"] += 1
+                # Each average is divided by the markets that actually contributed
+                # to it. One denominator for both stages divided the batch points
+                # by a count that included markets the batch stage never priced,
+                # which pulled the batch average toward zero.
+                _stage["deep_markets"] = _int_or_zero(_stage.get("deep_markets")) + 1
                 if isinstance(_batch_p, (int, float)):
+                    _stage["batch_markets"] = _int_or_zero(_stage.get("batch_markets")) + 1
                     _stage["batch_points"] += abs(_batch_p - _price) * 100
                 _stage["deep_points"] += abs(_deep_p - _price) * 100
                 _first_p = (context.get("estimates") or {}).get("deep_first")
@@ -27718,6 +27740,25 @@ def cmd_selftest():
           _stage_line)
     check("a run with no deep stage says nothing about stage distance",
           stage_distance_line({}) == "" and stage_distance_line({"stage_distance": {}}) == "", "")
+    # The batch average is divided by the markets the batch stage actually priced.
+    # One denominator for both stages divided the batch points by a count that
+    # included markets it never priced, pulling the batch distance toward zero.
+    _stage_split = stage_distance_line({"markets_analysed": 3, "stage_distance": {
+        "markets": 3, "batch_markets": 1, "deep_markets": 3,
+        "batch_points": 40.0, "deep_points": 30.0}})
+    check("the batch distance is divided by the markets the batch stage priced",
+          "batch stage 40.0 points on average over 1 market" in _stage_split
+          and "the deep stage 10.0 over 3 markets" in _stage_split, _stage_split)
+    # The line used to say "over 9 markets that reached it" on a pass whose own
+    # report said 17 reached the deep stage: two lines a reader could only read as
+    # a contradiction. It names the count that reached the stage now.
+    check("the stage line says how many markets reached the stage, not only how many were measured",
+          "of the 17 markets that reached it" in stage_distance_line(
+              {"markets_analysed": 17, "stage_distance": {"markets": 9,
+                                                          "batch_points": 156.0,
+                                                          "deep_points": 188.1}}),
+          stage_distance_line({"markets_analysed": 17, "stage_distance": {
+              "markets": 9, "batch_points": 156.0, "deep_points": 188.1}}))
     # The evidence cache: the comparison asks the same question on the same
     # reporting, with no news search between the two prompts.
     _cache_state = {}
