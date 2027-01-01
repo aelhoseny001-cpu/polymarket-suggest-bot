@@ -7325,10 +7325,12 @@ def top_five_message(rows, when, coverage="", notes=None, detail_files=None):
             paid.append(f"لو كسب: {if_wins:+.0f}%")
         paid.append(_ar_movement(row))
         lines.append("   " + " | ".join(paid))
-        reason = row.get("reason_ar") or AR_NO_TRANSLATION
+        # The Arabic the model wrote, and the English it wrote when it wrote no
+        # Arabic: a marker saying a translation is missing is worse than the
+        # sentence he can read.
+        reason = row.get("reason_ar") or row.get("reason") or "مفيش سبب متسجل"
         lines.append(f"   السبب: {reason}")
-        change = row.get("flip_ar") or ("مفيش" if not row.get("flip")
-                                         else AR_NO_TRANSLATION)
+        change = row.get("flip_ar") or row.get("flip") or "مفيش حاجة مسجلة"
         lines.append(f"   اللي هيغيّر التقدير: {change}")
         link = row.get("link")
         if link:
@@ -28658,6 +28660,28 @@ def cmd_selftest():
           and "Georgia loses the quarterfinal" in _ar_p3_page
           and AR_NO_TRANSLATION not in _ar_p3_page, _ar_p3_page[:900])
 
+
+    # The chat: the same Arabic, and the same fallback.
+    _msg_row = {"side": "NO", "on_side": True, "price": 0.50, "probability": 0.65,
+                "gap": 0.15, "tier": TIER_HIGH, "link": "https://polymarket.com/market/georgia",
+                "market": _ar_p2["question"], "market_ar": _ar_q,
+                "reason": "the market overvalues the ranking",
+                "reason_ar": "السوق بيقيّم الترتيب أعلى من قيمته",
+                "flip": "Georgia loses the quarterfinal",
+                "flip_ar": "جورجيا تخسر ربع النهائي"}
+    _msg_ar = top_five_message([_msg_row], now_utc(), "cov")
+    check("the chat prints the pick's Arabic question, reason and change of mind",
+          _ar_q in _msg_ar
+          and "السبب: السوق بيقيّم الترتيب أعلى من قيمته" in _msg_ar
+          and "اللي هيغيّر التقدير: جورجيا تخسر ربع النهائي" in _msg_ar,
+          _msg_ar)
+    _msg_en = top_five_message([dict(_msg_row, market_ar="", reason_ar="", flip_ar="")],
+                               now_utc(), "cov")
+    check("the chat falls back to the English sentence, not a marker",
+          _ar_p2["question"] in _msg_en
+          and "السبب: the market overvalues the ranking" in _msg_en
+          and "اللي هيغيّر التقدير: Georgia loses the quarterfinal" in _msg_en
+          and AR_NO_TRANSLATION not in _msg_en, _msg_en)
 
     # One number, one word: the message count, the ledger and the report.
     _agree_rows = [{"condition_id": "p1", "question": "P1?", "estimate": {"p": 0.7, "why": "w"},
