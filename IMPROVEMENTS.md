@@ -6839,3 +6839,11 @@ Two couplings this exposed and fixed. `framing_edges` read the primary framing's
 **The change.** `neutralise_markdown` removes the four characters that build a link - `[ ] ( )` - from the model's Arabic where the page inserts it, in the question headings and in the table's linked cell. The words stay, the link cannot form, and nothing visible is added.
 
 **Measured.** Suite 1,835 checks, green on a fresh clone (was 1,833). Checks: a cached Arabic question carrying `[x](https://evil.example)` renders in the page with no live link, no `[x]`, and no escape, and the neutraliser removes the four characters and keeps the words. Removing the call at the heading makes the first check fail.
+
+## Round 352 - Run 190's Arabic page showed the reader "2027\-01\-01"
+
+**What was wrong, found in the live report of run 190.** Two things on one line. A line that passes through the Arabic page untranslated kept its escape, so the reader saw "2027\-01\-01" where the English reader saw a date - the escape that round 345 stopped stripping. And the closest-call line named the market in English inside an Arabic sentence, because that template inserted the question token as it came.
+
+**The change.** Every line of the Arabic page now has its escapes removed except the two brackets, which are what turn text into a link: a date reads as a date, and an escaped bracket still cannot open a link. The closest-call and the two "stopped here" templates ask the question cache for the token's Arabic before they print it.
+
+**Measured.** Suite 1,837 checks, green on a fresh clone (was 1,835). Rendering run 190's own English report: 0 backslashes left, 0 English lines left, and the closest call reads "أقرب حالة: هل هيفوز وست هام في ١ يناير ٢٠٢٧؟". Two new checks pin it: an escaped date reads as a date, and the closest call names the market in Arabic. Removing either change fails its check.

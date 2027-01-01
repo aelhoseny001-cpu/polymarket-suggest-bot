@@ -8540,21 +8540,21 @@ def _ar_structural(line):
     if match:
         why = (AR_STAGE_PHRASES.get(match.group(2).strip().lower())
                or AR_GATE_PHRASES.get(match.group(2).strip().lower(), match.group(2)))
-        return f"- أقرب حالة: {match.group(1)} (وقفت لأن {why})."
+        return f"- أقرب حالة: {_ar_question_token(match.group(1))} (وقفت لأن {why})."
     match = re.match(r"^(.+) \((.+)\) stopped here: (.+)\. "
                      r"That is the furthest any market got this run\.$", line)
     if match:
         category = AR_CATEGORY.get(match.group(2), match.group(2))
         why = (AR_STAGE_PHRASES.get(match.group(3).strip().lower())
                or AR_GATE_PHRASES.get(match.group(3).strip().lower(), match.group(3)))
-        return (f"{match.group(1)} ({category}) وقفت هنا: {why}. "
+        return (f"{_ar_question_token(match.group(1))} ({category}) وقفت هنا: {why}. "
                 "ده أبعد ما وصل له أي سوق في التشغيل ده.")
     match = re.match(r"^(.+) \((.+)\) stopped here: (.+)\.$", line)
     if match:
         category = AR_CATEGORY.get(match.group(2), match.group(2))
         why = (AR_STAGE_PHRASES.get(match.group(3).strip().lower())
                or AR_GATE_PHRASES.get(match.group(3).strip().lower(), match.group(3)))
-        return f"{match.group(1)} ({category}) وقفت هنا: {why}."
+        return f"{_ar_question_token(match.group(1))} ({category}) وقفت هنا: {why}."
     match = re.match(r"^  (\d{4}-\d{2}-\d{2})  (YES|NO) (.+)$", line)
     if match:
         # A pick's row in the open list: the market's question in Arabic when the
@@ -8882,6 +8882,7 @@ def render_arabic_report(english):
     # printed inert in English and clickable in the Arabic report, which is
     # committed and rendered on github.com. The Arabic page keeps the English
     # page's escaping; the un-escape runs only where a fixed template needs it.
+    out = [_AR_PLAIN_ESCAPE.sub(r"\1", line) for line in out]
     return "\n".join(out) + "\n", leftovers
 
 
@@ -8892,6 +8893,10 @@ def render_arabic_report(english):
 # reader saw a bracket. They are dropped from the Arabic page. A pipe keeps its
 # backslash, because that is what holds a table cell together.
 _AR_ESCAPE = re.compile(r"\\([().!+\-#\[\]_*])")
+# The same escape, minus the two brackets. A bracket is what turns text into a
+# link, so it stays escaped on every line of the Arabic page; a date or a decimal
+# keeps its backslash removed, because a reader should not see "2027\-01\-01".
+_AR_PLAIN_ESCAPE = re.compile(r"\\([().!+\-#_*])")
 
 
 # A sentence the model wrote in Arabic must be Arabic. It came back once with two
@@ -8955,6 +8960,12 @@ def neutralise_markdown(text):
     stay: the page then has no live link and no visible escape.
     """
     return str(text or "").translate(_MD_LINK_CHARS)
+
+
+def _ar_question_token(text):
+    """A question inside an Arabic line: the cached Arabic when there is one."""
+    raw = re.sub(r"\\(.)", r"\1", str(text or ""))
+    return question_ar(raw) or question_ar(str(text or "")) or text
 
 
 def _arabic_page_plain(line):
@@ -21197,6 +21208,19 @@ def cmd_selftest():
     check("neutralise removes the link characters and keeps the words",
           neutralise_markdown("[x](https://evil.example) هل") == "xhttps://evil.example هل",
           neutralise_markdown("[x](https://evil.example) هل"))
+    # A date in a line that passes through untranslated kept its escape, so the
+    # Arabic reader saw "2027\-01\-01" where the English reader saw a date. The
+    # brackets stay escaped (that is what stops a link forming); the rest do not.
+    _date_ar, _ = render_arabic_report("Widget shipped on 2027\\-01\\-02 at 10%\n")
+    check("an escaped date reads as a date in the Arabic page",
+          "2027-01-02" in _date_ar and "\\-" not in _date_ar, _date_ar)
+    remember_question_ar("Will West Ham United FC win on 2027-01-01?",
+                         "هل هيفوز وست هام في ١ يناير ٢٠٢٧؟")
+    _cc_ar, _ = render_arabic_report(
+        "- Closest call: Will West Ham United FC win on 2027\\-01\\-01? "
+        "(stopped because the edge was too small after fees).\n")
+    check("the closest call names the market in Arabic, not in English",
+          "هل هيفوز وست هام" in _cc_ar and "West Ham" not in _cc_ar, _cc_ar)
     # A pipe inside a cell is escaped by the writer. Splitting on a raw pipe cut
     # the cell in two and shifted every column after it.
     # A clipped question finds the Arabic of the question it was cut from, but
