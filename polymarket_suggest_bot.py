@@ -9070,6 +9070,10 @@ AR_SENTENCES = {
     # report carried that sentence in English.
     'deep analysis: no market was in the deep pool this pass, so there is no coverage to state; {n} of {n} model calls used':
         'التحليل العميق: مفيش سوق كان في البولة العميقة الدورة دي، فمفيش تغطية تتقال؛ {0} من {1} نداء موديل اتستخدموا.',
+    # A pass with no deep stage made no judgement, and the line says so instead
+    # of printing zero picks taken.
+    '- Picks taken: not recorded - the deep stage did not run this pass, so nothing was judged':
+        '- اختيارات اتاخدت: مش متسجلة - المرحلة العميقة ماشتغلتش الدورة دي، فمفيش حاجة اتقيّمت.',
     '**Recap.** Nothing was suggested this week and no suggestion settled, so the record did not move.':
         '**تلخيص.** مفيش اقتراحات الأسبوع ده ومفيش اقتراح اتحل، فالسجل مكانش فيه حركة.',
     'Period: {n}-{n}-{n} to {n}-{n}-{n}':
@@ -10090,6 +10094,21 @@ def gate_breakdown_halves(counts):
     return before, after
 
 
+def picks_taken_line(counts):
+    """How many picks the pass took - or that nothing was judged at all.
+
+    The count is written only when a suggestion is made, so a pass that took none
+    and a pass that could not ask the model both left the key absent and the line
+    printed 0 for both. Zero picks is a judgement; a pass with no deep stage made
+    none, and the line says which it is.
+    """
+    taken = (counts or {}).get("suggested")
+    if taken is None:
+        return ("- Picks taken: not recorded - the deep stage did not run this pass, so "
+                "nothing was judged")
+    return f"- Picks taken: {taken}"
+
+
 def build_latest_report(run_started, counts, quota_hit, suggestions, state,
                         api_key_missing=False, run_notes=None, model_calls=None,
                         coverage=None, feed_health=None, weekly_section="",
@@ -10165,7 +10184,7 @@ def build_latest_report(run_started, counts, quota_hit, suggestions, state,
         # rows the message listed are what cleared the display bar on the numbers
         # it shows. On 2026-12-29 one line read "Picks: 2" on a run that took
         # none, next to a result section that said nothing was worth taking.
-        f"- Picks taken: {counts.get('suggested', 0)}",
+        picks_taken_line(counts),
         *([paper_funnel_line(counts)] if paper_funnel_line(counts) else []),
         *([stage_distance_line(counts)] if stage_distance_line(counts) else []),
         *([category_distance_line(state)] if category_distance_line(state) else []),
@@ -20873,6 +20892,18 @@ def cmd_selftest():
           and _keys_note == ", ".join(f"{name} 0/{key_day_budget()}"
                                       for name in fallback_key_names()),
           repr(_keys_note[:120]))
+    # A pass that could not ask the model left the picks count unwritten, and the
+    # line printed "Picks taken: 0" - a judgement it never made.
+    check("a pass with no deep stage says nothing was judged, not zero picks",
+          "not recorded" in picks_taken_line({})
+          and "Picks taken: 0" not in picks_taken_line({}), picks_taken_line({}))
+    check("a pass that judged and took none says zero",
+          picks_taken_line({"suggested": 0}) == "- Picks taken: 0", picks_taken_line({"suggested": 0}))
+    check("a pass that took picks states the number",
+          picks_taken_line({"suggested": 2}) == "- Picks taken: 2", picks_taken_line({"suggested": 2}))
+    _picks_ar, _picks_left = render_arabic_report(picks_taken_line({}) + "\n")
+    check("the not-recorded picks line is Arabic",
+          not _picks_left and "مش متسجلة" in _picks_ar, str(_picks_left)[:160])
     check("the fill delay is floored at the gap the bot can act in",
           fill_delay_minutes(84.1) == float(RUN_DUE_INTERVAL_MINUTES)
           and fill_delay_minutes(RUN_DUE_INTERVAL_MINUTES + 30.0)

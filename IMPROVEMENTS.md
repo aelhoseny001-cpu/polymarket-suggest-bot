@@ -6473,3 +6473,13 @@ Two couplings this exposed and fixed. `framing_edges` read the primary framing's
 **Measured.** Suite 1,777 -> 1,779 checks, green. The sentence now reads "the floor skips any scheduled pass within 720 minutes of the last one, and a pass still runs inside it when a market crosses a resolution window", and comes out Arabic; dropping the exception fails two named checks, one of which reads the Arabic report.
 
 **Not claimed.** That the delay should be priced at the floor: this round made the sentence true, and the delay is still priced at 720 minutes. Whether that is the right window is a separate question, put to him rather than settled here.
+
+## Round 312 - A pass that could not ask the model reported zero picks taken
+
+**The fault.** The picks count is written only when a suggestion is made, and the report read it with a zero default. So a pass that judged the shortlist and took nothing and a pass that could not ask the model at all both printed "Picks taken: 0". Zero picks is a judgement; the second pass made none, and the line said it had.
+
+**The change.** One builder for the line: a recorded count prints as it is, including zero, and an unwritten count says the deep stage did not run so nothing was judged, with its Arabic template.
+
+**Measured.** Suite 1,779 -> 1,783 checks, green. The line now reads "Picks taken: not recorded - the deep stage did not run this pass, so nothing was judged" for a pass with no count, "Picks taken: 0" for a pass that judged and declined, and the number for a pass that took picks; the Arabic report carries the first. Putting the zero default back fails four named checks.
+
+**Not claimed.** That a pass which took no picks always recorded the count: this round made the two cases say different things, and the writing side is unchanged.
