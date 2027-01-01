@@ -7954,6 +7954,23 @@ def fit_rows(header, row_lines, tail, limit=MESSAGE_CHAR_LIMIT):
     return kept + ([f"...and {dropped} more on the page."] if dropped else [])
 
 
+def send_every_chunk(chunks, sender=None):
+    """Send every part of a long message, and say how many failed.
+
+    all(send_telegram(chunk) for chunk in chunks) stopped at the first failure:
+    a refused first part meant the rest of the picks were never attempted, on a
+    message whose whole promise is that no pick is dropped to fit.
+    """
+    send = sender or send_telegram
+    sent = failed = 0
+    for chunk in chunks or []:
+        if send(chunk):
+            sent += 1
+        else:
+            failed += 1
+    return sent, failed
+
+
 def telegram_chunks(text, limit=TELEGRAM_TEXT_LIMIT):
     """The body, split across as many messages as it takes, never cut.
 
@@ -15868,8 +15885,15 @@ def cmd_scan():
             # Every pick he qualifies for goes out. A message too long for one
             # Telegram send is sent as several, never shortened: dropping the
             # tail of the list is the one thing a digest of picks must not do.
-            if all(send_telegram(chunk) for chunk in telegram_chunks(line)):
+            _parts_sent, _parts_failed = send_every_chunk(telegram_chunks(line))
+            if not _parts_failed:
                 state["last_summary_date"] = today
+            else:
+                # all() over the chunks stopped at the first failure, so a refused
+                # first part dropped every pick in the parts after it with nothing
+                # in the log. Each part is attempted, and the failures are counted.
+                log(f"the message went out in {_parts_sent + _parts_failed} parts and "
+                    f"{_parts_failed} of them failed")
             # The list itself, as a file, after the text. A failed upload must not
             # take the message or the report with it.
             try:
@@ -28077,7 +28101,7 @@ def cmd_selftest():
     # would otherwise match their own text.
     _scan_code = _scan_body[:_scan_body.index("def cmd_selftest")]
     _gate_at = _scan_code.index('counts["markets_csv_withheld"] = dict(_csv_withheld)')
-    _send_at = _scan_code.index("for chunk in telegram_chunks(line)")
+    _send_at = _scan_code.index("send_every_chunk(telegram_chunks(line))")
     _save_at = _scan_code.index("save_state(state)", _gate_at)
     check("the run record is written before the message goes out",
           _gate_at < _save_at < _send_at
@@ -30320,7 +30344,9 @@ def cmd_selftest():
     # Written as a regex so the check's own text cannot satisfy it: a literal
     # needle for the override matches the source of the check that looks for it.
     check("the results message still honours DRY_RUN",
-          bool(re.search(r"send_telegram\(chunk\) for chunk in telegram_chunks\(line\)", _src))
+          # The send goes through send_every_chunk, which attempts every part
+          # instead of stopping at the first failure.
+          "send_every_chunk(telegram_chunks(line))" in _src
           and not re.search(r"send_telegram\(chunk\s*,\s*dry_run", _src), "")
     check("the workflow sends the results and the CSV with DRY_RUN off",
           _wf_text.count('DRY_RUN: "false"') >= 2, str(_wf_text.count('DRY_RUN: "false"')))
@@ -30933,7 +30959,7 @@ def cmd_selftest():
     _notice_branch = _src_notice.find('if delivery_kind(estimates) == "notice":')
     _csv_send = _src_notice.find('send_telegram_document(counts["markets_csv"]')
     _ar_send = _src_notice.find('send_telegram_document(counts["markets_csv_ar"]')
-    _results_send = _src_notice.find("for chunk in telegram_chunks(line)")
+    _results_send = _src_notice.find("send_every_chunk(telegram_chunks(line))")
     check("both lists are sent only on the results branch",
           _notice_branch != -1 and _results_send > _notice_branch
           and _csv_send > _results_send and _ar_send > _csv_send,
@@ -31178,6 +31204,21 @@ def cmd_selftest():
           "سوق مكرر" in _csv_note({"high": 1, "medium": 1, "low": 0, "below_edge": 0,
                                    "contradictory": 0, "unpriced": 0, "filtered": 0},
                                   "ar", duplicates=3), "")
+    # A refused first part used to drop every pick in the parts after it.
+    _attempts = []
+    def _fake_sender(ok):
+        def _send(_chunk):
+            _attempts.append(ok)
+            return ok
+        return _send
+    _attempts.clear()
+    _s, _f = send_every_chunk(["a", "b", "c"], sender=_fake_sender(False))
+    check("every part of a message is attempted even when one fails",
+          _s == 0 and _f == 3 and len(_attempts) == 3, f"{_s} {_f} {len(_attempts)}")
+    _attempts.clear()
+    _s2, _f2 = send_every_chunk(["a", "b"], sender=_fake_sender(True))
+    check("a message that sends cleanly counts its parts",
+          _s2 == 2 and _f2 == 0, f"{_s2} {_f2}")
     check("the sampling rule states the condition and the cap, not a promise",
           "answered and had a price for" in _sample_text and "up to the 100" in _sample_text,
           _sample_text[:400])

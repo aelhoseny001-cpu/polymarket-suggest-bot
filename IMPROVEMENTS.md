@@ -6613,3 +6613,13 @@ Two couplings this exposed and fixed. `framing_edges` read the primary framing's
 **Measured.** Suite 1,805 -> 1,806 checks, green. An empty page now reads "no market cleared the pick bar this pass, so the table is empty", a page with one row still reads "1 of 1 priced between 15% and 85%", and the old form fails the named check.
 
 **Not claimed.** That an empty table means nothing was in the band: the tail carries those markets, and this line only stops claiming a ratio over no rows.
+
+## Round 326 - A refused first part of the message dropped every pick after it
+
+**The fault.** The results message is sent as several parts when it is too long for one Telegram send, under a comment promising that nothing is dropped to fit. The send was `all(send_telegram(chunk) for chunk in telegram_chunks(line))`, and `all` stops at the first false: a refused first part meant the parts after it were never attempted, so the picks in them were lost with nothing in the log to say so - on the one message whose promise is that no pick is dropped.
+
+**The change.** One helper sends every part, counts what went out and what failed, and the run logs the count instead of stopping. Two source-shape checks that read the old line were updated with it.
+
+**Measured.** Suite 1,806 -> 1,808 checks, green. A sender that refuses every part now shows three attempts and three failures rather than one attempt and a silent stop, and a clean send still counts two of two; breaking the loop early fails the named check.
+
+**Not claimed.** That a failed part is retried: it is attempted once, counted, and the run says so.
