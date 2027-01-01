@@ -11987,7 +11987,13 @@ def rank_markets(markets):
             "movement": _percentile(movement, abs(_float_or_zero(m.get("change_1d")))),
             # Three to thirty days is where a news thesis can still play out;
             # outside that it falls away rather than dropping to zero.
-            "horizon": 1.0 if 3 <= days <= 30 else max(0.0, 1 - min(abs(days - 3), abs(days - 30)) / 45),
+            # Three to thirty days is where a news thesis can still play out.
+            # The short side has to fall away fast: a market resolving in twelve
+            # hours is decided before the next pass can act on it, and the single
+            # 45-day slope this used to be scored it at 94% of full credit.
+            "horizon": (1.0 if 3 <= days <= 30 else
+                        (max(0.0, days / 3.0) if days < 3
+                         else max(0.0, 1 - (days - 30) / 15.0))),
             "room": min(price, 1 - price) / 0.5,
         }
         score = sum(RANK_WEIGHTS[key] * value for key, value in parts.items())
@@ -12108,6 +12114,10 @@ def cache_evidence(state, context, batch_p=None, picked=False):
             "days_to_resolution": market.get("days_to_resolution"),
             "market_yes_price": market.get("market_yes_price"),
             "category": market.get("category", "Other"),
+            # The book, so the shown-price arm of the comparison carries the
+            # prices the deep stage actually saw instead of a placeholder.
+            "best_bid": market.get("best_bid"),
+            "best_ask": market.get("best_ask"),
         },
         "evidence": [{
             "title": item.get("title"), "publisher": item.get("publisher"),
@@ -12170,12 +12180,25 @@ def cmd_blind_compare(argv=None):
         price = market.get("market_yes_price")
         if not evidence or price is None:
             continue
+        # The shown-price arm has to carry the book's own prices. It passed the
+        # literal string "shown" in both ask slots, so the prompt read "YES best
+        # ask shown, NO best ask shown" and the two arms differed by a word
+        # instead of by a price: the comparison measured nothing.
+        yes_ask, best_bid = market.get("best_ask"), market.get("best_bid")
+        no_ask = (1.0 - float(best_bid)) if isinstance(best_bid, (int, float)) else None
+        if not isinstance(yes_ask, (int, float)) or not isinstance(no_ask, (int, float)):
+            # An entry stored before the cache kept the book: the market's own
+            # YES price is a real price, and the line says which one it used.
+            yes_ask, no_ask = float(price), 1.0 - float(price)
+            log("blind compare: no book stored for this market, so the shown arm "
+                f"uses its own price ({yes_ask:.3f})")
+        yes_ask, no_ask = f"{float(yes_ask):.3f}", f"{float(no_ask):.3f}"
         # One candidate, two calls: without this the per-candidate ceiling counts
         # every call in the run and the comparison dies after the first market.
         budget.start_candidate()
         try:
             shown = parse_model_answer(
-                ask_model(build_prompt(market, evidence, "shown", "shown", price),
+                ask_model(build_prompt(market, evidence, yes_ask, no_ask, price),
                           budget=budget), len(evidence))
             blind = parse_model_answer(
                 ask_model(build_prompt(market, evidence, None, None, None),
@@ -12350,6 +12373,11 @@ def cmd_blind_test(argv=None):
 
 PREDICTION_BATCH_SAMPLE = 100
 PREDICTION_MAX_AGE_DAYS = 7
+# The scored ids are kept only to drop a stored row for a market already scored.
+# A row is deleted when it is scored, so a few hundred ids cover every row that
+# could still be in the store; the list used to grow for ever, in a state file
+# that is committed on every run.
+PREDICTION_SCORED_IDS_KEPT = 500
 PREDICTION_SCORE_LIMIT = 40
 CALIBRATION_MIN_MARKETS = 30
 PREDICTION_FIELDS = (("price", "the market price"), ("batch", "the batch estimate"),
@@ -12539,9 +12567,18 @@ def score_predictions(state, fetch=None, limit=PREDICTION_SCORE_LIMIT):
         ids = scores.get("scored_ids")
         if not isinstance(ids, list):
             ids = scores["scored_ids"] = []
+        if "markets" not in scores:
+            # An older record counted the list itself; seed the running total from
+            # it so the report does not start again at zero.
+            scores["markets"] = len({str(i) for i in ids})
         if market_id not in ids:
             ids.append(market_id)
-    scores["markets"] = len({str(i) for i in (scores.get("scored_ids") or [])})
+            # A running total, not len(list): the list is capped below, because
+            # state.json is committed on every run and a list that only grows is
+            # a file that only grows.
+            scores["markets"] = _int_or_zero(scores.get("markets")) + 1
+        if len(ids) > PREDICTION_SCORED_IDS_KEPT:
+            del ids[:len(ids) - PREDICTION_SCORED_IDS_KEPT]
     scores["rows"] = _int_or_zero(scores.get("rows")) + scored_rows
     state["predictions"] = store
     return {"markets": scored_markets, "rows": scored_rows, "failed": failed}
@@ -14011,11 +14048,17 @@ def closed_market_page(offset=0, page_size=100, days=30, now=None):
                     host="gamma-api.polymarket.com")
 
 
-def cmd_replay():
-    """Replay resolved markets from their own price histories. No model, no money."""
+def cmd_replay(argv=None):
+    """Replay resolved markets from their own price histories. No model, no money.
+
+    `argv` is what the caller passed, not sys.argv: a command that reads the
+    process's own arguments cannot be driven from the suite or from another
+    command, and it silently ignored whatever it was handed.
+    """
+    argv = list(sys.argv[2:] if argv is None else argv)
     want = PATH_FETCH_LIMIT
     rule = "cheap"
-    for arg in sys.argv[2:]:
+    for arg in argv:
         if arg in ENTRY_RULES:
             rule = arg
         else:
@@ -25537,7 +25580,8 @@ def cmd_selftest():
     _cache_state = {}
     _cache_ctx = {"market": {"condition_id": "0xcache", "question": "Will C happen?",
                              "description": "Rules for C.", "end_date": "2027-02-01",
-                             "days_to_resolution": 33, "market_yes_price": 0.44},
+                             "days_to_resolution": 33, "market_yes_price": 0.44,
+                             "best_bid": 0.42, "best_ask": 0.46},
                   "evidence": [{"title": f"t{i}", "publisher": "p", "published_at": "2026-12-30",
                                 "link": "https://e.test/a", "url": "https://e.test/a",
                                 "domain": "e.test", "parsed": True, "chars": 900,
@@ -25586,6 +25630,9 @@ def cmd_selftest():
           _cmp_rc == 0 and len(_cmp_calls) == 4
           and "Current market prices" in _cmp_calls[0]
           and "Current market prices" not in _cmp_calls[1], str(len(_cmp_calls)))
+    check("the shown-price arm carries the book's prices, not a placeholder",
+          "YES best ask 0.460" in _cmp_calls[0] and "NO best ask 0.580" in _cmp_calls[0],
+          _cmp_calls[0][:400])
     check("the comparison survives more than one market and writes its table",
           os.path.exists(_cmp_out) and json.load(open(_cmp_out)).get("markets") == 2,
           _cmp_out)
@@ -26144,6 +26191,45 @@ def cmd_selftest():
     check("the hit rate counts the side each number favoured",
           _scores["price"]["hits"] == 3 and _scores["batch"]["hits"] == 1
           and _scores["deep"]["hits"] == 1, str(_scores))
+    _cap_real = PREDICTION_SCORED_IDS_KEPT
+    globals()["PREDICTION_SCORED_IDS_KEPT"] = 2
+    try:
+        _cap_state = {"predictions": {
+            f"0xm{i}@{_cal_when.isoformat()}": {"market_id": f"0xm{i}",
+                                                "at": _cal_when.isoformat(),
+                                                "price": 0.5}
+            for i in range(5)},
+            "prediction_scores": {}}
+        _cap_settled = {f"0xm{i}": {"closed": True, "outcomePrices": json.dumps([1, 0])}
+                        for i in range(5)}
+        _cap_scored = score_predictions(_cap_state, fetch=lambda cid: _cap_settled[cid])
+        _cap_scores = _cap_state["prediction_scores"]
+        check("the scored-id list is capped and the scored count is still the total",
+              _cap_scored["markets"] == 5 and len(_cap_scores["scored_ids"]) == 2
+              and _cap_scores["markets"] == 5, str(_cap_scores.get("scored_ids")))
+    finally:
+        globals()["PREDICTION_SCORED_IDS_KEPT"] = _cap_real
+
+    # A market that resolves before the next pass is not a full-horizon market.
+    # One 45-day slope gave a twelve-hour market 94% of full credit.
+    def _hz_market(cid, days):
+        return {"condition_id": cid, "question": f"Q {cid}?", "days_to_resolution": days,
+                "market_yes_price": 0.5, "best_bid": 0.48, "best_ask": 0.52,
+                "liquidity_usd": 10000.0, "volume_24h_usd": 10000.0, "change_1d": 0.01}
+
+    _hz = {m["condition_id"]: m["rank_parts"]["horizon"] for m in rank_markets(
+        [_hz_market("0xhalf", 0.5), _hz_market("0xweek", 7), _hz_market("0xfar", 60)])}
+    check("a market resolving in half a day does not earn a full horizon score",
+          _hz["0xhalf"] <= 0.2 and _hz["0xweek"] == 1.0 and _hz["0xfar"] == 0.0, str(_hz))
+
+    # The replay read the process's own arguments, so nothing could drive it.
+    _replay_src = open(os.path.abspath(__file__), "r", encoding="utf-8").read()
+    _replay_body = _replay_src[_replay_src.index("def cmd_replay("):]
+    _replay_body = _replay_body[:_replay_body.index("\ndef ", 1)]
+    check("the replay takes its arguments from its caller, not from sys.argv",
+          "def cmd_replay(argv=None)" in _replay_body
+          and "for arg in sys.argv[2:]" not in _replay_body
+          and "cmd_replay(argv[2:])" in _replay_src, _replay_body[:120])
     check("a market that has not settled is left stored, not scored",
           any(key.startswith("0xc@") for key in _score_state["predictions"])
           and "0xa@" not in "".join(_score_state["predictions"]), "")
@@ -27923,7 +28009,7 @@ def main(argv):
     if command in ("notify-failure", "notify_failure"):
         return cmd_notify_failure(argv[2:])
     if command == "replay":
-        return cmd_replay()
+        return cmd_replay(argv[2:])
     if command == "santiment":
         return cmd_santiment(force="--refresh" in argv[2:])
     if command == "blind-test":
