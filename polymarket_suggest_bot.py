@@ -9570,8 +9570,11 @@ def format_suggestion_markdown(suggestion, heading="###", movement=None):
         # below it is computed from that ask, and the message and the file use it
         # too. Printing the probe vwap here stated a cost of 0.459 beside a payoff
         # that only holds at 0.44.
+        # Percent, like the price column in both files and the message. A price
+        # of 0.440 beside an estimate of 55% made the reader convert one of the
+        # two numbers on the same line.
         f"- **Side:** {suggestion['side'].upper()} at "
-        f"{float(suggestion.get('best_ask') or suggestion['vwap']):.3f}",
+        f"{_percent_text(float(suggestion.get('best_ask') or suggestion['vwap']))}",
         # Percent, like the message and both files. "0.55" beside "44%" asked the
         # reader to convert one of the two numbers on the same line.
         f"- **Bot P(YES):** {suggestion['model_probability_yes'] * 100:.0f}%",
@@ -30036,6 +30039,9 @@ def cmd_selftest():
                                                                     "source": "AP"}))
     # One unit per fact: the edge is stated in points, not as a fraction beside
     # the same number in points.
+    check("the pick block states the price in percent too",
+          "**Side:** YES at 44%" in _mv_block and "at 0.440" not in _mv_block,
+          [line for line in _mv_block.splitlines() if "**Side:**" in line])
     check("the pick block states the bot's number in percent, like the files",
           "**Bot P(YES):** 55%" in _mv_block
           and "**Bot P(YES):** 0.55" not in _mv_block,
@@ -30595,7 +30601,7 @@ def cmd_selftest():
     _cost_pick = dict(_ar_pick, vwap=0.459, best_ask=0.44, return_pct=win_return_pct(0.44))
     _cost_block = format_suggestion_markdown(_cost_pick)
     check("a pick's side line states the price its payoff is computed from",
-          "- **Side:** NO at 0.440" in _cost_block and "at 0.459" not in _cost_block,
+          "- **Side:** NO at 44%" in _cost_block and "at 46%" not in _cost_block,
           _cost_block[:300])
 
     # "Picks made" counted every stored suggestion, so it could read 12 over a
