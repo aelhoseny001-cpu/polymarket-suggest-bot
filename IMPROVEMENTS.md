@@ -6805,3 +6805,11 @@ Two couplings this exposed and fixed. `framing_edges` read the primary framing's
 **The change.** The cleaning moved to the row builder in `candidate_rows`, which is what the chat, the page and both files are built from. One row, one cleaned text, every surface.
 
 **Measured.** Suite 1,828 checks, green on a fresh clone (was 1,826). Two checks: a row built from an estimate whose Arabic reason carries た comes back with the character gone, and the Arabic file written from that row contains none. Reverting the cleaning makes both fail.
+
+## Round 348 - A pipe inside a question shifted every column in the Arabic table
+
+**What was wrong.** The Arabic table row was split on a raw pipe. The writer escapes a pipe inside a cell as `\\|`, and the split treated it as a separator, so a question carrying a pipe cut its cell in two and moved every column after it one to the right. The cell's link stopped matching too, so that market's question stayed English.
+
+**The change.** The split skips an escaped pipe: `re.split(r"(?<!\\\\)\\|", ...)`.
+
+**Measured.** Suite 1,829 checks, green on a fresh clone (was 1,828). The check puts an escaped pipe inside a linked question, gives that question an Arabic, and asserts the Arabic appears in the row with the link intact. Splitting on the raw pipe again makes it fail.

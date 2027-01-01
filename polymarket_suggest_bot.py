@@ -8416,7 +8416,9 @@ AR_TABLE_HEADERS = {
 
 def _ar_table_row(line):
     """A table row, with the headers, the gate names and the categories translated."""
-    cells = line.strip().strip("|").split("|")
+    # A pipe inside a cell is escaped by the writer (\|), and splitting on a raw
+    # pipe cut the question in two and shifted every column after it.
+    cells = re.split(r"(?<!\\)\|", line.strip().strip("|"))
     out = []
     for cell in cells:
         text = cell.strip()
@@ -21165,6 +21167,13 @@ def cmd_selftest():
     # are this fixture's, and a template matches a shape, not a value.
     _floor_sentence = [line for line in _floor_block.splitlines()
                        if line.startswith("The bot decides at one price")][0]
+    # A pipe inside a cell is escaped by the writer. Splitting on a raw pipe cut
+    # the cell in two and shifted every column after it.
+    remember_question_ar("Will A | B happen?", "هل أ | ب يحصل؟")
+    _pipe_row = "| [Will A \\| B happen?](https://x) | YES | 10% |"
+    _pipe_out = _ar_table_row(_pipe_row)
+    check("a pipe inside a table cell does not shift the columns",
+          "هل أ | ب يحصل؟" in _pipe_out and "https://x" in _pipe_out, _pipe_out)
     # A market question is escaped once, for the English page, and the Arabic page
     # must not undo that: the un-escaper ran over the whole assembled page and
     # turned an inert "[click here](https://evil)" back into a live link in a file
