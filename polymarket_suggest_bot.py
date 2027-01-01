@@ -7330,10 +7330,8 @@ def _lower_first(text):
 # Arabic twin of latest.md, and it is published by the step that already runs.
 # Moving it to reports/latest-ar.md is one line in the workflow, which this
 # token cannot write; the link below points at where it actually lands.
-AR_REPORT_PATH = os.environ.get(
-    "AR_REPORT_PATH",
-    os.path.join(os.path.dirname(os.path.abspath(__file__)), "reports", "passes",
-                 "latest-ar.md"))
+AR_REPORT_PATH = os.environ.get("AR_REPORT_PATH") or os.path.join(
+    os.path.dirname(os.path.abspath(REPORT_PATH)), "passes", "latest-ar.md")
 REPORT_BASE_URL = "https://aelhoseny001-cpu.github.io/polymarket-suggest-bot/reports"
 REPORT_EN_URL = REPORT_BASE_URL + "/latest.md"
 REPORT_AR_URL = REPORT_BASE_URL + "/passes/latest-ar.md"
