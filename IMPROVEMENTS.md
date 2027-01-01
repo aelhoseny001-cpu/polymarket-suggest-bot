@@ -5772,3 +5772,13 @@ Two more faults came out of the same read, both mine:
 **Measured.** Suite 1,636 -> 1,637 checks, green. The new check dedupes two markets that share an event slug and requires the dropped record to name the kept question. Proven: with the old line put back it fails with `[{'question': 'Will Y happen by June?', 'duplicate_of': 'same-event'}]`.
 
 **Not claimed.** Nothing reads this field yet, so no count or sentence in the report changes; this is the record being honest for whoever reads it next.
+
+## Round 242 - The pass said nine markets were near resolution and looked at none of them
+
+**The fault.** Two mechanisms exist so a market close to resolving gets a fresh look. The gate opens an hourly slot for one even inside the 720-minute floor, and the deep stage is supposed to add any market inside a resolution window to its pool "whether or not its expected value would have put it there". The 07:07 pass on 2027-01-01 opened on exactly that exception - nine markets inside 48 hours - and its own report said "0 of them reached the deep analysis". Two reasons, both in the code: the pass books the windows before it asks which are due, so the second question always answered "none"; and it asked the traded pool, which has already dropped anything inside a day of resolution, so a market 20 hours out was never in the list it searched.
+
+**The change.** The deep pool now takes the due list captured before the booking, from the live feed the gate itself polls. That is the same list the report counts, so the two sentences cannot disagree again.
+
+**Measured.** Suite 1,637 -> 1,638 checks, green. The end-to-end pass harness now runs a feed with one market 20 hours out and the real booking step, and requires that market to be added to the deep pool. Proven: with the old line put back it fails with `due 1, added None`.
+
+**Not claimed.** A due market still has to survive the deep stage's own gates to become a pick, and the pass now spends the calls to look at it rather than booking the window unseen.

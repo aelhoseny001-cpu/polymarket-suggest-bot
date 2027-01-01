@@ -13844,7 +13844,13 @@ def cmd_scan():
         # A market inside a resolution window goes to the deep stage whether or
         # not its expected value would have put it there: that is where a stale
         # price is most likely and the decision it drives is the nearest one.
-        _due = resolution_windows_due(state, markets)
+        # The list is the one taken before the windows were booked a few lines
+        # above - asking the state again here always answered "none due" - and
+        # it comes from the live feed rather than the traded pool, which drops a
+        # market inside a day of resolution before this point. Both are why the
+        # 07:07 pass on 2027-01-01 could say "9 markets within 48 hours" and
+        # "0 of them reached the deep analysis" in the same report.
+        _due = list(_due_feed)
         if _due:
             _have = {m.get("condition_id") for m in pool}
             _extra = [m for m in _due if m.get("condition_id") not in _have]
@@ -26296,6 +26302,29 @@ def cmd_selftest():
               _marked_calls["n"] == 1, str(_marked_calls["n"]))
         check("the pass writes its state and its report in the same breath",
               bool(_scan_saved_state.get("state", {}).get("runs")), "")
+        # A market inside a resolution window is supposed to reach the deep
+        # stage even when its expected value would not put it there. The pass
+        # booked the windows before asking which were due, and it asked the
+        # traded pool, which has already dropped anything inside a day of
+        # resolution: on 2027-01-01 07:07 the report said 9 markets were inside
+        # a window and 0 of them reached the deep analysis.
+        globals()["mark_resolution_windows"] = _scan_seams["mark_resolution_windows"]
+        _soon_end = (now_utc() + timedelta(hours=20)).isoformat().replace("+00:00", "Z")
+        _soon_raw = dict(_scan_raw[0], conditionId="0xsoon1",
+                         question="Will the soon market resolve?",
+                         endDate=_soon_end)
+        globals()["fetch_markets"] = lambda: ([_soon_raw], {"markets_listed": 1,
+                                                            "pages": 1,
+                                                            "truncated": False})
+        globals()["load_state"] = lambda: {"version": 1, "runs": []}
+        _scan_saved_state.clear()
+        cmd_scan()
+        _soon_counts = (((_scan_saved_state.get("state") or {}).get("runs")
+                         or [{}])[-1].get("counts") or {})
+        check("a market inside a resolution window reaches the deep pool",
+              _soon_counts.get("resolution_added") == 1,
+              f"due {_soon_counts.get('resolution_due')}, "
+              f"added {_soon_counts.get('resolution_added')}")
     finally:
         os.chdir(_scan_cwd)
         for _name, _value in _scan_seams.items():
