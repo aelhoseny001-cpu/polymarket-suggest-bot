@@ -3371,7 +3371,6 @@ def dedupe_news(items, threshold=NEWS_DEDUPE_SIMILARITY):
             dropped.append({
                 "title": item.get("title", ""),
                 "publisher": item.get("publisher", ""),
-                "duplicate_of": twin.get("title", ""),
             })
             continue
         kept.append(item)
@@ -8521,11 +8520,6 @@ def equity_arabic_lines(notes):
             if line:
                 _EQUITY_AR[str(ticker).strip().upper()] = line
     return dict(_EQUITY_AR)
-
-
-def report_numbers(text):
-    """Every number a report prints, in order."""
-    return REPORT_NUMBER.findall(text or "")
 
 
 def report_numbers_without_companies(text):

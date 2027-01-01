@@ -5862,3 +5862,13 @@ Two more faults came out of the same read, both mine:
 **Measured.** Suite 1,649 -> 1,648 checks, green: one check retired with the function it tested. The live bar is unchanged - `HIGH_VARIANCE_POINTS = 0.10`, which is what the report's "The three samples spread more than 10 points" gate has always used.
 
 **Not claimed.** `estimate_repeats` stays: it is marked as a probe the scan does not call, and its prompt and vote parsing are still tested. This removes the second, contradictory threshold, not the probe.
+
+## Round 251 - A helper nothing called and a field nothing read
+
+**The fault.** `report_numbers` was defined, documented and never called - `report_numbers_without_companies` does the work the report actually needs, and the shorter one was left beside it. The news dedupe wrote `duplicate_of` into every dropped-story record and nothing read it; the market dedupe's version of that field had already been made meaningful, so the two records looked like they carried the same thing when only one did.
+
+**The change.** The uncalled helper is gone, and the news dedupe records what it actually reports: the title and the publisher of the story that was dropped.
+
+**Measured.** Suite 1,648 checks before and after, green - the removal takes a helper no check exercised, and a scan of the module's 509 top-level functions now finds none that is defined and never referenced.
+
+**Not claimed.** This is hygiene, not a behaviour change: nothing a run produces reads differently for it.
