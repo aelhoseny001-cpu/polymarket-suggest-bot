@@ -9421,9 +9421,18 @@ def _gates_block(suggestion):
     lines.append(f"- Recency: {_markdown_escape(_recency_line(suggestion))}")
     lines.append(f"- How it settles: {_markdown_escape(_resolution_line(suggestion))}")
     if estimates:
-        lines.append(f"- Two independent estimates: {estimates.get('first', 0):.2f} and "
-                     f"{estimates.get('second', 0):.2f}, spread {estimates.get('spread', 0):.3f} "
-                     f"(limit {estimates.get('tolerance', 0):.2f})")
+        # A number that is missing is not a zero. The default in .get() only
+        # covers a key that is absent; a key present with None - the second
+        # framing that never came back, the spread that could not be computed -
+        # raised TypeError on the format and took the whole pick block with it,
+        # and printing 0.00 instead would claim a second estimate of zero.
+        def _estimate_number(key, spec):
+            value = estimates.get(key)
+            return f"{float(value):{spec}}" if isinstance(value, (int, float)) else "not recorded"
+        lines.append(f"- Two independent estimates: {_estimate_number('first', '.2f')} and "
+                     f"{_estimate_number('second', '.2f')}, spread "
+                     f"{_estimate_number('spread', '.3f')} "
+                     f"(limit {_estimate_number('tolerance', '.2f')})")
     if suggestion.get("base_rate"):
         lines.append(f"- Base rate: {_markdown_escape(suggestion['base_rate'])}")
     if suggestion.get("why_price_is_wrong"):
@@ -28721,6 +28730,15 @@ def cmd_selftest():
                  "flip_ar": "حقيقة", "resolves": "1 Feb 2027", "resolves_ar": ""}
     _chat_bare = top_five_message([_bare_row], datetime(2027, 1, 1, 8, 0), "coverage",
                                   notes=[], detail_files=[])
+    # A missing number in the pick block's gate list is not a zero: a key present
+    # with None raised on the format and took the whole block with it.
+    _gate_partial = _gates_block({"estimates": {"first": 0.55, "second": None,
+                                                "spread": None, "tolerance": 0.08},
+                                  "evidence_stats": {},
+                                  "adversary": {"verdict": "survived"}})
+    check("a gate line with a missing estimate says so instead of raising",
+          any("0.55 and not recorded, spread not recorded (limit 0.08)" in line
+              for line in _gate_partial), str(_gate_partial)[:200])
     check("the Arabic message's fallback record line is Arabic too",
           "اتحسم لحد دلوقتي: 0" in _chat_bare
           and "Settled so far" not in _chat_bare
