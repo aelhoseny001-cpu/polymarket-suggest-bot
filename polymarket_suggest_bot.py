@@ -8029,6 +8029,10 @@ def write_latest_report(content):
     The Arabic report is written here rather than somewhere else on purpose: it
     is the same text through the same writer, so it is replaced in the same
     breath as the English one and cannot drift a run behind it.
+
+    Returns the number of lines the Arabic page still carries in English, so the
+    run can record and say it. The number used to be computed and dropped on the
+    floor, which made a half-translated page look like a translation that worked.
     """
     target = os.path.abspath(REPORT_PATH)
     os.makedirs(os.path.dirname(target), exist_ok=True)
@@ -8037,7 +8041,7 @@ def write_latest_report(content):
         fh.write(content.rstrip() + "\n")
     os.replace(tmp, target)
     try:
-        arabic, _leftovers = render_arabic_report(content)
+        arabic, leftovers = render_arabic_report(content)
         ar_target = os.path.abspath(arabic_report_path())
         os.makedirs(os.path.dirname(ar_target), exist_ok=True)
         ar_tmp = ar_target + ".tmp"
@@ -8048,6 +8052,8 @@ def write_latest_report(content):
         # The English report is the one that must land. A failed Arabic write is
         # logged and does not take the run with it.
         log(f"the Arabic report could not be written ({exc.__class__.__name__})")
+        return 0
+    return len(leftovers or [])
 
 
 def _live_secrets():
@@ -13625,7 +13631,14 @@ def cmd_scan():
         log(f"experiment ledger failed: {exc.__class__.__name__}")
     state["provider"] = provider_state_after_run(skip_model_stage, provider_last,
                                                 probed=probed)
-    write_latest_report(report)
+    counts["arabic_leftovers"] = write_latest_report(report)
+    if counts["arabic_leftovers"]:
+        log(f"the Arabic report carries {_count(counts['arabic_leftovers'], 'English line')} "
+            f"with no template yet; they are counted at the bottom of "
+            f"{os.path.basename(arabic_report_path())}")
+    # The run record was appended and compacted before the report existed, so the
+    # count is written into the record here, where the save below reads it.
+    record_delivery(state, run_started, counts)
     save_state(state)
     log(f"run done: {counts['suggested']} suggestion(s), {budget.used} model call(s), "
         f"report saved to {REPORT_PATH}")
@@ -14514,6 +14527,8 @@ def record_delivery(state, run_started, counts):
             row["telegram"] = counts["telegram"]
         if counts.get("markets_csv_sent"):
             row["markets_csv_sent"] = list(counts["markets_csv_sent"])
+        if counts.get("arabic_leftovers") is not None:
+            row["arabic_leftovers"] = _int_or_zero(counts.get("arabic_leftovers"))
         return True
     return False
 
@@ -19168,6 +19183,7 @@ def cmd_selftest():
           _deliv_state["runs"][-1]["counts"] is not _deliv_counts)
     _deliv_counts["telegram"] = "sent"
     _deliv_counts["markets_csv_sent"] = ["markets-en.csv"]
+    _deliv_counts["arabic_leftovers"] = 4
     save_state(_deliv_state)
     with open(_deliv_path, encoding="utf-8") as fh:
         _saved_run = json.load(fh)["runs"][-1]
@@ -19183,6 +19199,8 @@ def cmd_selftest():
           _saved_counts.get("telegram") == "sent"
           and _saved_counts.get("markets_csv_sent") == ["markets-en.csv"],
           str(_saved_counts))
+    check("the committed run carries the Arabic leftover count",
+          _saved_counts.get("arabic_leftovers") == 4, str(_saved_counts))
     globals()["STATE_PATH"] = _deliv_old_path
 
     # The Arabic report: same numbers, Arabic words, written by the same writer.
@@ -19266,9 +19284,17 @@ def cmd_selftest():
         _saved_paths = (globals().get("REPORT_PATH"), globals().get("AR_REPORT_PATH"))
         globals()["REPORT_PATH"] = os.path.join(_ar_tmp_dir, "latest.md")
         globals()["AR_REPORT_PATH"] = os.path.join(_ar_tmp_dir, "latest-ar.md")
-        write_latest_report(_english_report)
+        _ar_written_left = write_latest_report(_english_report)
         with open(globals()["AR_REPORT_PATH"], "r", encoding="utf-8") as fh:
             _written_ar = fh.read()
+        check("the writer hands back how much of the Arabic page is still English",
+              _ar_written_left == len(_ar_left or []),
+              f"{_ar_written_left} / {len(_ar_left or [])}")
+        _plain_page = "Zebra crossings are not a market.\n"
+        _plain_left = write_latest_report(_plain_page)
+        check("a page with no template at all reports its lines as leftovers",
+              _plain_left == len(render_arabic_report(_plain_page)[1])
+              and _plain_left >= 1, str(_plain_left))
         check("the same writer writes both reports",
               report_numbers_without_companies(_written_ar)
               == report_numbers_without_companies(_english_report),
