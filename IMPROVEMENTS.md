@@ -6403,3 +6403,13 @@ Two couplings this exposed and fixed. `framing_edges` read the primary framing's
 **Measured.** Suite 1,762 -> 1,766 checks, green. The page now prints "By tier: HIGH 1/1 = 100% (+10.0% a side), LOW none settled (1 excluded), MEDIUM none settled (1 excluded)" and "By category: Crypto 1/1 = 100% ...", and the Arabic page reads "بالترتيب: عالية 1/1 = 100% ... بالمجل: كريبتو 1/1 = 100%". Capitalising the category with the tier fails two named checks.
 
 **Not claimed.** That the page and the message now share every line: they share this one, and the rest is a per-line job.
+
+## Round 305 - A quiet week claimed nothing settled over a record that had a settlement
+
+**The fault.** The weekly recap opened "Nothing was suggested this week and nothing settled", and it counts suggestions - while the measurement record in the same report can hold an entry that settled that week. Two lines in one file, one saying nothing settled and one saying one settled. The same line also had no Arabic template, so a quiet week put the one English sentence of the Arabic report at the top of it.
+
+**The change.** The recap says what it counts: no suggestion settled. And the line has its Arabic template.
+
+**Measured.** Suite 1,766 -> 1,768 checks, green. A week with no suggestions but a settled measurement entry now reads "Nothing was suggested this week and no suggestion settled, so the record did not move." and comes out Arabic ("مفيش اقتراحات الأسبوع ده ومفيش اقتراح اتحل، فالسجل مكانش فيه حركة."). Restoring the old wording fails two named checks, one of which finds the line untranslated.
+
+**Not claimed.** That the recap and the measurement record now agree in every case: they count different things, and this round only stopped one of them from speaking for the other.

@@ -9052,6 +9052,10 @@ AR_SENTENCES = {
         '## الأسبوع في السجل',
     '**Recap.** {n} suggestions this week, {n} still open, none settled yet, so there is nothing to score.':
         '**تلخيص.** {0} اقتراح الأسبوع ده، {1} لسه مفتوح، ومفيش ولا واحد اتحل، فمفيش حاجة تتقيّم.',
+    # The week with nothing in it had no template, so that recap was the one line
+    # of the Arabic report in English.
+    '**Recap.** Nothing was suggested this week and no suggestion settled, so the record did not move.':
+        '**تلخيص.** مفيش اقتراحات الأسبوع ده ومفيش اقتراح اتحل، فالسجل مكانش فيه حركة.',
     'Period: {n}-{n}-{n} to {n}-{n}-{n}':
         'الفترة: {0}-{1}-{2} لحد {3}-{4}-{5}',
     '- Picks made this week: {n}':
@@ -18292,8 +18296,11 @@ def weekly_recap(state, start, now, settled, made, still_open):
         if made:
             return (f"**Recap.** {_count(len(made), 'suggestion')} this week, none "
                     "settled yet, so there is nothing to score.")
-        return ("**Recap.** Nothing was suggested this week and nothing settled, so "
-                "the record did not move.")
+        # "Nothing settled" read as a claim about the whole record, and the
+        # measurement record above it can hold a settled entry in the same week.
+        # It counts suggestions, so it says so.
+        return ("**Recap.** Nothing was suggested this week and no suggestion "
+                "settled, so the record did not move.")
     returns = [item.get("return_pct") for item in settled
                if isinstance(item.get("return_pct"), (int, float))]
     average = round(sum(returns) / len(returns), 1) if returns else None
@@ -23190,6 +23197,17 @@ def cmd_selftest():
           suggestion_is_pick(_stripped) is False
           and "never been settled" in record_line({"suggestions": [_stripped]}),
           record_line({"suggestions": [_stripped]}))
+    # The recap counts suggestions, and it said "nothing settled" over a report
+    # whose measurement record can hold a settled entry in the same week.
+    _quiet_week = weekly_summary({"suggestions": [], "runs": [],
+                                  "paper_record": [{"status": "scored", "won": True,
+                                                    "tier": "high"}]})
+    check("a quiet week says no suggestion settled, not that nothing settled",
+          "no suggestion settled" in _quiet_week and "and nothing settled" not in _quiet_week,
+          _quiet_week[:300])
+    _quiet_ar, _quiet_left = render_arabic_report(_quiet_week)
+    check("the quiet week's recap is Arabic",
+          _quiet_left == [] and "مفيش اقتراحات" in _quiet_ar, str(_quiet_left)[:200])
     check("the weekly read counts moved rules",
           "Rules moved under 1 of the 2" in weekly_summary(moved_state))
     check("no flag is invented when the rules did not move",
