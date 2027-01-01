@@ -8552,8 +8552,11 @@ def _ar_structural(line):
         # number, so the tier line came out "جيوسياسة1/1" with the Latin comma
         # between groups.
         kind = "ترتيب" if match.group(1) == "tier" else "مجال"
+        # The page prints the tier in capitals now, and this pattern was
+        # lower-case only: it would have left HIGH in English on the Arabic page.
         body = re.sub(r"\b(high|medium|low)\b",
-                      lambda m: AR_TIER.get(m.group(1), m.group(1)), match.group(2))
+                      lambda m: AR_TIER.get(m.group(1).lower(), m.group(1)),
+                      match.group(2), flags=re.IGNORECASE)
         body = re.sub(r"[A-Za-z][A-Za-z &]+",
                       lambda m: AR_CATEGORY.get(m.group(0).strip(),
                                                 m.group(0).strip()) + " ", body)
@@ -13723,6 +13726,15 @@ def record_without_changed(changed, kept):
     return line + "."
 
 
+def _group_name(name, key):
+    """A tier in capitals, like the chat line; a category as the feed spells it.
+
+    Capitalising a category took it out of AR_CATEGORY, which is keyed on the
+    feed's own spelling, so "CRYPTO" stayed English on the Arabic page.
+    """
+    return str(name).upper() if key == "tier" else str(name)
+
+
 def paper_record_section(state):
     """The measurement record as a report section, cut by tier and by category."""
     state["paper_record"] = merge_open_duplicates(state.get("paper_record") or [])
@@ -13810,10 +13822,15 @@ def paper_record_section(state):
             if slot:
                 _avg = (round(sum(slot["returns"]) / len(slot["returns"]), 1)
                         if slot["returns"] else None)
-                text = (f"{_markdown_escape(name)} {slot['right']}/{slot['count']}"
+                # The chat line states the hit rate; this table stated only
+                # right over count, so the same tier read "HIGH 1/1 = 100%" in
+                # the message and "high 1/1" on the page.
+                text = (f"{_markdown_escape(_group_name(name, key))} {slot['right']}/"
+                        f"{slot['count']} = "
+                        f"{round(100 * slot['right'] / slot['count'])}%"
                         + (f" ({_avg:+.1f}% a side)" if _avg is not None else ""))
             else:
-                text = f"{_markdown_escape(name)} none settled"
+                text = f"{_markdown_escape(_group_name(name, key))} none settled"
             left = excluded_groups.get(name, 0)
             if left:
                 text += f" ({left} excluded)"
@@ -28058,13 +28075,28 @@ def cmd_selftest():
         {"status": "excluded", "tier": "low", "category": "Crypto"}]}
     _excl_text = paper_record_section(_excl_state)
     check("a tier's own exclusions are printed beside it",
-          "medium none settled (1 excluded)" in _excl_text, _excl_text[-600:])
+          "MEDIUM none settled (1 excluded)" in _excl_text, _excl_text[-600:])
     check("a tier with nothing settled still appears in the page's table",
-          "low none settled (1 excluded)" in _excl_text and "high 1/1" in _excl_text,
+          "LOW none settled (1 excluded)" in _excl_text
+          and "HIGH 1/1 = 100%" in _excl_text,
           _excl_text[-600:])
     check("a group with nothing excluded carries no exclusion note",
           "(0 excluded)" not in _excl_text, _excl_text[-600:])
     _excl_ar, _excl_left = render_arabic_report(_excl_text)
+    # The chat states the tier's hit rate in percent and the page stated only
+    # right over count: the same tier read "HIGH 1/1 = 100%" in the message and
+    # "high 1/1" on the page. Capitalising the category with it would have taken
+    # the name out of the Arabic map, so the tier is capitalised and the
+    # category is left as the feed spells it.
+    check("the page states the tier's hit rate the way the chat does",
+          "HIGH 1/1 = 100%" in _excl_text, _excl_text[-400:])
+    check("a category keeps the feed's spelling",
+          "Crypto 1/1 = 100%" in _excl_text and "CRYPTO" not in _excl_text,
+          _excl_text[-400:])
+    check("the capitalised tier is still Arabic",
+          "عالية" in _excl_ar and "HIGH" not in _excl_ar, _excl_ar[-400:])
+    check("the category is still Arabic on the page's line",
+          "كريبتو" in _excl_ar, _excl_ar[-400:])
     check("the exclusion note is Arabic in the Arabic page",
           "مستبعد" in _excl_ar and not _excl_left, str(_excl_left)[:200])
     # A line can be translated and still carry English inside it: the leftover

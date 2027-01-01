@@ -6393,3 +6393,13 @@ Two couplings this exposed and fixed. `framing_edges` read the primary framing's
 **Measured.** Suite 1,760 -> 1,762 checks, green. The block now prints "Gap after fees: -1.0000 per set (no percentage: the legs priced at nothing)" and "If it holds: a set that costs nothing has no return to state"; putting the 0.00% back fails two named checks, and removing the guard altogether raises ZeroDivisionError inside the block, which is what the guard is there to stop.
 
 **Not claimed.** That a zero-cost set is a real opportunity: it is a set whose legs priced at nothing, and the block now says exactly that.
+
+## Round 304 - The page's tier table stated a fraction where the chat stated a rate
+
+**The fault.** The chat line states each tier's hit rate - "HIGH 1/1 = 100%" - and the page's table stated only right over count: "high 1/1". The same fact read two ways on the two surfaces he actually reads, and the page left him to divide.
+
+**The change.** The page states the rate the same way, with the tier in capitals like the chat line. The category is deliberately left as the feed spells it: capitalising it took the name out of the Arabic map, and "CRYPTO" came out English on the Arabic page.
+
+**Measured.** Suite 1,762 -> 1,766 checks, green. The page now prints "By tier: HIGH 1/1 = 100% (+10.0% a side), LOW none settled (1 excluded), MEDIUM none settled (1 excluded)" and "By category: Crypto 1/1 = 100% ...", and the Arabic page reads "بالترتيب: عالية 1/1 = 100% ... بالمجل: كريبتو 1/1 = 100%". Capitalising the category with the tier fails two named checks.
+
+**Not claimed.** That the page and the message now share every line: they share this one, and the rest is a per-line job.
