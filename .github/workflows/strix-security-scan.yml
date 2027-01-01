@@ -45,6 +45,11 @@ jobs:
             --max-turns 200 \
             --fail-on critical
 
+      - name: Print the report into the log
+        if: always()
+        run: |
+          find strix_runs -type f \( -name '*.md' -o -name '*.txt' \) -exec sh -c 'echo "=== $1"; cat "$1"' _ {} \;
+
       - name: Upload the run report
         if: always()
         uses: actions/upload-artifact@v4
