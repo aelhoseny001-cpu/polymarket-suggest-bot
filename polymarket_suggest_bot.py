@@ -2699,8 +2699,10 @@ def render_arbitrage(found, stats):
             lines.append(f"### {_markdown_escape(item['question'])}")
         else:
             # A set has no question of its own, only the event it belongs to.
-            # The slug is already safe for a heading: letters, digits, hyphens.
-            slug_title = str(item.get("event_slug") or "untitled set")
+            # The slug is escaped like every other piece of feed text: it is a
+            # feed string, not a constant, and a bracket in it would open a link
+            # in the report that is committed and rendered.
+            slug_title = _markdown_escape(str(item.get("event_slug") or "untitled set"))
             lines.append(f"### Event {slug_title}")
         lines.append("")
         # A set is priced against the 1.0000 it pays, not against dollars: what
@@ -5909,7 +5911,7 @@ def _csv_text_cell(value):
     """A spreadsheet must not run a cell. Only the free-text columns are
     checked: a number in a numeric column is a number, not a formula."""
     text = "" if value is None else str(value)
-    if text[:1] in ("=", "+", "-", "@", "\t", "\r"):
+    if text[:1] in ("=", "+", "-", "@", "\t", "\r", "\n"):
         return "'" + text
     return text
 
@@ -21184,6 +21186,16 @@ def cmd_selftest():
           question_ar("Will Arsenal FC win on...") == "هل يفوز أرسنال في ٢ يناير ٢٠٢٧؟",
           question_ar("Will Arsenal FC win on..."))
     _QUESTION_AR.clear()
+    # A cell that starts with a newline is a cell a spreadsheet may read as a new
+    # record; the guard covers it like the other dangerous openers.
+    check("a CSV cell starting with a newline is defused",
+          _csv_text_cell("\nEVIL").startswith("'") and _csv_text_cell("ok") == "ok",
+          _csv_text_cell("\nEVIL"))
+    _arb_set = render_arbitrage(
+        [{"event_slug": "evil](https://evil.example)", "cost": 0.9, "gap": 0.1,
+          "shares": 10.0}], {})
+    check("an event slug is escaped before it becomes a heading",
+          "evil\\]" in _arb_set and "](https://evil.example)" not in _arb_set, _arb_set)
     remember_question_ar("Will A | B happen?", "هل أ | ب يحصل؟")
     _pipe_row = "| [Will A \\| B happen?](https://x) | YES | 10% |"
     _pipe_out = _ar_table_row(_pipe_row)
