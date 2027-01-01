@@ -1,22 +1,22 @@
 # Polymarket suggestions
 
-Updated: 2027-01-01 08:23 UTC
+Updated: 2027-01-01 09:58 UTC
 
 Paper only. No order was placed.
 
 **Nothing worth taking this run.** That is the normal case, and the counts below say where everything stopped.
-- Arithmetic mispricings: none, after checking 0 two-sided pairs and 80 multi-outcome sets.
-- Markets: 2,063 open markets listed, 66 passed the hard filters (33 distinct events after collapsing 33 duplicate markets of the same event), 0 reached the full analysis.
-- Companies: 10 watched companies, 21 stories, unchanged since the last check.
-- Closest call: Will Leeds United FC win on 2027\-01\-01? (stopped because the news search failed).
+- Arithmetic mispricings: none, after checking 32 two-sided pairs and 75 multi-outcome sets.
+- Markets: 2,090 open markets listed, 77 passed the hard filters (34 distinct events after collapsing 43 duplicate markets of the same event), 32 reached the full analysis.
+- Companies: 10 watched companies, 18 stories, 11 new stories since the last check.
+- Closest call: Millwall FC vs\. Wolverhampton Wanderers FC: Both Teams to Score (stopped because the adversarial pass defeated the thesis).
 
 ## What one run of delay costs
 
-The bot decides at one price and could only act at another: the record's median gap is 60.5 minutes over the last 23 intervals, but the floor skips any pass within 720 minutes of the last one, so the delay is priced at 720 minutes. Across 11 markets it looked at, and 1,595 720-minute windows in their price paths, the YES price moved a median of 0.0 points in 720 minutes, and moved at least the 6 points it needs as a minimum edge in 222 of 1,595 (13.9%).
+The bot decides at one price and could only act at another: the record's median gap is 60.5 minutes over the last 23 intervals, but the floor skips any pass within 720 minutes of the last one, so the delay is priced at 720 minutes. Across 12 markets it looked at, and 1,740 720-minute windows in their price paths, the YES price moved a median of 0.0 points in 720 minutes, and moved at least the 6 points it needs as a minimum edge in 0 of 1,740 (0.0%).
 
 That drift is not a loss - it moves both ways - but it is the error a replay pays when it fills a pass late instead of at the decision price, and the size of the mistake when the edge is thin. Where a path does not reach that far, the fill is the decision price and the trade is counted as unmeasurable.
 
-- Price paths stored: 12 (asked as interval=1d at 300s, merged run over run so each reaches back to the first fetch of that market: 3.4 to 30.6 hours of it here, kept at the 300s resolution they were fetched at)
+- Price paths stored: 12 (asked as interval=1d at 300s, merged run over run so each reaches back to the first fetch of that market: 23.9 to 30.6 hours of it here, kept at the 300s resolution they were fetched at)
 - Paths fetched this run: 12
 
 A backtest cannot make the hit rate rise. It can say which rule would have done better on the data already in the record, and it can be overfitted to that data.
@@ -25,112 +25,133 @@ A backtest cannot make the hit rate rise. It can say which rule would have done 
 
 These need no view about the future. If a set of outcomes that must pay exactly $1 can be bought for less than $1 after fees, the profit is arithmetic. It is still paper only: nothing is bought here.
 
-None found this run. Checked 0 two-sided pairs and 80 multi-outcome sets, and priced 0 of them at the real asks.
+None found this run. Checked 32 two-sided pairs and 75 multi-outcome sets, and priced 0 of them at the real asks.
 
 ## This run
-- Started: 2027-01-01 08:10 UTC
-- Previous completed run: 2027-01-01 07:07 UTC (63 minutes before this one)
+- Started: 2027-01-01 09:44 UTC
+- Previous completed run: 2027-01-01 08:23 UTC (81 minutes before this one)
 - Telegram: sent.
-- Open markets listed: 2063
-- Markets passing the hard filters: 66
-- Market feed health: ok (2063 of 2063 markets well formed)
-- Duplicate markets of the same event: 33
-- Markets selected for the deep analysis: 41
-- Markets that reached the deep analysis: 0
-- Resolution windows: 8 markets within 48 hours of resolution; 0 of them reached the deep analysis (8 were added to the pool to get there)
-- Model calls spent: 52 (ceiling 890)
-- Markets the deep stage analysed: 0 (ceiling 110)
+- Open markets listed: 2090
+- Markets passing the hard filters: 77
+- Market feed health: ok (2090 of 2090 markets well formed)
+- Duplicate markets of the same event: 43
+- Markets selected for the deep analysis: 43
+- Markets that reached the deep analysis: 32
+- Resolution windows: 10 markets within 48 hours of resolution; 9 of them reached the deep analysis (9 were added to the pool to get there)
+- Model calls spent: 116 (ceiling 890)
+- Markets the deep stage analysed: 32 (ceiling 110)
 - Picks taken: 0
-- Where the blind estimate sits, by category (batch stage, kept over runs): Sports 22 markets, 18.0 points on average; Geopolitics 16 markets, 27.2 points on average; Other 7 markets, 20.6 points on average; Crypto 6 markets, 23.8 points on average; Companies & Earnings 3 markets, 18.0 points on average
-- Estimate bias, batch stage: 464 rows, mean distance 23.7 points before the correction and 19.4 after, 89% clearing the 6-point bar before and 91% after; the fitted correction is estimate = 0.185 + 0.448 x price.
-- Estimate bias, deep stage: 114 rows, mean distance 18.8 points before the correction and 14.3 after, 81% clearing the 6-point bar before and 76% after; the fitted correction is estimate = 0.022 + 0.737 x price.
-- Arabic asked again on 20 markets: 20 came back with it, 0 did not
+- Measurement funnel: 17 sides priced, 17 inside the 15-85 band, 9 at the 6-point gap, 8 at the 6-point edge, 4 recorded
+- Distance from the price: the batch stage 18.4 points on average over 17 markets, the deep stage 9.1 over 17 markets of the 32 markets that reached it
+- Where the blind estimate sits, by category (batch stage, kept over runs): Sports 29 markets, 15.2 points on average; Geopolitics 16 markets, 23.0 points on average; Other 11 markets, 15.1 points on average; Crypto 8 markets, 18.6 points on average; Companies & Earnings 3 markets, 18.0 points on average
+- Estimate stability since the last pass: batch 741 markets, median 5.0 points (worst 70.8)
+- Deep stage distance from the price: 11.9 points median over 17 markets with the price in the prompt; after the evidence audit 8.3 points, and 0% of them more than 25 points away. Measured on fallback, not the primary: the primary refused this pass, so this number is not comparable with one measured on it.
+- The audit moved the estimate much closer to the price than the model's own first number was: on this evidence the deep stage is ratifying the market rather than disagreeing with it, and a stage that ratifies the price cannot beat it.
+- Estimate bias, batch stage: 498 rows, mean distance 22.9 points before the correction and 19.0 after, 87% clearing the 6-point bar before and 90% after; the fitted correction is estimate = 0.173 + 0.477 x price. Measured on the same rows it was fitted on, so this says what the correction does to them, not what the next pass will do.
+- Estimate bias, deep stage: 125 rows, mean distance 17.8 points before the correction and 14.2 after, 76% clearing the 6-point bar before and 76% after; the fitted correction is estimate = 0.028 + 0.745 x price. Measured on the same rows it was fitted on, so this says what the correction does to them, not what the next pass will do.
 - Files attached: markets-en.csv, markets-ar.csv
 
 ## Calibration sample
 
 - Sampling rule: every market the deep stage answered, plus the 100 batch-priced markets closest to settling, one row per market per pass. By construction the sample is weighted toward markets that settle soon, so these numbers describe near-dated markets better than the whole feed.
-- Stored now: 464 rows over 55 markets waiting to settle; 0 rows expired unscored since this record began (older than 7 days).
+- Stored now: 498 rows over 57 markets waiting to settle; 0 rows expired unscored since this record began (older than 7 days).
 - Scored: 2 markets, 3 rows.
 - Too few to read: 2 markets scored, 30 needed before a score means anything.
-- Model provider: fallback-3 (gemini-3.5-flash-lite), because the primary refused
-- Model keys today: fallback 98/450, fallback-2 98/450, fallback-3 98/450, fallback-4 96/450, fallback-5 90/450
+- Deep prompt fingerprint: 69022de68bdd
+- Model provider: fallback (gemini-3.5-flash-lite), because the primary refused
+- Model keys today: fallback 122/450, fallback-2 121/450, fallback-3 121/450, fallback-4 119/450, fallback-5 113/450
 
-Markets passing the filters, by category: Sports 13, Geopolitics 10, Crypto 5, Other 4, Companies & Earnings 1 (Other 4 of 33, 12%)
-Whole feed, by category: Other 792, Sports 475, Geopolitics 242, Politics & Elections 195, Crypto 145, Companies & Earnings 143, Economy & Fed 71 (Other 792 of 2063, 38%)
+Markets passing the filters, by category: Sports 13, Geopolitics 10, Other 5, Crypto 5, Companies & Earnings 1 (Other 5 of 34, 15%)
+Whole feed, by category: Other 792, Sports 478, Geopolitics 236, Politics & Elections 196, Crypto 160, Companies & Earnings 157, Economy & Fed 71 (Other 792 of 2090, 38%)
 
 Where the others went:
 - Rules could not settle the question: 0
-- No usable news: 0
-- News search failed: 41
-- News already priced in: 0
-- Spread too wide: 0
+- No usable news: 1
+- News search failed: 0
+- News already priced in: 9
+- Spread too wide: 1
 - No order book: 0
 - Order book could not be read: 0
 - No article could be read: 0
-- Model had no view: 0
+- Model had no view: 14
 - Model answer unusable: 0
 - Model confidence too low: 0
-- Model provider could not answer: 0
+- Model provider could not answer: 1
 - No model key configured: 0
 - Stopped by the bot's own record: 0
-- Blind estimate with no dated reason: 0
+- Blind estimate with no dated reason: 4
 - Too far from the market to recommend: 0
 - The reason says the market has already resolved: 0
 - The estimate moved more than 25 points since the last pass: 0
+- The three samples spread past the bar, so the pick was dropped: 2
 - Two estimates disagreed: 0
-- The two framings did not both clear the bar on the same side: 0
+- The two framings did not both clear the bar on the same side: 2
 - Rules could not be read with confidence: 0
 - No reason the market was wrong: 0
-- Adversary defeated the thesis: 0
-- Edge too small after fees: 0
+- Adversary defeated the thesis: 1
+- Edge too small after fees: 9
 - Book could not fill the stake: 0
 - Filling would slip past the limit: 0
 
-The table counts every market the run judged. The file leaves out 1 market whose estimate sat within 6 points of the price, so counting its rows will not match this table.
+The table counts every market the run judged. The file leaves out 11 markets whose estimate sat within 6 points of the price, so counting its rows will not match this table.
 
 Model answers this run came from the fallback provider (gemini-3.5-flash-lite). The primary was unavailable, so this is a different model from the one the prompts were written for.
 
 Run notes:
-- Santiment: cached from 2026\-12\-31 12:45 UTC \(19 hours old\); no call made this run\.
-- Batch estimates: 788 of 791 markets came back with a number in 32 batches \(largest 25, 243s of model time, 0 unanswered, 0 ids not asked for, 3 no view\)\.
-- This pass ran 63 minutes after the last one, inside the 720\-minute floor, because 8 markets in the feed had crossed a resolution window since that pass\. This pass booked them\.
+- Santiment: cached from 2026\-12\-31 12:45 UTC \(21 hours old\); no call made this run\.
+- Batch estimates: 832 of 837 markets came back with a number in 34 batches \(largest 25, 364s of model time, 0 unanswered, 0 ids not asked for, 5 no view\)\.
+- This pass ran 82 minutes after the last one, inside the 720\-minute floor, because 10 markets in the feed had crossed a resolution window since that pass\. This pass booked them\.
+- 8 markets had a newest story older than the 6\-hour reaction window: the price move came too late to be a reaction to it, so the story was read as old rather than priced and the market went to the deep stage\.
 - The batch prompt carried no price this run: every market the eligibility stage priced was priced blind, and the price was compared to the answer in code afterwards\.
 - The deep prompt carried the price this run: the stage that decides a pick was shown what the market thinks, and its number was compared to that price in code afterwards\.
 
 ## Closest call this run
 
-Will Leeds United FC win on 2027\-01\-01? (Sports) stopped here: the news search failed \(rate limit or network\).
+Millwall FC vs\. Wolverhampton Wanderers FC: Both Teams to Score (Sports) stopped here: adversary defeated the thesis.
+
+## Markets that reached the high tier
+
+9 markets reached it this run. Every one is listed, including the ones that did not become a pick, with the gate that stopped it.
+
+| Market | Side | Price | Bot | Gap | Edge after fees | If it wins | Stopped at |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| [Will Wolverhampton Wanderers FC win on 2027\-01\-01?](https://polymarket.com/market/elc-mil-wol-2027-01-01-wol) | YES | 47% | 50% | +3 | +1.8 | +113% | Edge too small after fees |
+| [Will Liverpool FC win on 2027\-01\-02?](https://polymarket.com/market/epl-liv-cov-2027-01-02-liv) | YES | 80% | 97% | +17 | +16.2 | +25% | Blind estimate with no dated reason |
+| [Will Abha Saudi Club win on 2027\-01\-01?](https://polymarket.com/market/spl-abh-fat-2027-01-01-abh) | NO | 57% | 61% | +4 | +2.5 | +75% | Edge too small after fees |
+| [Will Tottenham Hotspur FC win on 2027\-01\-03?](https://polymarket.com/market/epl-mac-tot-2027-01-03-tot) | YES | 20% | 23% | +3 | +2.1 | +400% | Edge too small after fees |
+| [Will Chicago Bears win the 2026 NFC North?](https://polymarket.com/market/will-chicago-bears-win-the-2026-nfc-north) | NO | 30% | 34% | +4 | +2.6 | +233% | Edge too small after fees |
+| [Will SS Lazio win on 2027\-01\-02?](https://polymarket.com/market/sea-fio-laz-2027-01-02-laz) | YES | 50% | 63% | +13 | +11.6 | +100% | Blind estimate with no dated reason |
+| [Will Carlos Alcaraz win the 2027 Australian Open?](https://polymarket.com/market/will-carlos-alcaraz-win-the-2027-australian-open) | YES | 56% | 66% | +10 | +8.7 | +79% | Blind estimate with no dated reason |
+| [Millwall FC vs\. Wolverhampton Wanderers FC: Both Teams to Score](https://polymarket.com/market/elc-mil-wol-2027-01-01-btts) | YES | 56% | 65% | +9 | +8.2 | +79% | Adversary defeated the thesis |
+| [Will the price of Bitcoin be between $48,000 and $50,000 on January 2?](https://polymarket.com/market/will-the-price-of-bitcoin-be-between-48000-50000-on-january-2-2027) | YES | 55% | 63% | +8 | +8.0 | +82% | Blind estimate with no dated reason |
 
 ## Result
 
-Nothing to report: the news search failed for every market this run, so nothing was read and nothing was judged. That is not a quiet market.
+Nothing worth taking today.
 
 ## Companies and sectors
 
-(unchanged since 2027-01-01 06:00 UTC, 2 hours ago; the watch refreshes a few times a day, not every run. The NEW marks below are from that check.)
-
-Checked 2027-01-01 06:00 UTC. New since the last check is marked NEW.
+Checked 2027-01-01 09:57 UTC. New since the last check is marked NEW.
 
 This is a news watcher. It reports what happened and what it means for the business. It does not predict share prices and it does not place any order.
 
 ### Autos and energy
 
 **TSLA** Tesla
-- **NEW** [What Does Tesla \(TSLA\) Face From The 15 Year China Car Ban? \- Yahoo Finance](https://finance.yahoo.com/economy/policy/articles/does-tesla-tsla-face-15-050859706.html) - Yahoo Finance (2027\-01\-01); article read, partial
-- **NEW** [Tesla \(NASDAQ: TSLA\) Optimus V3 Finally Surfaces Nine Months Late, With Deliveries Still A Year Away \- Foreign Policy Journal](https://news.google.com/rss/articles/CBMi3gFBVV95cUxPaWpkbDRKaVo1U0p1NlNsdnBUMTZ4clhPR3E3azcyYzhLN2doTzh0YTBoUEJYUXR1ajdVMU5iS041TFN0NXJhUEFRaUt1R3BLQ2JQT0NMQ1RTUy1zazlBRDhiWkFkMmhCT2N6dnQ0VUVrY2hsczJWb0V3REhkbmY5NGI4NzBVYnJrN011dWtpbTk2OGdzem5aWGVIeTFBcDBFeS0yTkUtRkZEcy1mZEhsWW85WUNiWTVYaGVoWkticVUxWHJmTnZRTlF4V2hDSy0xNERaUnpyeXhOWHpWVnc?oc=5) - Foreign Policy Journal (2027\-01\-01); headline only
+- **NEW** [Tesla Cybercabs, Robotaxis Block Streets in Three Cities on New Year’s Eve \- eletric\-vehicles\.com](https://news.google.com/rss/articles/CBMirAFBVV95cUxQSEtaTDF4VDBHZ0ZpRHgyLWRVMTFTQXR1WDBhZGZ0b0E0VDRrNkFwVFdaM0U1NWZsdDdjT29RU0NQMVU4SmtCLTR1R2pQNjdsX1o1dW5faHNpRVh1NGE5OEpzWE1rSTFKUk0tSHVoNU9TbUxLbDY3dE45SmdLZ2k3aE5hbWw4S29PS3BIZUhTVWFVanR2czFZcDk2azNUNnRDRDJTYmQteGhsZnFZ?oc=5) - eletric\-vehicles\.com (2027\-01\-01); headline only
+- [What Does Tesla \(TSLA\) Face From The 15 Year China Car Ban? \- Yahoo Finance](https://news.google.com/rss/articles/CBMikgFBVV95cUxQUVBCcVhaSlRuNnVPeDVXYnltVGJwZ3I5MENmWVcwWHhpR2twT2FVTUNleW5hZFRzZTJjeDdrWm5RNzRiLUUtdTNWTVZ4Y3dsUlFhT2ROYmlyYlBXSF9KQWd5SGhOYUUtdzQ5bXdxZ1dIS0dpelJLcE1XWDhHWG1BcmFzUXNhRWM0Y3dicXBiRk01UQ?oc=5) - Yahoo Finance (2027\-01\-01); headline only
 
 ### Banks
 
 **JPM** JPMorgan Chase
-- **NEW** [JPM vs\. BAC: Which Banking Giant is Likely to Outperform in 2027? \- The Globe and Mail](https://news.google.com/rss/articles/CBMi4gFBVV95cUxQOUtDaGg0U05vNjgtR2V3X25nNWhoOS1QY2lCYVFWbHlnbnZGd2duSUlyNmc4REdtUlBOdEh2alNoZHRHbmtNRzZEZ3o4MEJfa2ZzWmtDMW9rQkFzcllxdzRfa2ZDVlY4U21qNEl3RUpyWlhuazFRTkNTajZacDVCWUNORzUzdk91dU84aVZLRko2ZGFZNE0tLU1yMWF2VDlYdEd4MWNndkNXaXlSdHR1UjMwNDRvb1loVkkzTl9Md19MM1paMElabEw2RTJhc0gzQU9fb2w3MW1TSzBxWmlLVWFB?oc=5) - The Globe and Mail (2027\-01\-01); headline only
-- **NEW** [JP Morgan Chase & \(JPM\): Structured note tied to S&P 500 with 75% barrier, due 2032 \- Quantisnow](https://news.google.com/rss/articles/CBMiiwFBVV95cUxOUWpmUzBsVlJ3VlY4Z2gyRno3QVptRVA5eGlJQmNDQW1lZWN2QXBSTWJoLXpuU2M2OHpJaEE0Mkp5bmNXdVNKZzdGa0QzTmY1ZWdyN2F2X003SHpETFN2SDQxS1E3alk4WndkbmhTbEVoWGxZWmpUN0psMXJqdVZ0TUgxNGNFMWhQMW5Z?oc=5) - Quantisnow (2026\-12\-31); headline only
+- [JPM vs\. BAC: Which Banking Giant is Likely to Outperform in 2027? \- The Globe and Mail](https://news.google.com/rss/articles/CBMi4gFBVV95cUxQOUtDaGg0U05vNjgtR2V3X25nNWhoOS1QY2lCYVFWbHlnbnZGd2duSUlyNmc4REdtUlBOdEh2alNoZHRHbmtNRzZEZ3o4MEJfa2ZzWmtDMW9rQkFzcllxdzRfa2ZDVlY4U21qNEl3RUpyWlhuazFRTkNTajZacDVCWUNORzUzdk91dU84aVZLRko2ZGFZNE0tLU1yMWF2VDlYdEd4MWNndkNXaXlSdHR1UjMwNDRvb1loVkkzTl9Md19MM1paMElabEw2RTJhc0gzQU9fb2w3MW1TSzBxWmlLVWFB?oc=5) - The Globe and Mail (2027\-01\-01); headline only
+- [JP Morgan Chase & \(JPM\): JPMorgan notes tied to S&P 500 and Russell 2000, 5\-year term \- Quantisnow](https://news.google.com/rss/articles/CBMiiwFBVV95cUxNSXFWNzRuX3FwbGxUTXFnRzR1Z280Z1BkU1M1QmlUT1pzUnNxczhpamxjLWJfd1JmZE9LSkZETG1OVzRlR1MzbTZLR3Q3czU4d0dmOGJGVVVNYVRVZGVzNG1yck1xUkIzVXU4LUlxbkhKZW1LZTR6dnZJaEk1SXlRc1R3OFY2V2VmMHBZ?oc=5) - Quantisnow (2026\-12\-31); headline only
 
 ### Consumer hardware
 
 **AAPL** Apple
-- **NEW** [Did Apple's stock split make shareholders richer for NASDAQ:AAPL by chanceuponatrade \- TradingView](https://www.tradingview.com/chart/AAPL/QpL4egP7-Did-Apple-s-stock-split-make-shareholders-richer/) - TradingView (2027\-01\-01); headline only
-- [Apple \(AAPL\) Is Carrying A Record $14\.5 Billion Of Inventory \- Yahoo Finance](https://news.google.com/rss/articles/CBMimgFBVV95cUxQQmxyTXZ6NWpGOF85NGdxUDRRUnJmd3I4dUk1NnRacHI1SnpRWHhOZWoyeTNrdElNMkVnY2s2RXRfTDF6YnFJaHhtbU1BbkhYTG8wNGx1U29LVjFxaU51ZjJiZ3Z4UHBQYXhhVE16dzE2LV9OdWtwb3hoSk9fM0gyb3RVOFNuajdvZkk0c1BURGYwckJmNjBEajRR?oc=5) - Yahoo Finance (2027\-01\-01); headline only
+- **NEW** [Apple's \(NASDAQ: AAPL\) Record Memory Stockpile Echoes A 2018 Warning That Wiped Out Half Of Micron's \(NASDAQ: MU\) Value \- Foreign Policy Journal](https://news.google.com/rss/articles/CBMi8gFBVV95cUxOQnRodTV2SHhFQ2lOV0tzTk5PeHlxcXVzajFNOVp4SWlVVWlrbGVJMEVaRlRlYjUwNG9FT1hFeDNSYTBEbkNQOThiX2Z6REh5UmxsYTFkWkNET0p2UHJDZ2RoMFhfVWs0WF9ZY19XMGZ0YldOY1ExNHEyR0pTczB5N1daeGxYbGVJZjRwdWQzb2JiVXNKRl9LaE5CdGoxenUxenFyRkpLWjkyb0NOSUtmRXdwaEcxRE9SQkVOVHJHUXhTcmN6c2ZyekF0R25kWWxNcWRQUkJCOGE4aWwycVNseUFoV2VVUzFaNXJPR1NzXzRrZw?oc=5) - Foreign Policy Journal (2027\-01\-01); headline only
+- **NEW** [Key facts: Apple raised prices for its latest iPhone Pro models by $100\. \- TradingView](https://news.google.com/rss/articles/CBMiywFBVV95cUxQdVVOMkgzdVhPZ05TemJDMDdIeWcwU19Td3Q5eldtQTNmRlhlZkc1XzdvUkg0S2NMbHQ2MkhYUHlGdktoazJxZHlKY0JaN3NmdW5pTmgxeDNieFBGRDFKX2Nmb1Y2cXFKVDZNaXdrQ2NQeUNqY1Z1MnJhZXRFb05WSEJyOGNPRFp4WF9veks1OV9zQkxQVEdSVmJ1aGhYdmkzY19tQ2RHbktSOUtEdHdpMm45U3BvQ19IclNuVlYzS09PYmhQMmtkX2RRbw?oc=5) - TradingView (2027\-01\-01); headline only
 
 ### Energy
 
@@ -140,37 +161,33 @@ This is a news watcher. It reports what happened and what it means for the busin
 ### Healthcare
 
 **LLY** Eli Lilly
-- **NEW** [Does Eli Lilly \(LLY\) New Obesity Savings Push Change The Growth Story? \- Yahoo Finance](https://news.google.com/rss/articles/CBMikAFBVV95cUxPVjVma0dtM3ZyTHlRaV9zamF0Y29hOTliMklPVTVCVmg0bFZhY1pxdGpVZXVfSGxZbmJ4M2s0VlBRN2pEMURRcFozQlY1TUw0TDFCYTYwV0hsX2V4RXZLdnBCZ0o3SmcwcnZxOFhUQ1BSc1dBeUI1YmtQRE8wTFJaLWpSRGJ3RXJTek1qaVZmNWE?oc=5) - Yahoo Finance (2027\-01\-01); headline only
-- [Healthcare Stocks Slip As Eli Lilly Offers Zepbound Discount \- Finimize](https://news.google.com/rss/articles/CBMikwFBVV95cUxPdWhvWmN5OXlhM29XWjJuc2NldC1YcGJRM2RwdEo0NmRPNlg5ZnNuX2x4bDF4ZUotRmVrbGNIQjB4NFVLcTlhNzlQeEFyNlp4RURZNnpkcFlpVXJIQkU0Wm5IdW8wNzhMTW5LWVp6MWVYOGJOZ0pIdDBuRmVTWmN6Si1tc0VTSUxxM0dvcUJYUmNVYUU?oc=5) - Finimize (2026\-12\-31); headline only
+- **NEW** [Eli Lilly Stock Dividend Rises 15%; Abbott’s Rises 6% \- JournalArta](https://news.google.com/rss/articles/CBMirwFBVV95cUxPcFVkYUtTcUFzd1ZFam1UY015VGFCbU1XaDRfM1lzNlFDMHF0M2FvMGMtUTBTSHZfX1RTdm4yWUF5WS1URnhiVE5LcVd0VjllRFlFdzNqZTJPMFplV0JBVGNyLVFXY0FtREU2Q0FHWkxWUllrQ3RpY1dUblg1Y09rR0ZXbHRtZlRrUVZiVzJsZ3FzX1psdGQ3R3c3cWg4TmpCMlRHY2lMTDcyeHpHUElR?oc=5) - JournalArta (2027\-01\-01); headline only
+- [Does Eli Lilly \(LLY\) New Obesity Savings Push Change The Growth Story? \- Yahoo Finance](https://news.google.com/rss/articles/CBMikAFBVV95cUxPVjVma0dtM3ZyTHlRaV9zamF0Y29hOTliMklPVTVCVmg0bFZhY1pxdGpVZXVfSGxZbmJ4M2s0VlBRN2pEMURRcFozQlY1TUw0TDFCYTYwV0hsX2V4RXZLdnBCZ0o3SmcwcnZxOFhUQ1BSc1dBeUI1YmtQRE8wTFJaLWpSRGJ3RXJTek1qaVZmNWE?oc=5) - Yahoo Finance (2027\-01\-01); headline only
 
 ### Internet and advertising
 
-**GOOGL** Alphabet
-- [An article says Amazon, Alphabet and Nvidia sha\.\.\. \- Pluang](https://news.google.com/rss/articles/CBMikwFBVV95cUxNM2l6WnRPcXIyLWp4NXVhbnRRZld4WlBNRGpmSWM0NUVXWVc0WkttS053aERFTFhWMHdrMnczeTdEOXJ3WTR2VjN4TVFxc2xzZ1hzOUZRVWpQdU5XbTNyMFNONzBaZXV2SGFZUkdiOWhEdjBZQ3E3TnVtcy1MQU5qWnFLV0tvMlNfZ25kcnA5WmlGNWs?oc=5) - Pluang (2026\-12\-31); headline only
-- [Alphabet Director Frances Arnold Proposes Selling 82 Shares \| GOOG SEC Filing \- Form 144 \- StockTitan](https://news.google.com/rss/articles/CBMikwFBVV95cUxPb1RrYVJfWVI2RjAxSW5SbXVkNGd1WkdZUzhaMzM4ZFNpVjNqemlwU1dFYWZUeEVWdXY0T29pNElPX1FfMkIwWlVwMXcyb2ZERlB4RFNSUDFGWC1GTlpSN2JqSkpBQzZscEEzaC1qdGxxYTg0NURBN3MybWVDNVc1YkhhbHdDYkRqcHJmWVlDdWNHaWs?oc=5) - StockTitan (2026\-12\-31); headline only
-
 **META** Meta
-- **NEW** [Why Google, Meta and TikTok Couldn’t Block California’s Social Media Law for Kids \- Law Commentary](https://www.lawcommentary.com/articles/california-social-media-law-under-16-google-meta-tiktok) - Law Commentary (2027\-01\-01); article read
-- **NEW** [Why Meta AI glasses are banned in the Netherlands \| Explained \- The Hindu](https://news.google.com/rss/articles/CBMiwgFBVV95cUxOcmpTRm9tYV9Cek51ZkZyUEdnekpsZ2h1eGVrcjYtVXBab2FDa3o1T0RCbmRrc0xqNWMxU3JVRXQ2ZjlWZFhtcE0ycWt2dElNV1N6VXVkZFU0WEZDUUp0Rk9qVEQ5QjJ2cVZiNDhlRjYySmFLV2dieHZ6OUtMbHJjckNSeWdLWmsxbEJUMW9HU2ljMDhIWWtzTjE3b2c1Rmo4cmRaZXdqeGtOUGxiOG5JbkRnVUZSdG52R2FNSzFrQV9jQdIByAFBVV95cUxPZEZnaTNnR0Z4VjI3ekN2dXl0ZjdBdUcxWGtMVXJTZHBnclVTa2prTFJLUFBmVTNyZUJ5WUZZdzdmR3pVb1JDbXZ1NHNuOWpvTlNieXNad1ZfUmhUME1MUldfMjZwSV96YXU0dVRvRkpyUmFIODdnTVVKU0NWNG5Td3dsZGd4SWRUMDFvcTBZV0E2TVdLaG52a0RoMFJTSm1yQzdxYnMxSnRHYWhjaFIyU0dZZG5aX0VNcnZZV3dNNFFBYWdib1dNYg?oc=5) - The Hindu (2027\-01\-01); headline only
+- **NEW** [Judge denies 25 former Meta workers reinstatement in AI layoff discrimination case \- Superpower Daily](https://superpowerdaily.com/posts/judge-denies-25-former-meta-workers-reinstatement-in-ai-layoff-discrimination-case) - Superpower Daily (2027\-01\-01); article read
+- **NEW** [Meta to Pay Texas $150M to Close Cambridge Analytica Case \- AI Weekly](https://aiweekly.co/alerts/meta-to-pay-texas-150m-to-close-cambridge-analytica-case) - AI Weekly (2027\-01\-01); article read
 
 ### Retail and cloud
 
 **AMZN** Amazon
-- [Amazon \(AMZN\) Added $394M of Debt a Day Through September \- FourWeekMBA](https://news.google.com/rss/articles/CBMif0FVX3lxTE43aEZzNlZqdHdkUUt1UGpVanB6aDMwMWdFZ1hfNFkxT1RzYkF0VmdsSnRYQ1Jzb2FET0FwZm1YaHdwWDhDYkkyT3BxVVRHYS1GVTRjcnF5Z2toVlBEd0RsTFlvUF9uNzZncTNoeDBTTFlSNWI0SG1SY25lNk0zQVE?oc=5) - FourWeekMBA (2027\-01\-01); headline only
-- [Amazon\.com \(AMZN\) Starts Delivery Robot Trials In Austin \- Yahoo Finance](https://news.google.com/rss/articles/CBMimwFBVV95cUxOUWt2X2N5VGFpVDFiUkVPSXFhZmZXWE1GcEt6VGRma1ZmNlMxOVdXUUpqUlVFSS0teVpodVpWNTAxdGdrS183YkNaZkNHeGpDTDZYSFJPQlVCSk1BMzJ4RnpqT1pvTVJ5Tm5iMDJnaEZGTXRIekg0V1E3dzJWckV5Q3VBdVZoWTc2SVUzeEFUOVpMQ1YxYy1uMEVNOA?oc=5) - Yahoo Finance (2027\-01\-01); headline only
+- **NEW** [Key facts: Amazon gets Dan Niles's 2027 nod; Sethi favors Amazon; Woods sees no breakout \- TradingView](https://news.google.com/rss/articles/CBMi4AFBVV95cUxNSDZkcVpaMkh0WmhfQTg0RlhEU1dyV2NsYmZWMmltM3dSTGJVRmRoQm9vS3FOd29jbXhZLTNLNWpDdk5pb2c0b01nSGFNYTJuS3VzY3ctemw3MnRoZGxSZEp5emZpYlkzUWV2LXZGdDZqX1djMXdhMkJQOGpoTHF3ZHhlQVlvTkZwQk1ia0RYbVY4dzhITWczX09TSnE0TjVGNEdTelpyS1VmWVZLRk9MOVFxNkRaVEN2NUVYeE8tbVZ5VllQWXRvcmNkc1dSNVF2Qm1UZVRCcERhSk9Ud1BFVg?oc=5) - TradingView (2027\-01\-01); headline only
+- **NEW** [\(AMZN\) Amazon Leo Satellite Rollout Falls Behind Schedule \- GuruFocus](https://news.google.com/rss/articles/CBMimgFBVV95cUxNdUphS0hMWU5tNlRXRlZtbExqazZIZHZoNV9HcURHM1JiUmFhczZRS2dOLVVidWZoeFN0UGZlQmRnQUFXR0tXQzhUemVHZ3U1bURiQTFaU3ZDckx4YXRkYWRxcUFhTHF6bkZ4LVJmM0ZfMFd0ckNlam9NWUR0U3MzQWFReTc1eEZZRUxRNFRzU2MxY01NOUV5Wm9R?oc=5) - GuruFocus (2027\-01\-01); headline only
 
 ### Semiconductors
 
 **NVDA** Nvidia
-- **NEW** [Memory Wins Despite Stock Halving, Nvidia Falls and Apple Smiles \- 조선일보](https://www.chosun.com/english/industry-en/2027/01/01/AO7FM44F7ZHNTPAEZAMKH5URDY/) - 조선일보 (2027\-01\-01); headline only
-- [US markets today: Nvidia, Broadcom to Anthropic – Which AI stocks ended 2026 with biggest gains and losses? \- Livemint](https://news.google.com/rss/articles/CBMiggJBVV95cUxPUXJCNnlUM2FTNEtrTFExNjJiV1FDV016eFpOOGZ5b19aNnFiTDZiejR4X0NNazdQdVdZQjRZdFdZazdNVUJuTGtwVWVRMXN6NnNQNzI3RFNsYmVjRWFhYUlCM3NIaEVLQURKNkJXTUxuMHVZeEtiM1VnUzMydDh2TGFkRWNuMWJCRzlBcDc1YVkzUkhuQ01NbUhwSlY1S3EtYm1fajUtZzBIUlo0SW9ZZDdQVFdwWG40OWxxT3Y0bzA4T2t2WF9LM1JCakxlTnU2aXFkOTg1RnRTMjZ5cy1kNWo0d0JYY1dqVVdtTTBRVHFQOE1zS1NlVU9vdFFoYlhrckHSAYcCQVVfeXFMTzYzV2xxSFUyMG9xQ1U4T05DVnpXeXFaVkg0NkJ2VEU0ZjlFZGdhc1JZcldZS0hkQ1RoSXIzVkNCXzdIQWFEVTV0NVF6dXBKY0MtX0I2STlMak44ZG9qQVgyZGxQWWJxa0stZ2plNnkyX3lRalRNSHRWb05CdDNFdnNjWlVqVTQ3TVdpWWJJTWJrTWFTd0JvUUNSUWtsT0hIU1lQdUNGRkxCbDY4Z0hiMkhOV1VwNFRkdy1ncVd3eHVHbEgwQWhxTUl1dnFhby1rTnFpMlNEVnh5Mkw1R0pRMjJUQTZIb2laNHZqLTM0UlVuVE1MOVBUeWpxRDV0eDlQbk5ESXhubms?oc=5) - Livemint (2027\-01\-01); headline only
+- **NEW** [Thursday, December 31, 2026: Nvidia Stock Falls 27% in 2026 as Megaspeed Probe Lingers \- Buttondown](https://buttondown.com/pomegra/archive/daily-briefing-2026-12-31/) - Buttondown (2027\-01\-01); headline only
+- **NEW** [How one trader tried to ride out the Nvidia storm \- The Business Times](https://news.google.com/rss/articles/CBMimAFBVV95cUxPWnQ1MzFsNEFSZy1iQXMtV3VtMnltY3RkRk9KMEdZd240SG1EOEVLcjBEcDJIdkNvdW9XakFaYUdjdTBHNWVuTGxuR1djUlNNQ0JqdUI3NDRXTW9DMUFUMWk5UDEtYUd2Q2JvbnNpVHJZZXBFb3ZIR3ZEVmN3QzEzMzZTOHFtQUVLWExQclB2cTQ2WmtqaUxiaw?oc=5) - The Business Times (2027\-01\-01); headline only
 
 ### Software
 
 **MSFT** Microsoft
-- **NEW** [Microsoft AI CEO Mustafa Suleyman Shares 15 Predictions For AI In 2027 \- NDTV](https://news.google.com/rss/articles/CBMisAFBVV95cUxQZ2ZGVzlyQ0tvMHpmYU1yZmNzZFNvSndJSF80OGpGS2wzdTBFVnVvcUdCenRJOVU0Xzc5ODB4VElMbDd2d1ZvZmJKOTFEeU1JcXFIb3NFTFphUEJyS0VmUlY2MkhocGtkQnFqNFlIOFRmLTdmVE5zelFKSFZCOUVjT3VlR290U3U1d1ZBMVRzLV9QdGZ5R19OQ0ROZWRiTkZ4bFByWFNDa0xjUktLZ2hJdtIBuAFBVV95cUxPX09NdHBCNEVVaW9kVXhweEFra1c5R0t6cXJfbVhJb2I1Rnk4MU1oVWY4SkpkT2J5VHllWWRma3Q0UFppamVGdHpoSk5rZDJVQTh0NlhOaVBsSm9RMGJmSG5STV9TTlpab2tMSHpoSUZGZEw3ek8zN2h6Qkhya1FyYWM4SGVlSUhjTkxFOGVCenB0dllleEhnQktwS19rYXNQeWNKMVZWbklDUm5QQ0dmODl5bThUR2JG?oc=5) - NDTV (2027\-01\-01); headline only
+- [Microsoft AI CEO Mustafa Suleyman Shares 15 Predictions For AI In 2027 \- NDTV](https://news.google.com/rss/articles/CBMisAFBVV95cUxQZ2ZGVzlyQ0tvMHpmYU1yZmNzZFNvSndJSF80OGpGS2wzdTBFVnVvcUdCenRJOVU0Xzc5ODB4VElMbDd2d1ZvZmJKOTFEeU1JcXFIb3NFTFphUEJyS0VmUlY2MkhocGtkQnFqNFlIOFRmLTdmVE5zelFKSFZCOUVjT3VlR290U3U1d1ZBMVRzLV9QdGZ5R19OQ0ROZWRiTkZ4bFByWFNDa0xjUktLZ2hJdtIBuAFBVV95cUxPX09NdHBCNEVVaW9kVXhweEFra1c5R0t6cXJfbVhJb2I1Rnk4MU1oVWY4SkpkT2J5VHllWWRma3Q0UFppamVGdHpoSk5rZDJVQTh0NlhOaVBsSm9RMGJmSG5STV9TTlpab2tMSHpoSUZGZEw3ek8zN2h6Qkhya1FyYWM4SGVlSUhjTkxFOGVCenB0dllleEhnQktwS19rYXNQeWNKMVZWbklDUm5QQ0dmODl5bThUR2JG?oc=5) - NDTV (2027\-01\-01); headline only
 
-Company watch: 10 companies, 21 stories, cached from the last check, 0 model calls.
+Company watch: 10 companies, 18 stories, 11 new since the last check, 1 model call.
 
 ## Experiments
 
@@ -181,13 +198,14 @@ Company watch: 10 companies, 21 stories, cached from the last check, 0 model cal
 
 A variant graduates only by beating the active one on the same resolved markets, by at least 0.01 Brier points, with at least 20 trades on both sides. A variant that loses is retired and named here; nothing is dropped quietly.
 
-Cost of the record so far: 1969 model calls and 15259 seconds over 137 runs for 3 findings - 656.3 calls and 5086.3 seconds per finding.
+Cost of the record so far: 2085 model calls and 16062 seconds over 138 runs for 3 findings - 695.0 calls and 5353.7 seconds per finding.
 
 ## The ones that were dropped
 
-Dropped after a model probability: 64. Resolved since: 3.
+Dropped after a model probability: 74. Resolved since: 4.
 
 
+- Book could not fill the stake: 1 resolved drop, no market price recorded, so no comparison.
 - Adversary defeated the thesis: 1 resolved drop, no market price recorded, so no comparison.
 - Edge too small after fees: 1 resolved drop, no market price recorded, so no comparison.
 - No reason given for the market being wrong: 1 resolved drop, no market price recorded, so no comparison.
@@ -198,37 +216,38 @@ This is a small sample until it is not. It is here so the gates can be judged on
 
 Every side the deep stage took that cleared the pick bar, recorded whatever else the run decided about it. This is how the edge gets measured, and none of it is a suggestion: his message and the page read the picks only. Each entry keeps the price it was taken at and the return that price paid, in percent of what the side cost.
 
-27 entries: 26 open, 1 settled. Right 1 of 1 (100%), Brier 0.0225 against the price's 0.0992, no settled return recorded.
-- 2 markets where the bot changed sides since it was recorded. Each is still one measurement: the entry is scored on the side it holds now, and the side and probability it held before are kept beside it.
+31 entries: 30 open, 1 settled. Right 1 of 1 (100%), Brier 0.0225 against the price's 0.0992, no settled return recorded.
+- 5 markets where the bot changed sides since it was recorded. Each is still one measurement: the entry is scored on the side it holds now, and the side and probability it held before are kept beside it.
 Every entry is one side taken and scored when it settles. Nothing here is a position and nothing is placed.
 
-By tier: medium 1/1
+By tier: MEDIUM 1/1 = 100%
 
-By category: Geopolitics 1/1
+By category: Geopolitics 1/1 = 100%
 
 ## Which gates do the work
 
 Removals over the last 48 runs:
 
-- News the market has already priced: 374
-- Model had no view: 143
+- News the market has already priced: 383
+- Model had no view: 157
 - The news search failed (rate limit or network): 99
 - No reason given for the market being wrong: 33
-- Blind estimate with no dated reason: 18
+- Blind estimate with no dated reason: 22
+- Edge too small after fees: 18
+- Adversary defeated the thesis: 13
 - Too far from the market to recommend: 13
-- Adversary defeated the thesis: 12
 - Book could not fill the stake: 10
-- Edge too small after fees: 9
 - No article could be read: 9
 - Question date contradicts the resolution date: 8
-- Spread too wide: 7
-- The three samples spread more than 10 points: 2
-- No news found: 1
-- The two framings did not both clear the bar on the same side: 1
-- Picks made: 3
+- Spread too wide: 8
+- The three samples spread more than 10 points: 4
+- The two framings did not both clear the bar on the same side: 3
+- No news found: 2
 - 115 removals by gates this build no longer has are left out of this table: they are history, not filters.
 
-Not gates: the model provider could not answer 22. Those are runs that could not ask the model, so no candidate was judged - they are left out of the counts above rather than counted as filters.
+Picks made in the same 48 runs: 3.
+
+Not gates: the model provider could not answer 23. Those are runs that could not ask the model, so no candidate was judged - they are left out of the counts above rather than counted as filters.
 
 Gates that have not fired yet: Model answer unusable; Order book could not be read; Two estimates disagreed; Model confidence too low; The reason says the market has already resolved; No order book; and 7 more.
 
@@ -237,7 +256,7 @@ A gate that never fires is not necessarily a dead gate. It may be the reason a b
 ## Calibration so far
 
 POLYMARKET SUGGESTION BOT -- RECORD
-Generated: 2027-01-01 08:23 UTC
+Generated: 2027-01-01 09:58 UTC
 
 Picks made: 2
 Resolved: 0
