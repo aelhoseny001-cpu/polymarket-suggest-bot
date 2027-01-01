@@ -13608,7 +13608,9 @@ def paper_funnel_line(counts):
             f"{_int_or_zero(funnel.get('gap'))} at the {round(PICK_MIN_GAP * 100)}-point gap, "
             f"{_int_or_zero(funnel.get('edge'))} at the {round(MIN_EDGE * 100)}-point edge, "
             f"{_int_or_zero(counts.get('paper_entries'))} recorded"
-            + (f" ({_count(counts.get('paper_errors'), 'entry')} failed to write)"
+            # "2 entrys" is the program talking: the plural of entry is entries,
+            # and every other call in this file already says so.
+            + (f" ({_count(counts.get('paper_errors'), 'entry', 'entries')} failed to write)"
                if counts.get("paper_errors") else ""))
 
 
@@ -30199,6 +30201,13 @@ def cmd_selftest():
     check("a pair that disagrees on the movement is caught",
           any("movement" in str(failure.get("detail"))
               for failure in validate_markets_csv_pair(_pair_en, _pair_ar)["en"]), "")
+    check("a failed measurement write is counted as entries, not entrys",
+          _count(2, "entry", "entries") == "2 entries"
+          and "2 entries failed to write" in paper_funnel_line(
+              {"priced": 3, "band": 3, "gap": 2, "edge": 2,
+               "paper_entries": 5, "paper_errors": 2}), paper_funnel_line(
+              {"priced": 3, "band": 3, "gap": 2, "edge": 2,
+               "paper_entries": 5, "paper_errors": 2}))
     check("a price never prints as certainty it did not offer",
           _percent_text(0.005) == "<1%" and _percent_text(0.006) == "1%"
           and _percent_text(0.996) == ">99%" and _percent_text(0.44) == "44%",
