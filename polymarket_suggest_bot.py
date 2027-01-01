@@ -8525,6 +8525,44 @@ def render_arabic_report(english):
         if _RECORD_AR["en"] and line == _RECORD_AR["en"]:
             out.append(_RECORD_AR["ar"])
             continue
+        if line.startswith("- **Settles by:** "):
+            # The sentence is built from two fixed halves - where the rules point
+            # and how the model read them - so the halves are translated and the
+            # source's own name is left as the market wrote it.
+            _tail = line[len("- **Settles by:** "):].replace("\\", "")
+            _base, _sep, _clause = _tail.partition("; ")
+            if _base.startswith("the rules name "):
+                _base_ar = "القواعد بتسمي " + _base[len("the rules name "):]
+            elif _base.startswith("no source is named in the market"):
+                _base_ar = "مفيش مصدر مذكور في السوق"
+            else:
+                _base_ar = None
+            _clause_ar = AR_RESOLUTION_CLAUSE.get(_clause) if _sep else ""
+            if _base_ar and (_clause_ar or not _sep):
+                out.append("- **بيتحسم عن طريق:** " + _base_ar
+                           + (f"؛ {_clause_ar}" if _clause_ar else ""))
+                continue
+        if line.startswith("- Recency: "):
+            # Two of the five sentences carry numbers, so they are translated by
+            # their shape; the rest are whole sentences with no number in them.
+            _tail = line[len("- Recency: "):].replace("\\", "")
+            _rec_ar = AR_RECENCY_SENTENCE.get(_tail)
+            if _rec_ar is None:
+                _m = re.match(r"the price has not moved (\d+) points in the window, "
+                              r"and has moved only ([+-]?\d+(?:\.\d+)?) points since "
+                              r"the story", _tail)
+                if _m:
+                    _rec_ar = (f"السعر ما اتحركش {_m.group(1)} نقطة في النافذة، "
+                               f"واتحرك {_m.group(2)} نقطة بس بعد الخبر")
+            if _rec_ar is None:
+                _m = re.match(r"newer than the market's last (\d+) points move "
+                              r"\((.+?)\), and the price has moved only "
+                              r"([+-]?\d+(?:\.\d+)?) points since the story", _tail)
+                if _m:
+                    _rec_ar = (f"أحدث من آخر حركة {_m.group(1)} نقطة ({_m.group(2)})، "
+                               f"والسعر اتحرك {_m.group(3)} نقطة بس بعد الخبر")
+            out.append("- القرب: " + (_rec_ar or _tail))
+            continue
         if line.startswith("- **Moved since the last pass:** "):
             # The field the page gained this block: its value is one of three
             # fixed phrases or a number of points, so the rule translates it.
@@ -8776,6 +8814,23 @@ _EQUITY_AR = {}
 # the page carried "Settled so far: 0 - this edge has never been settled" under
 # an Arabic heading, and that sentence is the one that qualifies every pick.
 _RECORD_AR = {"en": "", "ar": ""}
+
+# The two fixed halves of the resolution sentence, and the five sentences the
+# recency gate can produce. Each is a whole sentence with no number in it, so it
+# is translated as one, and a sentence this map does not know is left as it came.
+AR_RESOLUTION_CLAUSE = {
+    "the model read the rules as clear": "الموديل قرا القواعد واعتبرها واضحة",
+    "a technicality could settle it the other way": "ممكن تتحسم على تفصيلة تقنية على الجهة التانية",
+    "the model could not read the rules with confidence": "الموديل مقدرش يقرا القواعد بثقة",
+    "the model did not comment on the rules": "الموديل ماتكلمش عن القواعد",
+}
+AR_RECENCY_SENTENCE = {
+    "the story predates the price window, so recency could not be checked":
+        "الخبر أقدم من نافذة السعر، فمقدرناش نتأكد إنه جديد",
+    "price history could not be read; recency not checked":
+        "تاريخ السعر مش مقروء، فمتحققناش",
+    "not recorded for this suggestion": "مش متسجل للاختيار ده",
+}
 _AR_MISSING = [0]
 
 
@@ -30074,6 +30129,25 @@ def cmd_selftest():
         "\n".join(suggestion_section_lines([_mv_sug], record_text="",
                                            movements={"0x1": {"moved_note": "moved",
                                                               "moved": 0.012}})))
+    # The recency sentence and the resolution sentence were the last English
+    # prose on the Arabic pick page: both are built from fixed halves.
+    def _ar_pick_page(**extra):
+        _sug = {"question": "Will X happen?", "side": "yes", "best_ask": 0.44,
+                "model_probability_yes": 0.55, "net_edge": 0.08, "confidence": "medium",
+                "return_pct": 127.0, "reason": "r", "change_mind": "f",
+                "end_date": "2027-02-01", "sources": [],
+                "resolution": {"risk": "clear", "source": "AP"}}
+        _sug.update(extra)
+        return render_arabic_report("\n".join(
+            suggestion_section_lines([_sug], record_text="", movements={})))[0]
+    _rec_page = _ar_pick_page(recency={"gate": "no_move", "drift_since_story": 0.012})
+    check("the recency sentence is Arabic on the Arabic page",
+          "- القرب: السعر ما اتحركش 4 نقطة في النافذة، واتحرك +1.2 نقطة بس بعد الخبر"
+          in _rec_page and "has not moved" not in _rec_page, _rec_page[-300:])
+    check("the resolution sentence is Arabic on the Arabic page",
+          "- **بيتحسم عن طريق:** القواعد بتسمي AP؛ الموديل قرا القواعد واعتبرها واضحة"
+          in _rec_page and "the model read the rules as clear" not in _rec_page,
+          _rec_page[-300:])
     check("the movement field is Arabic on the Arabic page",
           "- **من آخر تشغيل:** +1.2 نقطة" in _ar_rec_page
           and "Moved since the last pass" not in _ar_rec_page, _ar_rec_page[-300:])
