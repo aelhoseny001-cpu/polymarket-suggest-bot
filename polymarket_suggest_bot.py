@@ -6844,9 +6844,18 @@ def render_tier_rows(rows):
         gap = row.get("gap")
         edge = row.get("edge")
         if_wins = row.get("return_pct")
-        price_text = f"{price * 100:.0f}%" if price is not None else "not priced"
-        bot_text = f"{probability * 100:.0f}%" if probability is not None else "no view"
-        gap_text = f"{gap * 100:+.0f}" if gap is not None else "-"
+        # The gap is the difference of the two numbers the row prints, not the
+        # difference of the unrounded ones. 50% against 65% printed "+14" on
+        # 2027-01-01, because 0.145 rounds to 14 while the two cells beside it
+        # round to 50 and 65: one row of the four contradicted its own
+        # arithmetic, and the file for the same market said +14.5.
+        price_pct = round(price * 100) if price is not None else None
+        bot_pct = round(probability * 100) if probability is not None else None
+        price_text = f"{price_pct}%" if price_pct is not None else "not priced"
+        bot_text = f"{bot_pct}%" if bot_pct is not None else "no view"
+        gap_text = (f"{(bot_pct - price_pct):+d}"
+                    if price_pct is not None and bot_pct is not None
+                    else "-")
         edge_text = f"{edge * 100:+.1f}" if edge is not None else "-"
         if_wins_text = (f"{if_wins:+.0f}%" if isinstance(if_wins, (int, float))
                         else "-")
@@ -28245,6 +28254,21 @@ def cmd_selftest():
               == "https://polymarket.com/market/x")
     finally:
         os.chdir(_sec_cwd)
+
+    # One row contradicted its own arithmetic: 50% against 65% printed a gap of
+    # +14, and the file for the same market said +14.5 points.
+    _gap_row = {"tier": TIER_HIGH, "question": "Will Georgia win?",
+                "link": "https://polymarket.com/market/x",
+                "side": "NO", "price": 0.4955, "probability": 0.65, "gap": 0.145,
+                "edge": 0.133, "return_pct": 1.37,
+                "stop": GATE_LABELS["no_fill_min_order"]}
+    _gap_text = render_tier_rows([_gap_row])
+    check("a tier row's gap is the difference of the two numbers it prints",
+          "| 50% | 65% | +15 |" in _gap_text, _gap_text[-300:])
+    _gap_row2 = dict(_gap_row, price=0.50, gap=0.145)
+    check("a round price and a round estimate still add up",
+          "| 50% | 65% | +15 |" in render_tier_rows([_gap_row2]),
+          render_tier_rows([_gap_row2])[-300:])
 
     # manus_ask.py puts its key in a request header, and urllib copies headers
     # onto a redirect. A 302 to another host would hand it the key.
