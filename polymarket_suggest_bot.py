@@ -8547,6 +8547,11 @@ def _ar_structural(line):
                       lambda m: AR_CATEGORY.get(m.group(0).strip(),
                                                 m.group(0).strip()) + " ", body)
         body = body.replace(", ", "، ").replace("  ", " ").strip()
+        # A settled entry carries its average return, and that part of the line
+        # stayed English: the Arabic page read "كريبتو 1/2 (+10.0% a side)".
+        # The category replacement leaves a space before the closing bracket, so
+        # the pattern has to allow it or the line stays English.
+        body = re.sub(r"\(([+-]?\d+(?:\.\d+)?)% a side\s*\)", r"(\1% للجهة)", body)
         return f"بال{kind}: {body}"
     match = re.match(r"^- What it means: (.*)$", line)
     if match:
@@ -31102,6 +31107,15 @@ def cmd_selftest():
     _tier_ar_line, _tier_ar_left = render_arabic_report("By tier: medium 1/1\n")
     _cat_ar_line, _cat_ar_left = render_arabic_report(
         "By category: Geopolitics 1/1, Crypto 2/3\n")
+    # The return each group paid is part of the same line, and it used to stay
+    # English: "كريبتو 1/2 (+10.0% a side)".
+    _ret_ar, _ret_left = render_arabic_report(
+        "By category: Crypto 1/2 (+10.0% a side), Sports 2/2 (-100.0% a side)\n")
+    check("the average return on a tier line is Arabic too",
+          "للجهة" in _ret_ar and "a side" not in _ret_ar and not _ret_left,
+          _ret_ar.strip())
+    check("the return keeps its own number and sign in Arabic",
+          "+10.0% للجهة" in _ret_ar and "-100.0% للجهة" in _ret_ar, _ret_ar.strip())
     check("the tier and category lines read as Arabic, with the spaces in",
           _tier_ar_line.strip() == "بالترتيب: متوسطة 1/1"
           and _cat_ar_line.strip() == "بالمجال: جيوسياسة 1/1، كريبتو 2/3"

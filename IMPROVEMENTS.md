@@ -6353,3 +6353,13 @@ Two couplings this exposed and fixed. `framing_edges` read the primary framing's
 **Measured.** Suite 1,749 -> 1,752 checks, green. The section now prints "Picks made in the same 48 runs: 3." below the list instead of a bullet inside it; putting the bullet back fails three named checks, one of which renders the Arabic report and finds the line untranslated.
 
 **Not claimed.** That the gate counts themselves are right: this round moved one count out of a list it did not belong in, and said nothing about the others.
+
+## Round 300 - The average return on a tier line stayed English in the Arabic report
+
+**The fault.** Each tier and category line carries the average return its entries paid, and the Arabic rule that translates those lines left that part alone: the Arabic page read "كريبتو 1/2 (+10.0% a side)". It was invisible today only because no settled entry has a return yet, so the line has never carried one in the live report - the first settled entry with a return would have printed English inside the Arabic page.
+
+**The change.** The rule translates the return phrase as well as the tier and category names, and tolerates the space the category replacement leaves before the closing bracket.
+
+**Measured.** Suite 1,752 -> 1,754 checks, green. The line now reads "بالمجال: كريبتو 1/2 (+10.0% للجهة)، رياضة 2/2 (-100.0% للجهة)", numbers and signs unchanged; removing the substitution fails two named checks.
+
+**Not claimed.** That the Arabic line carries every part of the English one: this round translated the return, not the whole sentence structure.
