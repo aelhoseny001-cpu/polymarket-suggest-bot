@@ -6433,3 +6433,13 @@ Two couplings this exposed and fixed. `framing_edges` read the primary framing's
 **Measured.** Suite 1,771 -> 1,773 checks, green. The line now reads "deep analysis: no market was in the deep pool this pass, so there is no coverage to state; 0 of 450 model calls used" and comes out Arabic; removing the guard brings back "0 of 0" and fails two named checks.
 
 **Not claimed.** That an empty pool is a normal pass: it is what a feed outage looks like from inside, and the line now says so instead of printing a ratio.
+
+## Round 308 - Four regex findings refuted with timings
+
+**The finding.** The security hunt proved four medium findings this round, all the same probe: a digit group with a repeated sub-group (`\d+(?:[.,]\d+)*` at three places, `[0-9]+(?:[.,][0-9]+)*` in REPORT_NUMBER, and the story-list sub `\(from ((?:story [0-9]+)(?:, story [0-9]+)*)\)`), flagged as a possible exponential backtrack that could hang a pass.
+
+**The measurement.** Each pattern was run against inputs built to break it, at four sizes. Fifty times the input cost about thirty times the time in every case, which is a linear scan: the report shaper 0.12 ms at 2,001 characters to 7.53 ms at 100,001; REPORT_NUMBER 0.03 to 2.00 ms; the story-list sub 0.11 ms at 10,896 characters to 3.55 ms at 638,896; and the gate-line match 0.00 ms at every size, because its `^- ` prefix fails before the expensive part is reached.
+
+**The verdict.** Refuted, not fixed. The inner group cannot match empty and each character is claimed by exactly one alternative, so there is no ambiguity for the engine to explore. A 100,000-character line of digits and separators costs 7.5 milliseconds, far past any length a market question or a report line can reach.
+
+**Not claimed.** That no regex in the file can backtrack: these four were measured, and the probe's rule flags a shape rather than a behaviour.
