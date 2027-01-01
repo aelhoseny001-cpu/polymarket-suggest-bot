@@ -6283,3 +6283,43 @@ Two couplings this exposed and fixed. `framing_edges` read the primary framing's
 **Measured.** Suite 1,736 -> 1,737 checks, green. The gate table's thirty-five labels all resolve; the Arabic file's "taken" column no longer says "no translation" for any of them.
 
 **Not claimed.** That the stale keys were removed: they are left where they are, because another surface may still use them, and the check now pins the direction that matters - every label has a translation.
+
+## Round 293 - A settled entry with no Brier took the whole page with it
+
+**The fault.** The measurement record prints the Brier score and the price's own Brier beside it, formatted as floats. A settled entry can carry neither - the market's price was not recorded at settlement, so there is nothing to score against - and formatting None raised TypeError inside the section that exists to say what could not be measured. The run would have written no page at all.
+
+**The change.** A record whose scored entries carry no Brier says "no Brier recorded for them" and keeps the hit rate it does have.
+
+**Measured.** Suite 1,737 -> 1,738 checks, green. One settled entry with no Brier now renders "Right 1 of 1 (100%), no Brier recorded for them"; with the old formatting it raises.
+
+**Not claimed.** That a missing Brier is harmless: it means the entry cannot be scored against the market, which the line now says.
+
+## Round 294 - The market page claimed every market on it was priced inside the band, and listed the whole feed
+
+**The fault.** The page's heading read "Polymarket, every market priced between 15% and 85%" while the page lists every open market the run saw, including markets at 2% and markets with no price at all. A reader taking the heading at its word would read a 2% market as inside a band it is nowhere near.
+
+**The change.** The heading states what the page is - every open market this pass - and the meta line counts the band: "1 of 3 priced between 15% and 85%".
+
+**Measured.** Suite 1,738 -> 1,739 checks, green. A page of three markets, one in band, one at 2% and one with no price, now carries that meta line and no band claim in the heading.
+
+**Not claimed.** That the page should list only in-band markets: it exists so "every market" is a page he can scroll, and the count says how much of it is tradable.
+
+## Round 295 - The page printed the day's move as a bare fraction, and a missing move as 0.00
+
+**The fault.** The "1d" column printed "+0.02" for a two-point move - a fraction with no unit, beside a price in percent - and printed "0.00" when the feed gave no move at all. The second is the worse one: it says the price did not move on a market whose move was simply missing.
+
+**The change.** The move is printed in percent like the price, and a dash when the feed gave none.
+
+**Measured.** Suite 1,739 -> 1,740 checks, green. A page with one market that moved 0.02 and one with no move prints "+2.0%" and "-", and no "0.00" appears in it.
+
+**Not claimed.** That the feed's move is always right: this is the column saying what it was given.
+
+## Round 296 - The page's price cell refused 0% but printed 100%
+
+**The fault.** The same certainty problem the files had, in a different place: the page's price cell guarded the low end ("<1%") and let the high end through, so a market at 0.996 printed "100%" - a price the market did not offer and a certainty it does not have.
+
+**The change.** The cell rounds first and refuses both ends, like the files.
+
+**Measured.** Suite 1,740 -> 1,741 checks, green. 0.996 prints ">99%", 0.005 prints "<1%", 0.44 still prints "44%", and a missing price still prints nothing.
+
+**Not claimed.** That a 99.6% market is untradable: the band already excludes it; this is the cell staying honest about what the feed said.
