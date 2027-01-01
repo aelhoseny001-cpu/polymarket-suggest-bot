@@ -9094,7 +9094,12 @@ def format_suggestion_markdown(suggestion, heading="###"):
     lines = [
         f"{heading} {_markdown_escape(suggestion.get('question', 'Untitled market'))}",
         "",
-        f"- **Side:** {suggestion['side'].upper()} at {suggestion['vwap']:.3f}",
+        # The price the pick is stated at, which is the best ask: the payoff line
+        # below it is computed from that ask, and the message and the file use it
+        # too. Printing the probe vwap here stated a cost of 0.459 beside a payoff
+        # that only holds at 0.44.
+        f"- **Side:** {suggestion['side'].upper()} at "
+        f"{float(suggestion.get('best_ask') or suggestion['vwap']):.3f}",
         f"- **Bot P(YES):** {suggestion['model_probability_yes']:.2f}",
         f"- **Edge after fees:** {suggestion['net_edge']:+.3f} "
         f"({suggestion['net_edge'] * 100:+.1f} points)",
@@ -28742,6 +28747,14 @@ def cmd_selftest():
                                record_text="السجل: 26 قيد")
     check("the chat carries the record line under the header",
           "السجل: 26 قيد" in _tk_msg and "خد" in _tk_msg, _tk_msg)
+
+    # The pick block stated its cost at the probe vwap and its payoff at the best
+    # ask: 0.459 beside a payoff that only holds at 0.44.
+    _cost_pick = dict(_ar_pick, vwap=0.459, best_ask=0.44, return_pct=win_return_pct(0.44))
+    _cost_block = format_suggestion_markdown(_cost_pick)
+    check("a pick's side line states the price its payoff is computed from",
+          "- **Side:** NO at 0.440" in _cost_block and "at 0.459" not in _cost_block,
+          _cost_block[:300])
 
     # One number, one word: the message count, the ledger and the report.
     _agree_rows = [{"condition_id": "p1", "question": "P1?", "estimate": {"p": 0.7, "why": "w"},
