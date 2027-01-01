@@ -6813,3 +6813,11 @@ Two couplings this exposed and fixed. `framing_edges` read the primary framing's
 **The change.** The split skips an escaped pipe: `re.split(r"(?<!\\\\)\\|", ...)`.
 
 **Measured.** Suite 1,829 checks, green on a fresh clone (was 1,828). The check puts an escaped pipe inside a linked question, gives that question an Arabic, and asserts the Arabic appears in the row with the link intact. Splitting on the raw pipe again makes it fail.
+
+## Round 349 - A clipped question could borrow another market's Arabic
+
+**What was wrong.** The Arabic question cache matched by prefix and returned the first hit, so a clipped question took whichever stored question happened to come first in the dict: a 2028 market could be labelled with the 2027 question it shares a stem with, in his chat and in both files.
+
+**The change.** A prefix match is accepted only when exactly one stored question matches it. Two candidates is a guess, and the caller's fallback is better than a guess.
+
+**Measured.** Suite 1,831 checks, green on a fresh clone (was 1,829). Two checks: with two stored questions sharing the stem the lookup returns nothing, with one it returns that one's Arabic. Restoring the first-hit loop makes the first check fail.

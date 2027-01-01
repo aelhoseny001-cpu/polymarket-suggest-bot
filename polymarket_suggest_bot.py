@@ -8990,10 +8990,12 @@ def question_ar(question):
     # The open list cuts a question at 60 characters, so a clipped question has
     # to find the Arabic of the question it was cut from.
     stem = english[:-3] if english.endswith("...") else english
-    for stored, text in _QUESTION_AR.items():
-        if stored.startswith(stem):
-            return text
-    return ""
+    # Exactly one stored question, or none. The first prefix match used to win,
+    # so a clipped question could borrow another market's Arabic - a 2028 market
+    # labelled with the 2027 question it shares a stem with. Two candidates is a
+    # guess, and a guess in his chat is worse than the fallback.
+    matches = [text for stored, text in _QUESTION_AR.items() if stored.startswith(stem)]
+    return matches[0] if len(matches) == 1 else ""
 
 
 def load_question_ar(state):
@@ -21169,6 +21171,19 @@ def cmd_selftest():
                        if line.startswith("The bot decides at one price")][0]
     # A pipe inside a cell is escaped by the writer. Splitting on a raw pipe cut
     # the cell in two and shifted every column after it.
+    # A clipped question finds the Arabic of the question it was cut from, but
+    # only when exactly one stored question matches it.
+    _QUESTION_AR.clear()
+    remember_question_ar("Will Arsenal FC win on 2027-01-02?", "هل يفوز أرسنال في ٢ يناير ٢٠٢٧؟")
+    remember_question_ar("Will Arsenal FC win on 2028-01-02?", "هل يفوز أرسنال في ٢ يناير ٢٠٢٨؟")
+    check("a clipped question with two candidates borrows neither",
+          question_ar("Will Arsenal FC win on...") == "", question_ar("Will Arsenal FC win on..."))
+    _QUESTION_AR.clear()
+    remember_question_ar("Will Arsenal FC win on 2027-01-02?", "هل يفوز أرسنال في ٢ يناير ٢٠٢٧؟")
+    check("a clipped question with one candidate finds its Arabic",
+          question_ar("Will Arsenal FC win on...") == "هل يفوز أرسنال في ٢ يناير ٢٠٢٧؟",
+          question_ar("Will Arsenal FC win on..."))
+    _QUESTION_AR.clear()
     remember_question_ar("Will A | B happen?", "هل أ | ب يحصل؟")
     _pipe_row = "| [Will A \\| B happen?](https://x) | YES | 10% |"
     _pipe_out = _ar_table_row(_pipe_row)
