@@ -8297,11 +8297,17 @@ def _ar_structural(line):
                 "مفيش سعر سوق متسجل، فمفيش مقارنة.")
     match = re.match(r"^By (tier|category): (.+)$", line)
     if match:
-        kind = "الترتيب" if match.group(1) == "tier" else "المجال"
+        # Two Arabic defects in one line, on every page: "بال" + "الترتيب" read
+        # "بالالترتيب", and the category replacement ate the space before the
+        # number, so the tier line came out "جيوسياسة1/1" with the Latin comma
+        # between groups.
+        kind = "ترتيب" if match.group(1) == "tier" else "مجال"
         body = re.sub(r"\b(high|medium|low)\b",
                       lambda m: AR_TIER.get(m.group(1), m.group(1)), match.group(2))
-        body = re.sub(r"[A-Za-z][A-Za-z &]+", lambda m: AR_CATEGORY.get(m.group(0).strip(),
-                                                                       m.group(0)), body)
+        body = re.sub(r"[A-Za-z][A-Za-z &]+",
+                      lambda m: AR_CATEGORY.get(m.group(0).strip(),
+                                                m.group(0).strip()) + " ", body)
+        body = body.replace(", ", "، ").replace("  ", " ").strip()
         return f"بال{kind}: {body}"
     match = re.match(r"^- What it means: (.*)$", line)
     if match:
@@ -29315,6 +29321,16 @@ def cmd_selftest():
     check("both tables' second numbers are Arabic too",
           not _tier_left and _tier_ar.count("نفس التقسيم") == 2,
           str((_tier_left[:2], _tier_ar.count("نفس التقسيم"))))
+    # Every Arabic page carried "بالالترتيب" and "جيوسياسة1/1": the prefix doubled
+    # the article and the category replacement ate the space before the number.
+    _tier_ar_line, _tier_ar_left = render_arabic_report("By tier: medium 1/1\n")
+    _cat_ar_line, _cat_ar_left = render_arabic_report(
+        "By category: Geopolitics 1/1, Crypto 2/3\n")
+    check("the tier and category lines read as Arabic, with the spaces in",
+          _tier_ar_line.strip() == "بالترتيب: متوسطة 1/1"
+          and _cat_ar_line.strip() == "بالمجال: جيوسياسة 1/1، كريبتو 2/3"
+          and not _tier_ar_left and not _cat_ar_left,
+          str((_tier_ar_line.strip(), _cat_ar_line.strip())))
     check("a timestamp with an offset is unchanged",
           parse_iso("2027-01-01T00:00:00Z").utcoffset() == timedelta(0))
 

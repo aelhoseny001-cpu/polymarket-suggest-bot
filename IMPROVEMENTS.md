@@ -5882,3 +5882,13 @@ Two more faults came out of the same read, both mine:
 **Measured.** Suite 1,649 -> 1,650 checks, green. One check requires both tables' second lines on a record holding one moved entry and one unchanged one; a second requires both lines in Arabic with nothing left over. With the block disabled both fail. The Arabic is translated by rule rather than by shape, because the tier and category names come from the data - a template keyed on the exact line goes stale the first time a category changes.
 
 **Not claimed.** The second line carries the hit rate only, not the average return the first line shows: a return over one or two entries says less than the count does, and the headline's second number does not carry it either.
+
+## Round 253 - Every Arabic page said "بالالترتيب" and "جيوسياسة1/1"
+
+**The fault.** The handler that turns "By tier:" and "By category:" into Arabic glued its prefix to a word that already carries the article, so the line read "بالالترتيب" - the "ب" plus "الترتيب" - and "بالمجال" the same way. It then replaced each category name with its Arabic and dropped the space that followed it, so the number ran into the name: "جيوسياسة1/1", "كريبتو2/3". The comma between groups stayed the Latin one. Every report in Arabic carried all three, on the line a reader looks at to see whether the tiers mean anything.
+
+**The change.** The prefix takes the word without its article, the replacement keeps a space after the name, and the groups are separated with the Arabic comma.
+
+**Measured.** Suite 1,650 -> 1,651 checks, green. The check renders both lines and requires exactly "بالترتيب: متوسطة 1/1" and "بالمجال: جيوسياسة 1/1، كريبتو 2/3" with nothing left untranslated. With the old prefix put back it fails with "بالالترتيب: متوسطة 1/1".
+
+**Not claimed.** This is the wording of one line. The same handler feeds both tables, so the fix reaches the tier line and the category line and nothing else.
