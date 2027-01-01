@@ -6373,3 +6373,13 @@ Two couplings this exposed and fixed. `framing_edges` read the primary framing's
 **Measured.** Suite 1,754 -> 1,758 checks, green. A record with one scored HIGH entry and two excluded entries in MEDIUM and LOW now prints "By tier: high 1/1 (+10.0% a side), low none settled (1 excluded), medium none settled (1 excluded)" and the same on the category line; before the change the line read "By tier: high 1/1 (+10.0% a side)" and named neither tier. Removing the note fails two named checks.
 
 **Not claimed.** That an exclusion is right: the reason is on the entry. This round only stops the page from hiding where the exclusions went.
+
+## Round 302 - My own last fix left two English words inside the Arabic page
+
+**The fault.** Round 301 gave each tier and category its own exclusion note, and a group with nothing settled the words "none settled". The Arabic rule translated the group name, the return and the exclusion note and left those two words alone, so the Arabic page read "واطية none settled (1 مستبعد)". The leftover count could not see it: the line was translated, and a line is counted as a leftover only when nothing translated it at all.
+
+**The change.** The phrase is translated in the same rule, and both notes now tolerate the space the category replacement leaves before the closing bracket - the reason the exclusion note was still coming out in English beside the Arabic words.
+
+**Measured.** Suite 1,758 -> 1,760 checks, green. The line now reads "بالترتيب: عالية 1/1 (+10.0% للجهة)، واطية مفيش محلول (1 مستبعد)" with no Latin letter in it; removing the substitution fails two named checks, one of which asserts the absence of English rather than the presence of Arabic.
+
+**Not claimed.** That the Arabic page has no English left anywhere: a translated line can still carry English inside it, and this round found that by reading the output, not by trusting the count.

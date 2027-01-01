@@ -8552,7 +8552,14 @@ def _ar_structural(line):
         # The category replacement leaves a space before the closing bracket, so
         # the pattern has to allow it or the line stays English.
         body = re.sub(r"\(([+-]?\d+(?:\.\d+)?)% a side\s*\)", r"(\1% للجهة)", body)
-        body = re.sub(r"\((\d+) excluded\)", r"(\1 مستبعد)", body)
+        # The category replacement leaves a space before the closing bracket, so
+        # the pattern has to allow it or the note stays English.
+        body = re.sub(r"\((\d+) excluded\s*\)", r"(\1 مستبعد)", body)
+        # The page says a group has nothing settled when every entry in it was
+        # excluded. The Arabic rule translated the note beside it and left this
+        # phrase in English: "متوسطة مفيش محلول (1 مستبعد)" was the intent, and
+        # what it printed was "medium none settled (1 مستبعد)".
+        body = body.replace("none settled", "مفيش محلول")
         return f"بال{kind}: {body}"
     match = re.match(r"^- What it means: (.*)$", line)
     if match:
@@ -28035,6 +28042,18 @@ def cmd_selftest():
     _excl_ar, _excl_left = render_arabic_report(_excl_text)
     check("the exclusion note is Arabic in the Arabic page",
           "مستبعد" in _excl_ar and not _excl_left, str(_excl_left)[:200])
+    # A line can be translated and still carry English inside it: the leftover
+    # count only sees lines that came out whole. This one came out with the group
+    # names, the return and the exclusion note in Arabic and the two words for
+    # "none settled" still in English.
+    _none_ar, _none_left = render_arabic_report(
+        "By tier: high 1/1 (+10.0% a side), low none settled (1 excluded)\n")
+    _none_line = _none_ar.strip()
+    check("no English is left inside the translated tier line",
+          not __import__("re").search(r"[A-Za-z]", _none_line) and not _none_left,
+          _none_line)
+    check("a group with nothing settled says so in Arabic",
+          "مفيش محلول" in _none_line and "مستبعد" in _none_line, _none_line)
 
     # Scoring: the same win test and Brier as a pick, and a P&L that has to use
     # the side the entry was taken on.
