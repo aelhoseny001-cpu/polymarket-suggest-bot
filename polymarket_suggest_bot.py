@@ -739,7 +739,12 @@ def parse_iso(value):
         return None
     text = str(value).strip().replace("Z", "+00:00")
     try:
-        return datetime.fromisoformat(text)
+        parsed = datetime.fromisoformat(text)
+        # A timestamp with no offset is read as UTC rather than as naive: every
+        # caller subtracts it from now_utc(), and a naive datetime raises there
+        # and takes the whole run down. The feed sends offsets, but a bare
+        # "2027-01-01T00:00:00" is still a timestamp and still means UTC here.
+        return parsed if parsed.tzinfo is not None else parsed.replace(tzinfo=timezone.utc)
     except ValueError:  # silence-ok: a value that is not a timestamp is not a timestamp; the caller decides
         pass
     for fmt in ("%Y-%m-%d %H:%M:%S.%f+00:00", "%Y-%m-%d %H:%M:%S+00:00", "%Y-%m-%d"):
@@ -28814,6 +28819,16 @@ def cmd_selftest():
           and _spk_one["speaks_to_question"] is True
           and _spk_one["probability_yes"] == _spk_str["probability_yes"],
           str(_spk_one)[:160])
+
+    # A timestamp with no offset used to come back naive, and every caller
+    # subtracts it from now_utc(): TypeError, and the run died on the market.
+    _naive = parse_iso("2027-01-01T00:00:00")
+    check("a timestamp with no offset comes back as UTC, not naive",
+          _naive is not None and _naive.tzinfo is not None
+          and abs((_naive - now_utc()).total_seconds()) > 0,
+          str(_naive))
+    check("a timestamp with an offset is unchanged",
+          parse_iso("2027-01-01T00:00:00Z").utcoffset() == timedelta(0))
 
     # One number, one word: the message count, the ledger and the report.
     _agree_rows = [{"condition_id": "p1", "question": "P1?", "estimate": {"p": 0.7, "why": "w"},
