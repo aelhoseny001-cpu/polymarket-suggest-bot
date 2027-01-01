@@ -1095,7 +1095,11 @@ def live_feed_markets(raw_markets):
     for raw in raw_markets or []:
         if market_is_dead(raw) or market_out_of_band(raw):
             continue
-        market = parse_market(raw)
+        # No days floor: a market three hours from resolution is exactly what the
+        # 12-hour and 3-hour windows exist to catch, and the pool's one-day floor
+        # kept it out of the poll altogether. The dead-market and band checks
+        # above are the ones this list is meant to keep.
+        market = parse_market(raw, min_days=0.0)
         if not market:
             continue
         live.append(market)
@@ -1533,8 +1537,16 @@ def _float_or_zero(value):
     return number if math.isfinite(number) else 0.0
 
 
-def parse_market(raw):
-    """Turn a Gamma market into the small dict the rest of the file uses."""
+def parse_market(raw, min_days=MIN_DAYS_TO_RESOLUTION):
+    """Turn a Gamma market into the small dict the rest of the file uses.
+
+    `min_days` is the tradable floor, and it is an argument because the poll that
+    watches for markets near resolution is not the pool that trades them. Two of
+    the three resolution windows (12 and 3 hours) could never fire: the pool's
+    one-day floor stopped a market inside 24 hours from ever reaching the poll
+    that was supposed to notice it. The poll parses with the floor at zero and
+    keeps every other check - the price band, the dead market, the horizon.
+    """
     try:
         outcomes = [str(o).strip().lower() for o in json.loads(raw.get("outcomes") or "[]")]
         prices = [float(p) for p in json.loads(raw.get("outcomePrices") or "[]")]
@@ -1560,7 +1572,7 @@ def parse_market(raw):
     if not end:
         return None
     days = (end - now_utc()).total_seconds() / 86400.0
-    if days < MIN_DAYS_TO_RESOLUTION or days > MAX_DAYS_TO_RESOLUTION:
+    if days < min_days or days > MAX_DAYS_TO_RESOLUTION:
         return None
     # Both are read through _float_or_zero: a null, a string, a NaN or a number
     # too large for a float is a market with no measurable size, not a crash.
@@ -19210,6 +19222,31 @@ def cmd_selftest():
     _live_ids = sorted(m.get("condition_id") for m in _live)
     check("the gate sees only the markets a pass would look at",
           _live_ids == ["0xalive"], str(_live_ids))
+    # Two of the three windows could never fire: parse_market enforced the pool's
+    # one-day floor, so a market inside 24 hours never reached the poll. The poll
+    # parses without that floor and keeps the band and dead-market checks.
+    check("the poll sees a market inside 24 hours",
+          [m.get("condition_id") for m in live_feed_markets(
+              [_feed_market("0xsoon", hours=8)])] == ["0xsoon"], "")
+    check("a market eight hours out crosses the 12-hour window once 48 is booked",
+          len(resolution_windows_due({"resolution_windows": {"0xsoon": [48]}},
+                                     live_feed_markets([_feed_market("0xsoon", hours=8)]),
+                                     _slot_now)) == 1, "")
+    check("a market two hours out crosses the 3-hour window",
+          len(resolution_windows_due({"resolution_windows": {"0xsoon": [48, 12]}},
+                                     live_feed_markets([_feed_market("0xsoon", hours=2)]),
+                                     _slot_now)) == 1, "")
+    _soon_state = {}
+    check("a market inside 24 hours has its windows booked",
+          mark_resolution_windows(_soon_state,
+                                  live_feed_markets([_feed_market("0xsoon", hours=2)]),
+                                  _slot_now) >= 1
+          and _soon_state.get("resolution_windows", {}).get("0xsoon"), str(_soon_state))
+    check("the poll still drops an expired or out-of-band market inside 24 hours",
+          live_feed_markets([_feed_market("0xpast", hours=-1),
+                             _feed_market("0xodd", hours=5, price="0.02")]) == [], "")
+    check("the tradable pool keeps its one-day floor",
+          collect_markets([_feed_market("0xsoon", hours=5)], {}, {}, []) == [], "")
 
     # A pass inside the floor owes the reader a line saying why it ran.
     check("a pass inside the floor names the window that opened it",
