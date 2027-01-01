@@ -6363,3 +6363,13 @@ Two couplings this exposed and fixed. `framing_edges` read the primary framing's
 **Measured.** Suite 1,752 -> 1,754 checks, green. The line now reads "بالمجال: كريبتو 1/2 (+10.0% للجهة)، رياضة 2/2 (-100.0% للجهة)", numbers and signs unchanged; removing the substitution fails two named checks.
 
 **Not claimed.** That the Arabic line carries every part of the English one: this round translated the return, not the whole sentence structure.
+
+## Round 301 - The page's tier tables hid which tier lost the excluded entries
+
+**The fault.** The chat line was fixed to print each tier's own exclusions; the page's tier and category tables were not. A tier could read "high 3/3" while the entry taken out of it appeared only in the headline count of the whole record, so the page let a reader believe a tier was perfect when one of its picks had been excluded.
+
+**The change.** Each group in both tables carries its own exclusion count, and a group whose every entry was excluded still appears and says it has nothing settled instead of vanishing.
+
+**Measured.** Suite 1,754 -> 1,758 checks, green. A record with one scored HIGH entry and two excluded entries in MEDIUM and LOW now prints "By tier: high 1/1 (+10.0% a side), low none settled (1 excluded), medium none settled (1 excluded)" and the same on the category line; before the change the line read "By tier: high 1/1 (+10.0% a side)" and named neither tier. Removing the note fails two named checks.
+
+**Not claimed.** That an exclusion is right: the reason is on the entry. This round only stops the page from hiding where the exclusions went.

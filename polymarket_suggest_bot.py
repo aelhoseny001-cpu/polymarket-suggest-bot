@@ -8552,6 +8552,7 @@ def _ar_structural(line):
         # The category replacement leaves a space before the closing bracket, so
         # the pattern has to allow it or the line stays English.
         body = re.sub(r"\(([+-]?\d+(?:\.\d+)?)% a side\s*\)", r"(\1% للجهة)", body)
+        body = re.sub(r"\((\d+) excluded\)", r"(\1 مستبعد)", body)
         return f"بال{kind}: {body}"
     match = re.match(r"^- What it means: (.*)$", line)
     if match:
@@ -13765,7 +13766,15 @@ def paper_record_section(state):
                  "here is a position and nothing is placed.")
     for label, key in (("tier", "tier"), ("category", "category")):
         groups = {}
+        # An excluded entry is counted beside the group it belonged to. The chat
+        # line was fixed to say this and these tables were not, so the page could
+        # show a tier at 3/3 while the entry that was taken out of it sat in the
+        # headline count with no way to tell which tier lost it.
+        excluded_groups = {}
         for entry in record:
+            if entry.get("status") == "excluded":
+                name = str(entry.get(key) or "unknown")
+                excluded_groups[name] = excluded_groups.get(name, 0) + 1
             if entry.get("status") != "scored":
                 continue
             name = str(entry.get(key) or "unknown")
@@ -13774,15 +13783,23 @@ def paper_record_section(state):
             slot["right"] += 1 if entry.get("won") else 0
             if isinstance(entry.get("return_pct"), (int, float)):
                 slot["returns"].append(float(entry["return_pct"]))
-        if not groups:
+        if not groups and not excluded_groups:
             continue
         parts = []
-        for name in sorted(groups, key=lambda item: (-groups[item]["count"], item)):
-            slot = groups[name]
-            _avg = (round(sum(slot["returns"]) / len(slot["returns"]), 1)
-                    if slot["returns"] else None)
-            parts.append(f"{_markdown_escape(name)} {slot['right']}/{slot['count']}"
-                         + (f" ({_avg:+.1f}% a side)" if _avg is not None else ""))
+        for name in sorted(set(groups) | set(excluded_groups),
+                           key=lambda item: (-(groups.get(item) or {}).get("count", 0), item)):
+            slot = groups.get(name)
+            if slot:
+                _avg = (round(sum(slot["returns"]) / len(slot["returns"]), 1)
+                        if slot["returns"] else None)
+                text = (f"{_markdown_escape(name)} {slot['right']}/{slot['count']}"
+                        + (f" ({_avg:+.1f}% a side)" if _avg is not None else ""))
+            else:
+                text = f"{_markdown_escape(name)} none settled"
+            left = excluded_groups.get(name, 0)
+            if left:
+                text += f" ({left} excluded)"
+            parts.append(text)
         lines.append("")
         lines.append(f"By {label}: " + ", ".join(parts))
         # The same two numbers as the headline: a table that counted every settled
@@ -27999,6 +28016,25 @@ def cmd_selftest():
           GATE_LABELS["no_fill_min_order"], str(_paper_state.get("paper_record")))
     check("a measurement entry is not a suggestion and not a ledger pick",
           _paper_state["suggestions"] == [] and _paper_state["ledger"] == [], "")
+    # The chat line carries each tier's own exclusions; these tables carried the
+    # exclusions only in the headline count, so a tier could read 3/3 while the
+    # entry taken out of it was somewhere else on the page.
+    _excl_state = {"paper_record": [
+        {"status": "scored", "won": True, "tier": "high", "category": "Crypto",
+         "brier": 0.04, "market_brier": 0.16, "return_pct": 10.0},
+        {"status": "excluded", "tier": "medium", "category": "Crypto"},
+        {"status": "excluded", "tier": "low", "category": "Crypto"}]}
+    _excl_text = paper_record_section(_excl_state)
+    check("a tier's own exclusions are printed beside it",
+          "medium none settled (1 excluded)" in _excl_text, _excl_text[-600:])
+    check("a tier with nothing settled still appears in the page's table",
+          "low none settled (1 excluded)" in _excl_text and "high 1/1" in _excl_text,
+          _excl_text[-600:])
+    check("a group with nothing excluded carries no exclusion note",
+          "(0 excluded)" not in _excl_text, _excl_text[-600:])
+    _excl_ar, _excl_left = render_arabic_report(_excl_text)
+    check("the exclusion note is Arabic in the Arabic page",
+          "مستبعد" in _excl_ar and not _excl_left, str(_excl_left)[:200])
 
     # Scoring: the same win test and Brier as a pick, and a P&L that has to use
     # the side the entry was taken on.
