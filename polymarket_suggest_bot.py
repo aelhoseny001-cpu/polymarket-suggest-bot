@@ -9572,7 +9572,9 @@ def format_suggestion_markdown(suggestion, heading="###", movement=None):
         # that only holds at 0.44.
         f"- **Side:** {suggestion['side'].upper()} at "
         f"{float(suggestion.get('best_ask') or suggestion['vwap']):.3f}",
-        f"- **Bot P(YES):** {suggestion['model_probability_yes']:.2f}",
+        # Percent, like the message and both files. "0.55" beside "44%" asked the
+        # reader to convert one of the two numbers on the same line.
+        f"- **Bot P(YES):** {suggestion['model_probability_yes'] * 100:.0f}%",
         # Points, like every other gap on the page. The bare fraction beside it
         # ("+0.080 (+8.0 points)") was the same number twice in two units, and
         # the reader had to work out that the first one was a probability.
@@ -30034,6 +30036,10 @@ def cmd_selftest():
                                                                     "source": "AP"}))
     # One unit per fact: the edge is stated in points, not as a fraction beside
     # the same number in points.
+    check("the pick block states the bot's number in percent, like the files",
+          "**Bot P(YES):** 55%" in _mv_block
+          and "**Bot P(YES):** 0.55" not in _mv_block,
+          [line for line in _mv_block.splitlines() if "P(YES)" in line])
     check("the pick block states the edge in points, once",
           "**Edge after fees:** +8.0 points" in _mv_block
           and "+0.080" not in _mv_block,
