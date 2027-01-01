@@ -7115,7 +7115,7 @@ def top_five_message(rows, when, coverage="", notes=None, detail_files=None):
         lines.append(coverage)
     if not rows:
         lines.append("مفيش حاجة تستاهل النهاردة.")
-    shown = rows[:5]
+    shown = rows
     for index, row in enumerate(shown, start=1):
         price, probability, gap = row["price"], row["probability"], row["gap"]
         if (row["side"] == "NO" and not row["on_side"]
@@ -7148,10 +7148,7 @@ def top_five_message(rows, when, coverage="", notes=None, detail_files=None):
         link = row.get("link")
         if link:
             lines.append(f"   {link}")
-    if len(rows) > len(shown):
-        # A pick left out for room is counted here: the chat is a digest, and a
-        # digest that loses rows without saying so reads as the whole list.
-        lines.append(f"وفيه {len(rows) - len(shown)} كمان في الملف.")
+
     for note in (notes or []):
         lines.append(note)
     # Only the files that are actually attached are named here: a file the gate
@@ -7419,22 +7416,50 @@ def fit_rows(header, row_lines, tail, limit=MESSAGE_CHAR_LIMIT):
     return kept + ([f"...and {dropped} more on the page."] if dropped else [])
 
 
-def _telegram_text(text):
-    """The body that goes out, cut only at a line boundary and never silently.
+def telegram_chunks(text, limit=TELEGRAM_TEXT_LIMIT):
+    """The body, split across as many messages as it takes, never cut.
 
-    hourly_message already fits its body, so this is the last line of defence:
-    if something else ever hands over more than Telegram accepts, the cut lands
-    between lines and says so, rather than slicing a link in half.
+    Telegram refuses a single message past its limit, and dropping the tail to
+    fit is the one thing a digest of picks must not do: he asked for every pick
+    that qualifies to be shown, so a long list becomes two messages rather than
+    a shorter list. Every cut lands on a line boundary, so a link is never
+    sliced and a pick is never split from its numbers.
     """
     text = str(text or "")
-    if len(text) <= TELEGRAM_TEXT_LIMIT:
-        return text
-    log(f"the message was {len(text)} characters, over the {TELEGRAM_TEXT_LIMIT} limit; "
-        "cutting at a line boundary")
-    cut = text[:TELEGRAM_TEXT_LIMIT]
-    if "\n" in cut:
-        cut = cut[:cut.rfind("\n")]
-    return cut + "\n...(cut at the message limit)"
+    if len(text) <= limit:
+        return [text]
+    chunks = []
+    current = []
+    size = 0
+    for line in text.splitlines():
+        # A single line longer than the limit is cut on its own: there is no
+        # boundary to use, and refusing to send it would lose it entirely.
+        while len(line) > limit:
+            if current:
+                chunks.append("\n".join(current))
+                current, size = [], 0
+            chunks.append(line[:limit])
+            line = line[limit:]
+        if size + len(line) + (1 if current else 0) > limit:
+            chunks.append("\n".join(current))
+            current, size = [], 0
+        current.append(line)
+        size += len(line) + (1 if len(current) > 1 else 0)
+    if current:
+        chunks.append("\n".join(current))
+    log(f"the message was {len(text)} characters, over the {limit} limit; "
+        f"sending it as {len(chunks)} messages rather than dropping any of it")
+    return chunks
+
+
+def _telegram_text(text):
+    """The first body that goes out, for callers that send one message.
+
+    Kept for the failure notice and the other short sends. The results path
+    sends every chunk through send_telegram, so a long list of picks is never
+    cut here.
+    """
+    return telegram_chunks(text)[0]
 
 
 def send_telegram(text, dry_run=None):
@@ -13686,7 +13711,10 @@ def cmd_scan():
                                       line for line in (ledger_summary(state),
                                                         tally_line(state)) if line)
                                      if counts.get("tier_summary") else ""))
-            if send_telegram(line):
+            # Every pick he qualifies for goes out. A message too long for one
+            # Telegram send is sent as several, never shortened: dropping the
+            # tail of the list is the one thing a digest of picks must not do.
+            if all(send_telegram(chunk) for chunk in telegram_chunks(line)):
                 state["last_summary_date"] = today
             # The list itself, as a file, after the text. A failed upload must not
             # take the message or the report with it.
@@ -23796,8 +23824,8 @@ def cmd_selftest():
               "reason_ar": "مفيش مطر متوقع.", "flip_ar": "لو الدنيا اتغيّرت.",
               "moved": 0.03, "moved_note": "moved"}] * 6,
             _qr_when, "60 مرشح")
-        check("the message carries five picks at most, in Arabic, one block each",
-              _top.count("هل تمطر؟") == 5 and "السعر 30%" in _top
+        check("the message carries every pick it is given, in Arabic, one block each",
+              _top.count("هل تمطر؟") == 6 and "السعر 30%" in _top
               and "البوت 45%" in _top and "+15.0 نقطة" in _top
               and "markets-ar.csv" in _top, _top[:300])
         check("an Arabic pick states the side, the confidence, the return and the move",
@@ -23808,8 +23836,8 @@ def cmd_selftest():
               "السبب: مفيش مطر متوقع." in _top
               and "اللي هيغيّر التقدير: لو الدنيا اتغيّرت." in _top
               and "https://polymarket.com/market/will-it-rain" in _top, _top[:400])
-        check("a pick left out of the chat for room is counted, not dropped quietly",
-              "وفيه 1 كمان في الملف." in _top, _top[-200:])
+        check("no pick is dropped from the chat for room",
+              "كمان في الملف" not in _top, _top[-200:])
         check("an Arabic pick carries no amount of money",
               "$" not in _top and "ستيك" not in _top, _top[:200])
         _quiet_path = write_markets_csv(
@@ -25103,7 +25131,7 @@ def cmd_selftest():
     # would otherwise match their own text.
     _scan_code = _scan_body[:_scan_body.index("def cmd_selftest")]
     _gate_at = _scan_code.index('counts["markets_csv_withheld"] = dict(_csv_withheld)')
-    _send_at = _scan_code.index("if send_telegram(line):")
+    _send_at = _scan_code.index("for chunk in telegram_chunks(line)")
     _save_at = _scan_code.index("save_state(state)", _gate_at)
     check("the run record is written before the message goes out",
           _gate_at < _save_at < _send_at
@@ -26808,8 +26836,8 @@ def cmd_selftest():
     # Written as a regex so the check's own text cannot satisfy it: a literal
     # needle for the override matches the source of the check that looks for it.
     check("the results message still honours DRY_RUN",
-          bool(re.search(r"if send_telegram\(line\):", _src))
-          and not re.search(r"send_telegram\(line\s*,\s*dry_run", _src), "")
+          bool(re.search(r"send_telegram\(chunk\) for chunk in telegram_chunks\(line\)", _src))
+          and not re.search(r"send_telegram\(chunk\s*,\s*dry_run", _src), "")
     check("the workflow sends the results and the CSV with DRY_RUN off",
           _wf_text.count('DRY_RUN: "false"') >= 2, str(_wf_text.count('DRY_RUN: "false"')))
 
@@ -27146,7 +27174,7 @@ def cmd_selftest():
     _notice_branch = _src_notice.find('if delivery_kind(estimates) == "notice":')
     _csv_send = _src_notice.find('send_telegram_document(counts["markets_csv"]')
     _ar_send = _src_notice.find('send_telegram_document(counts["markets_csv_ar"]')
-    _results_send = _src_notice.find("if send_telegram(line):")
+    _results_send = _src_notice.find("for chunk in telegram_chunks(line)")
     check("both lists are sent only on the results branch",
           _notice_branch != -1 and _results_send > _notice_branch
           and _csv_send > _results_send and _ar_send > _csv_send,
@@ -27494,9 +27522,15 @@ def cmd_selftest():
         if _n > 10:
             check(f"a {_n}-row message says how many rows it left on the page",
                   "more on the page" in _m, _m.splitlines()[-4:])
-    check("a long body is cut at a line boundary and says so",
-          _telegram_text("x" * 50 + "\n" + "y" * 5000).endswith("...(cut at the message limit)")
-          and len(_telegram_text("x\n" + "y" * 5000)) <= TELEGRAM_TEXT_LIMIT + 40, "")
+    # A body over the limit is sent as several messages now, cut on line
+    # boundaries, so no part of it is dropped.
+    _long_body = "x" * 50 + "\n" + "\n".join("line %03d" % i for i in range(900))
+    _chunks = telegram_chunks(_long_body)
+    check("a long body is split at line boundaries and nothing is dropped",
+          len(_chunks) > 1
+          and all(len(chunk) <= TELEGRAM_TEXT_LIMIT for chunk in _chunks)
+          and "\n".join(_chunks) == _long_body
+          and "cut at the message limit" not in "\n".join(_chunks), str(len(_chunks)))
 
     # The tier ladder: a tier decided where the evidence was must survive into
     # the rows, the file and the ledger, and a batch number must never claim it.
