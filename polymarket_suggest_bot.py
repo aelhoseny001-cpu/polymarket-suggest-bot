@@ -9426,7 +9426,9 @@ def _gates_block(suggestion):
                         if partial else "")
                      + f", {stats.get('duplicates_dropped', 0)} duplicate stories dropped")
     lines.append(f"- Recency: {_markdown_escape(_recency_line(suggestion))}")
-    lines.append(f"- How it settles: {_markdown_escape(_resolution_line(suggestion))}")
+    # The resolution sentence is already a field of the pick above, word for word:
+    # printing it a second time under the gates made the block read as two
+    # findings where there is one, and a reader counting lines counted it twice.
     if estimates:
         # A number that is missing is not a zero. The default in .get() only
         # covers a key that is absent; a key present with None - the second
@@ -30024,6 +30026,14 @@ def cmd_selftest():
                "sources": [], "used_sources": []}
     _mv_block = format_suggestion_markdown(
         _mv_sug, movement={"moved_note": "moved", "moved": 0.012})
+    # The resolution sentence was printed twice in one pick: once as the field,
+    # once under the gates.
+    _dup_block = format_suggestion_markdown(dict(_mv_sug, resolution={"risk": "clear",
+                                                                    "source": "AP"}))
+    check("the pick block states how it settles once, not twice",
+          _dup_block.count("AP; the model read the rules as clear") == 1
+          and "How it settles" not in _dup_block,
+          _dup_block.count("AP; the model read the rules as clear"))
     check("the pick block says how far the number moved since the last pass",
           ("**Moved since the last pass:** " + _markdown_escape("+1.2 points")) in _mv_block
           and "**Moved since the last pass:** first sighting" in
