@@ -6863,3 +6863,11 @@ Two couplings this exposed and fixed. `framing_edges` read the primary framing's
 **The change.** Every deep row now carries `dated_news_at` and `has_dated_news`, taken from the timestamp the run already computes before the deep call. A tally counts the four cells - dated news and a dated reason, dated news and no dated reason, no news and a dated reason, neither - and the report prints them on one line, in both languages.
 
 **Measured.** Suite 1,841 checks, green on a fresh clone (was 1,838). Three checks: the tally separates the four cells, the report line states them, and the line renders in Arabic with nothing left in English. No skip rule was added: the number has to exist for a run first.
+
+## Round 355 - The new tally reached the state and never reached the report
+
+**What was wrong.** Run 191 ran on the commit that added the dated-news line and its report did not carry it. The tally was set on the counts dict saved at the end of the run, and the report is built before that, so the report had no tally to print while the state had one.
+
+**The change.** The tally is set where the counts the report reads are finished, right after `markets_analysed`. A check pins the order in the source: the tally assignment has to come before the report is built.
+
+**Measured.** Suite 1,842 checks, green on a fresh clone (was 1,841). Removing the assignment makes the order check fail.

@@ -15864,6 +15864,10 @@ def cmd_scan():
             _priced = f"{_numbered} of {_sent} markets priced this pass"
         _coverage_text = f"{_priced}; {coverage_note(sweep)}"
     counts["markets_analysed"] = analysed
+    # Set here, where the counts the report reads are finished, and not only on
+    # the record saved at the end: the report is written before that, so the line
+    # was absent from run 191's report while the state carried the numbers.
+    counts["dated_news_tally"] = dated_news_tally(analysed_rows)
     counts["coverage_after"] = _coverage_text
 
     # The page and the list are written before anything is sent. The message
@@ -21317,6 +21321,13 @@ def cmd_selftest():
     check("the dated-news tally counts the four cells apart",
           _dn == {"news_yes": 2, "news_yes_dated": 1,
                   "news_no": 2, "news_no_dated": 1}, str(_dn))
+    # The tally has to be on the counts before the report is built: run 191 set
+    # it only on the record saved at the end, so the report had the numbers and
+    # printed no line. This pins the order in the source.
+    _src_now = open(__file__, encoding="utf-8").read()
+    check("the dated-news tally is set before the report is built",
+          _src_now.index('counts["dated_news_tally"] = dated_news_tally(analysed_rows)')
+          < _src_now.index("report = build_latest_report("), "order")
     _dn_line = dated_news_line({"dated_news_tally": _dn})
     check("the report says how many deep rows had dated news and a dated reason",
           "2 deep rows had dated news" in _dn_line and "1 of them named a dated event" in _dn_line,
