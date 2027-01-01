@@ -5822,3 +5822,13 @@ Two more faults came out of the same read, both mine:
 **Measured.** Suite 1,643 -> 1,645 checks, green. Two checks pin the boundary: a six-day settlement lag passes, a question naming December 31 against an end date of January 20 is still refused. With the constant put back to 3 the first fails.
 
 **Not claimed.** A market that settles a week after the date it names is still admitted; that is what the tolerance now means, and the rule the docstring states.
+
+## Round 247 - The gate table still counted removals by gates the bot no longer has
+
+**The fault.** The "Which gates do the work" table counts every removal reason over the last runs. The money removal deleted the three sizing gates, so nothing this build can run produces them - but the counts they made before the removal were still there, and today's report read "Edge too thin to size a stake: 82", "Stake below the market's minimum order: 33" and "No bankroll left for this pick: 4". A reader had no way to know those three filters no longer exist, and the money the removal was about was still on the page as numbers.
+
+**The change.** The retired gates are out of the table entirely - rows, counts and all - and the table says how many removals it left out and why, in one line, so the numbers are not silently smaller than yesterday's. The note has its Arabic template in place before the next pass writes it, because a line added to the English page without one is exactly what turned main red this morning.
+
+**Measured.** Suite 1,645 -> 1,647 checks, green. One check renders a gate history carrying 82 + 33 + 4 retired removals and requires no retired label in the table and the note naming 120; a second requires that note to come out in Arabic with nothing left over. With the exclusion taken out the first fails.
+
+**Not claimed.** The retired reasons are still named in the record's own stop reasons for entries that were stopped by them at the time. This is the gate table only.

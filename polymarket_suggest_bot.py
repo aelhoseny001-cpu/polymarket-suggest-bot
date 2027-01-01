@@ -8619,6 +8619,11 @@ def arabic_latin_words(text):
 
 
 AR_SENTENCES = {
+    # The note the gate table owes the reader when retired gates' counts are left
+    # out of it. It has to be in this map before the next pass writes it, or the
+    # Arabic page carries it in English.
+    '- {n} removals by gates this build no longer has are left out of this table: they are history, not filters.':
+        '- {0} استبعاد ببوابات النسخة دي ماعندهاش خلاص مش موجودين في الجدول ده: دول تاريخ، مش فلاتر.',
     # The measurement record's count lines, singular. The templates were written
     # for the plural and the report prints "1 entry" and "1 market" whenever the
     # record holds one, so those three lines came out in English inside the
@@ -15807,8 +15812,15 @@ def render_gate_history(state, runs=GATE_HISTORY_RUNS):
     totals, window = gate_totals(state, runs)
     if window < 2:
         return ""
+    # The retired sizing gates are out of the table entirely, counts and all:
+    # they are not filters this build can apply, so a row for them says the bot
+    # removed 82 markets for a reason it no longer has. Ahmed asked for the rows
+    # to go rather than stay as history.
+    retired_counts = sum(count for key, count in totals.items()
+                         if key in HISTORICAL_GATE_REASONS and count)
     ordered = sorted(((key, count) for key, count in totals.items()
-                      if count and key != "suggested"), key=lambda pair: -pair[1])
+                      if count and key != "suggested"
+                      and key not in HISTORICAL_GATE_REASONS), key=lambda pair: -pair[1])
     # The gates the money removal turned into history are not gates that have not
     # fired yet: nothing can fire them any more, and listing them under "Gates
     # that have not fired yet" tells the reader three filters are waiting when
@@ -15825,6 +15837,9 @@ def render_gate_history(state, runs=GATE_HISTORY_RUNS):
         lines.append("- Nothing was removed, which would be odd. Check the log.")
     if totals.get("suggested"):
         lines.append(f"- Picks made: {totals['suggested']}")
+    if retired_counts:
+        lines.append(f"- {retired_counts} removals by gates this build no longer "
+                     "has are left out of this table: they are history, not filters.")
     operational = operational_totals(state, runs)
     if any(operational.values()):
         named = ", ".join(f"{GATE_LABELS[key].lower()} {count}"
@@ -29215,6 +29230,24 @@ def cmd_selftest():
     check("a question whose date is weeks from the end date is still refused",
           deadline_matches_end("Will X happen by December 31?",
                                "2027-01-20T00:00:00Z") is False, "")
+    # The retired sizing gates are out of the gate table entirely: a row for them
+    # says the bot removed markets for a reason it no longer has. Ahmed asked for
+    # the rows to go, not to stay as history.
+    _retired_state = {"runs": [
+        {"counts": {"no_fill_stake": 82, "no_fill_min_order": 33,
+                    "no_fill_bankroll": 4, "no_news": 5, "suggested": 0}},
+        {"counts": {"no_fill_stake": 1, "no_news": 7, "suggested": 0}}]}
+    _retired_block = render_gate_history(_retired_state, runs=2)
+    check("the retired sizing gates are out of the gate table",
+          "size a stake" not in _retired_block
+          and "minimum order" not in _retired_block
+          and "no bankroll" not in _retired_block
+          and "120 removals by gates this build no longer has" in _retired_block,
+          _retired_block[:240])
+    _retired_ar, _retired_left = render_arabic_report(_retired_block)
+    check("the note about the retired gates is Arabic too",
+          not _retired_left and "مش موجودين في الجدول" in _retired_ar,
+          str((_retired_left[:2], _retired_ar[-160:])))
     check("a timestamp with an offset is unchanged",
           parse_iso("2027-01-01T00:00:00Z").utcoffset() == timedelta(0))
 
