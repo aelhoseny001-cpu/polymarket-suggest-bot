@@ -7727,7 +7727,7 @@ AR_TABLE_CELLS = {
 
 AR_TABLE_HEADERS = {
     "Market": "السوق", "Side": "الجهة", "Price": "سعر السوق", "Bot": "تقدير البوت",
-    "Gap": "الفرق", "Edge after fees": "الميزة بعد الرسوم", "Kelly": "كيلي",
+    "Gap": "الفرق", "Edge after fees": "الميزة بعد الرسوم",
     "Stopped at": "وقفت عند", "Distance": "البعد", "Held back because": "اتمسك لأن",
     "The reason it gave": "السبب اللي قاله", "Variant": "النسخة",
     "Assumptions": "الافتراضات", "Trades": "صفقات", "Hit rate": "نسبة الإصابة",
@@ -7904,6 +7904,11 @@ def render_arabic_report(english):
             continue
         shape, tokens = _report_shape(line)
         template = AR_SENTENCES.get(shape)
+        if template is None:
+            # The report already committed in the repository carries the wording
+            # from before the money came out. It reads as Arabic until the next
+            # run rewrites it; nothing new can be translated from this map.
+            template = AR_SENTENCES_BEFORE_THE_MONEY.get(shape)
         if template is not None:
             try:
                 out.append(template.format(*tokens))
@@ -8229,23 +8234,14 @@ AR_SENTENCES = {
         '## سجل القياس',
     'Every side the deep stage took that cleared the pick bar, recorded whatever else the run decided about it. This is how the edge gets measured, and none of it is a suggestion: his message and the page read the picks only. Each entry keeps the price it was taken at and the return that price paid, in percent of what the side cost.':
         'كل جهة خدتها المرحلة العميقة وعدّت حد الاختيار، متسجلة مهما كان التشغيل قرر عنها. كده الميزة بتتقاس، ومفيش حاجة هنا اختيار: رسالته والصفحة بيقروا الاختيارات بس. كل قيد محتفظ بالسعر اللي اتاخد عليه وبالربح اللي السعر ده دفع، بنسبة من اللي الجهة كلفته.',
-    # The wording this section carried before the money came out. Reports already
-    # in the record, and the one in the repository until the next run rewrites
-    # it, still have to read as Arabic.
-    'Every side the deep stage took that cleared the pick bar, recorded at ${n} a market whether or not his bankroll could size it. This is how the edge gets measured before anything can be placed, and none of it is a suggestion: his message and the page read the picks only.':
-        'كل جهة خدتها المرحلة العميقة وعدّت حد الاختيار، متسجلة بـ ${0} للسوق سواء رأس ماله يقدر يحددها أو لأ. كده الميزة بتتقاس قبل أي تنفيذ، ومفيش حاجة هنا اختيار: رسالته والصفحة بيقروا الاختيارات بس.',
     "{n} entry: {n} open, {n} settled. Right {n} of {n} ({n}%), Brier {n} against the price's {n}, average return +{n}% a side.":
         '{0} قيد: {1} مفتوح، {2} محلول. صح {3} من {4} ({5}%)، Brier {6} مقابل سعر بـ {7}، ومتوسط الربح +{8}% للجهة.',
     "{n} entries: {n} open, {n} settled. Right {n} of {n} ({n}%), Brier {n} against the price's {n}, average return +{n}% a side.":
         '{0} قيد: {1} مفتوح، {2} محلول. صح {3} من {4} ({5}%)، Brier {6} مقابل سعر بـ {7}، ومتوسط الربح +{8}% للجهة.',
-    "{n} entries: {n} open, {n} settled. Right {n} of {n} ({n}%), Brier {n} against the price's {n}, paper P&L $+{n} at ${n} a market.":
-        '{0} قيد: {1} مفتوح، {2} محلول. صح {3} من {4} ({5}%)، Brier {6} مقابل سعر بـ {7}، ورق P&L $+{8} على ${9} للسوق.',
-    '- {n} markets where the bot changed sides since it was recorded. Each is still one measurement: the entry is scored on the side it holds now, and the side and probability it held before are kept beside it.':
+        '- {n} markets where the bot changed sides since it was recorded. Each is still one measurement: the entry is scored on the side it holds now, and the side and probability it held before are kept beside it.':
         '- {0} سوق البوت غيّر جهتهم من ساعة ما اتسجلوا. كل واحد لسه قياس واحد: القيد بيتحسب على الجهة اللي هو عليها دلوقتي، والجهة والاحتمال اللي كان عليه محفوظين جنبها.',
     'Every entry is one side taken and scored when it settles. Nothing here is a position and nothing is placed.':
         'كل قيد جهة واحدة اتاخدت وبتتحسب لما تحل. مفيش حاجة هنا مركز ومفيش حاجة بتتحط.',
-    'Of those entries, {n} could have been placed at the ${n} bankroll ({n} still open); the rest are measurement only.':
-        'من القيود دي، {0} كانوا ينفعوا يتحطوا على رأس مال ${1} ({2} لسه مفتوحين)؛ الباقي قياس بس.',
     'Best first. A pick is a side and a price, not a position: nothing here is sized, staked or added up.':
         'الأحسن الأول. الاختيار جهة وسعر، مش مركز: مفيش حاجة هنا متحددة الحجم ولا مركونة ولا بتتجمع.',
     '- **If it wins:** +{n}% on what it costs':
@@ -8278,10 +8274,6 @@ AR_SENTENCES = {
         'مفيش اقتراح اتحل لسه، فمفيش درجة. وده مش',
     'evidence either way. Come back after a few weeks.':
         'دليل في أي اتجاه. ارجع بعد كام أسبوع.',
-    '### Paper stake: base size':
-        '### ستيك الورق: الحجم الأساسي',
-    '{n} resolved suggestions so far, which is too few to size the paper stake on. It stays at the base until {n} have resolved.':
-        '{0} اقتراح محلول لحد دلوقتي، وده قليل إننا نحدد عليه ستيك الورق. بيفضل على الأساسي لحد ما {1} يحلوا.',
     '### The bot\'s own record: still running':
         '### سجل البوت نفسه: شغال',
     '### The bot\'s own record: stopped':
@@ -8302,7 +8294,69 @@ AR_SENTENCES = {
         'السعر على نفس نوع السوق: {0} Brier على {1} سوق محلول كان البوت هيحلله. ده الرقم اللي أي توقع لازم يغلبه.',
     'Open paper suggestions:':
         'اقتراحات ورق مفتوحة:',
+    # The money-free lines the record and the run block write now. Each one was
+    # an English line inside the Arabic report: the money came out of the code
+    # and these sentences with it, and the templates did not follow.
+    '- Market feed health: not checked':
+        '- صحة فيد السوق: متفحصتش',
+    '- Model calls spent: not recorded (ceiling {n})':
+        '- نداءات الموديل المستهلكة: مش متسجلة (السقف {0})',
+    '- Model provider: not configured (no API key is set)':
+        '- مزوّد الموديل: مش متظبط (مفيش مفتاح API)',
+    '- Model provider: primary ({n})':
+        '- مزوّد الموديل: الأساسي ({0})',
+    '- Model provider: not used this run':
+        '- مزوّد الموديل: ما اتسألش التشغيل ده',
+    '- Model provider: not asked this run (unavailable at the last check)':
+        '- مزوّد الموديل: ما اتسألش التشغيل ده (كان واقع في آخر فحص)',
+    'Cost of the record so far: {n} model calls and {n} seconds over {n} runs for no finding yet, so calls and seconds per finding have no denominator and no number is claimed.':
+        'تكلفة السجل لحد دلوقتي: {0} نداء موديل و{1} ثانية على {2} تشغيل من غير أي نتيجة، فمفيش مقام نحسب عليه النداءات والثواني لكل نتيجة، ومفيش رقم بنقوله.',
+    'Nothing has been dropped after a model probability yet, so there is nothing to judge the gates on.':
+        'مفيش حاجة اتشالت بعد احتمال من الموديل لحد دلوقتي، فمفيش حاجة نحكم بيها على البوابات.',
+    '- Previous completed run: none in the record yet':
+        '- آخر تشغيل خلص: مفيش حاجة في السجل لسه',
+    '- Telegram: no credentials configured, so nothing was sent and this report is the only copy.':
+        '- تيليجرام: مفيش بيانات دخول متظبطة، فمفيش حاجة اتبعتت والتقرير ده هو النسخة الوحيدة.',
+    '- Telegram: dry run, so the message was printed to the log and not sent. This report is the only copy.':
+        '- تيليجرام: تشغيل تجريبي، فالرسالة اتطبعت في اللوج وماتبعتتش. التقرير ده هو النسخة الوحيدة.',
+    '- Telegram: sent on the second attempt.':
+        '- تيليجرام: اتبعتت من المحاولة التانية.',
+    'No suggestion and no dropped candidate has resolved yet, so no variant can be scored. The ledger is set up and empty: the first resolutions fill it without anything else changing.':
+        'مفيش اقتراح ولا مرشح اتشال اتحل لسه، فمفيش نسخة تتحسب. السجل متظبط وفاضي: أول ما حاجات تتحل هيتملا من غير أي حاجة تانية تتغير.',
+    'No suggestion and no dropped candidate has resolved yet, so no variant can be scored. The measurement record has scored {n} market, reported under its own heading below; this ledger replays suggestions and dropped candidates, not that record. The ledger is set up and empty: the first resolutions fill it without anything else changing.':
+        'مفيش اقتراح ولا مرشح اتشال اتحل لسه، فمفيش نسخة تتحسب. سجل القياس حسب {0} سوق، ومكتوب تحت في قسمه؛ السجل ده بيعيد الاقتراحات والمرشحين اللي اتشالوا، مش سجل القياس. السجل متظبط وفاضي: أول ما حاجات تتحل هيتملا من غير أي حاجة تانية تتغير.',
+    'No suggestion and no dropped candidate has resolved yet, so no variant can be scored. The measurement record has scored {n} markets, reported under its own heading below; this ledger replays suggestions and dropped candidates, not that record. The ledger is set up and empty: the first resolutions fill it without anything else changing.':
+        'مفيش اقتراح ولا مرشح اتشال اتحل لسه، فمفيش نسخة تتحسب. سجل القياس حسب {0} سوق، ومكتوب تحت في قسمه؛ السجل ده بيعيد الاقتراحات والمرشحين اللي اتشالوا، مش سجل القياس. السجل متظبط وفاضي: أول ما حاجات تتحل هيتملا من غير أي حاجة تانية تتغير.',
+    '- Deep stage distance from the price: blind median {n} points over {n} markets; after the evidence audit {n} points.':
+        '- بعد المرحلة العميقة عن السعر: الوسيط الأعمى {0} نقطة على {1} سوق؛ وبعد تدقيق الدليل {2} نقطة.',
+    "{n} entries: {n} open, {n} settled. Right {n} of {n} ({n}%), Brier {n} against the price's {n}, no settled return recorded.":
+        '{0} قيد: {1} مفتوح، {2} محلول. صح {3} من {4} ({5}%)، Brier {6} مقابل سعر بـ {7}، ومفيش ربح متسجل على المحلولين.',
+    "{n} entry: {n} open, {n} settled. Right {n} of {n} ({n}%), Brier {n} against the price's {n}, no settled return recorded.":
+        '{0} قيد: {1} مفتوح، {2} محلول. صح {3} من {4} ({5}%)، Brier {6} مقابل سعر بـ {7}، ومفيش ربح متسجل على المحلولين.',
+    "{n} entries: {n} open, {n} settled, {n} excluded. Right {n} of {n} ({n}%), Brier {n} against the price's {n}, average return +{n}% a side.":
+        '{0} قيد: {1} مفتوح، {2} محلول، {3} مستبعد. صح {4} من {5} ({6}%)، Brier {7} مقابل سعر بـ {8}، ومتوسط الربح +{9}% للجهة.',
+    "{n} entries: {n} open, {n} settled, {n} excluded. Right {n} of {n} ({n}%), Brier {n} against the price's {n}, no settled return recorded.":
+        '{0} قيد: {1} مفتوح، {2} محلول، {3} مستبعد. صح {4} من {5} ({6}%)، Brier {7} مقابل سعر بـ {8}، ومفيش ربح متسجل على المحلولين.',
 }
+
+# The wording the report carried before the money came out. Only the report
+# already committed in the repository still has these lines; the next run
+# rewrites it with the money-free text above. They live in their own map so the
+# live table cannot translate anything new with a stake in it, and they go with
+# the report they were written for.
+AR_SENTENCES_BEFORE_THE_MONEY = {
+    "{n} entries: {n} open, {n} settled. Right {n} of {n} ({n}%), Brier {n} against the price's {n}, paper P&L $+{n} at ${n} a market.":
+        '{0} قيد: {1} مفتوح، {2} محلول. صح {3} من {4} ({5}%)، Brier {6} مقابل سعر بـ {7}، ورق P&L $+{8} على ${9} للسوق.',
+    'Every side the deep stage took that cleared the pick bar, recorded at ${n} a market whether or not his bankroll could size it. This is how the edge gets measured before anything can be placed, and none of it is a suggestion: his message and the page read the picks only.':
+        'كل جهة خدتها المرحلة العميقة وعدّت حد الاختيار، متسجلة بـ ${0} للسوق سواء رأس ماله يقدر يحددها أو لأ. كده الميزة بتتقاس قبل أي تنفيذ، ومفيش حاجة هنا اختيار: رسالته والصفحة بيقروا الاختيارات بس.',
+    'Of those entries, {n} could have been placed at the ${n} bankroll ({n} still open); the rest are measurement only.':
+        'من القيود دي، {0} كانوا ينفعوا يتحطوا على رأس مال ${1} ({2} لسه مفتوحين)؛ الباقي قياس بس.',
+    '### Paper stake: base size':
+        '### ستيك الورق: الحجم الأساسي',
+    '{n} resolved suggestions so far, which is too few to size the paper stake on. It stays at the base until {n} have resolved.':
+        '{0} اقتراح محلول لحد دلوقتي، وده قليل إننا نحدد عليه ستيك الورق. بيفضل على الأساسي لحد ما {1} يحلوا.',
+}
+
 
 def write_latest_report(content):
     """Atomically replace the public latest-run report, in both languages.
@@ -19833,6 +19887,50 @@ def cmd_selftest():
               and "مفيش ملخص عربي للشركة دي" in _ar_missing
               and "Tesla demonstrated" not in _ar_missing, str(_AR_MISSING[0]))
         equity_arabic_lines({})
+
+        # The money came out of the code and the sentences went with it. The
+        # Arabic page still has to read as Arabic on a fresh report: on
+        # 2027-01-01 it carried the measurement record's opening line and the
+        # line under it in English, because the wording changed and the
+        # templates did not.
+        _mf_prov = (globals()["_ANSWERED_BY"][0], globals()["_MODEL_ATTEMPTS"][0],
+                    globals()["_PROVIDER_SKIPPED"][0])
+        try:
+            globals()["_ANSWERED_BY"][0] = ""
+            globals()["_MODEL_ATTEMPTS"][0] = 0
+            globals()["_PROVIDER_SKIPPED"][0] = False
+            _mf_state = {"paper_record": [
+                {"status": "open", "tier": TIER_HIGH, "category": "Politics",
+                 "condition_id": "0xmf1", "side": "yes", "question": "Will X happen?"},
+                {"status": "scored", "won": True, "tier": TIER_HIGH,
+                 "category": "Politics", "condition_id": "0xmf2", "side": "no",
+                 "brier": 0.02, "market_brier": 0.1}]}
+            _mf_counts = {"markets_listed": 2097, "markets_found": 68, "candidates": 33,
+                          "screened": 18, "shortlisted": 18, "estimates": 713,
+                          "duplicate_markets_dropped": 35, "already_priced": 15,
+                          "no_view": 7, "no_edge_reason": 3, "markets_analysed": 18,
+                          "suggested": 0, "by_category": {"Politics": 33}}
+            _mf_report = build_latest_report(now_utc(), _mf_counts, False, [], _mf_state)
+        finally:
+            globals()["_ANSWERED_BY"][0], globals()["_MODEL_ATTEMPTS"][0], \
+                globals()["_PROVIDER_SKIPPED"][0] = _mf_prov
+        _mf_ar, _mf_left = render_arabic_report(_mf_report)
+        check("a fresh money-free report translates line for line",
+              not _mf_left, str(_mf_left[:3]))
+        check("the money-free report's record line is the one with no return in it",
+              "no settled return recorded" in _mf_report
+              and "مفيش ربح متسجل" in _mf_ar, _mf_report[-400:])
+        # Money cannot come back in through the template table: the live one is
+        # checked, and the map that still translates the report already committed
+        # is kept out of it on purpose.
+        _mf_money = [key for key in AR_SENTENCES
+                     if re.search(r"bankroll|kelly|paper stake|paper P&L|P&L|\$\+",
+                                  key, re.I)
+                     or "كيلي" in AR_SENTENCES[key] or "رأس مال" in AR_SENTENCES[key]
+                     or "ستيك" in AR_SENTENCES[key]]
+        check("no Arabic template carries money any more", not _mf_money,
+              str([k[:50] for k in _mf_money[:3]]))
+        check("the Kelly column is gone from the table headers", "Kelly" not in AR_TABLE_HEADERS)
 
         # The archive cleanup must not be able to reach the Arabic report: it
         # lives under reports/passes because that is what the workflow commits,
