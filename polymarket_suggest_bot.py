@@ -9511,14 +9511,20 @@ def _recency_line(suggestion):
     recency = suggestion.get("recency") or {}
     gate = recency.get("gate")
     drift = recency.get("drift_since_story")
-    drift_text = f"{drift:+.3f}" if isinstance(drift, (int, float)) else "unknown"
+    # In points, like every other move on the page. These two sentences printed
+    # the raw fraction - "has not moved 0.05", "moved only +0.012" - beside lines
+    # that say "5 points", so the reader had to work out which unit each number
+    # was in, and a drift of 0.012 read as a twelfth of a point.
+    drift_text = (f"{drift * 100:+.1f} points" if isinstance(drift, (int, float))
+                  else "an unknown amount")
+    bar = f"{SIGNIFICANT_MOVE * 100:.0f} points"
     if gate == "news_after_move":
         move = recency.get("last_move") or {}
-        return (f"newer than the market's last {SIGNIFICANT_MOVE:.2f} move "
+        return (f"newer than the market's last {bar} move "
                 f"({_short_utc(move.get('ts'))}), and the price has moved only "
                 f"{drift_text} since the story")
     if gate == "no_move":
-        return (f"the price has not moved {SIGNIFICANT_MOVE:.2f} in the window, and has "
+        return (f"the price has not moved {bar} in the window, and has "
                 f"moved only {drift_text} since the story")
     if gate == "story_before_history":
         return "the story predates the price window, so recency could not be checked"
@@ -29963,6 +29969,12 @@ def cmd_selftest():
     # used to vanish from the parts while the total still counted it.
     _odd_tiers = tier_summary([{"tier": TIER_HIGH}, {"tier": "weird"}])
     # A row that says it moved and carries no number is not a first sighting.
+    # The recency sentence printed the raw fraction beside lines that say points.
+    _rec = _recency_line({"recency": {"gate": "no_move", "drift_since_story": 0.012}})
+    check("the recency line states its moves in points, like every other number",
+          "has not moved 4 points in the window" in _rec
+          and "moved only +1.2 points since the story" in _rec
+          and "0.012" not in _rec, _rec)
     check("a movement with no number is not called a first sighting",
           _movement_text({"moved_note": "moved", "moved": None})
           == "no earlier number to compare"
