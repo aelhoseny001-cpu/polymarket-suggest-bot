@@ -9455,7 +9455,14 @@ def _recency_line(suggestion):
 def _short_utc(ts):
     if not ts:
         return "time unknown"
-    return datetime.fromtimestamp(float(ts), timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+    # The timestamp comes off the feed's own move, so it is outside text and can
+    # be anything. float() raises on a word and fromtimestamp raises on a number
+    # too large to be a time, and either one takes the whole report with it: a
+    # bot that dies before writing the page leaves nothing to read at all.
+    try:
+        return datetime.fromtimestamp(float(ts), timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+    except (TypeError, ValueError, OverflowError, OSError):
+        return "time unknown"
 
 
 def format_suggestion_markdown(suggestion, heading="###"):
@@ -21272,6 +21279,14 @@ def cmd_selftest():
           _named_dates("Will X happen by 31 March 2027?") == {(3, 31)}
           and _named_dates("12 June 2027 deadline") == {(6, 12)}
           and _named_dates("it may take 3 months") == set(), "")
+    # A feed's move carries its own timestamp, which is outside text. A word or a
+    # number too large to be a time used to raise here and take the whole report
+    # with it, and a bot that dies before writing the page leaves nothing at all.
+    check("a timestamp that is not a time does not take the report with it",
+          _short_utc("not-a-number") == "time unknown"
+          and _short_utc(1e300) == "time unknown"
+          and _short_utc(None) == "time unknown"
+          and _short_utc(1767225600).endswith("UTC"), _short_utc("not-a-number"))
     check("a day-first question and a sibling link are caught",
           _csv_link_failure("https://polymarket.com/market/will-x-by-march-30",
                             "Will X happen by 31 March 2027?", "en")
