@@ -5582,3 +5582,73 @@ Two more faults came out of the same read, both mine:
 **Measured.** Suite 1,484 -> 1,490 checks, green, and the repository is clean after the run (the pass writes its state, its report, its CSVs and its page into the temp directory). One real bug fell out of the harness on its first green run: `counts["arbitrage_checked"]` read `arb_stats.get("pairs", ...)` after a merge that inserted `"pairs": 0` for every run that never priced a book, so the report said "checked 0 two-sided pairs" while the scan had priced twelve. The merge now only carries the keys the book stage produced. Proven: putting the old merge back fails the harness with `the pass reports the two-sided pairs it priced  None`.
 
 **Not claimed.** The harness fakes the model, so it proves the plumbing between the pass and its report, not that the model's answers are good. It covers one market, one pass, and the paths a single market reaches; the CSV stats behind the caption and the delivery record are reachable from it and are the next checks to add.
+
+## Round 223 - The file's own row count was announced as more candidates than it held
+
+**The fault.** `candidate_rows` counted a market into the high or medium tier as soon as it had an estimate, before the below-edge drop removed the rows whose estimate sat within six points of the price. The 0500 pair said "27 candidates" over a file of 23 data rows and, in the same sentence, called four of those candidates "left out". The caption and the file's note each built their own denominator as well, and the caption's total left the below-edge and self-contradicting rows out of the sum entirely: two numbers, two different files.
+
+**The change.** The tier is counted in the kept branch, where the row is actually written. `csv_candidate_counts` owns the numbers and both `markets_csv_caption` and `_csv_note` read it: `listed` is the file's rows, `total` is those rows plus every reason a market was left out - low confidence, inside the edge, self-contradicting, unpriced.
+
+**Measured.** Suite 1,490 -> 1,493, green. A high row four points from the price is not a candidate: no rows, `high` 0, `below_edge` 1. A fixture of 20 high, 9 medium, 4 below-edge and 1 self-contradicting prints "29 of 36 candidates" in the caption and "29 candidates" in the note.
+
+**Not claimed.** `filtered` stays out of the denominator: those markets never entered the pool the file is drawn from, and the note names them separately.
+
+## Round 224 - The Arabic report's untranslated lines were counted, named and dropped
+
+**The fault.** `render_arabic_report` returns the lines it could not translate, and its own docstring says they are "counted, logged, and named in a line at the bottom". `write_latest_report` took the text and discarded the list, so nothing was counted and nothing was recorded: a page that was half English read exactly like a translation that worked.
+
+**The change.** `write_latest_report` returns the count, `cmd_scan` records it as `counts["arabic_leftovers"]` and logs one line when it is not zero. The run record is appended and compacted before the report exists, so the count is written into it through `record_delivery`, which is the same trap the delivery record fell into on 2026-12-31.
+
+**Measured.** Suite 1,493 -> 1,496. The writer's return equals the list `render_arabic_report` hands back, a page with no template at all reports its line as a leftover, and the saved run carries the number.
+
+**Not claimed.** Nothing new translates the missing lines; they are now visible instead of invisible.
+
+## Round 225 - One malformed record could wedge the resolve step for ever
+
+**The fault.** `cmd_resolve` indexed each stored suggestion's own fields - `condition_id` to group them, then `side`, `shares`, `stake_usd`, `model_probability_yes` to score them. A record missing one of them, written by an older version or truncated by a bad write, raised before `save_state`, so the same record stopped the step on every run after it and nothing behind it was ever scored.
+
+**The change.** A record with no market id is set aside with the reason named; each record is scored inside its own guard, and one that raises is marked unresolved with the field named (`malformed record: shares is not a number`) and the batch carries on. `mark_unresolved` skips anything that is not a dict, and the open list is filtered the same way.
+
+**Measured.** Suite 1,496 -> 1,500. A state with three records - no market id, no `shares`, and one sound - resolves the sound one, marks the other two unresolved with their reasons, and returns zero.
+
+**Not claimed.** A record that is marked unresolved is not retried; it is a fact about the record now, not a queue.
+
+## Round 226 - Two of the three resolution windows could never fire
+
+**The fault.** `RESOLUTION_WINDOWS_HOURS` is 48, 12 and 3, and `parse_market` enforced `MIN_DAYS_TO_RESOLUTION` of one day. A market inside 24 hours was dropped by the parser, so it never reached `live_feed_markets`, so the poll that watches for a window crossing never saw it: the 12-hour and 3-hour windows were dead code that read as a feature. Beside it, `ESTIMATE_PREV_KEPT` truncated the stored estimates by dict insertion order, so the markets inserted first and updated in place ever since were dropped on every run and "the estimate moved with no dated story" could never fire for them.
+
+**The change.** `parse_market` takes the floor as an argument; the pool keeps one day, and the poll passes zero while keeping the band and dead-market checks. The estimate store is trimmed by each entry's own `at`, newest kept.
+
+**Measured.** Suite 1,500 -> 1,506. A market eight hours out is due at the 12-hour window once 48 is booked, one two hours out is due at the 3-hour window, both have their windows booked, and the poll still drops an expired or out-of-band market inside a day. The pool still keeps its one-day floor. An estimate updated this pass survives the trim while an older one goes.
+
+**Not claimed.** The pass a window opens still drops a sub-day market again in `collect_markets`, which keeps the one-day floor, so the deep pool never analyses it. That is a separate decision about what the pool is for.
+
+## Round 227 - The budget story disagreed with itself in three places
+
+**The fault.** `_day_left` was computed and never read. `prepare_key_budgets` gave a daily budget to every fallback and none to the primary, so the primary was asked until the provider refused it. And one note - "Every model key has spent its daily budget" - was printed for three different facts: no key configured at all, every key rejected by the provider, and a day genuinely spent. On a deployment with no key it told him to wait for tomorrow. In the same area, a fallback-only deployment lost the report's whole Result line, because `api_key_missing` meant "no primary key" and every branch below it read the flag as "no model at all".
+
+**The change.** `key_labels()` lists every key, primary first, and `prepare_key_budgets`, the capacity line and the note all read it. `key_calls_left` is what the stop is judged on, and `budget_stop_note` returns the code and the sentence for the fact that happened; the Telegram message carries the same sentence. The digest handlers each leave a note ("the run's model budget was spent before the digest"), a failed digest is not cached as the last good check, `api_key_missing` is computed as `model_setup_missing()`, and a book failure in `build_side_options` stays on the side that hit it.
+
+**Measured.** Suite 1,506 -> 1,519. The primary carries a budget and drops out of the rotation when spent; the three stop reasons are distinct and none of the other two says "daily budget"; a fallback-only run prints a Result line; a digest that raised says so and is not cached; a book failure on one side does not appear on the other side's attempt.
+
+**Not claimed.** The note names the reason; it does not make a rejected key work.
+
+## Round 228 - Four small ones that each said something untrue
+
+**The fault.** The schedule fallback, used only when the workflow cannot be read, said 30 minutes while the cron is hourly. The `unstable_estimate` gate fires past 25 points and its label said "25 points or more". `write_markets_csv` wrote into the working directory while the report resolves its own path from `REPORT_PATH`. And `estimate_variance` reported three calls when it may have made one.
+
+**The change.** The fallback is 60 and a check pins it to the cron the file actually carries. The label says "more than 25 points" in the gate table, the breakdown and the Arabic map. The CSV path is recorded as a known limitation with the reason it needs the workflow scope to fix. The probe counts the calls it made, counting a request that went out and failed.
+
+**Measured.** Suite 1,519 -> 1,523. The fallback equals the interval read from the workflow; the label matches the rule and has its Arabic; a probe whose budget was already spent reports 0 calls and one that raised reports 1.
+
+**Not claimed.** The CSV pair still lands in the working directory. In production that is the repository root, which is where the workflow stages it from.
+
+## Round 229 - Four more, each one a bound or an argument
+
+**The fault.** `scored_ids` grew without bound in a state file that is committed on every run. The ranking's horizon term was one 45-day slope, so a market resolving in twelve hours scored 94% of full credit. `cmd_blind_compare` passed the literal string "shown" into both ask slots, so the prompt read "YES best ask shown" and the two arms differed by a word instead of by a price. And `cmd_replay` read `sys.argv` instead of taking the arguments its caller passed.
+
+**The change.** The scored ids are capped at 500 with a running total behind them, seeded from the list for an older record. The horizon term falls to zero at 45 days out and scales with the days left below three. The comparison carries the cached book, and the evidence cache now stores `best_bid` and `best_ask`; an entry stored before that falls back to the market's own price and logs it. `cmd_replay(argv=None)`.
+
+**Measured.** Suite 1,523 -> 1,527. Five scored markets leave two ids and a count of five; a half-day market scores 0.17 against 1.0 for a week and 0.0 at sixty days; the shown-price prompt carries "YES best ask 0.460" and "NO best ask 0.580"; the replay's body no longer reads `sys.argv`.
+
+**Not claimed.** The 500 is a judgement, not a measurement: a row is deleted when it is scored, so the list only has to cover rows that could still be in the store.
