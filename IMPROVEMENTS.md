@@ -5832,3 +5832,13 @@ Two more faults came out of the same read, both mine:
 **Measured.** Suite 1,645 -> 1,647 checks, green. One check renders a gate history carrying 82 + 33 + 4 retired removals and requires no retired label in the table and the note naming 120; a second requires that note to come out in Arabic with nothing left over. With the exclusion taken out the first fails.
 
 **Not claimed.** The retired reasons are still named in the record's own stop reasons for entries that were stopped by them at the time. This is the gate table only.
+
+## Round 248 - The record gave one number where it owed two
+
+**The fault.** A settled entry whose market rewrote its rules after the pick is still scored and flagged, and the page said so in a sentence - but the score itself was one number, the record with those entries inside it. That number can flatter the record: a forecast made against different rules is not the forecast that was scored. Dropping those entries instead would be worse, because the bot could then quietly lose a bad outcome by calling it a rules change. One number cannot carry either half honestly.
+
+**The change.** When any settled entry has moved rules, the record prints a second labelled line beside the first: the same record without those entries - how many settled, how many right, and the Brier against the price's. The first line stays exactly what it was, so the page shows the record as it stands and the same record with those entries removed, and a reader cannot mistake one for the other.
+
+**Measured.** Suite 1,647 -> 1,649 checks, green. One check builds a record with one settled entry whose rules moved and one that did not, and requires the second line to say 1 settled, right 1 of 1, Brier 0.0400; a second requires that line in Arabic with nothing left over. With the block disabled both fail.
+
+**Not claimed.** The two numbers differ only in the Brier and the hit rate; the per-tier and per-category tables below still count every settled entry, and they are labelled as the record's own, not as the score.

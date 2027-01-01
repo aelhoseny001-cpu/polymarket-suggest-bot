@@ -8622,6 +8622,16 @@ AR_SENTENCES = {
     # The note the gate table owes the reader when retired gates' counts are left
     # out of it. It has to be in this map before the next pass writes it, or the
     # Arabic page carries it in English.
+    # The second number in the measurement record: the same record without the
+    # entries whose rules moved after the pick.
+    '- The same record without the {n} entries whose rules moved after the pick: {n} settled, right {n} of {n} ({n}%), Brier {n} against the price\'s {n}.':
+        '- نفس السجل من غير ال{0} قيد اللي قواعدهم اتغيرت بعد الاختيار: {1} محلول، صح {2} من {3} ({4}%)، Brier {5} مقابل سعر السوق {6}.',
+    '- The same record without the {n} entry whose rules moved after the pick: {n} settled, right {n} of {n} ({n}%), Brier {n} against the price\'s {n}.':
+        '- نفس السجل من غير ال{0} قيد اللي قواعده اتغيرت بعد الاختيار: {1} محلول، صح {2} من {3} ({4}%)، Brier {5} مقابل سعر السوق {6}.',
+    '- The same record without the {n} entries whose rules moved after the pick: {n} settled, right {n} of {n} ({n}%).':
+        '- نفس السجل من غير ال{0} قيد اللي قواعدهم اتغيرت بعد الاختيار: {1} محلول، صح {2} من {3} ({4}%).',
+    '- The same record without the {n} entry whose rules moved after the pick: {n} settled, right {n} of {n} ({n}%).':
+        '- نفس السجل من غير ال{0} قيد اللي قواعده اتغيرت بعد الاختيار: {1} محلول، صح {2} من {3} ({4}%).',
     '- {n} removals by gates this build no longer has are left out of this table: they are history, not filters.':
         '- {0} استبعاد ببوابات النسخة دي ماعندهاش خلاص مش موجودين في الجدول ده: دول تاريخ، مش فلاتر.',
     # The measurement record's count lines, singular. The templates were written
@@ -12854,6 +12864,30 @@ def paper_record_section(state):
                     if summary.get("avg_return_pct") is not None
                     else "no settled return recorded"))
     lines.append(line + ".")
+    # Two numbers, not one, whenever a settled entry's rules moved after the pick.
+    # Excluding those entries on their own would let the bot quietly drop a bad
+    # outcome by calling it a rules change; including them alone can flatter the
+    # record, because a forecast made against different rules is not the forecast
+    # that was scored. Both numbers together say the whole thing, so the page
+    # shows the record as it stands and the same record without them, each
+    # labelled.
+    _changed = [e for e in record
+                if e.get("status") == "scored" and e.get("rules_changed")]
+    _kept = [e for e in record
+             if e.get("status") == "scored" and not e.get("rules_changed")]
+    if _changed and _kept:
+        _kb = [float(e["brier"]) for e in _kept if isinstance(e.get("brier"), (int, float))]
+        _km = [float(e["market_brier"]) for e in _kept
+               if isinstance(e.get("market_brier"), (int, float))]
+        _kw = sum(1 for e in _kept if e.get("won"))
+        _line = (f"- The same record without the {_count(len(_changed), 'entry', 'entries')} "
+                 f"whose rules moved after the pick: {len(_kept)} settled, right {_kw} of "
+                 f"{len(_kept)} ({round(100 * _kw / len(_kept))}%)")
+        if _kb:
+            _line += f", Brier {sum(_kb) / len(_kb):.4f}"
+            if _km:
+                _line += f" against the price's {sum(_km) / len(_km):.4f}"
+        lines.append(_line + ".")
     flipped = [e for e in record if int(e.get("flips") or 0)]
     if flipped:
         # A market the bot changed its mind about is one measurement, not two, and
@@ -29248,6 +29282,25 @@ def cmd_selftest():
     check("the note about the retired gates is Arabic too",
           not _retired_left and "مش موجودين في الجدول" in _retired_ar,
           str((_retired_left[:2], _retired_ar[-160:])))
+    # The measurement record carries two numbers whenever a settled entry's rules
+    # moved after the pick: the record as it stands, and the same record without
+    # those entries. Both labelled, so a reader cannot confuse them.
+    _rc_state = {"paper_record": [
+        {"status": "scored", "won": True, "brier": 0.0400, "market_brier": 0.0900,
+         "return_pct": 120.0, "tier": "medium", "category": "Crypto"},
+        {"status": "scored", "won": False, "brier": 0.2500, "market_brier": 0.1200,
+         "return_pct": -100.0, "tier": "medium", "category": "Crypto",
+         "rules_changed": True},
+        {"status": "open"}]}
+    _rc_section = paper_record_section(_rc_state)
+    _rc_line = [ln for ln in _rc_section.splitlines()
+                if "rules moved after the pick" in ln]
+    check("the measurement record carries the score with and without the moved rules",
+          len(_rc_line) == 1 and "1 settled, right 1 of 1 (100%)" in _rc_line[0]
+          and "Brier 0.0400" in _rc_line[0], str(_rc_line))
+    _rc_ar, _rc_left = render_arabic_report(_rc_section)
+    check("both numbers of the record are Arabic too",
+          not _rc_left and "نفس السجل" in _rc_ar, str((_rc_left[:2], _rc_ar[-160:])))
     check("a timestamp with an offset is unchanged",
           parse_iso("2027-01-01T00:00:00Z").utcoffset() == timedelta(0))
 
