@@ -27,7 +27,7 @@ jobs:
       image: semgrep/semgrep:1.190.0
     steps:
       - name: Check out the repo
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       # The bot is a single 1.5 MB Python file and Semgrep skips any file over
       # its 1 MB default, so without --max-target-bytes the scan would report a
@@ -55,7 +55,7 @@ jobs:
 
       - name: Keep the raw result
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: semgrep-json
           path: semgrep.json
