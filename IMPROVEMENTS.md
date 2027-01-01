@@ -6563,3 +6563,13 @@ Two couplings this exposed and fixed. `framing_edges` read the primary framing's
 **Measured.** Suite 1,797 -> 1,799 checks, green. The live report from run 188, which carried two English lines, now translates with 0 left; a placeholder broken in the new Arabic brings both back as leftovers and fails the named check.
 
 **Not claimed.** That a line with a digit in a name will match from now on: this round added the shape it met, and the next name with a digit needs its own.
+
+## Round 321 - The browser tab still said the page was only the markets in the band
+
+**The fault.** The page's heading was fixed to stop claiming every market is in the band, and the browser tab kept the old claim: the title read "Polymarket, the markets in the band" over a page that carries every open market, including the ones outside it. A reader who bookmarks the page or shares the link sees the title, not the heading.
+
+**The change.** The title says what the page is: every open market this pass.
+
+**Measured.** Suite 1,799 -> 1,800 checks, green. The rendered page's title no longer carries the band claim and the heading still states the set; putting the old title back fails the named check.
+
+**Not claimed.** That the page's other wording is consistent with it: this round fixed the one line that travels with the link.

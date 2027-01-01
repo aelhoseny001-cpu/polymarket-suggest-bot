@@ -7123,7 +7123,7 @@ def write_markets_page(markets, analysed_rows, coverage, when, provider_name="",
 
     html = """<!doctype html><html lang=en><meta charset=utf-8>
 <meta name=viewport content="width=device-width,initial-scale=1">
-<title>Polymarket, the markets in the band</title>
+<title>Polymarket, every open market this pass</title>
 <style>
 body{font:15px/1.45 -apple-system,system-ui,sans-serif;margin:0;padding:12px;background:#fafafa;color:#111}
 h1{font-size:19px;margin:0 0 4px}
@@ -31156,6 +31156,12 @@ def cmd_selftest():
               "4 of the 5 markets priced this pass are on this page" in _pg_html
               and "1 duplicate listing of an event already here" in _pg_html,
               _pg_html[:700])
+        # The heading stopped claiming every market is in the band; the browser
+        # tab still said it, over a page that carries every open market.
+        check("the page title does not claim every market is in the band",
+              "the markets in the band" not in _pg_html
+              and "<title>Polymarket, every open market this pass</title>" in _pg_html,
+              _pg_html[_pg_html.find("<title>"):][:120])
         _pg2 = write_markets_page(_pg_mk, [], "every market priced this pass (3)",
                                   now_utc(), "", priced=3)
         _pg2_html = open(_pg2, encoding="utf-8").read()
