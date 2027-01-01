@@ -6443,3 +6443,13 @@ Two couplings this exposed and fixed. `framing_edges` read the primary framing's
 **The verdict.** Refuted, not fixed. The inner group cannot match empty and each character is claimed by exactly one alternative, so there is no ambiguity for the engine to explore. A 100,000-character line of digits and separators costs 7.5 milliseconds, far past any length a market question or a report line can reach.
 
 **Not claimed.** That no regex in the file can backtrack: these four were measured, and the probe's rule flags a shape rather than a behaviour.
+
+## Round 309 - Three of the bot's own lines were still English in the Arabic report
+
+**The fault.** The Arabic report counts the lines it could not translate and says the number at the bottom. This pass it said three, and the three were the bot's own prose: the estimate-stability line, the deep stage's distance from the price, and the line about markets whose newest story was older than the reaction window. The counter was honest; the templates were missing.
+
+**The change.** Each of the three has its Arabic template, written against the exact shape the run produced - including the escaped hyphen and the escaped full stop the markdown pass leaves in the third one.
+
+**Measured.** Suite 1,773 -> 1,775 checks, green. The live report from run 187, translated with this code, now comes back with **0** lines left in English, down from 3. Changing one placeholder in the third template brings the line back as a leftover and fails two named checks.
+
+**Not claimed.** That the Arabic report is finished: the counter reads zero on this pass's text, and a new line the bot writes still needs its template before the pass that writes it.

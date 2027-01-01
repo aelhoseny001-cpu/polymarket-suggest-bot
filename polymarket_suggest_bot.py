@@ -9054,6 +9054,14 @@ AR_SENTENCES = {
         '**تلخيص.** {0} اقتراح الأسبوع ده، {1} لسه مفتوح، ومفيش ولا واحد اتحل، فمفيش حاجة تتقيّم.',
     # The week with nothing in it had no template, so that recap was the one line
     # of the Arabic report in English.
+    # Three lines the pass has been writing in English inside the Arabic report,
+    # counted by the report itself ("سطور لسه بالإنجليزي في التقرير ده: 3").
+    '- Estimate stability since the last pass: batch {n} markets, median {n} points (worst {n})':
+        '- ثبات التقدير من آخر دورة: الدفعة {0} سوق، الوسيط {1} نقطة (الأسوأ {2})',
+    '- Deep stage distance from the price: {n} points median over {n} markets with the price in the prompt; after the evidence audit {n} points, and {n}% of them more than {n} points away. Measured on fallback, not the primary: the primary refused this pass, so this number is not comparable with one measured on it.':
+        '- بعد التحليل العميق عن السعر: الوسيط {0} نقطة على {1} سوق السعر كان في البرومبت بتاعهم؛ بعد تدقيق الأدلة {2} نقطة، و{3}% منهم أبعد من {4} نقطة. مقاس على المزوّد الاحتياطي مش الأساسي: الأساسي رفض الدورة دي، فالرقم ده مش قابل للمقارنة برقم مقاس عليه.',
+    '- {n} markets had a newest story older than the {n}\\-hour reaction window: the price move came too late to be a reaction to it, so the story was read as old rather than priced and the market went to the deep stage\\.':
+        '- {0} سوق أحدث خبر عندهم كان أقدم من نافذة التفاعل ({1} ساعة): حركة السعر جت متأخرة عن إنها تكون رد فعل عليه، فالخبر اتقري كقديم مش متسعّر، والسوق راح للتحليل العميق.',
     # A pass with no deep pool states no coverage; without a template the Arabic
     # report carried that sentence in English.
     'deep analysis: no market was in the deep pool this pass, so there is no coverage to state; {n} of {n} model calls used':
@@ -31506,6 +31514,20 @@ def cmd_selftest():
           and "2 of 25 markets covered today" in coverage_note(
               {"pool": list(range(25)), "verdicts": {"a": 1, "b": 1}}), "")
 
+    # Three of the bot's own lines had no template and came out English inside the
+    # Arabic report, which the report itself counted at the bottom.
+    _three = "\n".join([
+        '- 8 markets had a newest story older than the 6\\-hour reaction window: the price move came too late to be a reaction to it, so the story was read as old rather than priced and the market went to the deep stage\\.',
+        '- Estimate stability since the last pass: batch 741 markets, median 5.0 points (worst 70.8)',
+        '- Deep stage distance from the price: 11.9 points median over 17 markets with the price in the prompt; after the evidence audit 8.3 points, and 0% of them more than 25 points away. Measured on fallback, not the primary: the primary refused this pass, so this number is not comparable with one measured on it.',
+    ])
+    _three_ar, _three_left = render_arabic_report(_three)
+    check("the three lines the report counted as English are translated",
+          _three_left == [], str(_three_left)[:300])
+    check("each of the three reads as Arabic",
+          "ثبات التقدير" in _three_ar and "بعد التحليل العميق" in _three_ar
+          and "نافذة التفاعل" in _three_ar
+          and "نافذة التفاعل" in _three_ar, _three_ar[:400])
     # A pass with no pool to rank wrote "0 of 0 markets covered today".
     _empty_cov = coverage_note({})
     check("a pass with no pool states no coverage instead of zero of zero",
