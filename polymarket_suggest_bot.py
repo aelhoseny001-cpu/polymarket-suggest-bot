@@ -10714,15 +10714,23 @@ def full_analysis(context, budget):
         log(f"  rules could not be read with confidence: "
             f"{(estimates.get('resolution_note') or 'no note')[:80]}")
         return None, "rules_unclear"
+    market_price_yes = market["market_yes_price"]
     p_yes = estimates["combined"]
     # The record's measured bias against the price, removed before anything is
     # compared: the estimate is compressed toward the model's own centre, and the
-    # comparison the pick rests on is the gap this leaves. The raw number stays
-    # in the record, because a correction fitted on corrected numbers shrinks
-    # toward nothing and calls it convergence.
+    # comparison the pick rests on is the gap this leaves. The raw numbers stay in
+    # the record, because a correction fitted on corrected numbers shrinks toward
+    # nothing and calls it convergence. Both framings are corrected with the same
+    # curve, not only the combined number: the framings gate compares each reader
+    # against the same cost, and correcting one of the three would let a corrected
+    # combined number argue with uncorrected framings.
     estimates["combined_raw"] = p_yes
     _bias = _BIAS_CURVES.get("deep")
     if _bias:
+        for _key in ("first", "second", "deep_first"):
+            if isinstance(estimates.get(_key), (int, float)):
+                estimates[f"{_key}_raw"] = estimates[_key]
+                estimates[_key] = correct_estimate(estimates[_key], market_price_yes, _bias)
         _corrected = correct_estimate(p_yes, market_price_yes, _bias)
         if abs(_corrected - p_yes) >= 0.001:
             log(f"  bias correction {p_yes:.3f} -> {_corrected:.3f} from "
@@ -10734,7 +10742,6 @@ def full_analysis(context, budget):
     if abs(calibrated - p_yes) >= 0.005:
         log(f"  calibrated {p_yes:.3f} -> {calibrated:.3f} from the resolved record")
         p_yes = calibrated
-    market_price_yes = market["market_yes_price"]
 
     # The price anchor. If our number is meaningfully away from the market and
     # the model cannot say why the market is wrong, we have no thesis, only a
@@ -10889,6 +10896,7 @@ def full_analysis(context, budget):
             "deep_first": estimates.get("deep_first"),
             "deep_blind": estimates.get("deep_blind"),
             "deep_priced": estimates.get("deep_priced"),
+            "combined_raw": estimates.get("combined_raw"),
             "first": estimates["first"],
             "second": estimates["second"],
             "spread": estimates["spread"],
@@ -24277,7 +24285,29 @@ def cmd_selftest():
     suggestion, reason, calls, _b = _run([0.55, 0.53], {"defeats_thesis": False, "reason": "no objection"})
     check("agreeing estimates produce a suggestion",
           suggestion is not None and suggestion["side"] == "yes", str(suggestion)[:80])
-    # The dated-reason bar is Ahmed's standard for a pick, not a blind-mode
+    # A deep curve in place, end to end: the number that is compared, the number
+    # the pick carries and both framings are corrected with the same curve, and
+    # the raw ones are kept. Without this the corrected combined number argued
+    # with uncorrected framings and every pick died at the framings gate.
+    _saved_deep_curve = _BIAS_CURVES.get("deep")
+    _BIAS_CURVES["deep"] = {"stage": "deep", "a": 0.02, "b": 0.74, "n": 114}
+    try:
+        _bc_sugg, _bc_reason, _bc_calls, _bc_budget = _run(
+            [0.55, 0.53], {"defeats_thesis": False, "reason": "no objection"})
+    finally:
+        _BIAS_CURVES["deep"] = _saved_deep_curve
+    check("the deep estimate is corrected before it is compared to the price",
+          _bc_sugg is not None and abs(_bc_sugg["model_probability_yes"] - 0.663) < 0.002
+          and abs(_bc_sugg["estimates"]["combined_raw"] - 0.54) < 1e-9
+          and abs(_bc_sugg["estimates"]["combined"] - 0.663) < 0.002,
+          str((_bc_reason, (_bc_sugg or {}).get("model_probability_yes"))))
+    check("both framings are corrected with the same curve",
+          _bc_sugg is not None
+          and abs(_bc_sugg["estimates"]["first"] - 0.673) < 0.002
+          and abs(_bc_sugg["estimates"]["second"] - 0.653) < 0.002,
+          str((_bc_sugg or {}).get("estimates")))
+
+    # The dated-reason bar is not switched off when the price is shown: a source
     # diagnostic: with the price in the deep prompt it applies the same way.
     _undated, _undated_reason, _uc, _ub = _run(
         [0.55, 0.53], {"defeats_thesis": False, "reason": "no objection"},
