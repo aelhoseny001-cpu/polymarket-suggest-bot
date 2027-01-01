@@ -8894,7 +8894,7 @@ AR_SENTENCES = {
     '- Batch estimates: {n} of {n} markets came back with a number in {n} batches \\(largest {n}, {n}s of model time, {n} unanswered, {n} ids not asked for, {n} no view\\)\\.':
         '- تقديرات الدفعة: {0} من {1} سوق رجعوا برقم في {2} دفعة \\(أكبر {3}، {4} ثانية وقت موديل، {5} من غير إجابة، {6} معرفش نسأل عليه، {7} من غير رأي\\)\\.',
     '- Batch estimates: {n} of {n} markets came back with a number in {n} batch \\(largest {n}, {n}s of model time, {n} unanswered, {n} ids not asked for, {n} no view\\)\\.':
-        '- تقديرات الدفعة: {0} من {1} سوق رجعوا برقم في دفعة واحدة \\(أكبر {2}، {3} ثانية وقت موديل، {4} من غير إجابة، {5} معرفش نسأل عليه، {6} من غير رأي\\)\\.',
+        '- تقديرات الدفعة: {0} من {1} سوق رجعوا برقم في دفعة واحدة \\(أكبر {3}، {4} ثانية وقت موديل، {5} من غير إجابة، {6} معرفش نسأل عليه، {7} من غير رأي\\)\\.',
     '- The estimate prompts carried no price this run: the model was asked blind, and the price was compared to the answer in code afterwards\\.':
         '- برومبتات التقدير مكانش فيها سعر التشغيل ده: الموديل اتسأل أعمى، والسعر اتقارن بالإجابة في الكود بعدها\\.',
     '- {n} markets where both readers agreed at least {n} points from the price\\. Two readers who agree that far from the price are one model with one bias until the record says otherwise, not two confirmations\\.':
@@ -28780,6 +28780,20 @@ def cmd_selftest():
         "- " + _markdown_escape(_nv_line[2:]) + "\\.")
     check("the no-view count is Arabic too",
           not _nv_left and "من غير رأي" in _nv_ar, str((_nv_left, _nv_ar[-160:])))
+    # The single-batch line carries one number fewer than the plural one, because
+    # the batch count is the word "one" there. Its Arabic value was written for
+    # the plural shape, so every number after the count landed one place to the
+    # left: the largest batch printed as 1, the model time as the market count,
+    # and the unanswered count as the seconds. Only a pass with exactly one batch
+    # ever showed it, which is why it survived.
+    _one_batch = "- " + _markdown_escape(
+        batch_report_line([{"size": 25, "answered": 24, "no_view": 1, "missing": 0,
+                            "unknown": 0, "seconds": 8.0, "error": "",
+                            "attempts": 1}])[2:]) + "\\."
+    _one_ar, _one_left = render_arabic_report(_one_batch)
+    check("a one-batch Arabic line names the batch size and the model time",
+          not _one_left and "أكبر 25" in _one_ar and "8 ثانية" in _one_ar
+          and "أكبر 1" not in _one_ar, _one_ar[:200])
 
     # The tier is evidence, so a batched estimate cannot be high: nothing was
     # read about it and there is no second independent estimate to agree with.
