@@ -6677,3 +6677,51 @@ Two couplings this exposed and fixed. `framing_edges` read the primary framing's
 **Measured.** Suite 1,811 -> 1,813 checks, green. Both lines from the live report now come out Arabic, the question is kept verbatim, and the Arabic report scans clean.
 
 **Not claimed.** That a new per-market line will get a rule: the two rounds that fixed this class both needed one written by hand.
+
+## Round 332 - The Arabic file's trim, reviewed and left alone
+
+**What was reviewed.** The path that drops a row from the Arabic file when the question or the reason has no Arabic: the row is removed, the file is rewritten through a temporary, and its note line gains the count.
+
+**What was found.** Nothing. The live Arabic file from run 189 carries 27 data rows against the English file's 29, and its note ends "2 صف اتشال من الملف العربي: مفيش عربي للسؤال أو السبب" - the file says it is short by two and why. The report names both markets by id and question.
+
+**The change.** None. **Measured.** Suite 1,813 checks, green, unchanged.
+
+## Round 333 - The two files' row parity, reviewed and left alone
+
+**What was reviewed.** Whether the English and Arabic files can describe different markets. The writer builds both from one row list, and the Arabic one is trimmed afterwards only for rows the check found with no Arabic.
+
+**What was found.** Nothing. Run 189: 29 rows in the English file, 27 in the Arabic, the two dropped rows named in both the file's note and the report, and the remaining 27 in the same order with the same ids.
+
+**The change.** None. **Measured.** Suite 1,813 checks, green, unchanged.
+
+## Round 334 - Run 189's own numbers, checked against its state
+
+**What was reviewed.** The run block against the state the run wrote: markets passing the hard filters, markets selected for the deep analysis, markets the deep stage analysed, and the estimate count.
+
+**What was found.** Nothing. 82 passed the filters, 45 were selected, 32 were analysed and 860 markets were priced - the report states each of those numbers, and the gate table's unranked line reconciles 82 against 38 ranked.
+
+**The change.** None. **Measured.** Suite 1,813 checks, green, unchanged.
+
+## Round 335 - Run 189's Arabic report, translated again with the current code
+
+**What was reviewed.** The Arabic report run 189 wrote still counts two lines in English, because it was written before round 331. Translated again with the code as it stands, the same English report comes back with 0 lines left.
+
+**What was found.** Nothing to change: the two lines are the ones round 331 fixed, and the next run's Arabic file will carry them in Arabic.
+
+**The change.** None. **Measured.** Suite 1,813 checks, green, unchanged.
+
+## Round 336 - The page's tail groups, reviewed and left alone
+
+**What was reviewed.** The collapsed sections under the table, one per gate that stopped a market, including the cap that turns a long group into "and N more".
+
+**What was found.** Nothing. The live page carries five groups with counts 330, 180, 178, 97 and 5, no empty group, and a group of 401 renders 400 entries plus "and 1 more in this group". An empty group passed by hand renders as an empty section, which the tail builder cannot produce because it only groups markets that exist.
+
+**The change.** None. **Measured.** Suite 1,813 checks, green, unchanged.
+
+## Round 337 - The failure notice, reviewed and left alone
+
+**What was reviewed.** The one message a run sends when it dies: the step, the time, the log link, and a closing line that has to match what the run had already sent.
+
+**What was found.** Nothing. The closing line has three cases - sent before the failure, failed inside the scan, nothing sent - and the one call site passes the step and the outcomes so that exactly one of them is printed. A failure message with no step names the steps instead.
+
+**The change.** None. **Measured.** Suite 1,813 checks, green, unchanged.
