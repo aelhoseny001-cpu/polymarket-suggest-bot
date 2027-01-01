@@ -3411,12 +3411,16 @@ def dedupe_markets(markets, threshold=MARKET_DEDUPE_SIMILARITY):
     """
     kept = []
     dropped = []
-    seen_slugs = set()
+    seen_slugs = {}
     for market in markets:
         slug = market.get("event_slug") or ""
         twin = None
         if slug and slug in seen_slugs:
-            twin = slug
+            # The market kept for this event, not the slug. The field is read as
+            # "which question this one repeats", and the slug branch used to put
+            # an event id there instead, so the same key meant two different
+            # things depending on how the duplicate was spotted.
+            twin = seen_slugs[slug]
         else:
             for existing in kept:
                 if title_similarity(market["question"],
@@ -3427,7 +3431,7 @@ def dedupe_markets(markets, threshold=MARKET_DEDUPE_SIMILARITY):
             dropped.append({"question": market["question"], "duplicate_of": twin})
             continue
         if slug:
-            seen_slugs.add(slug)
+            seen_slugs[slug] = market["question"]
         kept.append(market)
     return kept, dropped
 
@@ -23413,6 +23417,12 @@ def cmd_selftest():
     ]
     kept, dropped = dedupe_markets(shared_slug)
     check("a shared event slug is one event", len(kept) == 1 and len(dropped) == 1)
+    # "duplicate_of" is the question this one repeats, whichever way the twin
+    # was found: the slug branch used to put the event id there instead, so the
+    # same field meant two different things.
+    check("a duplicate names the question it repeats, not the event id",
+          dropped and dropped[0].get("duplicate_of") == "Will X happen by June?",
+          str(dropped))
 
     # --- the expensive pipeline, with the model stubbed out ---------------
     # These prove the gates actually fire, not that they are described.

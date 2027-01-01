@@ -5762,3 +5762,13 @@ Two more faults came out of the same read, both mine:
 **Measured.** Suite 1,635 -> 1,636 checks, green. The new check drives one handshake that answers first time, starting from one refusal short of the block, and requires the count back at zero with the publisher URL returned. Proven: with the reset taken out it fails with `https://example.org/story, 2`.
 
 **Not claimed.** A run where Google really is refusing three times in a row still gives up for that run, which is the behaviour the counter exists for.
+
+## Round 241 - A duplicate's record named an event id where it should name a question
+
+**The fault.** When the feed lists the same event twice, the market that is dropped records which market it repeated. There are two ways a twin is found - the same event slug, or a near-identical question - and the slug branch wrote the event id into that field while the other wrote the question. So the same key in the same record meant "the question I repeat" in one case and "an opaque event id" in the other, and anything reading it later would have to guess which it was holding.
+
+**The change.** The slug branch keeps the market it already kept for that event and records its question, the same as the other branch. One field, one meaning.
+
+**Measured.** Suite 1,636 -> 1,637 checks, green. The new check dedupes two markets that share an event slug and requires the dropped record to name the kept question. Proven: with the old line put back it fails with `[{'question': 'Will Y happen by June?', 'duplicate_of': 'same-event'}]`.
+
+**Not claimed.** Nothing reads this field yet, so no count or sentence in the report changes; this is the record being honest for whoever reads it next.
