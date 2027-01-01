@@ -3080,6 +3080,33 @@ def _display_domain(url):
     return host[4:] if host.startswith("www.") else host
 
 
+class NonPublicAddress(RuntimeError):
+    """An address the guard refused, and the hop of the chain it was on.
+
+    The first link was checked by the caller; a later hop has not been checked
+    at all, and a report that says "a redirect went somewhere private" is a
+    different fact from "the link itself was private".
+    """
+
+    def __init__(self, url, hop=0):
+        super().__init__("refusing a non-public address: "
+                         f"{_display_domain(url) or 'that host'}")
+        self.hop = int(hop or 0)
+        self.url = url
+
+
+def _article_fetch_reason(exc):
+    """The short reason an article fetch failed, for the evidence record."""
+    text = str(exc or "")
+    if "too many redirects" in text:
+        return "too many redirects"
+    if "address pin could not carry:" in text:
+        return text.rsplit("address pin could not carry:", 1)[-1].strip() or "fetch_failed"
+    if "non-public" in text:
+        return "not a public address"
+    return "fetch_failed"
+
+
 def fetch_article(item):
     """Publisher URL -> cleaned article text. Never raises, never blocks a run."""
     result = {
@@ -3108,53 +3135,37 @@ def fetch_article(item):
         return result
     result["url"] = url
     result["domain"] = _display_domain(url) or result["domain"]
+    # The one reader that resolves a name once per hop, pins the connection to
+    # the address it judged, and re-checks the guard on every redirect. The
+    # local redirect and size loops that used to live here are gone with it:
+    # they resolved the name a second time when they connected, which is the
+    # hole a name that answers public then private walks through.
     try:
-        resp = None
-        for _hop in range(ARTICLE_MAX_REDIRECTS + 1):
-            resp = requests.get(
-                url, timeout=ARTICLE_TIMEOUT, stream=True, allow_redirects=False,
-                headers={"User-Agent": ARTICLE_USER_AGENT,
-                         "Accept": "text/html,application/xhtml+xml"},
-            )
-            status = getattr(resp, "status_code", 200)
-            headers = getattr(resp, "headers", {}) or {}
-            location = headers.get("Location") if status in (301, 302, 303, 307, 308) else None
-            if not location:
-                break
-            # The first link was checked before the fetch; the hop it points at
-            # has not been checked at all. A public news link that redirects to
-            # 127.0.0.1 or to the cloud metadata address is not an article, and
-            # whatever it answers with must not reach the model or the report.
-            resp.close()
-            next_url = urljoin(url, location)
-            if not public_fetch_url(next_url):
-                result["reason"] = "redirect to a non-public address"
-                return result
-            url = next_url
-            result["url"] = url
-        else:
-            result["reason"] = "too many redirects"
-            return result
-        resp.raise_for_status()
-        content_type = (resp.headers.get("Content-Type") or "").lower()
-        if content_type and "html" not in content_type:
-            result["reason"] = "not_html"
-            return result
-        encoding = resp.encoding or "utf-8"
-        raw = b""
-        for chunk in resp.iter_content(65536):
-            raw += chunk
-            if len(raw) >= ARTICLE_MAX_BYTES:
-                # The page is bigger than the cap, so what follows is the beginning
-                # of the article and not the article. Recorded, because a sentence
-                # that fell past the cut is not a fact the piece is missing.
-                result["truncated"] = True
-                break
-        result["bytes"] = len(raw)
-        resp.close()
+        raw, final_url, truncated, content_type, charset = http_get_capped(
+            url, timeout=ARTICLE_TIMEOUT,
+            headers={"User-Agent": ARTICLE_USER_AGENT,
+                     "Accept": "text/html,application/xhtml+xml"},
+            limit=ARTICLE_MAX_BYTES, with_url=True, truncate=True)
+    except NonPublicAddress as exc:
+        result["reason"] = ("not a public address" if exc.hop == 0
+                            else "redirect to a non-public address")
+        return result
+    except RuntimeError as exc:
+        result["reason"] = _article_fetch_reason(exc)
+        return result
     except requests.RequestException as exc:
         result["reason"] = exc.__class__.__name__
         return result
+    if final_url:
+        result["url"] = final_url
+        result["domain"] = _display_domain(final_url) or result["domain"]
+    result["truncated"] = bool(truncated)
+    result["bytes"] = len(raw)
+    content_type = (content_type or "").lower()
+    if content_type and "html" not in content_type:
+        result["reason"] = "not_html"
+        return result
+    encoding = charset or "utf-8"
     try:
         page = raw.decode(encoding, "replace")
     except (LookupError, TypeError):
@@ -3403,33 +3414,65 @@ def santiment_assets_for_markets(markets):
     return sorted(counts, key=lambda slug: (-counts[slug], slug))[:SANTIMENT_MAX_ASSETS]
 
 
-def read_capped_response(resp, limit):
-    """Read a streaming response, refusing anything over the cap."""
+def _read_capped(resp, limit, truncate=False):
+    """Read a streaming response, refusing anything over the cap.
+
+    With `truncate` an answer larger than the cap is cut at the cap and the cut
+    is reported, which is what an article needs: the first bytes of a page are
+    the article's beginning, and saying "truncated" is honest where refusing the
+    whole page would lose a real story.
+    """
     raw = bytearray()
+    truncated = False
     try:
         for chunk in resp.iter_content(65536):
             raw += chunk
             if len(raw) > limit:
-                raise RuntimeError(f"refusing a response larger than {limit // 1024} KB")
+                if not truncate:
+                    raise RuntimeError(f"refusing a response larger than {limit // 1024} KB")
+                del raw[limit:]
+                truncated = True
+                break
     finally:
         close = getattr(resp, "close", None)
         if close:
             close()
-    return bytes(raw)
+    return bytes(raw), truncated
+
+
+def read_capped_response(resp, limit):
+    """Read a streaming response, refusing anything over the cap."""
+    return _read_capped(resp, limit)[0]
 
 
 def http_get_capped(url, params=None, timeout=HTTP_TIMEOUT, headers=None,
-                    limit=JSON_MAX_BYTES):
+                    limit=JSON_MAX_BYTES, with_url=False, truncate=False):
     """GET a URL and read at most `limit` bytes of the answer.
 
     Every external read that is not a Polymarket read goes through here: the
     news feeds, the fallback search, the crowd APIs and the price history. A
     huge or endless answer then stops at the cap instead of in the runner's
     memory, and the caller sees an ordinary exception it already handles.
+
+    With `with_url` the answer is (body, the address it finished on, whether the
+    cap cut it, the answer's content type and charset) - what a reader needs to
+    name the page it actually read. With `truncate` an answer over the cap is cut
+    at the cap and reported rather than refused.
     """
+    body, final_url, cut, content_type, encoding = http_get_capped_meta(
+        url, params=params, timeout=timeout, headers=headers, limit=limit,
+        truncate=truncate)
+    if with_url:
+        return body, final_url, cut, content_type, encoding
+    return body
+
+
+def http_get_capped_meta(url, params=None, timeout=HTTP_TIMEOUT, headers=None,
+                         limit=JSON_MAX_BYTES, truncate=False):
+    """The work behind http_get_capped: the bytes, the address, and the cut."""
     current = url
     resp = None
-    for _hop in range(ARTICLE_MAX_REDIRECTS + 1):
+    for hop in range(ARTICLE_MAX_REDIRECTS + 1):
         # The address is checked before every hop, not only the first one: a
         # public feed can answer 302 to 127.0.0.1 or to the cloud metadata
         # endpoint, and requests would follow it without asking again.
@@ -3441,8 +3484,7 @@ def http_get_capped(url, params=None, timeout=HTTP_TIMEOUT, headers=None,
         _host = (_parsed.hostname or "").strip().lower()
         _addresses = resolve_addresses(_host)
         if not public_fetch_url(current, addresses=_addresses):
-            raise RuntimeError("refusing a non-public address: "
-                               f"{_display_domain(current) or 'that host'}")
+            raise NonPublicAddress(current, hop)
         try:
             resp = pinned_get(current, params, timeout, headers, _host, _addresses[0],
                               addresses=_addresses)
@@ -3468,7 +3510,10 @@ def http_get_capped(url, params=None, timeout=HTTP_TIMEOUT, headers=None,
         if close:
             close()
         raise
-    return read_capped_response(resp, limit)
+    body, cut = _read_capped(resp, limit, truncate)
+    headers_in = getattr(resp, "headers", {}) or {}
+    return (body, current, cut, headers_in.get("Content-Type"),
+            getattr(resp, "encoding", None))
 
 
 def santiment_api_key():
@@ -19701,27 +19746,121 @@ def cmd_selftest():
         def close(self):
             return None
 
-    class _RedirectRequests:
-        HTTPError = _real_requests_for_path.HTTPError
-        RequestException = _real_requests_for_path.RequestException
-
-        def get(self, url=None, **kwargs):
-            assert kwargs.get("allow_redirects") is False, "the fetch still follows blindly"
-            return _RedirectResp(302, {"Location": "http://169.254.169.254/latest/",
-                                       "Content-Type": "text/html"})
-
-    _real_requests_for_redirect = globals()["requests"]
+    _real_resolve_seam, _real_transport_seam = _RESOLVE_OVERRIDE, _PINNED_TRANSPORT
     try:
-        globals()["requests"] = _RedirectRequests()
+        globals()["_RESOLVE_OVERRIDE"] = lambda host: (
+            [host] if re.match(r"^\d{1,3}(?:\.\d{1,3}){3}$", host or "")
+            else ["93.184.216.34"])
+        globals()["_PINNED_TRANSPORT"] = (
+            lambda url, params, timeout, headers, host, address:
+            _RedirectResp(302, {"Location": "http://169.254.169.254/latest/",
+                                "Content-Type": "text/html"}))
         _redirected = fetch_article({"link": "https://93.184.216.34/story",
                                      "title": "story", "publisher": "x",
                                      "published_at": None, "published_ts": 0.0})
     finally:
-        globals()["requests"] = _real_requests_for_redirect
+        globals()["_RESOLVE_OVERRIDE"], globals()["_PINNED_TRANSPORT"] = (
+            _real_resolve_seam, _real_transport_seam)
     check("a redirect to a non-public address is refused, not followed",
           _redirected["parsed"] is False
           and _redirected["reason"] == "redirect to a non-public address",
           str({k: _redirected.get(k) for k in ("parsed", "reason")}))
+
+    # The article fetch is the one fetch whose address an outsider chooses - a
+    # news item, or a publisher's redirect. It goes through the pinned reader, so
+    # the name is resolved once per hop and the connection uses that answer. The
+    # reviewer instrumented getaddrinfo and saw the guard resolve once and the raw
+    # client resolve again; these checks pin the fix on this path, not only on the
+    # reader it now calls.
+    class _PageResp:
+        status_code = 200
+        headers = {"Content-Type": "text/html; charset=utf-8"}
+        encoding = "utf-8"
+
+        def __init__(self, body):
+            self._body = body
+
+        def raise_for_status(self):
+            return None
+
+        def iter_content(self, size=65536):
+            yield self._body
+
+        def close(self):
+            return None
+
+    _page_html = (b"<html><head><title>Story</title></head><body><p>"
+                  + b"Reporting that matters to the question. " * 40
+                  + b"</p></body></html>")
+    _one_asks = {"n": 0}
+    _one_used = {}
+    _real_resolve_seam2, _real_transport_seam2 = _RESOLVE_OVERRIDE, _PINNED_TRANSPORT
+    try:
+        def _one_guard(host):
+            _one_asks["n"] += 1
+            return ["93.184.216.34"]
+
+        globals()["_RESOLVE_OVERRIDE"] = _one_guard
+        globals()["_PINNED_TRANSPORT"] = (
+            lambda url, params, timeout, headers, host, address:
+            (_one_used.update({"address": address, "host": host, "calls": _one_asks["n"]}),
+             _PageResp(_page_html))[1])
+        _one_article = fetch_article({"title": "Story", "publisher": "p",
+                                      "link": "https://publisher.example/story"})
+    finally:
+        globals()["_RESOLVE_OVERRIDE"], globals()["_PINNED_TRANSPORT"] = (
+            _real_resolve_seam2, _real_transport_seam2)
+    check("the article fetch resolves the name once and connects to that address",
+          _one_article["parsed"] is True and _one_asks["n"] == 1
+          and _one_used.get("address") == "93.184.216.34"
+          and _one_used.get("host") == "publisher.example"
+          and _one_used.get("calls") == 1,
+          str((_one_article.get("reason"), _one_asks["n"], _one_used)))
+
+    # The one answer is the one that is judged. A name whose single resolution is
+    # private - which is what a rebinding name's second answer used to be - never
+    # reaches a connection at all, because there is no second lookup to reach it.
+    _priv_used = {}
+    _real_resolve_seam3, _real_transport_seam3 = _RESOLVE_OVERRIDE, _PINNED_TRANSPORT
+    try:
+        globals()["_RESOLVE_OVERRIDE"] = lambda host: ["127.0.0.1"]
+        globals()["_PINNED_TRANSPORT"] = (
+            lambda url, params, timeout, headers, host, address:
+            (_priv_used.update({"address": address}), _PageResp(_page_html))[1])
+        _priv_article = fetch_article({"title": "Story", "publisher": "p",
+                                       "link": "https://publisher.example/story"})
+    finally:
+        globals()["_RESOLVE_OVERRIDE"], globals()["_PINNED_TRANSPORT"] = (
+            _real_resolve_seam3, _real_transport_seam3)
+    check("a name whose own resolution is private never reaches a connection",
+          _priv_article["parsed"] is False and not _priv_used
+          and _priv_article["reason"] == "not a public address",
+          str({k: _priv_article.get(k) for k in ("parsed", "reason")}) + str(_priv_used))
+
+    _real_resolve_seam4, _real_transport_seam4 = _RESOLVE_OVERRIDE, _PINNED_TRANSPORT
+    try:
+        globals()["_RESOLVE_OVERRIDE"] = lambda host: ["93.184.216.34"]
+        globals()["_PINNED_TRANSPORT"] = (
+            lambda url, params, timeout, headers, host, address:
+            _PageResp(_page_html * 600))
+        _cap_article = fetch_article({"title": "Story", "publisher": "p",
+                                      "link": "https://publisher.example/long"})
+    finally:
+        globals()["_RESOLVE_OVERRIDE"], globals()["_PINNED_TRANSPORT"] = (
+            _real_resolve_seam4, _real_transport_seam4)
+    check("a page past the byte cap is cut and marked, not refused",
+          _cap_article["parsed"] is True and _cap_article["truncated"] is True
+          and _cap_article["bytes"] == ARTICLE_MAX_BYTES,
+          str({k: _cap_article.get(k) for k in ("parsed", "truncated", "bytes", "reason")}))
+
+    with open(os.path.abspath(__file__), "r", encoding="utf-8") as _fh_fetch:
+        _fetch_all = _fh_fetch.read()
+    _fetch_src = _fetch_all[_fetch_all.index("def fetch_article("):
+                            _fetch_all.index("def _title_tokens(")]
+    _raw_client = "requests." + "get("
+    check("the article fetch no longer calls the raw client",
+          _raw_client not in _fetch_src and "http_get_capped(" in _fetch_src,
+          _raw_client)
 
     # A source is quoted inside a boundary, and one that talks to the model is
     # tagged where the model will see the tag.
@@ -24028,7 +24167,7 @@ def cmd_selftest():
           "proxy" in _proxy_refused, _proxy_refused)
 
     check("the capped fetch goes through the pinned transport, not requests.get",
-          len(re.findall(r"requests\.get\(", _get_src)) == 2
+          len(re.findall(r"requests\.get\(", _get_src)) == 1
           and "pinned_get(current" in _get_src,
           str(len(re.findall(r"requests\.get\(", _get_src))))
 
@@ -26878,10 +27017,12 @@ def cmd_selftest():
         def close(self):
             pass
 
-    _sec_get = requests.get
+    _sec_seams = (_RESOLVE_OVERRIDE, _PINNED_TRANSPORT)
     _sec_resolve = globals()["resolve_publisher_url"]
     try:
-        requests.get = lambda *a, **k: _BogusCharset()
+        globals()["_RESOLVE_OVERRIDE"] = lambda host: ["93.184.216.34"]
+        globals()["_PINNED_TRANSPORT"] = (
+            lambda url, params, timeout, headers, host, address: _BogusCharset())
         globals()["resolve_publisher_url"] = lambda link: "https://publisher.example/a"
         try:
             _sec_article = fetch_article({"title": "t", "link": "https://publisher.example/a",
@@ -26893,7 +27034,7 @@ def cmd_selftest():
         check("an article whose publisher names an unknown charset is still read",
               _sec_ok, _sec_why)
     finally:
-        requests.get = _sec_get
+        globals()["_RESOLVE_OVERRIDE"], globals()["_PINNED_TRANSPORT"] = _sec_seams
         globals()["resolve_publisher_url"] = _sec_resolve
 
     # A body nested past the decoder's stack is refused with a reason, not with
@@ -26911,6 +27052,7 @@ def cmd_selftest():
         def close(self):
             pass
 
+    _deep_get = requests.get
     try:
         requests.get = lambda *a, **k: _DeepJson()
         try:
@@ -26921,7 +27063,7 @@ def cmd_selftest():
         check("a feed body nested too deeply to read is refused with a reason",
               "nested too deeply" in _sec_deep, _sec_deep[:120])
     finally:
-        requests.get = _sec_get
+        requests.get = _deep_get
 
     # The published page turns a string into markup. Only a Polymarket https
     # address may become an href, whatever a future caller hands it.
