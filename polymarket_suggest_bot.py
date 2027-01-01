@@ -8962,6 +8962,32 @@ def gate_breakdown_total(counts):
     return sum(int(value or 0) for _label, value in gate_breakdown(counts))
 
 
+def gate_breakdown_halves(counts):
+    """The run breakdown split where the model is asked: (before, after).
+
+    A market leaves either in the free checks or inside the deep stage, and the
+    two halves add up to different numbers: the first to the markets that never
+    reached the model (candidates minus screened), the second to the ones it
+    judged (screened minus suggested). The guard compared the whole table against
+    `screened`, which is only the second number, so on a real run the table was
+    always the size of the first half too high - 33 against 18 on 2027-01-01 -
+    and the check could not fail for the bug it was written for.
+    """
+    before = after = 0
+    for key, value in (counts or {}).items():
+        if key not in GATE_LABELS or key in OPERATIONAL_COUNTERS or key == "suggested":
+            continue
+        # Stages 1 to 5 are the free checks: a market that leaves there never
+        # reached the deep stage. Stage 6 and up happen inside it, after the
+        # model was asked - including "the model had no usable view", which is an
+        # answer the deep stage rejected, not a market that never got there.
+        if stage_of(key) >= 6:
+            after += _int_or_zero(value)
+        else:
+            before += _int_or_zero(value)
+    return before, after
+
+
 def build_latest_report(run_started, counts, quota_hit, suggestions, state,
                         api_key_missing=False, run_notes=None, model_calls=None,
                         coverage=None, feed_health=None, weekly_section="",
@@ -20189,15 +20215,28 @@ def cmd_selftest():
     # fixture: a run cannot produce them any more, and a fixture that still
     # counted them was asserting the breakdown against markets that no longer
     # leave by that door.
-    _observed_run = {"screened": 24, "already_priced": 13, "wide_spread": 1,
-                     "no_article_text": 1, "no_view": 4, "model_unavailable": 1,
-                     "blind_reason_generic": 1, "too_far_from_market": 1,
-                     "no_edge_reason": 1, "defeated_by_adversary": 1}
-    check("the run breakdown adds up to the markets the run screened",
-          gate_breakdown_total(_observed_run) == _observed_run["screened"],
-          f"{gate_breakdown_total(_observed_run)} for {_observed_run['screened']}")
+    # Shaped like the 2027-01-01 06:00 run, not like a fixture: 33 markets
+    # selected, 18 reached the deep stage, 15 left before it and 18 stopped
+    # inside it. The old fixture had screened equal to the table's total, which no
+    # real run produces, so the guard passed while the real table was 15 high.
+    _observed_run = {"candidates": 33, "screened": 18, "suggested": 0,
+                     "already_priced": 15, "no_view": 7, "blind_reason_generic": 1,
+                     "too_far_from_market": 1, "no_edge_reason": 3,
+                     "defeated_by_adversary": 3, "edge_too_small": 3}
+    _obs_before, _obs_after = gate_breakdown_halves(_observed_run)
+    check("the run breakdown adds up to the markets the run selected",
+          gate_breakdown_total(_observed_run) == _observed_run["candidates"],
+          f"{gate_breakdown_total(_observed_run)} for {_observed_run['candidates']}")
+    check("the half that left before the model is the markets that never reached it",
+          _obs_before == _observed_run["candidates"] - _observed_run["screened"],
+          f"{_obs_before} before, {_observed_run['candidates']} selected, "
+          f"{_observed_run['screened']} screened")
+    check("the half that stopped inside the deep stage is the markets it judged",
+          _obs_after == _observed_run["screened"] - _observed_run["suggested"],
+          f"{_obs_after} after, {_observed_run['screened']} screened, "
+          f"{_observed_run['suggested']} suggested")
     _spread_report = build_latest_report(
-        now_utc(), dict(_observed_run), False, [], {},
+        now_utc(), dict(_observed_run, wide_spread=1), False, [], {},
         feed_health={"listed": 2079, "well_formed": 2077, "problems": []})
     check("a market the spread turned away says so in the report",
           "- Spread too wide: 1" in _spread_report, _spread_report[-700:])
