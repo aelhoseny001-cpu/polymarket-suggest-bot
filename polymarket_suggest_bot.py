@@ -14677,7 +14677,10 @@ def prune_predictions(state, when=None):
             dropped_scored += 1
             continue
         at = parse_iso(row.get("at"))
-        if at and at < cutoff:
+        # A row whose timestamp cannot be read can never be aged out, and it is
+        # committed on every run for ever. It is a row that can never be scored,
+        # which is what this function exists to delete.
+        if at is None or at < cutoff:
             expired += 1
             continue
         kept[key] = row
@@ -21040,6 +21043,13 @@ def cmd_selftest():
     check("a pass with no deep stage says nothing was judged, not zero picks",
           "not recorded" in picks_taken_line({})
           and "Picks taken: 0" not in picks_taken_line({}), picks_taken_line({}))
+    # A row whose timestamp cannot be read was kept for ever.
+    _bad_row = {"predictions": {"a@x": {"market_id": "a", "at": "not a date"},
+                                "b@y": {"market_id": "b", "at": now_utc().isoformat()}}}
+    _pruned = prune_predictions(_bad_row)
+    check("a row whose timestamp cannot be read is deleted, not kept for ever",
+          _pruned["expired"] == 1 and list(_bad_row["predictions"]) == ["b@y"],
+          f"{_pruned} {list(_bad_row['predictions'])}")
     check("a pass that judged and took none says zero",
           picks_taken_line({"suggested": 0}) == "- Picks taken: 0", picks_taken_line({"suggested": 0}))
     check("a pass that took picks states the number",

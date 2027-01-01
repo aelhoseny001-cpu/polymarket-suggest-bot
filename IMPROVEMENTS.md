@@ -6657,3 +6657,13 @@ Two couplings this exposed and fixed. `framing_edges` read the primary framing's
 **Measured.** Suite 1,810 checks, green, unchanged.
 
 **Not claimed.** That every surface uses these two helpers: the rounds that found the 0% and 100% defects found them in surfaces that had their own formatting, and this round did not sweep for a fourth.
+
+## Round 330 - A calibration row with an unreadable date was kept for ever
+
+**The fault.** The calibration sample deletes the rows that are scored and the rows too old to score, because state.json is committed on every run and a row that can never be scored is a cost paid on every commit. The age test was `if at and at < cutoff`: a row whose timestamp cannot be read fails the test and is kept, so it sits in the committed state for ever - exactly the row the function exists to delete.
+
+**The change.** A row whose timestamp cannot be read is treated as one that can never be scored: deleted, and counted in the expired tally the report already prints.
+
+**Measured.** Suite 1,810 -> 1,811 checks, green. A store with one unreadable row and one current row keeps the current one and counts one expired; the old test keeps both and fails the named check.
+
+**Not claimed.** That such a row can appear today: every row is written with a timestamp from the same clock. This is a guard on a path nothing currently takes, and it is cheap enough to hold.
