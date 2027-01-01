@@ -5852,3 +5852,13 @@ Two more faults came out of the same read, both mine:
 **Measured.** Suite 1,649 checks before and after, green: two checks retired with the function, two added against `deep_pool_by_ev` (its slots still spread across categories, its budget still respected). The README check caught the two documented settings on the first run after the removal and passes now.
 
 **Not claimed.** `deep_pool_by_ev` is not a drop-in for the old function - it ranks by expected value and uses its category share only to keep twelve slots from becoming one question - so this removes a claim, not a behaviour.
+
+## Round 250 - A five-point constant sat between the ten-point rule and its comment
+
+**The fault.** The block above the deep estimate said the seven temperature-zero votes were gone and that the three warmer samples abstain "past ten points". Five lines below it sat `REPEAT_SPREAD = 0.05` - a constant from the design that was gone - and immediately under that, a comment reintroducing "the deep estimate, asked seven times at temperature zero" as though it were the pipeline. A reader tuning the variance bar had two thresholds (0.05 and 0.10) and two descriptions of the same stage, one of them of a design the file says it retired. The function that used the constant was only ever called by the tests.
+
+**The change.** The stray constant and its function are gone, and the comment now says plainly that what follows documents the probe the scan no longer calls, so a threshold from one design is not read as a threshold from the other.
+
+**Measured.** Suite 1,649 -> 1,648 checks, green: one check retired with the function it tested. The live bar is unchanged - `HIGH_VARIANCE_POINTS = 0.10`, which is what the report's "The three samples spread more than 10 points" gate has always used.
+
+**Not claimed.** `estimate_repeats` stays: it is marked as a probe the scan does not call, and its prompt and vote parsing are still tested. This removes the second, contradictory threshold, not the probe.

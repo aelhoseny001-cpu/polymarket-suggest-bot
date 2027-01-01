@@ -159,7 +159,10 @@ VARIANCE_TEMPERATURE = 0.7
 HIGH_VARIANCE_POINTS = 0.10
 MIN_VARIANCE_SAMPLES = 2
 
-REPEAT_SPREAD = 0.05
+# What follows documents the probe the scan no longer calls (estimate_repeats,
+# kept because its prompt and its vote parsing are still tested). The pipeline
+# above it is the three warmer samples; the two designs are not the same and a
+# threshold from one is not a threshold from the other.
 # The deep estimate, asked seven times at temperature zero and judged on
 # agreement rather than on one answer. Thresholds are the reference design's
 # starting points, not calibrated on our data: at least 5 of 7 usable votes, a
@@ -12600,14 +12603,6 @@ def unstable_since_previous(state, context, previous=None):
         return None
     return {"move_points": round(move * 100, 1), "before": round(float(before), 4),
             "now": round(float(now), 4), "since": since}
-
-
-def repeat_spread(answers):
-    """How far apart the same question was answered, in probability."""
-    values = [float(v) for v in (answers or []) if isinstance(v, (int, float))]
-    if len(values) < 2:
-        return None
-    return round(max(values) - min(values), 4)
 
 
 def parse_strict_vote(raw, known_ids):
@@ -27844,9 +27839,6 @@ def cmd_selftest():
           unstable_since_previous(_gate_state, {"market": {"condition_id": "0xzz"},
                                                 "estimates": {"combined": 0.9},
                                                 "evidence": []}) is None)
-    check("repeats: the spread is the distance between the furthest two answers",
-          repeat_spread([0.50, 0.52, 0.49]) == 0.03 and repeat_spread([0.5]) is None
-          and repeat_spread([0.4, 0.6]) > REPEAT_SPREAD, "")
     check("repeats: the three gates have their own names in the table",
           GATE_LABELS["unstable_estimate"] and GATE_LABELS["repeats_disagree"]
           and "unstable_estimate" in SIDE_TAKEN_GATES
