@@ -6033,3 +6033,23 @@ Two couplings this exposed and fixed. `framing_edges` read the primary framing's
 **Measured.** Suite 1,704 -> 1,706 checks, green. A pick carrying an event slug and a market slug now renders the market link and no "/event/a-dated-event"; a pick with no link renders no "polymarket.com/event/" at all.
 
 **Not claimed.** That the event page is useless: it is the right place to read the whole event, and the report's arithmetic section still links sets by their event slug, where the set is the thing being described.
+
+## Round 268 - The market file's own note listed more markets left out than the caption it sat under
+
+**The fault.** The caption that travels with the file says "29 of 36 candidates" and the file's first line says what was left out. The caption's denominator is the rows plus four reasons: low confidence, within the bar, self-contradicting, unpriced. The note listed five groups - the same four and the markets the hard filters dropped - so on the 0500 pass the note enumerated 14 left out under a caption that said 7 of 36. Each number was true of a different thing, and a reader adding up the note could not reach the caption's total.
+
+**The change.** The filtered markets are counted in their own sentence after the list, and the sentence says they never entered the shortlist the file is drawn from. The list now adds up to the caption's denominator exactly. Both languages carry the split, and the sentence agrees with its own count, so one dropped market reads "1 market was priced ... so it never entered" rather than "1 market were".
+
+**Measured.** Suite 1,706 -> 1,709 checks, green. On the 0500 pass's own stats the note's four reasons now sum to 36 - 29 = 7, and the 7 filtered markets are named separately; the Arabic note carries the same split. A check pins the sum and the order of the two statements, and a second pins the singular sentence.
+
+**Not claimed.** That the filtered markets do not belong in the file's story: they are the reason the file is short, which is why they are still named.
+
+## Round 269 - A question that put the day first was never compared with its link
+
+**The fault.** The file's link gate refuses a row whose link names a different date from its question. It reads dates out of the question in both languages - "March 31" and "٣١ مارس" - and only the month-first order in English. A question written "31 March 2027" gave the gate no date at all, so `asked` was empty, the comparison was skipped, and a link to a sibling market on a different day passed the gate that exists to catch exactly that.
+
+**The change.** The English reading accepts the day-first order too, and requires the month to be capitalised there: a lowercase "may" in a question is the verb, not the month.
+
+**Measured.** Suite 1,709 -> 1,711 checks, green. "Will X happen by 31 March 2027?" now yields 31 March, and a link whose slug names March 30 is refused with "the link names a different date from the question" while the March 31 link passes. "it may take 3 months" still yields no date.
+
+**Not claimed.** That every wrong link is caught: a link whose slug carries no month name gives the gate nothing to compare, which the function says in its own comment rather than inventing a date.
