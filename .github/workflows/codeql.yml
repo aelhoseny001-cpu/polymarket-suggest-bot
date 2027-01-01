@@ -1,0 +1,49 @@
+name: CodeQL
+
+# GitHub's own code scanner. Free on a public repo. Findings land in
+# Security > Code scanning; it never writes to the repo.
+on:
+  workflow_dispatch: # run it by hand from the Actions tab
+  push:
+    branches: [main]
+    paths-ignore:
+      - "state.json"
+      - "state.json.bak"
+      - "reports/**"
+      - "markets-en.csv"
+      - "markets-ar.csv"
+      - "markets.html"
+  pull_request:
+    branches: [main]
+  schedule:
+    - cron: "41 4 * * 4" # UTC, Thursdays
+
+permissions:
+  contents: read
+  security-events: write
+
+jobs:
+  analyze:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        language: ["python"]
+    steps:
+      - name: Check out the repo
+        uses: actions/checkout@v4
+
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@v4
+        with:
+          languages: ${{ matrix.language }}
+          queries: security-extended
+
+      - name: Autobuild
+        uses: github/codeql-action/autobuild@v4
+
+      - name: Analyze
+        uses: github/codeql-action/analyze@v4
+        with:
+          category: "/language:${{ matrix.language }}"
