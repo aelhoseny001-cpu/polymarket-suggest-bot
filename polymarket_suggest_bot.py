@@ -10238,13 +10238,28 @@ def build_latest_report(run_started, counts, quota_hit, suggestions, state,
         *([f"Whole feed, by category: {counts['feed_category_line']}"]
           if counts.get("feed_category_line") else []),
     ]
-    gate_lines = [f"- {label}: {value}" for label, value in gate_breakdown(counts)]
+    # The two counters that mean "the model was never asked" are not filters, and
+    # the 48-run table already says so. This table listed them as gates, so a run
+    # whose provider refused showed a filter that removed a market when nothing
+    # had judged it. They are counted, and named, apart from the filters.
+    _not_gates = [(label, value) for label, value in gate_breakdown(counts)
+                  if label in ("Model provider could not answer", "No model key configured")
+                  and value]
+    gate_lines = [f"- {label}: {value}" for label, value in gate_breakdown(counts)
+                  if (label, value) not in _not_gates]
+    _not_gate_line = ""
+    if _not_gates:
+        _not_gate_line = ("Not gates: " + ", ".join(f"{label.lower()} {value}"
+                                                    for label, value in _not_gates)
+                          + ". Those markets were not judged, so they are not filters.")
     if counts.get("screening_skipped") and not counts.get("screened", 0):
         # Sixteen zeros on a run that screened nothing is noise, not a record of
         # where anything went.
         lines += ["", "No market was screened this run, so no gate fired."]
     else:
         lines += ["", "Where the others went:", *gate_lines]
+        if _not_gate_line:
+            lines += ["", _not_gate_line]
         # The table counts every market the run judged; the file carries only the
         # ones worth reading. On 2027-01-01 the table said three markets stopped
         # at one gate and the file carried one of them, and nothing said the two
@@ -21534,8 +21549,13 @@ def cmd_selftest():
               "model provider was unavailable" in provider_report,
               provider_report[:400])
         check("the report counts the failures it used to hide",
-              "Model answer unusable: 0" in provider_report
-              and "Model provider could not answer: 2" in provider_report)
+              "Model answer unusable: 0" in provider_report)
+        # The provider refusing is not a filter: nothing judged those markets. The
+        # 48-run table already said so and this one listed it as a gate.
+        check("a provider refusal is counted, and named as not a gate",
+              "Model provider could not answer: 2" not in provider_report
+              and "Not gates: model provider could not answer 2" in provider_report,
+              provider_report[provider_report.find("Where the others went"):][:400])
     finally:
         globals()["requests"] = real_requests_model
         globals()["API_KEY"] = real_key

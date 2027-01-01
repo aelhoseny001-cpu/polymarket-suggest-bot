@@ -6503,3 +6503,13 @@ Two couplings this exposed and fixed. `framing_edges` read the primary framing's
 **Measured.** Suite 1,783 -> 1,788 checks, green. "0 of 100 markets well formed" no longer starts with ok, "0 of 0" is gone, a healthy 5 of 5 still reads "ok (5 of 5 markets well formed)", and both new lines come out Arabic.
 
 **Not claimed.** That a well-formed feed is a good feed: this line only says the payload looked like a payload.
+
+## Round 315 - A provider refusal was listed as one more filter
+
+**The fault.** The run's "Where the others went" table listed "Model provider could not answer" and "No model key configured" among the gates, so a pass whose provider refused showed a filter that had removed a market when nothing had judged it. The 48-run table had already been fixed to name those counters apart from the filters, with the reason written in the code; the per-run table never got the same treatment.
+
+**The change.** The two counters are counted, named in their own line under the table, and said to be not filters - the same shape the 48-run table uses.
+
+**Measured.** Suite 1,783 -> 1,789 checks, green. A run with two provider refusals now prints the gate table without that row and "Not gates: model provider could not answer 2. Those markets were not judged, so they are not filters." Removing the exclusion brings the row back and fails the named check.
+
+**Not claimed.** That the table's rows now add up to the markets that passed the filters: on the last run they sum to 44 against 43 candidates and 77 filtered markets, and nothing yet explains the difference. That is the next question, and it is not answered here.
