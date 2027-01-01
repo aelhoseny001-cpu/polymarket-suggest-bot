@@ -7155,7 +7155,7 @@ details li.more{color:#777;font-style:italic}
 @media(max-width:520px){td.vol,th.vol,td.liq,th.liq{display:none}}
 </style>
 <h1>Polymarket, every open market this pass</h1>
-<p class=meta>%s &middot; %s%s%s &middot; %d of %d priced between %d%% and %d%%</p>
+<p class=meta>%s &middot; %s%s%s%s</p>
 <table><thead><tr><th>#</th><th>market</th><th>yes</th><th>1d</th>
 <th class=vol>vol 24h</th><th class=liq>liquidity</th><th>rank</th></tr></thead><tbody>
 %s
@@ -7165,8 +7165,13 @@ details li.more{color:#777;font-style:italic}
              _html_escape(coverage or ""),
              (" &middot; " + _html_escape(provider_name)) if provider_name else "",
              page_note,
-             _in_band, len(ordered),
-             round(PICK_PRICE_MIN * 100), round(PICK_PRICE_MAX * 100),
+             # A page with no row in the table printed "0 of 0 priced between 15%
+             # and 85%" beside a tail carrying hundreds of markets. A ratio over
+             # nothing is not a ratio; the line says the table is empty instead.
+             (f" &middot; {_in_band} of {len(ordered)} priced between "
+              f"{round(PICK_PRICE_MIN * 100)}% and {round(PICK_PRICE_MAX * 100)}%"
+              if ordered else
+              " &middot; no market cleared the pick bar this pass, so the table is empty"),
              "\n".join(rows), tail_html)
 
     path = os.path.join(os.getcwd(), MARKETS_PAGE)
@@ -31195,6 +31200,15 @@ def cmd_selftest():
             tail={"no book": [{"question": "T?", "price": 0.5}]},
             priced=5, duplicates=1)
         _pg_html = open(_pg, encoding="utf-8").read()
+        # A page with no pick row printed "0 of 0 priced between 15% and 85%".
+        _empty_page = write_markets_page([], [], "cov", now_utc(), "",
+                                         tail={"no book": [{"question": "T?", "price": 0.5}]},
+                                         priced=1, duplicates=0)
+        _empty_html = open(_empty_page, encoding="utf-8").read()
+        check("a page with no row in the table states no band ratio",
+              "0 of 0 priced between" not in _empty_html
+              and "no market cleared the pick bar this pass" in _empty_html,
+              _empty_html[_empty_html.find("<p class=meta"):][:300])
         check("the page says how many of the priced markets it lists",
               "4 of the 5 markets priced this pass are on this page" in _pg_html
               and "1 duplicate listing of an event already here" in _pg_html,

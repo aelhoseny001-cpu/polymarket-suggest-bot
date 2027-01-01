@@ -6603,3 +6603,13 @@ Two couplings this exposed and fixed. `framing_edges` read the primary framing's
 **The verdict.** Refuted as a defect. The halves, the screened count, the analysed count and the candidate count all reconcile once the resolution-window additions are accounted for.
 
 **Not claimed.** That the halves' docstring says this: it reconciles them to "candidates minus screened", which holds only when nothing was added for a resolution window. The line is right for an ordinary pass and short by the added markets on a pass that adds any, and the next round can say so in the code rather than in a round note.
+
+## Round 325 - A page with no pick row printed "0 of 0 priced between 15% and 85%"
+
+**The fault.** The page's meta line always carried a band ratio, computed over the rows of its table. A pass whose table was empty printed "0 of 0 priced between 15% and 85%" beside a tail carrying hundreds of markets grouped by the gate that stopped them: a ratio over nothing, on the line that tells a reader what the page holds, and a claim that no market was in the band when the table simply had none.
+
+**The change.** The ratio is printed when there is a table to describe, and the line says the table is empty and why when there is not.
+
+**Measured.** Suite 1,805 -> 1,806 checks, green. An empty page now reads "no market cleared the pick bar this pass, so the table is empty", a page with one row still reads "1 of 1 priced between 15% and 85%", and the old form fails the named check.
+
+**Not claimed.** That an empty table means nothing was in the band: the tail carries those markets, and this line only stops claiming a ratio over no rows.
