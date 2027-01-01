@@ -338,11 +338,12 @@ MIN_MODEL_CONFIDENCE = "low"    # low | medium | high  (lowest accepted)
 DEFAULT_FEE_RATE = 0.05
 
 # Polymarket refuses an order under the market's own `orderMinSize`, which is in
-# shares: 5 on every market sampled from the live feed on 2026-12-30. In dollars
-# that is 5 x the price, so the minimum is $2.80 on a 56-cent market and $1.55 on
-# a 31-cent one. A stake below it is not a pick, however good the edge is, and it
-# is not rounded up to meet the minimum: the size is his money, not ours.
-MIN_ORDER_SHARES = 5.0
+# shares: 5 on every market sampled from the live feed on 2026-12-30. This bot
+# places no order and sizes nothing, so the exchange minimum is not a rule here.
+# It used to be parsed into every market as `min_order_shares`, defaulted to 5,
+# and the paragraph here promised that "a stake below it is not a pick" - a rule
+# the sizing removal deleted, stated over a field nothing read. The field is gone
+# with it, so the gate cannot come back by accident.
 
 # Paper sizing. Nothing here touches real money -- it is a number in a log.
 # The price path behind every decision. The bot decides at one price and could
@@ -1736,7 +1737,6 @@ def parse_market(raw, min_days=MIN_DAYS_TO_RESOLUTION):
         "change_1h": _float_or_zero(raw.get("oneHourPriceChange")),
         "fee_rate": fee_rate,
         "fees_enabled": bool(raw.get("feesEnabled")),
-        "min_order_shares": _float_or_zero(raw.get("orderMinSize")) or MIN_ORDER_SHARES,
         "resolution_source": (raw.get("resolutionSource") or "").strip(),
     }
 
@@ -24283,15 +24283,21 @@ def cmd_selftest():
         0.62, {"yes_book": {"asks": [{"price": "0.40", "size": "500000"}]},
                "no_book": {"asks": [{"price": "0.60", "size": "500000"}]}},
         {"fee_rate": 0.0, "min_order_shares": 5.0})
-    check("a market with no minimum-order field still gets the exchange default",
-          MIN_ORDER_SHARES == 5.0
-          and parse_market({"conditionId": "0x1", "question": "Q?",
-                            "outcomePrices": '[0.5, 0.5]',
-                            "clobTokenIds": '[1, 2]',
-                            "outcomes": '["Yes", "No"]', "enableOrderBook": True,
-                            "acceptingOrders": True, "liquidityNum": 90000,
-                            "volume24hr": 12000, "endDate": "2027-01-31T00:00:00Z",
-                            "feesEnabled": False})["min_order_shares"] == 5.0, "")
+    # The exchange minimum is not a rule here, and the market dict does not carry
+    # it: nothing is sized, so there is no order to be under it. The field was
+    # dead weight that kept the sizing gate one `.get` away from coming back.
+    _sizeless = parse_market({"conditionId": "0x1", "question": "Q?",
+                              "outcomePrices": '[0.5, 0.5]',
+                              "clobTokenIds": '[1, 2]',
+                              "outcomes": '["Yes", "No"]', "enableOrderBook": True,
+                              "acceptingOrders": True, "liquidityNum": 90000,
+                              "volume24hr": 12000, "endDate": "2027-01-31T00:00:00Z",
+                              "feesEnabled": False, "orderMinSize": 5})
+    _sizing_keys = [key for key in ("min_order_shares", "stake", "kelly", "bankroll",
+                                    "size_usd", "shares_to_buy")
+                    if _sizeless and key in _sizeless]
+    check("a parsed market carries no sizing field",
+          bool(_sizeless) and not _sizing_keys, str(_sizing_keys))
     _nofee = parse_market({"conditionId": "0x2", "question": "Q?",
                            "outcomePrices": '[0.5, 0.5]',
                            "clobTokenIds": '[1, 2]',
@@ -24311,7 +24317,7 @@ def cmd_selftest():
                                "feeSchedule": {"rate": 0.01, "exponent": 1}})
     check("the market's own fee schedule is the rate we use",
           _feemarket and _feemarket["fee_rate"] == 0.01
-          and _feemarket["min_order_shares"] == 5.0, str((_feemarket or {}).get("fee_rate")))
+          and "min_order_shares" not in _feemarket, str((_feemarket or {}).get("fee_rate")))
     check("the minimum-order stop has its own name in the gate table",
           "no_fill_min_order" in GATE_LABELS
           and GATE_LABELS["no_fill_min_order"] != GATE_LABELS["no_fill_stake"], "")

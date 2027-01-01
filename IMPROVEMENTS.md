@@ -5722,3 +5722,13 @@ Two more faults came out of the same read, both mine:
 **Measured.** Suite 1,632 -> 1,633 checks, green. Two checks bite: the label table now carries one election and one competition written the same way, and a named check requires the ballot question to be Politics and the tennis question to stay Sports. With the bare needle put back both fail, naming Sports for both. On the live feed the same nine markets now read one Sports and eight Politics, where the old rule gave eight Sports.
 
 **Not claimed.** This is one phrasing, not the rule set. A politics question with no word from either list still lands in Other, and the Other share is still the number that says how stale the rules are.
+
+## Round 237 - The code still promised a minimum-order rule it had deleted
+
+**The fault.** The config block on fees kept a paragraph about Polymarket's own `orderMinSize` and ended "A stake below it is not a pick, however good the edge is", with `MIN_ORDER_SHARES = 5.0` under it and the value parsed onto every market as `min_order_shares`. The money removal deleted that gate: nothing is sized, so there is no order to be under the minimum, and two checks now assert a side is not dropped for it. Nothing read the field any more, and forty lines further down the same file says "There is no money in this bot. Nothing is sized, nothing is staked". A reader had two opposite statements in one block, and the one that looked authoritative sat on the field that would bring the gate back the moment someone read it.
+
+**The change.** The paragraph now says what is true - the exchange minimum is not a rule here because no order is placed - and both the constant and the parsed field are gone. Two checks that pinned `min_order_shares == 5.0` now pin its absence, including inside the fee-schedule check.
+
+**Measured.** Suite 1,633 checks before and after, green: one check retired with the field, one added in its place. The new check parses a market that carries `orderMinSize: 5` from the feed and requires no sizing key on the result. Proven: with the field put back it fails with `['min_order_shares']`.
+
+**Not claimed.** The historical gate name and its stop reason stay in the table, because records from before the removal really do carry them. This removes the live field, not the history.
