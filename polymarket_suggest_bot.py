@@ -8989,6 +8989,14 @@ AR_SENTENCES = {
         '- انحياز التقدير، مرحلة الدفعة: {0} صف، متوسط البعد {1} نقطة قبل التصحيح و{2} بعده، و{3}% عدّوا حد {4} نقطة قبل و{5}% بعده؛ التصحيح المظبوط من السجل هو التقدير = {6} + {7} × السعر.',
     '- Estimate bias, deep stage: {n} rows, mean distance {n} points before the correction and {n} after, {n}% clearing the {n}-point bar before and {n}% after; the fitted correction is estimate = {n} + {n} x price.':
         '- انحياز التقدير، المرحلة العميقة: {0} صف، متوسط البعد {1} نقطة قبل التصحيح و{2} بعده، و{3}% عدّوا حد {4} نقطة قبل و{5}% بعده؛ التصحيح المظبوط من السجل هو التقدير = {6} + {7} × السعر.',
+    # The same two lines with the sentence that says what the numbers are: the
+    # correction is measured on the rows it was fitted on. Without it the page
+    # read as an out-of-sample improvement, which is the one thing the record
+    # cannot show.
+    '- Estimate bias, batch stage: {n} rows, mean distance {n} points before the correction and {n} after, {n}% clearing the {n}-point bar before and {n}% after; the fitted correction is estimate = {n} + {n} x price. Measured on the same rows it was fitted on, so this says what the correction does to them, not what the next pass will do.':
+        '- انحياز التقدير، مرحلة الدفعة: {0} صف، متوسط البعد {1} نقطة قبل التصحيح و{2} بعده، و{3}% عدّوا حد {4} نقطة قبل و{5}% بعده؛ التصحيح المظبوط من السجل هو التقدير = {6} + {7} × السعر. الرقم ده متقاس على نفس الصفوف اللي التصحيح اظبط عليها، فبيقول التصحيح بيعمل إيه فيها، مش التشغيل الجاي هيعمل إيه.',
+    '- Estimate bias, deep stage: {n} rows, mean distance {n} points before the correction and {n} after, {n}% clearing the {n}-point bar before and {n}% after; the fitted correction is estimate = {n} + {n} x price. Measured on the same rows it was fitted on, so this says what the correction does to them, not what the next pass will do.':
+        '- انحياز التقدير، المرحلة العميقة: {0} صف، متوسط البعد {1} نقطة قبل التصحيح و{2} بعده، و{3}% عدّوا حد {4} نقطة قبل و{5}% بعده؛ التصحيح المظبوط من السجل هو التقدير = {6} + {7} × السعر. الرقم ده متقاس على نفس الصفوف اللي التصحيح اظبط عليها، فبيقول التصحيح بيعمل إيه فيها، مش التشغيل الجاي هيعمل إيه.',
     '- Deep stage distance from the price: {n} points median over {n} markets with the price in the prompt; after the evidence audit {n} points, and {n}% of them more than {n} points away.':
         '- بعد المرحلة العميقة عن السعر: وسيط {0} نقطة على {1} سوق والسعر في البرومبت؛ بعد مراجعة الأدلة {2} نقطة، و{3}% منهم أبعد من {4} نقطة\\.',
     '- Deep stage distance from the price: {n} points median over {n} market with the price in the prompt; after the evidence audit {n} points, and {n}% of them more than {n} points away.':
@@ -12847,7 +12855,9 @@ def bias_line(state):
             f"{100.0 * sum(after) / count:.1f} after, "
             f"{round(100 * before_bar)}% clearing the {round(bar * 100)}-point bar "
             f"before and {round(100 * after_bar)}% after; the fitted correction is "
-            f"estimate = {curve['a']:.3f} + {curve['b']:.3f} x price.")
+            f"estimate = {curve['a']:.3f} + {curve['b']:.3f} x price. Measured on "
+            "the same rows it was fitted on, so this says what the correction does "
+            "to them, not what the next pass will do.")
     return "\n".join(lines)
 
 
@@ -28638,6 +28648,12 @@ def cmd_selftest():
         _bias_rows, **{f"d{i}@t": {"market_id": f"d{i}", "price": 0.10 + 0.015 * i,
                                    "deep": 0.4 + 0.002 * i}
                        for i in range(45)})})
+    # The improvement is measured on the rows the correction was fitted on, and
+    # the line said so only in the docstring: a reader saw an improvement with
+    # nothing saying it was in-sample.
+    check("the bias line says the improvement is measured on the rows it was fitted on",
+          _bias_text.count("Measured on the same rows it was fitted on") == 2,
+          _bias_text[-160:])
     check("the report line says what the correction does to the record",
           "Estimate bias, batch stage: 50 rows" in _bias_text
           and "Estimate bias, deep stage: 45 rows" in _bias_text
