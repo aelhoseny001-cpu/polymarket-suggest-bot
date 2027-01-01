@@ -11360,7 +11360,15 @@ def record_estimate_prev(state, estimates, when=None):
             continue
         kept[condition_id] = {"p": round(float(p), 4), "at": stamp, "stage": stage}
     if len(kept) > ESTIMATE_PREV_KEPT:
-        kept = dict(list(kept.items())[-ESTIMATE_PREV_KEPT:])
+        # Newest by the timestamp each entry stores, not by the order the dict
+        # happened to be built in. Truncating by insertion order dropped the same
+        # markets on every run - the ones inserted first and updated in place ever
+        # since - so "the estimate moved with no dated story" never fired for them:
+        # their previous number was gone before the next pass could compare it.
+        _ordered = sorted(kept.items(),
+                          key=lambda pair: (str((pair[1] or {}).get("at") or ""),
+                                            str(pair[0])))
+        kept = dict(_ordered[-ESTIMATE_PREV_KEPT:])
     state["estimate_prev"] = kept
     return len(kept)
 
@@ -19247,6 +19255,26 @@ def cmd_selftest():
                              _feed_market("0xodd", hours=5, price="0.02")]) == [], "")
     check("the tradable pool keeps its one-day floor",
           collect_markets([_feed_market("0xsoon", hours=5)], {}, {}, []) == [], "")
+
+    # The kept estimates were truncated by insertion order, so the markets that
+    # had been in the dict longest were dropped every run and the movement gate
+    # never saw a previous number for them.
+    _prev_cap = ESTIMATE_PREV_KEPT
+    globals()["ESTIMATE_PREV_KEPT"] = 2
+    try:
+        _prev_state = {"estimate_prev": {
+            "0xold": {"p": 0.40, "at": "2026-12-01T00:00:00+00:00", "stage": "batch"},
+            "0xmid": {"p": 0.50, "at": "2026-12-20T00:00:00+00:00", "stage": "batch"},
+            "0xnew": {"p": 0.60, "at": "2026-12-31T00:00:00+00:00", "stage": "batch"}}}
+        record_estimate_prev(_prev_state, {"0xold": {"p": 0.44}},
+                             when=datetime(2026, 12, 31, 12, tzinfo=timezone.utc))
+        _prev_kept = _prev_state.get("estimate_prev") or {}
+        check("the stored estimates are trimmed by their own timestamp",
+              sorted(_prev_kept) == ["0xnew", "0xold"], str(sorted(_prev_kept)))
+        check("the market priced this pass keeps its new number",
+              _prev_kept.get("0xold", {}).get("p") == 0.44, str(_prev_kept.get("0xold")))
+    finally:
+        globals()["ESTIMATE_PREV_KEPT"] = _prev_cap
 
     # A pass inside the floor owes the reader a line saying why it ran.
     check("a pass inside the floor names the window that opened it",
