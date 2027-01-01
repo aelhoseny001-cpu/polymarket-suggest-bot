@@ -7734,6 +7734,17 @@ AR_GATES = {
 AR_GATE_PHRASES = {label.lower(): arabic for label, arabic in AR_GATES.items()}
 AR_TIER = {"high": "عالية", "medium": "متوسطة", "low": "واطية", "unanswered": "من غير إجابة"}
 
+# A pick's own labels, and the reading state of a source. The values stay as they
+# are: a side, a number, a date, a tier.
+AR_PICK_LABELS = {
+    "Side": "الجهة", "Bot P(YES)": "تقدير البوت (YES)", "Edge after fees": "الميزة بعد الرسوم",
+    "Confidence": "الثقة", "If it wins": "لو كسب", "Resolves": "بيتحسم",
+}
+AR_READ_STATE = {
+    "article read": "المقال اتقرا", "article read, partial": "المقال اتقرا، جزء منه",
+    "headline only": "العنوان بس",
+}
+
 # The stage phrases the closest-call lines use, which are written for a reader
 # rather than for a gate table and so are not the gate labels themselves.
 AR_STAGE_PHRASES = {
@@ -7802,6 +7813,15 @@ def _ar_table_row(line):
     out = []
     for cell in cells:
         text = cell.strip()
+        # A market's cell is a link whose text is the question. The Arabic
+        # question the model wrote replaces it; the link stays as it is.
+        link = re.match(r"^\[(.*)\]\((.*)\)$", text)
+        if link:
+            arabic = (question_ar(link.group(1))
+                      or question_ar(re.sub(r"\\(.)", r"\1", link.group(1))))
+            if arabic:
+                out.append(f" [{arabic}]({link.group(2)}) ")
+                continue
         if text in AR_TABLE_CELLS:
             text = AR_TABLE_CELLS[text]
         elif text in AR_TABLE_HEADERS:
@@ -7868,7 +7888,33 @@ def _ar_structural(line):
         return f"{match.group(1)} ({category}) وقفت هنا: {why}."
     match = re.match(r"^  (\d{4}-\d{2}-\d{2})  (YES|NO) (.+)$", line)
     if match:
-        return f"  {match.group(1)}  {match.group(2)} {match.group(3)}"
+        # A pick's row in the open list: the market's question in Arabic when the
+        # model wrote one, and the English question when it did not - never an
+        # empty cell.
+        return (f"  {match.group(1)}  {match.group(2)} "
+                f"{question_ar(match.group(3)) or match.group(3)}")
+    # A pick's own line: the label is the report's, the value is not prose.
+    match = re.match(r"^- \*\*(Side|Bot P\(YES\)|Edge after fees|Confidence|"
+                     r"If it wins|Resolves):\*\* (.+)$", line)
+    if match:
+        value = match.group(2)
+        value = AR_TIER.get(value.strip().lower(), value)
+        value = value.replace(" points", " نقطة").replace(" on what it costs",
+                                                          " على اللي بيكلفه")
+        return f"- **{AR_PICK_LABELS[match.group(1)]}:** {value}"
+    # A source line keeps the publisher's headline and name as they came, and
+    # translates the reading state beside them.
+    match = re.match(r"^(- .+); (article read, partial|article read|headline only)"
+                     r"(; link omitted)?$", line)
+    if match:
+        state = AR_READ_STATE[match.group(2)]
+        tail = "؛ الرابط مش موجود" if match.group(3) else ""
+        return f"{match.group(1)}؛ {state}{tail}"
+    if line == "**Sources used:**":
+        return "**المصادر المستخدمة:**"
+    match = re.match(r"^\[Market page\]\((.+)\)$", line)
+    if match:
+        return f"[صفحة السوق]({match.group(1)})"
     match = re.match(r"^- (.+): (\d+) resolved drop, no market price recorded, "
                      r"so no comparison\.$", line)
     if match:
@@ -7949,6 +7995,18 @@ def render_arabic_report(english):
                     out.append(f"- يعني إيه: (مفيش ملخص عربي للشركة دي: "
                                f"{current_ticker or '؟'}){from_what}")
                 continue
+        # A pick's heading is the market's question. The Arabic question the model
+        # wrote replaces it, and a category heading is translated from the same
+        # map the category lines use.
+        match = re.match(r"^(#{3,4}) (.+)$", line)
+        if match:
+            english = match.group(2)
+            arabic = (question_ar(english)
+                      or question_ar(re.sub(r"\\(.)", r"\1", english))
+                      or AR_CATEGORY.get(english))
+            if arabic:
+                out.append(f"{match.group(1)} {arabic}")
+                continue
         if line.lstrip().startswith("|"):
             out.append(_ar_table_row(line))
             continue
@@ -8010,6 +8068,56 @@ AR_ALLOWED_LATIN = frozenset({
     "polymarket", "com", "www", "html", "github", "io", "aelhoseny", "cpu",
     "telegram", "v1-current",
 })
+
+
+# The Arabic question of a market, by the English one. The deep call that takes
+# the side already writes the question in Arabic - the prompt asks for q_ar - so
+# the page needs no second translation step: it needs to remember what the model
+# wrote. On 2027-01-01 a pick's heading and its row in the open list were the
+# market's English question, in the middle of an Arabic page.
+_QUESTION_AR = {}
+QUESTION_AR_KEPT = 400
+
+
+def remember_question_ar(question, arabic):
+    """Remember one market's Arabic question. Returns it, or "" when there is none."""
+    english = " ".join(str(question or "").split())
+    text = " ".join(str(arabic or "").split())
+    if english and text:
+        _QUESTION_AR[english] = text
+        return text
+    return ""
+
+
+def question_ar(question):
+    """The Arabic for a market's question, or "" when it was never written."""
+    english = " ".join(str(question or "").split())
+    if not english:
+        return ""
+    hit = _QUESTION_AR.get(english)
+    if hit:
+        return hit
+    # The open list cuts a question at 60 characters, so a clipped question has
+    # to find the Arabic of the question it was cut from.
+    stem = english[:-3] if english.endswith("...") else english
+    for stored, text in _QUESTION_AR.items():
+        if stored.startswith(stem):
+            return text
+    return ""
+
+
+def load_question_ar(state):
+    """Read the questions earlier passes remembered into this process."""
+    _QUESTION_AR.clear()
+    for english, text in ((state or {}).get("question_ar") or {}).items():
+        remember_question_ar(english, text)
+    return len(_QUESTION_AR)
+
+
+def save_question_ar(state):
+    """Keep the questions this process remembered in the record, bounded."""
+    state["question_ar"] = dict(list(_QUESTION_AR.items())[-QUESTION_AR_KEPT:])
+    return len(state["question_ar"])
 
 
 # The company watch's Arabic lines, by ticker, for the report that follows the
@@ -8319,6 +8427,8 @@ AR_SENTENCES = {
         'دي عينة صغيرة لحد ما تبقى مش صغيرة. موجودة هنا علشان البوابات تتحكم على النتايج مش على شكلها المرتب.',
     '## The measurement record':
         '## سجل القياس',
+    '## Picks':
+        '## الاختيارات',
     'Every side the deep stage took that cleared the pick bar, recorded whatever else the run decided about it. This is how the edge gets measured, and none of it is a suggestion: his message and the page read the picks only. Each entry keeps the price it was taken at and the return that price paid, in percent of what the side cost.':
         'كل جهة خدتها المرحلة العميقة وعدّت حد الاختيار، متسجلة مهما كان التشغيل قرر عنها. كده الميزة بتتقاس، ومفيش حاجة هنا اختيار: رسالته والصفحة بيقروا الاختيارات بس. كل قيد محتفظ بالسعر اللي اتاخد عليه وبالربح اللي السعر ده دفع، بنسبة من اللي الجهة كلفته.',
     "{n} entry: {n} open, {n} settled. Right {n} of {n} ({n}%), Brier {n} against the price's {n}, average return +{n}% a side.":
@@ -9004,6 +9114,11 @@ def build_latest_report(run_started, counts, quota_hit, suggestions, state,
                         recovered=None, fill_cost_block="", tier_rows=None,
                         file_stats=None):
     finished = now_utc()
+    # Every pick's Arabic question is in the map before the page is rendered: the
+    # Arabic report translates the English text, so the question has to be
+    # remembered under the text it will translate.
+    for _pick in (suggestions or []):
+        remember_question_ar(_pick.get("question"), _pick.get("question_ar"))
     _delivery = delivery_line(counts)
     lines = [
         "# Polymarket suggestions",
@@ -10106,6 +10221,12 @@ def full_analysis(context, budget):
         "created_at": now_utc().isoformat(),
         "condition_id": market["condition_id"],
         "question": market["question"],
+        # The Arabic question, from the same answer that took the side. The deep
+        # prompt asks for q_ar, so this costs no call; when the model left it out
+        # the question earlier passes remembered is used, and when there is none
+        # the Arabic page prints the English question rather than an empty cell.
+        "question_ar": (remember_question_ar(market["question"], estimates.get("q_ar"))
+                        or question_ar(market["question"])),
         "category": market.get("category", "Other"),
         "side": best["side"],
         "event_slug": market["event_slug"],
@@ -13058,6 +13179,10 @@ def prediction_block(state):
 
 def cmd_scan():
     state = load_state()
+    # The Arabic questions earlier passes remembered, before anything is built:
+    # a pick whose own answer left q_ar out still gets the question he has
+    # already been shown.
+    load_question_ar(state)
     recovered = state.pop("recovered_from", None)
     run_started = now_utc()
     reset_run_globals(state)
@@ -13963,6 +14088,7 @@ def cmd_scan():
         "quota_hit": quota_hit,
     })
     compact_runs(state)
+    save_question_ar(state)
     save_state(state)
 
     # The alert goes out after the record is written, beside the results message
@@ -27879,6 +28005,85 @@ def cmd_selftest():
         re.M)))
     check("the company list holds the companies, not the weekly recap's heading",
           _company_names == ["TSLA"], str(_company_names))
+
+    # A pick's question, in Arabic. On 2027-01-01 the heading, the row in the open
+    # list and the market cell in the table were all the English question, in the
+    # middle of an Arabic page.
+    _ar_q = "هل هيكسب فريق جورجيا بطولة 2027؟"
+    _ar_pick = {
+        "question": "Will Georgia Bulldogs win the 2027 CFP National Championship?",
+        "question_ar": _ar_q, "side": "no", "vwap": 0.5012,
+        "model_probability_yes": 0.35, "side_probability": 0.65, "net_edge": 0.133,
+        "confidence": "high", "return_pct": 99.5, "change_mind": "not recorded",
+        "end_date": "2027-01-26", "reason": "the market overvalues the ranking",
+        "category": "Sports", "event_slug": "georgia", "slug": "georgia",
+        "event_members": [], "condition_id": "0xar1", "tier": TIER_HIGH,
+        "estimates": {}, "adversary": {}, "evidence_stats": {}, "resolution": {},
+        "best_ask": 0.50, "market_price_yes": 0.50,
+    }
+    _ar_pick_state = {"suggestions": [dict(_ar_pick, status="open",
+                                           created_at="2026-12-30T00:00:00+00:00")]}
+    _ar_pick_rows = [{"tier": TIER_HIGH, "question": _ar_pick["question"],
+                      "link": "https://polymarket.com/market/georgia", "side": "NO",
+                      "price": 0.50, "probability": 0.65, "gap": 0.15,
+                      "edge": 0.133, "return_pct": 99.5,
+                      "stop": GATE_LABELS["no_fill_min_order"],
+                      "condition_id": "0xar1"}]
+    _ar_pick_report = build_latest_report(
+        now_utc(), {"markets_listed": 100, "markets_found": 5, "candidates": 3,
+                    "suggested": 1}, False, [_ar_pick], _ar_pick_state,
+        tier_rows=_ar_pick_rows)
+    _ar_page, _ar_pick_left = render_arabic_report(_ar_pick_report)
+    _ar_page_lines = _ar_page.splitlines()
+    check("a pick's heading is its Arabic question",
+          f"#### {_ar_q}" in _ar_page
+          and f"#### {_ar_pick['question']}" not in _ar_page, _ar_page[:600])
+    check("a pick's row in the open list is Arabic",
+          any(line.startswith("  2026-12-30") and _ar_q in line
+              for line in _ar_page_lines),
+          str([l for l in _ar_page_lines if l.startswith("  2026-12-30")]))
+    check("a pick's cell in the market table is Arabic",
+          f"[{_ar_q}](https://polymarket.com/market/georgia)" in _ar_page,
+          str([l for l in _ar_page_lines if "polymarket.com/market/georgia" in l])[:300])
+    check("a pick's own labels are Arabic, and its numbers are not",
+          "- **الجهة:** NO at" in _ar_page and "- **الثقة:** عالية" in _ar_page
+          and "الميزة بعد الرسوم" in _ar_page, _ar_page[:900])
+    # A pick whose answer carried no Arabic question falls back to the English
+    # one: a blank cell is worse than a question he can read.
+    globals()["_QUESTION_AR"].clear()
+    _ar_noq = dict(_ar_pick, question_ar="")
+    _ar_noq_state = {"suggestions": [dict(_ar_noq, status="open",
+                                          created_at="2026-12-30T00:00:00+00:00")]}
+    _ar_noq_report = build_latest_report(
+        now_utc(), {"markets_listed": 100, "markets_found": 5, "candidates": 3,
+                    "suggested": 1}, False, [_ar_noq], _ar_noq_state)
+    _ar_noq_page, _ = render_arabic_report(_ar_noq_report)
+    check("a pick with no Arabic question prints the English one, not an empty cell",
+          f"#### {_ar_pick['question']}" in _ar_noq_page, _ar_noq_page[:500])
+    # The cache itself: a repeated question is not asked twice, a clipped one
+    # still finds its Arabic, and the record carries the map into the next pass.
+    _qa_state = {}
+    remember_question_ar("Will X happen?", "هل هيحصل X؟")
+    check("a question's Arabic is remembered and looked up",
+          question_ar("Will X happen?") == "هل هيحصل X؟"
+          and question_ar("Will X happen...") == "هل هيحصل X؟",
+          str(question_ar("Will X happen?")))
+    check("an unknown question has no Arabic", question_ar("Something else") == "")
+    save_question_ar(_qa_state)
+    globals()["_QUESTION_AR"].clear()
+    load_question_ar(_qa_state)
+    check("the record carries the Arabic questions into the next pass",
+          question_ar("Will X happen?") == "هل هيحصل X؟",
+          str(_qa_state.get("question_ar")))
+    # And the suggestion is given it where it is created, from the same answer
+    # that took the side: no second model call, nothing to guess.
+    _qsrc = open(os.path.abspath(__file__), encoding="utf-8").read()
+    _qsrc = _qsrc[:_qsrc.index("def cmd_selftest")]
+    _pick_src = _qsrc[_qsrc.index("    suggestion = {"):]
+    _pick_src = _pick_src[:_pick_src.index("return suggestion")]
+    check("a suggestion takes the Arabic question from the answer that took the side",
+          '"question_ar": (remember_question_ar(' in _pick_src
+          and 'estimates.get("q_ar")' in _pick_src, _pick_src[:300])
 
     # One number, one word: the message count, the ledger and the report.
     _agree_rows = [{"condition_id": "p1", "question": "P1?", "estimate": {"p": 0.7, "why": "w"},
