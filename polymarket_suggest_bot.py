@@ -8807,6 +8807,9 @@ AR_SENTENCES = {
         '- أسواق اتاختارت للتحليل العميق: {0}',
     '- Resolution windows: {n} markets within {n} hours of resolution; {n} of them reached the deep analysis':
         '- نوافذ الحل: {0} سوق فاضل لهم أقل من {1} ساعة للحل؛ {2} منهم وصلوا التحليل العميق',
+    # The same line when the pass pulled markets into the pool to reach the stage.
+    '- Resolution windows: {n} markets within {n} hours of resolution; {n} of them reached the deep analysis ({n} were added to the pool to get there)':
+        '- نوافذ الحل: {0} سوق فاضل لهم أقل من {1} ساعة للحل؛ {2} منهم وصلوا التحليل العميق ({3} اتضافوا للمخزون عشان يوصلوا)',
     '- Deep stage distance from the price: blind median {n} points over {n} markets; after the evidence audit {n} points. Measured on fallback, not the primary: the primary refused this pass, so this number is not comparable with one measured on it.':
         '- بعد المرحلة العميقة عن السعر: الوسيط الأعمى {0} نقطة على {1} سوق؛ وبعد تدقيق الأخبار {2} نقطة. متقاس على المزوّد الاحتياطي مش الأساسي: الأساسي رفض الدورة دي، فالرقم ده مش قابل للمقارنة برقم متقاس عليه.',
     '- Deep prompt fingerprint: {n}e{n}b{n}a{n}cf':
@@ -8877,6 +8880,11 @@ AR_SENTENCES = {
         'الانحراف ده مش خسارة - بيجي في الاتجاهين - بس ده الغلط اللي بيدفعه أي إعادة تشغيل لما تملا التشغيل متأخر بدل سعر القرار، وهو حجم الغلطة لما الميزة تبقى رفيعة. ولما المسار ما يوصلش لبعيد كده، التنفيذ بيبقى على سعر القرار والصفقة بتتحسب مش قابلة للقياس.',
     '- Price paths stored: {n} (asked as interval={n}d at {n}s, merged run over run so each reaches back to the first fetch of that market: {n} to {n} hours of it here, {n} of {n} thinned to one point every {n}s, the rest kept at the {n}s they were fetched at)':
         '- مسارات أسعار متخزنة: {0} (متطلوبة بنطاق {1} يوم كل {2} ثانية، ومضموعة تشغيل ورا تشغيل فكل واحد بيرجع لأول جلب للسوق ده: من {3} لـ {4} ساعة هنا، {5} من {6} اتقلّوا لنقطة كل {7} ثانية، والباقي متساب على {8} ثانية زي ما اتجابوا)',
+    # The same line on a pass where nothing was thinned: the old shape named the
+    # thinning even when there was none to name, so a pass with none is its own
+    # shape and had no template.
+    '- Price paths stored: {n} (asked as interval={n}d at {n}s, merged run over run so each reaches back to the first fetch of that market: {n} to {n} hours of it here, kept at the {n}s resolution they were fetched at)':
+        '- مسارات أسعار متخزنة: {0} (متطلوبة بنطاق {1} يوم كل {2} ثانية، ومضموعة تشغيل ورا تشغيل فكل واحد بيرجع لأول جلب للسوق ده: من {3} لـ {4} ساعة هنا، ومتسابة على {5} ثانية زي ما اتجابت)',
     '- Paths fetched this run: {n}':
         '- مسارات اتجابت التشغيل ده: {0}',
     'A backtest cannot make the hit rate rise. It can say which rule would have done better on the data already in the record, and it can be overfitted to that data.':
@@ -8991,12 +8999,24 @@ AR_SENTENCES = {
         'برومبت المرحلة العميقة كان فيه السعر التشغيل ده: المرحلة اللي بتقرر الاختيار شافت السوق شايف إيه، ورقمها اتقارن بالسعر ده في الكود بعدها.',
     'The deep prompt carried no price this run: the stage that decides a pick was asked blind, and the price was compared to the answer in code afterwards.':
         'برومبت المرحلة العميقة مكانش فيه سعر التشغيل ده: المرحلة اللي بتقرر الاختيار اتسألت أعمى، والسعر اتقارن بالإجابة في الكود بعدها.',
+    # The same two facts as a bullet in the run block, where the note body is
+    # escaped before it is written and the sentence carries its own full stop.
+    '- The batch prompt carried no price this run: every market the eligibility stage priced was priced blind, and the price was compared to the answer in code afterwards\\.':
+        '- برومبت الدفعة مكانش فيه سعر التشغيل ده: كل سوق مرحلة الأهلية سعّرته اتسعّر أعمى، والسعر اتقارن بالإجابة في الكود بعدها\\.',
+    '- The deep prompt carried the price this run: the stage that decides a pick was shown what the market thinks, and its number was compared to that price in code afterwards\\.':
+        '- برومبت المرحلة العميقة كان فيه السعر التشغيل ده: المرحلة اللي بتقرر الاختيار شافت السوق شايف إيه، ورقمها اتقارن بالسعر ده في الكود بعدها\\.',
     '- Batch estimates: {n} of {n} markets came back with a number in {n} batches \\(largest {n}, {n}s of model time, {n} unanswered, {n} ids not asked for, {n} no view\\)\\.':
         '- تقديرات الدفعة: {0} من {1} سوق رجعوا برقم في {2} دفعة \\(أكبر {3}، {4} ثانية وقت موديل، {5} من غير إجابة، {6} معرفش نسأل عليه، {7} من غير رأي\\)\\.',
+    '- Arabic asked again on {n} markets: {n} came back with it, {n} did not':
+        '- طُلب العربي تاني على {0} سوق: {1} رجعوا بيه، و{2} لأ',
     '- Batch estimates: {n} of {n} markets came back with a number in {n} batch \\(largest {n}, {n}s of model time, {n} unanswered, {n} ids not asked for, {n} no view\\)\\.':
         '- تقديرات الدفعة: {0} من {1} سوق رجعوا برقم في دفعة واحدة \\(أكبر {3}، {4} ثانية وقت موديل، {5} من غير إجابة، {6} معرفش نسأل عليه، {7} من غير رأي\\)\\.',
     '- The estimate prompts carried no price this run: the model was asked blind, and the price was compared to the answer in code afterwards\\.':
         '- برومبتات التقدير مكانش فيها سعر التشغيل ده: الموديل اتسأل أعمى، والسعر اتقارن بالإجابة في الكود بعدها\\.',
+    # The Result line when no article could be read for any market: the pass is
+    # not a quiet day, and the Arabic page has to say that in Arabic.
+    'Nothing to report: the news search failed for every market this run, so nothing was read and nothing was judged. That is not a quiet market.':
+        'مفيش حاجة تتقال: البحث عن الأخبار فشل لكل سوق في التشغيل ده، فمفيش حاجة اتقرت ومفيش حاجة اتقيّمت. ده مش سوق هادي.',
     '- {n} markets where both readers agreed at least {n} points from the price\\. Two readers who agree that far from the price are one model with one bias until the record says otherwise, not two confirmations\\.':
         '- {0} سوق اتفق فيهم القارئين على بعد {1} نقطة على الأقل عن السعر\\. قارئين يتفقوا بعيد كده عن السعر هما موديل واحد بانحياز واحد لحد ما السجل يقول غير كده، مش تأكيدين\\.',
     '## Closest call this run':
