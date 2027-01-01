@@ -27628,6 +27628,19 @@ def cmd_selftest():
     check("the failure notice is not tied to the slot gate",
           bool(_notify_block) and "steps.gate.outputs.run" not in _notify_block,
           _notify_block[:120])
+    # The commit step used to write the repository token into .git/config, and
+    # the failure-notice step runs Python in that same directory afterwards: any
+    # code that ran there could read it. The token is passed to git on the
+    # command line instead, so it never reaches a file.
+    _commit_block = _wf_text.split("Commit state and latest report", 1)[-1].split("- name:", 1)[0]
+    check("the workflow never writes the repository token into .git/config",
+          bool(_commit_block) and "remote set-url" not in _commit_block
+          and "GITHUB_TOKEN" in _commit_block, _commit_block[:160])
+    check("the workflow pushes and pulls with the token in the command",
+          'git push "$push_url" HEAD:main' in _commit_block
+          and 'git pull --rebase --no-edit "$push_url" main' in _commit_block
+          and 'x-access-token:${GITHUB_TOKEN}' in _commit_block,
+          _commit_block[:200])
     # 2026-12-29, the first manual dispatch: the run failed at the self test and
     # his Telegram stayed empty. DRY_RUN defaults to true, the resolve and scan
     # steps set it false, and the notify step did not - so the notice printed
