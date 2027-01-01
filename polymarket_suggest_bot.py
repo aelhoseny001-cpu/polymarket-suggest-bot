@@ -4579,12 +4579,22 @@ _EXHAUSTED_KEYS = [set()]
 _DEAD_KEYS = [{}]
 
 
+def key_labels():
+    """The labels of every key this run could use, primary first.
+
+    The primary is a key with its own daily budget like any fallback, and it was
+    the one key prepare_key_budgets never counted: the run asked it until the
+    provider refused it, and the note then said every key had spent its budget.
+    """
+    pairs = (("primary", API_KEY), ("fallback", FALLBACK_API_KEY),
+             ("fallback-2", FALLBACK_API_KEY_2), ("fallback-3", FALLBACK_API_KEY_3),
+             ("fallback-4", FALLBACK_API_KEY_4), ("fallback-5", FALLBACK_API_KEY_5))
+    return [name for name, value in pairs if value]
+
+
 def fallback_key_names():
     """The labels of the free keys that are configured, in order."""
-    pairs = (("fallback", FALLBACK_API_KEY), ("fallback-2", FALLBACK_API_KEY_2),
-             ("fallback-3", FALLBACK_API_KEY_3), ("fallback-4", FALLBACK_API_KEY_4),
-             ("fallback-5", FALLBACK_API_KEY_5))
-    return [name for name, value in pairs if value]
+    return [name for name in key_labels() if name != "primary"]
 
 
 def key_day_budget():
@@ -4605,7 +4615,7 @@ def prepare_key_budgets(coverage, today):
             entry["day"] = today
             entry["calls"] = 0
     _EXHAUSTED_KEYS[0] = set()
-    for name in fallback_key_names():
+    for name in key_labels():
         if name not in keys:
             keys[name] = {"day": today, "calls": 0}
         if _int_or_zero(keys[name].get("calls")) >= key_day_budget():
@@ -4628,6 +4638,47 @@ def record_key_calls(coverage):
         entry = keys.setdefault(name, {"day": coverage.get("day"), "calls": 0})
         entry["rejected"] = _int_or_zero(status)
         entry["rejected_day"] = coverage.get("day")
+
+
+def key_calls_left(coverage):
+    """Calls the day still has in it, over every key this run could use."""
+    keys = (coverage or {}).get("keys") or {}
+    left = 0
+    for name in key_labels():
+        left += max(0, key_day_budget() - _int_or_zero((keys.get(name) or {}).get("calls")))
+    return left
+
+
+def budget_stop_note(coverage, calls_left=None):
+    """Why this run asked no model, in the words of the thing that happened.
+
+    One note covered three different facts - no key configured, every key
+    rejected by the provider, every key's day spent - and said "spent its daily
+    budget" for all of them, which tells him to wait for tomorrow on a run that
+    has no key at all. Returns (code, line).
+    """
+    labels = key_labels()
+    if not labels:
+        return ("no_key_configured",
+                "No model key is configured, so this run asked nothing. Add a key and "
+                "the next run asks normally.")
+    keys = (coverage or {}).get("keys") or {}
+    rejected = [name for name in labels
+                if _int_or_zero((keys.get(name) or {}).get("rejected"))]
+    left = key_calls_left(coverage) if calls_left is None else calls_left
+    if left <= 0:
+        return ("budget_spent",
+                "Every model key has spent its daily budget, so this run asked "
+                "nothing. The sweep resumes tomorrow.")
+    if len(rejected) >= len(labels):
+        return ("keys_rejected",
+                f"Every configured model key was rejected by the provider today "
+                f"({len(rejected)} of {len(labels)}), so this run asked nothing. "
+                "They are tried again tomorrow.")
+    return ("providers_unavailable",
+            f"No model provider was available to this run ({len(rejected)} of "
+            f"{len(labels)} key(s) rejected today, {left} call(s) still in the day), "
+            "so it asked nothing.")
 
 
 def keys_note(coverage):
@@ -7036,6 +7087,7 @@ def top_five_message(rows, when, coverage="", notes=None, detail_files=None):
 
 
 def hourly_message(rows, coverage, when, provider_name="", budget_stopped=False,
+                   budget_note="",
                    estimate_lines=None, tier_line="", batch_note="",
                    page_failed=False, bankroll_note_text="", record_text=None,
                    top=None, file_notes=None, detail_files=None) -> str:
@@ -7065,7 +7117,8 @@ def hourly_message(rows, coverage, when, provider_name="", budget_stopped=False,
     if tier_line and (estimate_lines or batch_note):
         header.append(tier_line)
     if budget_stopped:
-        header.append("The day's model budget is spent, so this is the record, not a fresh look.")
+        header.append(budget_note or "The day's model budget is spent, so this is "
+                                     "the record, not a fresh look.")
     for note in (file_notes or []):
         header.append(note)
     if not rows and not estimate_lines:
@@ -10058,7 +10111,7 @@ def coverage_state(state, ranked, today):
 def coverage_note(cov):
     total = len(cov.get("pool") or [])
     covered = len(cov.get("verdicts") or {})
-    capacity = DAILY_CALL_BUDGET * max(1, len(fallback_key_names()))
+    capacity = DAILY_CALL_BUDGET * max(1, len(key_labels()))
     # Named for what it measures. Unlabelled, "0 of 56 markets covered today"
     # next to "2091 markets" reads as a contradiction: 56 is the deep pool, not
     # the feed, and the two numbers describe different things.
@@ -12899,14 +12952,17 @@ def cmd_scan():
     except Exception as exc:
         counts["errors"] += 1
         log(f"benchmark record failed: {exc.__class__.__name__}")
-    _day_left = max(0, DAILY_CALL_BUDGET - _int_or_zero(sweep.get("calls")))
+    # Read, not computed and dropped: the note below is built from it, and it is
+    # what makes "spent its budget" different from "no key at all".
+    _day_left = key_calls_left(sweep)
     if not configured_providers() and shortlist:
         shortlist = []
         counts["budget_stopped"] = True
-        run_notes.append(
-            "Every model key has spent its daily budget, so this run asked nothing. "
-            "The sweep resumes tomorrow.")
-        log("the day's call budget is spent; this run asks no model")
+        _stop_code, _stop_note = budget_stop_note(sweep, _day_left)
+        counts["budget_stopped_reason"] = _stop_code
+        counts["budget_stopped_note"] = _stop_note
+        run_notes.append(_stop_note)
+        log(_stop_note)
     log(f"{len(shortlist)} markets reached the full stage "
         f"(budget {MODEL_CALLS_PER_RUN} calls, at most "
         f"{MAX_FULL_ANALYSIS_PER_RUN} markets reach the model)")
@@ -13524,6 +13580,7 @@ def cmd_scan():
             line = hourly_message(_message_rows, _coverage_text, run_started, provider_name,
                                   bankroll_note_text=_total_note, record_text=record_line(state),
                                   budget_stopped=bool(counts.get("budget_stopped")),
+                                  budget_note=counts.get("budget_stopped_note") or "",
                                   estimate_lines=(estimate_message_lines(estimate_rows_now,
                                                                         counts=counts)
                                                   if not _message_rows else []),
@@ -19275,6 +19332,46 @@ def cmd_selftest():
               _prev_kept.get("0xold", {}).get("p") == 0.44, str(_prev_kept.get("0xold")))
     finally:
         globals()["ESTIMATE_PREV_KEPT"] = _prev_cap
+
+    # Three different facts wore one sentence: "every key has spent its daily
+    # budget" was printed for no key configured, for every key rejected, and for
+    # a spent day. And the primary was the one key with no budget at all.
+    _g_real_keys = {name: globals().get(name) for name in
+                    ("API_KEY", "FALLBACK_API_KEY", "FALLBACK_API_KEY_2",
+                     "FALLBACK_API_KEY_3", "FALLBACK_API_KEY_4", "FALLBACK_API_KEY_5")}
+    _g_real_exhausted, _g_real_calls = _EXHAUSTED_KEYS[0], _PROVIDER_CALLS[0]
+    try:
+        globals()["API_KEY"] = "pk"
+        for _name in ("FALLBACK_API_KEY", "FALLBACK_API_KEY_2", "FALLBACK_API_KEY_3",
+                      "FALLBACK_API_KEY_4", "FALLBACK_API_KEY_5"):
+            globals()[_name] = ""
+        _EXHAUSTED_KEYS[0], _PROVIDER_CALLS[0] = set(), {}
+        _g_cov = {}
+        prepare_key_budgets(_g_cov, "2027-01-01")
+        check("the primary key carries a daily budget like any fallback",
+              "primary" in (_g_cov.get("keys") or {}), str(_g_cov.get("keys")))
+        check("a spent primary key drops out of the rotation",
+              _g_cov["keys"]["primary"]["calls"] == 0
+              and key_calls_left({"keys": {"primary": {"calls": DAILY_CALL_BUDGET}}}) == 0,
+              str(_g_cov.get("keys")))
+        _g_code, _g_note = budget_stop_note(
+            {"keys": {"primary": {"calls": DAILY_CALL_BUDGET}}})
+        check("a spent day is called a spent day",
+              _g_code == "budget_spent" and "daily budget" in _g_note, _g_note)
+        _g_code, _g_note = budget_stop_note(
+            {"keys": {"primary": {"calls": 1, "rejected": 401}}})
+        check("a rejected key is called rejected, not spent",
+              _g_code == "keys_rejected" and "rejected" in _g_note
+              and "daily budget" not in _g_note, _g_note)
+        globals()["API_KEY"] = ""
+        _g_code, _g_note = budget_stop_note({})
+        check("no key configured is not called a spent budget",
+              _g_code == "no_key_configured" and "No model key is configured" in _g_note
+              and "daily budget" not in _g_note, _g_note)
+    finally:
+        for _name, _value in _g_real_keys.items():
+            globals()[_name] = _value
+        _EXHAUSTED_KEYS[0], _PROVIDER_CALLS[0] = _g_real_exhausted, _g_real_calls
 
     # A pass inside the floor owes the reader a line saying why it ran.
     check("a pass inside the floor names the window that opened it",
