@@ -1,0 +1,55 @@
+name: Strix security scan
+
+# Manual only: nothing runs, and nothing is spent, until you press "Run workflow".
+on:
+  workflow_dispatch:
+    inputs:
+      scan_mode:
+        description: "Scan depth (quick = minutes)"
+        type: choice
+        options: [quick, standard, deep]
+        default: quick
+
+permissions:
+  contents: read
+
+jobs:
+  strix:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - name: Check out the repo
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Install Strix
+        run: |
+          curl -sSL https://strix.ai/install | bash
+          echo "$HOME/.strix/bin" >> "$GITHUB_PATH"
+
+      - name: Confirm the sandbox runtime exists on the runner
+        run: docker version
+
+      - name: Run Strix
+        env:
+          STRIX_LLM: ${{ secrets.STRIX_LLM }}
+          LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.LLM_API_KEY }}
+          STRIX_TELEMETRY: "0"
+        run: |
+          strix -n \
+            --target . \
+            --scan-mode "${{ inputs.scan_mode }}" \
+            --scope-mode full \
+            --max-turns 200 \
+            --fail-on critical
+
+      - name: Upload the run report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: strix-run
+          path: strix_runs/
+          if-no-files-found: warn
+          retention-days: 7
