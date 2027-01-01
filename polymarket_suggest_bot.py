@@ -8977,6 +8977,10 @@ def arabic_latin_words(text):
     # Quoted text is the model's own line, kept as it was written.
     stripped = re.sub(r"«[^»]*»", " ", stripped)
     stripped = re.sub(r"(?m)^.*وقفت هنا: .*$", " ", stripped)
+    # A fingerprint is a hex run, and the word pattern below starts at the first
+    # letter in it: "69022de68bdd" came back as "de68bdd", seven characters, which
+    # the hash guard below does not catch. Take the whole run out first.
+    stripped = re.sub(r"\b[0-9a-fA-F]{8,}\b", " ", stripped)
     words = re.findall(r"[A-Za-z][A-Za-z0-9&.\-]*", stripped)
     allowed_prefixes = ("gemini", "fallback", "markets-", "report", "latest")
     def _is_hash(word):
@@ -22105,6 +22109,16 @@ def cmd_selftest():
             check(f"a run-shaped line is translated by rule: {_shaped[:38]}",
                   _wanted in _rendered and not _left_over,
                   f"{_rendered[:80]} / {_left_over}")
+        # A fingerprint is data, not prose. The word pattern starts at the first
+        # letter of a hex run, so "69022de68bdd" came back as "de68bdd" - seven
+        # characters, under the hash guard - and the check failed on a line that
+        # is Arabic with a hash in it.
+        check("a fingerprint in the Arabic report is not read as English",
+              arabic_latin_words("- بصمة برومبت المرحلة العميقة: 69022de68bdd") == [],
+              str(arabic_latin_words("- بصمة برومبت المرحلة العميقة: 69022de68bdd")))
+        check("English prose beside a fingerprint is still caught",
+              arabic_latin_words("- بصمة برومبت المرحلة العميقة: 69022de68bdd "
+                                 "and the prompt was not shown") != [], "")
         check("the Arabic report has no English prose in it",
               not arabic_latin_words(_arabic_report), str(arabic_latin_words(_arabic_report)[:8]))
         check("the Arabic report is Arabic",

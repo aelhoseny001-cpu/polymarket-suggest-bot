@@ -6453,3 +6453,13 @@ Two couplings this exposed and fixed. `framing_edges` read the primary framing's
 **Measured.** Suite 1,773 -> 1,775 checks, green. The live report from run 187, translated with this code, now comes back with **0** lines left in English, down from 3. Changing one placeholder in the third template brings the line back as a leftover and fails two named checks.
 
 **Not claimed.** That the Arabic report is finished: the counter reads zero on this pass's text, and a new line the bot writes still needs its template before the pass that writes it.
+
+## Round 310 - My own check read a fingerprint as English prose
+
+**The fault.** The check that scans the Arabic report for English prose found the word "de68bdd". It is the tail of a twelve-character hex fingerprint printed on a line that is otherwise Arabic: the word pattern starts at the first letter inside the hex run, and the seven-character result is under the guard that filters hashes. So the check failed on a line with no English in it - and because the report is committed by each run, the failure appeared the moment the run wrote a fingerprint whose suffix began with a letter.
+
+**The change.** Whole hex runs are taken out before the words are read, and two checks pin the behaviour: a fingerprint alone is not English, and English prose beside a fingerprint still is.
+
+**Measured.** Suite 1,775 -> 1,777 checks, green, and the committed Arabic report scans clean. Removing the strip brings the failure back with the same word.
+
+**Not claimed.** That the scan is exact: it reads shapes, and a real English word spelled only with hex letters inside a long run would now pass. That is the trade a fingerprint needs.
