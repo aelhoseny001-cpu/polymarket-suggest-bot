@@ -12240,6 +12240,13 @@ def record_last_pass(state, rows, when=None):
         if not cid:
             continue
         p = (row or {}).get("probability")
+        # Stored on the YES scale, because the next pass compares it with the
+        # YES-relative number the estimate carries. A NO row's own probability is
+        # the side's (about 0.95), so storing it raw made the next pass print a
+        # move of about -90 points on a row that had not moved at all.
+        if ((row or {}).get("side") == "NO" and (row or {}).get("on_side")
+                and isinstance(p, (int, float)) and not isinstance(p, bool)):
+            p = 1.0 - float(p)
         shown[cid] = (round(float(p), 4)
                       if isinstance(p, (int, float)) and not isinstance(p, bool)
                       else None)
@@ -28434,6 +28441,20 @@ def cmd_selftest():
           _lp_by_id["0xlp3"]["moved_note"] == "first", str(_lp_by_id["0xlp3"]))
     # And the file it is compared against is the one that was written.
     _lp_state = {}
+    # A NO pick's own number is the side's (0.95), and the next pass compares
+    # against the YES number: storing the side's scale printed a move of about
+    # -90 points on a market that had not moved.
+    _lp_no_state = {}
+    record_last_pass(_lp_no_state, [{"market_id": "0xno", "probability": 0.95,
+                                     "side": "NO", "on_side": True}], now_utc())
+    check("the recorded number is on the YES scale whatever side the row names",
+          _lp_no_state["last_pass"]["p"]["0xno"] == 0.05,
+          str(_lp_no_state["last_pass"]))
+    # The next pass compares that number with the YES-relative estimate: 0.06
+    # against 0.05 is a move of one point, where 0.06 against 0.95 was -89.
+    check("a NO row that did not move is compared on one scale",
+          abs(0.06 - _lp_no_state["last_pass"]["p"]["0xno"]) < 0.02,
+          str(_lp_no_state["last_pass"]["p"]["0xno"]))
     check("the last pass's file is recorded for the next pass",
           record_last_pass(_lp_state, _lp_rows, now_utc()) == 3
           and _lp_state["last_pass"]["p"]["0xlp1"] == 0.65
