@@ -30204,10 +30204,10 @@ def cmd_selftest():
     check("a failed measurement write is counted as entries, not entrys",
           _count(2, "entry", "entries") == "2 entries"
           and "2 entries failed to write" in paper_funnel_line(
-              {"priced": 3, "band": 3, "gap": 2, "edge": 2,
-               "paper_entries": 5, "paper_errors": 2}), paper_funnel_line(
-              {"priced": 3, "band": 3, "gap": 2, "edge": 2,
-               "paper_entries": 5, "paper_errors": 2}))
+              {"paper_entries": 5, "paper_errors": 2,
+               "paper_funnel": {"priced": 3, "band": 3, "gap": 2, "edge": 2}}),
+          paper_funnel_line({"paper_entries": 5, "paper_errors": 2,
+                             "paper_funnel": {"priced": 3, "band": 3, "gap": 2, "edge": 2}}))
     check("a price never prints as certainty it did not offer",
           _percent_text(0.005) == "<1%" and _percent_text(0.006) == "1%"
           and _percent_text(0.996) == ">99%" and _percent_text(0.44) == "44%",
