@@ -8924,6 +8924,14 @@ def record_shadow(state, context, reason):
     if not isinstance(probability, (int, float)):
         return
     market = context["market"]
+    # The price the run compared against is `market_yes_price` on a market. This
+    # read `market_price_yes`, a key no market carries, so every drop was stored
+    # with no price and every resolved drop said "no market price recorded, so no
+    # comparison": three of three on 2027-01-01. The record exists to judge the
+    # gates on outcomes, and it could not answer its own question.
+    price_yes = market.get("market_yes_price")
+    if price_yes is None:
+        price_yes = market.get("market_price_yes")
     shadow = state.setdefault("shadow", [])
     shadow.append({
         "condition_id": market["condition_id"],
@@ -8931,7 +8939,7 @@ def record_shadow(state, context, reason):
         "category": market.get("category", "Other"),
         "created_at": now_utc().isoformat(),
         "model_probability_yes": round(float(probability), 4),
-        "market_price_yes": market.get("market_price_yes"),
+        "market_price_yes": price_yes,
         "estimate_spread": estimates.get("spread"),
         "dropped_by": reason,
         "status": "open",
@@ -18944,11 +18952,25 @@ def cmd_selftest():
     # Shadow record: what the dropped candidates did.
     shadow_state = {}
     ctx = {"market": {"condition_id": "0xabc", "question": "Will X?", "category": "Other",
-                      "market_price_yes": 0.40},
+                      "market_yes_price": 0.40},
            "estimates": {"combined": 0.55, "spread": 0.03}}
     record_shadow(shadow_state, ctx, "edge_too_small")
     check("a dropped candidate with a probability is kept",
           len(shadow_state.get("shadow", [])) == 1)
+    # The market's price is `market_yes_price`. Reading `market_price_yes` stored
+    # None on every drop, so no resolved drop could be compared with the price it
+    # was dropped at, and the test agreed with the bug because it built the
+    # context with the same wrong key.
+    check("a dropped candidate keeps the price it was dropped at",
+          shadow_state["shadow"][0]["market_price_yes"] == 0.40,
+          str(shadow_state["shadow"][0].get("market_price_yes")))
+    _no_price_state = {}
+    record_shadow(_no_price_state, {"market": {"condition_id": "0xdef",
+                                              "question": "Will Y?"},
+                                    "estimates": {"combined": 0.30}}, "no_edge_reason")
+    check("a drop with no price is still kept, with no price",
+          _no_price_state["shadow"][0]["market_price_yes"] is None
+          and _no_price_state["shadow"][0]["model_probability_yes"] == 0.3)
     check("the shadow entry records the drop reason",
           shadow_state["shadow"][0]["dropped_by"] == "edge_too_small")
     check("the shadow entry is not a suggestion", "suggestions" not in shadow_state)

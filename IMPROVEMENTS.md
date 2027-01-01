@@ -5412,3 +5412,13 @@ Two more faults came out of the same read, both mine:
 **Measured.** Suite 1,418 -> 1,422 checks, green. Four new checks: the rule counts a total failure and not a partial one; the top line on a total failure names it and no longer carries "That is the normal case"; the Result section says "That is not a quiet market." and drops "Nothing worth taking today."; and a run with 4 failures out of 30 still reads as a quiet day. On a build with the branch removed, the first two go red with the exact sentence the broken run printed.
 
 **Not claimed.** This changes what the report says, not what the run does: a total news failure still means no market was read. The threshold is exact (every screened market) and not tuned; a run where most but not all news searches fail still reads as a quiet day, and only the gate counts carry that.
+
+## Round 207 - The drop record could not answer its own question
+
+**The fault, visible in the live report of 2027-01-01 02:49.** The section on dropped candidates read "Dropped after a model probability: 55. Resolved since: 3." and then, for all three: "no market price recorded, so no comparison". The record exists to say whether the gates dropped candidates that would have been right, and it could not say it once. The cause is a key that does not exist: `record_shadow` stored the price from `market.get("market_price_yes")`, while a market carries its price as `market_yes_price`. So every drop was written with no price, and the three that have resolved are permanently unscoreable. The selftest agreed with the bug, because it built its test market with the same wrong key.
+
+**The change.** The drop record reads the price the run actually compared against (`market_yes_price`), and the old key stays as a fallback so an entry written by an older build still reads. The test now builds a market the way the parser builds one.
+
+**Measured.** Suite 1,422 -> 1,424 checks, green. Two new checks: a dropped candidate keeps the price it was dropped at (0.40 on a market built as the parser builds it), and a drop with no price at all is still kept with no price, so the existing "no comparison" path still means what it says. With the old read restored the first check goes red with `None`, which is what every entry in the live record holds.
+
+**Not claimed.** The three drops that have already resolved stay unscoreable: their price at drop time was never written and cannot be recovered now. Every drop from this build forward can be compared with the price it was dropped at, and it will take a few weeks of resolutions before that shows anything.
