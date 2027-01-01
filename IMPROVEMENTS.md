@@ -6765,3 +6765,11 @@ Two couplings this exposed and fixed. `framing_edges` read the primary framing's
 **The change, in the code.** `top_five_message` and `hourly_message` take `lang`, Arabic by default, and every label inside them is chosen by it - header, the side, the price and bot labels, the gap, the confidence, the return, the movement, the reason and change of mind, the files line, and the empty sentence. The send site builds `line_en` with `record_line(state)` and `line` with `record_line_ar(state)` over the same `_message_rows`, sends the English chunks first, then the Arabic ones, and counts failures across both.
 
 **Measured.** Suite 1,821 checks, green on a fresh clone (was 1,818), including one builder rendering the same pick in both languages with the same numbers, each message complete on its own, and the English send ahead of the Arabic one.
+
+## Round 343 - The English message was printing the Arabic reason
+
+**What was wrong.** With the switch in, the English message still took its reason and change of mind from the Arabic fields first, because that was the order the Arabic message needs. Rendering both for run 189 showed English headers over Arabic reasons - worse than either language alone.
+
+**The change.** Under the English switch the reason and the change of mind come from the English fields first, then the Arabic, then a plain "no reason recorded". The Arabic path is unchanged. The both-languages check now pins "Reason: No rain is forecast." against "السبب: مفيش مطر متوقع." on the same row.
+
+**Measured.** Suite 1,821 checks, green on a fresh clone. The rendered English message for run 189's five rows carries English reasons; the Arabic one carries Arabic.

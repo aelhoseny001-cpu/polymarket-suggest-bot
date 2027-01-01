@@ -7695,13 +7695,19 @@ def top_five_message(rows, when, coverage="", notes=None, detail_files=None,
         # The chat is Arabic: the pick's own Arabic, else the Arabic the run
         # already cached for that same English sentence, else an Arabic line
         # saying it was not translated. Never the English sentence itself.
-        reason = (clean_arabic(row.get("reason_ar"), "a pick reason")
-                  or prose_ar(row.get("reason") or "")
-                  or AR_REASON_UNTRANSLATED)
+        reason = ((str(row.get("reason") or "").strip()
+                   or clean_arabic(row.get("reason_ar"), "a pick reason")
+                   or "no reason recorded") if _en else
+                  (clean_arabic(row.get("reason_ar"), "a pick reason")
+                   or prose_ar(row.get("reason") or "")
+                   or AR_REASON_UNTRANSLATED))
         lines.append(f"   {'Reason' if _en else 'السبب'}: {reason}")
-        change = (clean_arabic(row.get("flip_ar"), "a pick change of mind")
-                  or prose_ar(row.get("flip") or "")
-                  or AR_FLIP_UNTRANSLATED)
+        change = ((str(row.get("flip") or "").strip()
+                   or clean_arabic(row.get("flip_ar"), "a pick change of mind")
+                   or "nothing recorded") if _en else
+                  (clean_arabic(row.get("flip_ar"), "a pick change of mind")
+                   or prose_ar(row.get("flip") or "")
+                   or AR_FLIP_UNTRANSLATED))
         lines.append(f"   {'What would change it' if _en else 'اللي هيغيّر التقدير'}: {change}")
         link = row.get("link")
         if link:
@@ -26953,7 +26959,9 @@ def cmd_selftest():
               and "السعر 30%" in _both_ar and "Price 30%" in _both_en
               and "البوت 45%" in _both_ar and "Bot 45%" in _both_en
               and "لو كسب: +233%" in _both_ar and "if it wins: +233%" in _both_en
-              and "Will it rain?" in _both_en and "هل تمطر؟" in _both_ar,
+              and "Will it rain?" in _both_en and "هل تمطر؟" in _both_ar
+              and "Reason: No rain is forecast." in _both_en
+              and "السبب: مفيش مطر متوقع." in _both_ar,
               _both_en + " --- " + _both_ar)
         check("each language's message is complete on its own",
               "https://polymarket.com/market/will-it-rain" in _both_en
