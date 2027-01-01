@@ -2630,8 +2630,6 @@ def render_arbitrage(found, stats):
 
 # ---------------------------------------------------------------------------
 # 3. News
-# ---------------------------------------------------------------------------# ---------------------------------------------------------------------------
-# 3. News
 # ---------------------------------------------------------------------------
 
 STOPWORDS = {
@@ -12875,9 +12873,8 @@ def rank_markets(markets):
             "activity": _percentile(activity, math.log10(max(_float_or_zero(m.get("volume_24h_usd")), 1))),
             "movement": _percentile(movement, abs(_float_or_zero(m.get("change_1d")))),
             # Three to thirty days is where a news thesis can still play out;
-            # outside that it falls away rather than dropping to zero.
-            # Three to thirty days is where a news thesis can still play out.
-            # The short side has to fall away fast: a market resolving in twelve
+            # outside that it falls away rather than dropping to zero. The short
+            # side has to fall away fast: a market resolving in twelve
             # hours is decided before the next pass can act on it, and the single
             # 45-day slope this used to be scored it at 94% of full credit.
             "horizon": (1.0 if 3 <= days <= 30 else
@@ -28852,22 +28849,34 @@ def cmd_selftest():
     # A failed Arabic write returned 0, which read as "nothing left in English" -
     # a stale latest-ar.md from an earlier pass beside a current English page.
     _arw_dir = tempfile.mkdtemp()
-    _arw_cwd = os.getcwd()
+    _arw_path = os.path.join(_arw_dir, "latest.md")
     _real_render = globals()["render_arabic_report"]
+    _real_report_path = globals()["REPORT_PATH"]
     try:
-        os.chdir(_arw_dir)
+        globals()["REPORT_PATH"] = _arw_path
         def _boom(_content):
             raise RuntimeError("the renderer failed")
         globals()["render_arabic_report"] = _boom
         _arw_result = write_latest_report("# English report\n\nbody\n")
-        _arw_english = open(REPORT_PATH, encoding="utf-8").read()
+        _arw_english = open(_arw_path, encoding="utf-8").read()
     finally:
         globals()["render_arabic_report"] = _real_render
-        os.chdir(_arw_cwd)
+        globals()["REPORT_PATH"] = _real_report_path
     check("a failed Arabic write is a sentinel, not a clean zero",
           _arw_result == ARABIC_WRITE_FAILED, str(_arw_result))
     check("the English page says the Arabic one was not rewritten",
           ARABIC_WRITE_FAILED_LINE in _arw_english, _arw_english[-300:])
+
+    # Two section separators were glued together with the heading printed twice
+    # between them, and one comment was written twice over the same expression.
+    _src_self = open(os.path.abspath(__file__), encoding="utf-8").read()
+    _src_self = _src_self[:_src_self.index("def cmd_selftest")]
+    check("no section heading is printed twice",
+          _src_self.count("# 3. News\n") == 1,
+          str(_src_self.count("# 3. News\n")))
+    check("no comment is written twice over the same expression",
+          _src_self.count("Three to thirty days is where a news thesis") == 1,
+          str(_src_self.count("Three to thirty days is where a news thesis")))
 
     # One number, one word: the message count, the ledger and the report.
     _agree_rows = [{"condition_id": "p1", "question": "P1?", "estimate": {"p": 0.7, "why": "w"},
