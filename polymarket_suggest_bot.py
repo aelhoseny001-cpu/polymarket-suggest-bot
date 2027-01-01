@@ -2709,15 +2709,26 @@ def render_arbitrage(found, stats):
         lines.append(f"- **Cost to buy every outcome:** {item['cost']:.4f} per "
                      "1.0000 paid out")
         lines.append("- **Payout if every outcome is held:** 1.0000 a set")
-        lines.append(f"- **Gap after fees:** {item['gap']:+.4f} per set "
-                     f"({(100.0 * item['gap'] / item['cost']) if item['cost'] else 0:+.2f}% "
-                     "on what the set costs)")
+        # A set whose legs priced at nothing has no percentage: the gap is a
+        # share of a cost of zero, and printing 0.00% there said the gap was
+        # nothing when the set simply cost nothing to price against.
+        if item.get("cost"):
+            lines.append(f"- **Gap after fees:** {item['gap']:+.4f} per set "
+                         f"({(100.0 * item['gap'] / item['cost']):+.2f}% "
+                         "on what the set costs)")
+        else:
+            lines.append(f"- **Gap after fees:** {item['gap']:+.4f} per set "
+                         "(no percentage: the legs priced at nothing)")
         shares = item.get("shares") or 0.0
         if shares:
             profit = shares * float(item["gap"])
-            staked = shares * float(item["cost"])
-            lines.append(f"- **If it holds:** {profit / staked * 100.0 if staked else 0:+.2f}% "
-                         "on what it costs")
+            staked = shares * float(item.get("cost") or 0.0)
+            if staked:
+                lines.append(f"- **If it holds:** {profit / staked * 100.0:+.2f}% "
+                             "on what it costs")
+            else:
+                lines.append("- **If it holds:** a set that costs nothing has no "
+                             "return to state")
             lines.append(f"- **Size priced:** {shares:.2f} shares per leg")
         lines.append(f"- **Outcomes:** {len(item.get('legs') or [])}")
         slug = quote(str(item.get("event_slug") or ""), safe="-._")
@@ -24477,6 +24488,20 @@ def cmd_selftest():
           [ln for ln in claim_text.splitlines() if "$" in ln])
     check("a set with no question is headed by its event, not a raw slug",
           "### Event x" in claim_text)
+    # A set whose legs priced at nothing printed "0.00% on what the set costs":
+    # a made-up number on the one line that exists to state the gap.
+    _free_text = render_arbitrage(
+        [{"kind": "whole-set", "event_slug": "y", "cost": 0.0, "gap": -1.0,
+          "outcomes": 2, "shares": 100.0, "rechecked": True,
+          "legs": [{"question": "A", "ask": 0.0, "vwap": 0.0, "fee_per_share": 0.0},
+                   {"question": "B", "ask": 0.0, "vwap": 0.0, "fee_per_share": 0.0}]}],
+        {"rechecked": 1, "recheck_dropped": 0})
+    check("a set that costs nothing states no percentage",
+          "0.00% on what the set costs" not in _free_text
+          and "no percentage" in _free_text, _free_text[:400])
+    check("a set that costs nothing claims no return",
+          "0.00% on what it costs" not in _free_text
+          and "no return to state" in _free_text, _free_text[:400])
     check("one dropped candidate reads as one, not one candidate(s)",
           "1 other candidate did not survive" in claim_text,
           [ln for ln in claim_text.splitlines() if "survive" in ln])

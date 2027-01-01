@@ -6383,3 +6383,13 @@ Two couplings this exposed and fixed. `framing_edges` read the primary framing's
 **Measured.** Suite 1,758 -> 1,760 checks, green. The line now reads "بالترتيب: عالية 1/1 (+10.0% للجهة)، واطية مفيش محلول (1 مستبعد)" with no Latin letter in it; removing the substitution fails two named checks, one of which asserts the absence of English rather than the presence of Arabic.
 
 **Not claimed.** That the Arabic page has no English left anywhere: a translated line can still carry English inside it, and this round found that by reading the output, not by trusting the count.
+
+## Round 303 - A set that cost nothing printed its gap as 0.00%
+
+**The fault.** The mispricing block states the gap after fees as a share of what the set costs, and when the legs priced at nothing it printed "0.00% on what the set costs" - a number the record does not have, on the line that exists to state the gap, saying the gap was nothing when the cost was. The return line had the same shape: a set with no cost printed "+0.00%".
+
+**The change.** A set whose legs priced at nothing states the gap per set and says it has no percentage, and the return line says there is no return to state rather than printing one.
+
+**Measured.** Suite 1,760 -> 1,762 checks, green. The block now prints "Gap after fees: -1.0000 per set (no percentage: the legs priced at nothing)" and "If it holds: a set that costs nothing has no return to state"; putting the 0.00% back fails two named checks, and removing the guard altogether raises ZeroDivisionError inside the block, which is what the guard is there to stop.
+
+**Not claimed.** That a zero-cost set is a real opportunity: it is a set whose legs priced at nothing, and the block now says exactly that.
