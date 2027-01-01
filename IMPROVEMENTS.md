@@ -6645,3 +6645,15 @@ Two couplings this exposed and fixed. `framing_edges` read the primary framing's
 **Measured.** Suite 1,810 checks, green, unchanged: this round changed no code.
 
 **Not claimed.** That the message is perfect: this was one read of one path, and the rounds that found real defects here found them by building an input the run had not produced yet.
+
+## Round 329 - The number formatters, reviewed and left alone
+
+**What was reviewed.** The two helpers every surface formats through: `_percent_text` for a price or a probability, and `_points_text` for a gap. They feed the file, the page and the message.
+
+**What was found.** Nothing worth changing. A price of 0.996 and 1.0 both print ">99%", 0.005 and 0.0 both print "<1%", a missing price prints "not priced", and 0.44 prints "44%". A gap of exactly zero prints "the same as the price", six points prints "+6.0 points", and a missing gap prints "not comparable". Each of the three rounds that touched this behaviour - the page's price cell, the file's, and the tier line - is pinned by its own check.
+
+**The change.** None.
+
+**Measured.** Suite 1,810 checks, green, unchanged.
+
+**Not claimed.** That every surface uses these two helpers: the rounds that found the 0% and 100% defects found them in surfaces that had their own formatting, and this round did not sweep for a fourth.
