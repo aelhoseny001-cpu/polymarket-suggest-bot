@@ -8522,6 +8522,26 @@ def render_arabic_report(english):
         if not line.strip():
             out.append(line)
             continue
+        if _RECORD_AR["en"] and line == _RECORD_AR["en"]:
+            out.append(_RECORD_AR["ar"])
+            continue
+        if line.startswith("- **Moved since the last pass:** "):
+            # The field the page gained this block: its value is one of three
+            # fixed phrases or a number of points, so the rule translates it.
+            _tail = line[len("- **Moved since the last pass:** "):]
+            _fixed = {"first sighting": "أول مرة",
+                      "unchanged": "مستقر",
+                      "no earlier number to compare": "مفيش رقم قديم نقارن بيه"}
+            # The English value is markdown-escaped before it reaches the page, so
+            # "+1.2 points" arrives as "+1\.2 points": the backslashes are dropped
+            # before it is read.
+            _plain = _tail.replace("\\", "")
+            _moved = _fixed.get(_plain)
+            if _moved is None:
+                _m = re.match(r"^([+-]?\d+(?:\.\d+)?) points$", _plain)
+                _moved = (f"{_m.group(1)} نقطة" if _m else None)
+            out.append("- **من آخر تشغيل:** " + (_moved or _tail))
+            continue
         if line.startswith("- **Market:** "):
             # A label and a link. The label is translated and the link is kept
             # exactly as it is: a translated URL opens nothing.
@@ -8750,6 +8770,12 @@ def save_prose_ar(state):
 # English one. Filled from the same answer the English section is built from, so
 # the two reports describe the same check.
 _EQUITY_AR = {}
+
+# The record line the picks stand on, in both languages. It is one sentence with
+# numbers in it, so the Arabic page swaps it whole rather than translating it:
+# the page carried "Settled so far: 0 - this edge has never been settled" under
+# an Arabic heading, and that sentence is the one that qualifies every pick.
+_RECORD_AR = {"en": "", "ar": ""}
 _AR_MISSING = [0]
 
 
@@ -10078,7 +10104,9 @@ def build_latest_report(run_started, counts, quota_hit, suggestions, state,
                                     "moved": float(_now) - float(_last_pass[_cid])}
             else:
                 _movements[_cid] = {"moved_note": "unknown"}
-        lines += suggestion_section_lines(suggestions, record_text=record_line(state),
+        _record_en = record_line(state)
+        _RECORD_AR["en"], _RECORD_AR["ar"] = _record_en, record_line_ar(state)
+        lines += suggestion_section_lines(suggestions, record_text=_record_en,
                                           movements=_movements)
     elif counts.get("screening_skipped") and not counts.get("screened", 0):
         lines += ["", "## Result", "", "Nothing to report: this run screened no market, "
@@ -30039,6 +30067,16 @@ def cmd_selftest():
                                                                     "source": "AP"}))
     # One unit per fact: the edge is stated in points, not as a fraction beside
     # the same number in points.
+    # The Arabic page carried the English record line and the English movement
+    # value under an Arabic heading; both are facts about this pick, in the
+    # sentence that qualifies it.
+    _ar_rec_page, _ar_rec_left = render_arabic_report(
+        "\n".join(suggestion_section_lines([_mv_sug], record_text="",
+                                           movements={"0x1": {"moved_note": "moved",
+                                                              "moved": 0.012}})))
+    check("the movement field is Arabic on the Arabic page",
+          "- **من آخر تشغيل:** +1.2 نقطة" in _ar_rec_page
+          and "Moved since the last pass" not in _ar_rec_page, _ar_rec_page[-300:])
     check("the pick block states the price in percent too",
           "**Side:** YES at 44%" in _mv_block and "at 0.440" not in _mv_block,
           [line for line in _mv_block.splitlines() if "**Side:**" in line])
