@@ -7000,9 +7000,14 @@ def _price_cell(price):
         return ""
     if value <= 0:
         return ""
-    if value < 0.005:
+    # The same two ends the files refuse: a price of 0.996 printed "100%", which
+    # is certainty the market did not offer, and 0.005 printed "0%".
+    rounded = round(value * 100)
+    if rounded <= 0:
         return "<1%"
-    return "%.0f%%" % (value * 100.0)
+    if rounded >= 100:
+        return ">99%"
+    return "%d%%" % rounded
 
 
 def write_markets_page(markets, analysed_rows, coverage, when, provider_name="", tail=None,
@@ -30283,6 +30288,11 @@ def cmd_selftest():
         _move_text = open(_move_path, encoding="utf-8").read()
     finally:
         os.chdir(_cwd2)
+    # The page's price cell refused 0% but printed 100%.
+    check("the market page's price cell never prints certainty",
+          _price_cell(0.996) == ">99%" and _price_cell(0.005) == "<1%"
+          and _price_cell(0.44) == "44%" and _price_cell(None) == "",
+          str((_price_cell(0.996), _price_cell(0.005))))
     check("the market page states the day's move in percent, and a dash when there is none",
           "+2.0%" in _move_text and "0.00" not in _move_text, _move_text[:400])
     check("the market page states the band it counted, not a claim it breaks",
