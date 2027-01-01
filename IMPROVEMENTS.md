@@ -6623,3 +6623,13 @@ Two couplings this exposed and fixed. `framing_edges` read the primary framing's
 **Measured.** Suite 1,806 -> 1,808 checks, green. A sender that refuses every part now shows three attempts and three failures rather than one attempt and a silent stop, and a clean send still counts two of two; breaking the loop early fails the named check.
 
 **Not claimed.** That a failed part is retried: it is attempted once, counted, and the run says so.
+
+## Round 327 - A pass that judged 29 markets told him nothing reached the model
+
+**The fault.** The message's header has a line for a pass with nothing to show: "Nothing reached the model this run." The comment above it says this must only be said when the model really was not asked, because with the batch stage on the whole feed was priced - and the condition under that comment checked only whether there were rows, never whether the model had been asked. A pass that judged markets and showed none of them said the model was never asked.
+
+**The change.** The message is told how many markets the run judged. When there are some, it says the model was asked about that many and none came back as a pick; the old line is kept for a pass that asked nothing.
+
+**Measured.** Suite 1,808 -> 1,810 checks, green. A pass that judged 29 markets now reads "The model was asked about 29 markets this run and none of them came back as a pick.", a pass that asked nothing still says "Nothing reached the model this run.", and suppressing the branch fails the named check.
+
+**Not claimed.** That the count is the number the model answered rather than the number it was asked: it is the analysed count, and the wording follows it.

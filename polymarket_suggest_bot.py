@@ -7698,7 +7698,8 @@ def hourly_message(rows, coverage, when, provider_name="", budget_stopped=False,
                    budget_note="",
                    estimate_lines=None, tier_line="", batch_note="",
                    page_failed=False, record_text=None,
-                   top=None, file_notes=None, detail_files=None) -> str:
+                   top=None, file_notes=None, detail_files=None,
+                   judged=None) -> str:
     """The one message a run sends: the markets it judged, best first.
 
     The first few get a full line - price, the day's move, the rank, the model's
@@ -7731,8 +7732,14 @@ def hourly_message(rows, coverage, when, provider_name="", budget_stopped=False,
         header.append(note)
     if not rows and not estimate_lines:
         # With the batch stage on, "nothing reached the model" would be false: the
-        # whole feed was priced. Only say it when the model really was not asked.
-        header.append("Nothing reached the model this run.")
+        # whole feed was priced. The comment said so and the condition did not
+        # check it, so a pass that judged markets and showed none of them said the
+        # model was never asked.
+        if judged:
+            header.append(f"The model was asked about {judged} markets this run and none "
+                          "of them came back as a pick.")
+        else:
+            header.append("Nothing reached the model this run.")
     # One line per row, the same shape for every row: the question, the bot's
     # number, the price, the gap, the tier, one clause of why, and the market's
     # own link. Twenty of these with links is about 3,100 characters, so the
@@ -15877,6 +15884,7 @@ def cmd_scan():
                                   # مأخوذ" and the message told him to take them.
                                   top=(taken_rows(_CSV_TOP)
                                        if counts.get("markets_csv") else None),
+                                  judged=_int_or_zero(counts.get("markets_analysed")),
                                   tier_line=(counts.get("tier_summary") or "")
                                   + ("\n" + "\n".join(
                                       line for line in (ledger_summary(state),
@@ -31219,6 +31227,14 @@ def cmd_selftest():
     _s2, _f2 = send_every_chunk(["a", "b"], sender=_fake_sender(True))
     check("a message that sends cleanly counts its parts",
           _s2 == 2 and _f2 == 0, f"{_s2} {_f2}")
+    m_hourly_judged = hourly_message([], "", now_utc(), judged=29)
+    # The line said nothing reached the model on a pass that judged markets and
+    # showed none of them.
+    check("a pass that judged markets does not say nothing reached the model",
+          "Nothing reached the model" not in m_hourly_judged
+          and "asked about 29 markets" in m_hourly_judged, m_hourly_judged[:300])
+    check("a pass that asked nothing still says so",
+          "Nothing reached the model this run." in hourly_message([], "", now_utc()), "")
     check("the sampling rule states the condition and the cap, not a promise",
           "answered and had a price for" in _sample_text and "up to the 100" in _sample_text,
           _sample_text[:400])
