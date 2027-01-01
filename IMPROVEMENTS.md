@@ -6943,3 +6943,11 @@ Two couplings this exposed and fixed. `framing_edges` read the primary framing's
 **The change.** Both are translated by rule: the ledger line field by field, and the fixed sentence whole.
 
 **Measured.** Suite 1,853 checks, green on a fresh clone carrying run 195's own report; rendering that report leaves 0 lines in English (was 2).
+
+## Round 365 - Run 196's feed-health line was English in the Arabic report
+
+**What was wrong.** The run wrote the feed-health line in a shape it had not used before - "2083 of 2084 markets well formed, and nothing recorded a problem" - and that shape had no Arabic, so the line shipped in English.
+
+**The change.** Translated by rule, with both counts.
+
+**Measured.** Suite 1,853 checks, green on a fresh clone carrying run 196's own report; rendering it leaves 0 lines in English (was 1).

@@ -8670,6 +8670,11 @@ def _ar_structural(line):
                         "scores."):
         return ("مفيش اختيار اتحسم لحد دلوقتي، فمفيش نتيجة. سجل القياس اللي فوق اتقيّم على "
                 "3 أسواق؛ القسم ده بيقيّم الاختيارات.")
+    match = re.match(r"^- Market feed health: (\d+) of (\d+) markets well formed, and "
+                     r"nothing recorded a problem: the count is what the record shows\.$", line)
+    if match:
+        return (f"- صحة فيد الأسواق: {match.group(1)} من {match.group(2)} سوق مظبوط، "
+                "ومفيش حاجة سجلت مشكلة: العدد هو اللي السجل بيقوله.")
     match = re.match(r"^- Santiment: cached from (\S+) (\S+) UTC "
                      r"\\?\(([^)]*)\\?\); no call made this run\\?\.$", line)
     if match:
