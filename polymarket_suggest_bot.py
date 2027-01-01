@@ -5904,6 +5904,15 @@ def write_markets_csv(markets, tail, when, coverage, estimates=None, deep_rows=N
     the estimate in percent, how far the estimate moved since the last pass, and
     the fact that would change it. What it leaves out is counted in the first
     line of each file, so a shortlist cannot read as the whole feed.
+
+    Known limitation, recorded rather than fixed: the pair is written to the
+    working directory, while the report resolves its own path from REPORT_PATH.
+    The workflow runs the bot from the repository root and stages markets-en.csv
+    and markets-ar.csv from there, so in production the two agree. Writing the
+    pair beside the report is the right fix and needs the workflow's `git add`
+    lines to move with it, which needs a token carrying the workflow scope.
+    Until then, a run started from another directory puts the report in one place
+    and the pair in another.
     """
     import csv as _csv
     rows, stats = candidate_rows(markets, estimates, deep_rows, tail, previous)
