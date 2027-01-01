@@ -8680,7 +8680,8 @@ def _wait_text(minutes) -> str:
 # records. A new reason belongs in the run breakdown, not in this list: a gate
 # that fires with no line in the breakdown is a market that left the run without
 # the report saying why.
-HISTORICAL_GATE_REASONS = ("repeats_disagree",)
+HISTORICAL_GATE_REASONS = ("repeats_disagree", "no_fill_stake", "no_fill_bankroll",
+                           "no_fill_min_order")
 
 
 def gate_breakdown(counts):
@@ -8738,9 +8739,7 @@ def gate_breakdown(counts):
         ("Book could not fill the stake",
          counts.get("no_fill", 0) + counts.get("no_fill_book", 0)),
         ("Filling would slip past the limit", counts.get("no_fill_slippage", 0)),
-        ("Edge too thin to size a stake", counts.get("no_fill_stake", 0)),
-        ("No bankroll left for this pick", counts.get("no_fill_bankroll", 0)),
-        ("Stake below the market's minimum order", counts.get("no_fill_min_order", 0)),
+
     ]
     return pairs
 
@@ -14673,6 +14672,10 @@ GATE_LABELS = {
     "no_fill": "Book could not fill the stake",
     "no_fill_book": "The book could not fill the paper stake",
     "no_fill_slippage": "Filling the stake would slip past the limit",
+    # Kept for the records written before the money came out, and never
+    # produced again: this build sizes nothing, so there is no stake to be thin,
+    # no bankroll to run out and no order to fall under a minimum. They live in
+    # HISTORICAL_GATE_REASONS below, not in the gates this build can fire.
     "no_fill_stake": "Edge too thin to size a stake",
     "no_fill_bankroll": "No bankroll left for this pick",
     "no_fill_min_order": "Stake below the market's minimum order",
@@ -14698,7 +14701,6 @@ OPERATIONAL_COUNTERS = ("model_unavailable", "model_not_configured")
 # exchange's minimum. A message that says no side was taken on these is wrong,
 # and the counters are the only place that fact is recorded.
 SIDE_TAKEN_GATES = ("edge_too_small", "no_fill", "no_fill_book", "no_fill_slippage",
-                    "no_fill_stake", "no_fill_bankroll", "no_fill_min_order",
                     "defeated_by_adversary", "record_stopped", "too_far_from_market",
                     "market_already_settled", "unstable_estimate", "repeats_disagree",
                     "high_variance", "framings_disagree")
@@ -19824,11 +19826,14 @@ def cmd_selftest():
                 and gate_breakdown_total({reason: 1}) != 1]
     check("every gate the bot can record has a line in the run breakdown",
           not _gapless, f"no line for {_gapless}")
-    _observed_run = {"screened": 28, "already_priced": 13, "wide_spread": 1,
+    # The two sizing gates are gone from this run, so they are gone from the
+    # fixture: a run cannot produce them any more, and a fixture that still
+    # counted them was asserting the breakdown against markets that no longer
+    # leave by that door.
+    _observed_run = {"screened": 24, "already_priced": 13, "wide_spread": 1,
                      "no_article_text": 1, "no_view": 4, "model_unavailable": 1,
                      "blind_reason_generic": 1, "too_far_from_market": 1,
-                     "no_edge_reason": 1, "defeated_by_adversary": 1,
-                     "no_fill_stake": 2, "no_fill_min_order": 2}
+                     "no_edge_reason": 1, "defeated_by_adversary": 1}
     check("the run breakdown adds up to the markets the run screened",
           gate_breakdown_total(_observed_run) == _observed_run["screened"],
           f"{gate_breakdown_total(_observed_run)} for {_observed_run['screened']}")
@@ -26565,27 +26570,34 @@ def cmd_selftest():
     # analysis took a side on none of them while the deep stage had taken a side on
     # eleven markets and stopped every one at sizing. Given the run's counters it
     # says where those sides went.
-    _stop_counts = {"no_fill_stake": 10, "defeated_by_adversary": 1}
+    # The sizing gates are historical now, so the fixture uses the ones a run
+    # can still fire: the point of the line is that a side was taken and stopped,
+    # not which door it left by.
+    _stop_counts = {"too_far_from_market": 10, "defeated_by_adversary": 1}
     _stop_msg = estimate_message_lines(_rows, counts=_stop_counts)
     check("a run that took sides and stopped them says so instead of 'no side'",
           len(_stop_msg) == 1 and "11 markets got a side and none became a pick" in _stop_msg[0]
           and "took a side on none of them" not in _stop_msg[0], str(_stop_msg))
     check("the stops are named with the gate table's own words, biggest first",
-          "10 edge too thin to size a stake" in _stop_msg[0]
-          and _stop_msg[0].index("10 edge") < _stop_msg[0].index("1 adversary"),
+          "10 too far from the market to recommend" in _stop_msg[0]
+          and _stop_msg[0].index("10 too far") < _stop_msg[0].index("1 adversary"),
           _stop_msg[0])
     check("a fourth stop reason is counted rather than dropped",
           "and 2 other stops" in estimate_message_lines(
-              _rows, counts={**_stop_counts, "no_fill_min_order": 2,
-                             "no_fill_book": 1, "edge_too_small": 1})[0],
-          estimate_message_lines(_rows, counts={**_stop_counts, "no_fill_min_order": 2,
-                                                "no_fill_book": 1,
+              _rows, counts={**_stop_counts, "no_fill_book": 2,
+                             "no_fill_slippage": 1, "edge_too_small": 1})[0],
+          estimate_message_lines(_rows, counts={**_stop_counts, "no_fill_book": 2,
+                                                "no_fill_slippage": 1,
                                                 "edge_too_small": 1})[0])
     check("a stop count of zero is not a side taken",
-          side_stop_counts({"no_fill_stake": 0, "no_view": 4}) == []
-          and side_stop_counts({"no_fill_min_order": 2}) ==
-          [(2, "Stake below the market's minimum order")],
-          str(side_stop_counts({"no_fill_stake": 0, "no_view": 4})))
+          side_stop_counts({"too_far_from_market": 0, "no_view": 4}) == []
+          and side_stop_counts({"no_fill_book": 2}) ==
+          [(2, "The book could not fill the paper stake")],
+          str(side_stop_counts({"too_far_from_market": 0, "no_view": 4})))
+    check("a gate the bot can no longer fire is not counted as a side stopped",
+          side_stop_counts({"no_fill_stake": 5, "no_fill_bankroll": 3,
+                            "no_fill_min_order": 2}) == [],
+          str(side_stop_counts({"no_fill_stake": 5})))
     check("with no side stopped the row sentence is still the one used",
           "took a side on none of them" in estimate_message_lines(_rows, counts={})[0],
           estimate_message_lines(_rows, counts={})[0])
