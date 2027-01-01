@@ -6593,3 +6593,13 @@ Two couplings this exposed and fixed. `framing_edges` read the primary framing's
 **Measured.** Suite 1,802 -> 1,805 checks, green. With seven duplicates the English note ends "The feed also carried 7 duplicate listings of an event already here; those are not separate markets."; with none it adds no sentence; the Arabic note carries the same. Dropping the sentence fails the named check.
 
 **Not claimed.** That the note now totals the priced count exactly: it states the duplicate group, and the page states the same 33 in its own words.
+
+## Round 324 - The one-market gap between the gate halves and the screened count, resolved
+
+**The lead.** On run 188 the gate table's halves were 9 before the model and 29 after, against 38 candidates, while the stored screened count was 30 and the deep stage analysed 29. Nine drops before the model and 30 markets screened out of 38 candidates cannot both be right: 38 - 30 = 8.
+
+**What it turned out to be.** Five of the 38 candidates were added for crossing a resolution window and never went through the free checks; they enter the shortlist directly. So 33 ranked candidates, of which 8 were dropped before the model, give 25 screened, and 25 plus the 5 added gives 30 - which is the stored number. The ninth drop in the before half is one of the five added markets, which was screened and then stopped for having no readable article: the halves split by stage, and stage 5 is before the model whether or not the market was screened.
+
+**The verdict.** Refuted as a defect. The halves, the screened count, the analysed count and the candidate count all reconcile once the resolution-window additions are accounted for.
+
+**Not claimed.** That the halves' docstring says this: it reconciles them to "candidates minus screened", which holds only when nothing was added for a resolution window. The line is right for an ordinary pass and short by the added markets on a pass that adds any, and the next round can say so in the code rather than in a round note.
