@@ -5037,8 +5037,9 @@ def model_provider_note():
     if _MODEL_REFUSALS[0] or model_unavailable():
         if fallback_key_names():
             return ("No model provider could answer this run. The primary said: "
-                    f"{_MODEL_LAST_REFUSAL[0] or 'no detail given'}. No forecast "
-                    "could be made, so this is a broken provider, not a quiet day.")
+                    f"{_markdown_escape(_MODEL_LAST_REFUSAL[0] or 'no detail given')}. "
+                    "No forecast could be made, so this is a broken provider, not a "
+                    "quiet day.")
         return model_refusal_note()
     return ""
 
@@ -5058,7 +5059,10 @@ def model_refusal_note():
     """
     if not (_MODEL_REFUSALS[0] or model_unavailable()):
         return ""
-    detail = _MODEL_LAST_REFUSAL[0] or "no detail given"
+    # The provider's own words are outside text, and this note is markdown in a
+    # report a reader trusts: a refusal body carrying "](" used to render as a
+    # link. The words are kept, escaped, so they still read as what it said.
+    detail = _markdown_escape(_MODEL_LAST_REFUSAL[0] or "no detail given")
     if _MODEL_LAST_STATUS[0] == 0:
         return (f"The model provider could not be reached this run ({detail}). That is a "
                 "setup problem on this side, not the provider refusing: check BASE_URL, "
@@ -19630,6 +19634,26 @@ def cmd_selftest():
         check("the report says neither provider could answer",
               "No model provider could answer" in model_provider_note(),
               model_provider_note())
+        # The provider's own words for a refusal are outside text, and they land
+        # in a markdown report: a body carrying a link used to render as a link.
+        _saved_refusal = _MODEL_LAST_REFUSAL[0]
+        _saved_status = _MODEL_LAST_STATUS[0]
+        _MODEL_LAST_REFUSAL[0] = "see [the docs](https://evil.test/x) for this error"
+        _MODEL_LAST_STATUS[0] = 400
+        _MODEL_REFUSALS[0] = 1
+        try:
+            _refusal_note = model_refusal_note()
+            _provider_note = model_provider_note()
+        finally:
+            _MODEL_LAST_REFUSAL[0] = _saved_refusal
+            _MODEL_LAST_STATUS[0] = _saved_status
+            _MODEL_REFUSALS[0] = 0
+        check("the provider's refusal text cannot forge a link in the report",
+              "](" not in _refusal_note
+              and "evil.test" in _refusal_note.replace("\\", ""), _refusal_note[:200])
+        check("the provider note carries the refusal escaped too",
+              "](" not in _provider_note
+              and "evil.test" in _provider_note.replace("\\", ""), _provider_note[:200])
 
         # No fallback key: the fallback is never called.
         class _PrimaryOnly:
