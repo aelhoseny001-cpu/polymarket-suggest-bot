@@ -6184,6 +6184,20 @@ def markets_csv_caption(stats, when_text, detail_files=()):
             f"left out. {when_text} UTC. " + " + ".join(detail_files))
 
 
+def _filtered_sentence(count):
+    """The markets the hard filters dropped, said after the file's own list.
+
+    They are counted separately because they are not in the caption's
+    denominator: they never entered the shortlist. One sentence, agreeing with
+    its own count, so "1 market" does not read "1 market were priced".
+    """
+    one = count == 1
+    return (f"A further {_count(count, 'market')} "
+            f"{'was' if one else 'were'} priced but the hard filters dropped "
+            f"{'it' if one else 'them'}, so {'it never entered' if one else 'they never entered'} "
+            "the shortlist this file is drawn from.")
+
+
 def _csv_note(stats, lang):
     _nums = csv_candidate_counts(stats)
     listed = _nums["listed"]
@@ -6193,8 +6207,14 @@ def _csv_note(stats, lang):
                 f"{_nums['low']} سوق تقديرهم ضعيف بس، "
                 f"و{_nums['below_edge']} سوق فرقهم أقل من {round(MIN_EDGE * 100)} نقط، "
                 f"و{_nums['contradictory']} سوق أرقامهم نفسها بتخالف الجهة اللي مكتوبة، "
-                f"و{_int_or_zero(stats.get('filtered'))} سوق متسعّر بس مش عدّى الفلاتر، "
-                f"و{_nums['unpriced']} سوق البوت مسعرهمش.")
+                f"و{_nums['unpriced']} سوق البوت مسعرهمش. "
+                f"وفيه كمان {_int_or_zero(stats.get('filtered'))} سوق "
+                "متسعّرين بس مش عدّوا الفلاتر، فمش داخلين في العد ده.")
+    # The markets the hard filters dropped are counted after this sentence, not
+    # inside it. The caption's denominator is the rows plus the four reasons
+    # below; a fifth group in the same list made the note enumerate 14 left out
+    # under a caption that said 7 of 36, so the two numbers on one line could not
+    # be added up by a reader.
     return (f"{_count(listed, 'candidate')}: {_nums['high']} high confidence, "
             f"{_nums['medium']} medium. Left out of this file: "
             f"{_count(_nums['low'], 'market')} with only a low-confidence estimate, "
@@ -6202,9 +6222,8 @@ def _csv_note(stats, lang):
             f"{round(MIN_EDGE * 100)} points of the price, "
             f"{_count(_nums['contradictory'], 'market')} whose own numbers "
             "contradicted the side they named, "
-            f"{_count(_int_or_zero(stats.get('filtered')), 'market')} it priced but the "
-            "hard filters dropped, "
-            f"and {_count(_nums['unpriced'], 'market')} it did not price.")
+            f"and {_count(_nums['unpriced'], 'market')} it did not price. "
+            + _filtered_sentence(_int_or_zero(stats.get("filtered"))))
 
 
 def write_markets_csv(markets, tail, when, coverage, estimates=None, deep_rows=None,
@@ -21197,6 +21216,26 @@ def cmd_selftest():
     check("a medium row still reads medium in both files",
           _csv_row_values(_tier_row_mid, "ar")[0] == AR_TIER[TIER_MEDIUM],
           _csv_row_values(_tier_row_mid, "ar")[0])
+    # The note enumerated the filtered markets inside "Left out of this file"
+    # while the caption's denominator left them out: on the 0500 pass the note
+    # listed 14 left out under a caption that said 7 of 36.
+    _note_stats = {"high": 20, "medium": 9, "low": 2, "below_edge": 4,
+                   "contradictory": 1, "unpriced": 0, "filtered": 7}
+    _note_nums = csv_candidate_counts(_note_stats)
+    _note_en = _csv_note(_note_stats, "en")
+    _note_ar = _csv_note(_note_stats, "ar")
+    check("the file's note adds up to the caption's own denominator",
+          (_note_nums["low"] + _note_nums["below_edge"] + _note_nums["contradictory"]
+           + _note_nums["unpriced"]) == _note_nums["total"] - _note_nums["listed"]
+          and "A further 7 markets were priced" in _note_en
+          and _note_en.index("A further") > _note_en.index("did not price"), _note_en)
+    check("the Arabic note counts the filtered markets outside the same list",
+          "مش في الملف" in _note_ar and "وفيه كمان 7 سوق" in _note_ar
+          and _note_ar.index("وفيه كمان") > _note_ar.index("مسعرهمش"), _note_ar)
+    check("a single dropped market reads as one market, not as one market were",
+          "A further 1 market was priced but the hard filters dropped it, so it "
+          "never entered" in _csv_note(dict(_note_stats, filtered=1), "en"),
+          _csv_note(dict(_note_stats, filtered=1), "en"))
     check("the file's own note carries the same listed count as the caption",
           _csv_note({"high": 20, "medium": 9, "low": 2, "unpriced": 0,
                      "below_edge": 4, "contradictory": 1}, "en").startswith("29 candidates"),
@@ -25677,7 +25716,8 @@ def cmd_selftest():
               and "1 candidate: 1 high confidence, 0 medium" in _rows2[1][1]
               and "1 market with only a low-confidence estimate" in _rows2[1][1]
               and "2 markets it did not price" in _rows2[1][1]
-              and "1 market it priced but the hard filters dropped" in _rows2[1][1],
+              and "A further 1 market was priced but the hard filters dropped it"
+              in _rows2[1][1],
               str(_rows2[1][1]))
         _cand2 = [r for r in _rows2 if r[0] in (TIER_HIGH, TIER_MEDIUM)][0]
         check("the price and the estimate are printed as percentages, not fractions",
