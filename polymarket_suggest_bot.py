@@ -327,10 +327,13 @@ BATCH_FENCE_NOTE = (
 BATCH_SYSTEM = (
     "You price prediction markets. For every market you are given, return your "
     "probability that it resolves YES as a number between 0 and 1, plus a reason "
-    "of at most twelve words naming what the number rests on. You must answer "
-    "every market: a weak number with a named weakness is the required output, "
-    "and refusing is not allowed. Use the question, the current price, the time "
-    "left, the recent move and anything you know about the subject. If your "
+    "of at most twelve words naming what the number rests on. You answer every "
+    "market you can put a number on, and you may answer \"no view\" for one you "
+    "cannot: send \"p\": null with a why naming what is missing. A null is a real "
+    "answer, not a refusal, and a number you cannot stand behind is worse than a "
+    "null. Most markets should still get a number. Use the question, the current "
+    "price, the time left, the recent move and anything you know about the "
+    "subject. If your "
     "number is the same as the market price, say that in the reason. Answer with "
     "a JSON array only, one object per market: "
     '{"id": "<the id exactly as given>", "p": 0.42, "why": "<twelve words>", '
@@ -8809,6 +8812,12 @@ AR_SENTENCES = {
         '- Santiment: متخزن من {0}\\-{1}\\-{2} {3}:{4} UTC \\({5} ساعة قديم\\)؛ مفيش نداء اتعمل التشغيل ده\\.',
     '- Batch estimates: {n} of {n} markets came back with a number in {n} batches \\(largest {n}, {n}s of model time, {n} unanswered, {n} ids not asked for\\)\\.':
         '- تقديرات الدفعة: {0} من {1} سوق رجعوا برقم في {2} دفعة \\(أكبر {3}، {4} ثانية وقت موديل، {5} من غير إجابة، {6} معرفش نسأل عليه\\)\\.',
+    # The same line with the no-view count, and its singular: a pass that priced
+    # its markets in one batch wrote "in 1 batch" and had no template for it.
+    '- Batch estimates: {n} of {n} markets came back with a number in {n} batches \\(largest {n}, {n}s of model time, {n} unanswered, {n} ids not asked for, {n} no view\\)\\.':
+        '- تقديرات الدفعة: {0} من {1} سوق رجعوا برقم في {2} دفعة \\(أكبر {3}، {4} ثانية وقت موديل، {5} من غير إجابة، {6} معرفش نسأل عليه، {7} من غير رأي\\)\\.',
+    '- Batch estimates: {n} of {n} markets came back with a number in {n} batch \\(largest {n}, {n}s of model time, {n} unanswered, {n} ids not asked for, {n} no view\\)\\.':
+        '- تقديرات الدفعة: {0} من {1} سوق رجعوا برقم في دفعة واحدة \\(أكبر {2}، {3} ثانية وقت موديل، {4} من غير إجابة، {5} معرفش نسأل عليه، {6} من غير رأي\\)\\.',
     '- The estimate prompts carried no price this run: the model was asked blind, and the price was compared to the answer in code afterwards\\.':
         '- برومبتات التقدير مكانش فيها سعر التشغيل ده: الموديل اتسأل أعمى، والسعر اتقارن بالإجابة في الكود بعدها\\.',
     '- {n} markets where both readers agreed at least {n} points from the price\\. Two readers who agree that far from the price are one model with one bias until the record says otherwise, not two confirmations\\.':
@@ -11418,10 +11427,33 @@ def parse_batch_answer(text, wanted):
     if not isinstance(items, list):
         return verdicts, sorted(wanted), unknown, "the answer was not a list"
     rejected = 0
+    no_view = 0
     for item in items:
         if not isinstance(item, dict):
             continue
         key = str(item.get("id") or "").strip()
+        if item.get("p") is None:
+            # An explicit "no view": the id was answered, with no number. Counted
+            # apart from a rejected value, because a null is now what the prompt
+            # asks for when the model cannot stand behind a number, and a batch of
+            # nulls is a real answer rather than a broken one. Before this the
+            # prompt said "refusing is not allowed", so every market came back
+            # with a number: 431 stored rows sat 23.5 points from the price on
+            # average and 37% of them beyond 25, which is what a number invented
+            # to satisfy a rule looks like.
+            if key in wanted:
+                verdicts[key] = {
+                    "p": None, "no_view": True,
+                    "why": _clip_words(item.get("why"), 120),
+                    "why_ar": _clip_words(item.get("why_ar"), 200),
+                    "q_ar": _clip_words(item.get("q_ar"), 200),
+                    "flip": _clip_words(item.get("flip"), 160),
+                    "flip_ar": _clip_words(item.get("flip_ar"), 200),
+                }
+                no_view += 1
+            elif key:
+                unknown.append(key)
+            continue
         try:
             probability = float(item.get("p"))
         except (TypeError, ValueError):
@@ -11590,6 +11622,11 @@ def retry_missing_arabic(items, estimates, budget=None, limit=ARABIC_RETRY_LIMIT
     by_id = {item.get("condition_id"): item for item in (items or [])
              if isinstance(item, dict)}
     for condition_id, estimate in list((estimates or {}).items()):
+        if not isinstance(estimate, dict) or estimate.get("p") is None:
+            # A no-view answer carries no number to show and no row to translate:
+            # asking again for its Arabic spends a call on a market the bot is not
+            # going to say anything about.
+            continue
         if not arabic_missing(estimate):
             continue
         if counts["asked"] >= limit:
@@ -11684,10 +11721,18 @@ def estimate_all_markets(items, budget, batch_size=None):
                 break
             log(f"batch {start // size + 1}: nothing usable, asking once more "
                 f"({error})")
+        no_view = 0
         for key, verdict in verdicts.items():
             item = wanted[key]
+            if verdict.get("p") is None:
+                # Answered with no view. The entry is kept rather than dropped:
+                # "the model had nothing to say about this market" and "the model
+                # was never asked" are different facts, and only the second is a
+                # gap in the record.
+                no_view += 1
             estimates[item["condition_id"]] = {
-                "p": verdict["p"], "why": verdict["why"],
+                "p": verdict["p"], "no_view": bool(verdict.get("no_view")),
+                "why": verdict["why"],
                 "why_ar": verdict.get("why_ar") or "",
                 "q_ar": verdict.get("q_ar") or "",
                 "flip": verdict.get("flip") or "",
@@ -11695,12 +11740,14 @@ def estimate_all_markets(items, budget, batch_size=None):
                 "price": item.get("price"), "days": item.get("days"),
                 "question": item.get("question"),
             }
-        stats.append({"size": len(chunk), "answered": len(verdicts),
+        stats.append({"size": len(chunk), "answered": len(verdicts) - no_view,
+                      "no_view": no_view,
                       "missing": len(missing), "unknown": len(unknown),
                       "seconds": round(took, 1), "error": error,
                       "attempts": attempts})
-        log(f"batch {start // size + 1}: {len(verdicts)} of {len(chunk)} answered "
-            f"in {took:.1f}s" + (f" ({error})" if error else ""))
+        log(f"batch {start // size + 1}: {len(verdicts) - no_view} of {len(chunk)} "
+            f"priced" + (f", {no_view} no view" if no_view else "")
+            + f" in {took:.1f}s" + (f" ({error})" if error else ""))
         if _PERCENT_SCALED[0]:
             log(f"batch {start // size + 1}: accepted {_PERCENT_SCALED[0]} "
                 "percent-scale probabilities (70 read as 0.70)")
@@ -11725,6 +11772,12 @@ def estimate_rows(items, estimates):
     rows = []
     for item in items:
         estimate = estimates.get(item["condition_id"])
+        # A market the batch stage answered "no view" was answered. It gets a row
+        # so the count and the record can say which it was, and the row carries no
+        # number: no gap, no tier, no expected value.
+        no_view = bool(isinstance(estimate, dict) and estimate.get("no_view"))
+        if no_view:
+            estimate = None
         # A second signal, independent of the feed's fields: the model saying the
         # market is already resolved. The row is marked rather than trusted, so a
         # stale market cannot earn a tier or a pick however large its gap looks.
@@ -11744,6 +11797,7 @@ def estimate_rows(items, estimates):
             "spread": spread_of(item),
             "liquidity": _float_or_zero(item.get("liquidity")),
             "estimate": estimate,
+            "no_view": no_view,
             "dead": dead,
             # A deep tier was decided where the evidence was - the rules read and
             # the reporting fetched - so the batch-stage dead heuristic cannot
@@ -12970,6 +13024,7 @@ def batch_report_line(stats):
         return ""
     answered = sum(entry["answered"] for entry in stats)
     sent = sum(entry["size"] for entry in stats)
+    no_view = sum(_int_or_zero(entry.get("no_view")) for entry in stats)
     missing = sum(entry["missing"] for entry in stats)
     unknown = sum(entry["unknown"] for entry in stats)
     seconds = sum(entry["seconds"] for entry in stats)
@@ -12978,7 +13033,7 @@ def batch_report_line(stats):
             f"in {_count(len(stats), 'batch', 'batches')} "
             f"(largest {max(e['size'] for e in stats)}, "
             f"{seconds:.0f}s of model time, {missing} unanswered, "
-            f"{unknown} ids not asked for)")
+            f"{unknown} ids not asked for, {no_view} no view)")
     if errors:
         line += f". Batches that failed: {len(errors)} ({errors[0]})"
     return line
@@ -13873,6 +13928,11 @@ def cmd_scan():
                 + ".")
             log(f"batch estimates failed: {exc.__class__.__name__}")
     counts["estimates"] = len(estimates)
+    # How many markets the batch stage answered with no view, counted apart from
+    # the ones it priced: the whole point of allowing the null is that the count
+    # of invented numbers can be seen to fall.
+    counts["batch_no_view"] = sum(1 for item in estimates.values()
+                                  if isinstance(item, dict) and item.get("p") is None)
     if estimates:
         # Stored here, at the end of the batch stage, and not only at the end of
         # the deep stage: most passes have no deep merge, and those passes used
@@ -14441,17 +14501,22 @@ def cmd_scan():
     # deep analysis has reached today.
     _coverage_text = coverage_note(sweep)
     if estimates:
+        # "Priced" means it came back with a number. A no-view answer is recorded
+        # in the estimates map so the record can say the market was looked at, but
+        # it is not a price and must not make the coverage line count it as one.
+        _numbered = sum(1 for entry in estimates.values()
+                        if isinstance(entry, dict) and entry.get("p") is not None)
         _sent = sum(_int_or_zero(entry.get("size")) for entry in batch_stats)
         if not _sent:
             # A stage that recorded no batch cannot say how many markets it
             # asked, and "3 of 0 markets priced" is not a number: it is a
             # sentence that contradicts itself in the line he reads.
-            _priced = (f"{_count(len(estimates), 'market')} priced this pass; "
+            _priced = (f"{_count(_numbered, 'market')} priced this pass; "
                        "the batch stage kept no record of how many it asked")
-        elif len(estimates) >= _sent:
-            _priced = f"every market priced this pass ({len(estimates)})"
+        elif _numbered >= _sent:
+            _priced = f"every market priced this pass ({_numbered})"
         else:
-            _priced = f"{len(estimates)} of {_sent} markets priced this pass"
+            _priced = f"{_numbered} of {_sent} markets priced this pass"
         _coverage_text = f"{_priced}; {coverage_note(sweep)}"
     counts["markets_analysed"] = analysed
     counts["coverage_after"] = _coverage_text
@@ -28003,6 +28068,56 @@ def cmd_selftest():
           parse_batch_answer('```json\n[{"id": "m0000", "p": 0.4}]\n```',
                              {"m0000"})[0].get("m0000", {}).get("p") == 0.4, "")
 
+    # The batch prompt may answer "no view". It used to say refusing was not
+    # allowed, so every market came back with a number: across the 431 rows the
+    # record held on 2027-01-01 the batch estimate sat 23.5 points from the price
+    # on average, 36.7% of them beyond 25, and 78 of them at 0.10 or below or
+    # 0.90 and above. A null is the honest answer for a market the model cannot
+    # know, and the stage has to record it as an answer rather than a gap.
+    _nv_prompt = BATCH_SYSTEM
+    check("the batch prompt no longer forbids a refusal",
+          "refusing is not allowed" not in _nv_prompt
+          and "You must answer every market" not in _nv_prompt, _nv_prompt[:120])
+    check("the batch prompt asks for a null when there is no number",
+          '"p": null' in _nv_prompt and '"p": null' in BLIND_BATCH_SYSTEM
+          and "no view" in _nv_prompt, "")
+    _nv, _nv_missing, _nv_unknown, _nv_error = parse_batch_answer(
+        '[{"id": "m0000", "p": 0.42, "why": "a dated event"}, '
+        '{"id": "m0001", "p": null, "why": "nothing on this one"}]',
+        {"m0000", "m0001"})
+    check("a null is an answered market, not a missing one",
+          _nv.get("m0001", {}).get("p") is None
+          and _nv.get("m0001", {}).get("no_view") is True
+          and _nv_missing == [] and _nv_error == "",
+          str((_nv, _nv_missing, _nv_error)))
+    check("a batch of nulls is an answer, not a failed batch",
+          parse_batch_answer('[{"id": "m0000", "p": null, "why": "no view"}]',
+                             {"m0000"})[3] == "", "")
+    _nv_rows = estimate_rows(
+        [{"condition_id": "nv1", "question": "Will X happen?",
+          "price": 0.5, "liquidity": 90000, "best_bid": 0.49, "best_ask": 0.51}],
+        {"nv1": {"p": None, "no_view": True, "why": "nothing on this one"}})
+    check("a no-view market carries no gap, no tier and no expected value",
+          _nv_rows[0]["no_view"] is True and _nv_rows[0]["gap"] is None
+          and _nv_rows[0]["tier"] == TIER_UNANSWERED and _nv_rows[0]["ev"] == 0.0,
+          str(_nv_rows[0]))
+    _nv_line = batch_report_line([{"size": 25, "answered": 24, "no_view": 1,
+                                   "missing": 0, "unknown": 0, "seconds": 8.0,
+                                   "error": "", "attempts": 1}])
+    check("the batch line counts the no-views apart from the answers",
+          "24 of 25 markets came back with a number" in _nv_line
+          and "1 no view" in _nv_line, _nv_line)
+    # The report escapes the body of a bullet before it is written and leaves the
+    # bullet itself alone, and the templates are keyed on the escaped shape: the
+    # check goes through the same escape the writer applies, or it proves a line
+    # the page never carries.
+    # The page carries the bullet, the escaped body and the sentence's own full
+    # stop, and the templates are keyed on that shape.
+    _nv_ar, _nv_left = render_arabic_report(
+        "- " + _markdown_escape(_nv_line[2:]) + "\\.")
+    check("the no-view count is Arabic too",
+          not _nv_left and "من غير رأي" in _nv_ar, str((_nv_left, _nv_ar[-160:])))
+
     # The tier is evidence, so a batched estimate cannot be high: nothing was
     # read about it and there is no second independent estimate to agree with.
     _sound = {"price": 0.5, "best_bid": 0.49, "best_ask": 0.51, "liquidity": 90000}
@@ -29702,7 +29817,7 @@ def cmd_selftest():
         globals()["ask_model"] = _real_ask_pp
         globals()["API_KEY"] = ""
 
-    for _bad, _label in ((70 * 100, "above 100"), (-0.2, "negative"), (1.4, "above 1"), (None, "null")):
+    for _bad, _label in ((70 * 100, "above 100"), (-0.2, "negative"), (1.4, "above 1")):
         _b_items = [{"condition_id": f"z{i}", "question": f"Z{i}?", "price": 0.5,
                      "days": 5, "move_1d": 0.0, "liquidity": 1000} for i in range(20)]
         _b_calls = []
@@ -29722,6 +29837,32 @@ def cmd_selftest():
               _b_est == {} and _b_stats[0]["error"] != ""
               and _b_stats[0]["attempts"] == BATCH_ATTEMPTS and len(_b_calls) == BATCH_ATTEMPTS,
               str(_b_stats))
+
+    # A null is the no-view the prompt now asks for, and it is not an error: the
+    # pass records twenty markets answered with no view, retries nothing, and
+    # keeps going. Before this the same answer was a rejected value, so a model
+    # that honestly abstained on a whole batch looked like a provider failure.
+    _nv_items = [{"condition_id": f"n{i}", "question": f"N{i}?", "price": 0.5,
+                  "days": 5, "move_1d": 0.0, "liquidity": 1000} for i in range(20)]
+    _nv_calls = []
+
+    def _ask_null(prompt, system=None, budget=None, max_tokens=None):
+        _nv_calls.append(1)
+        ids = sorted(set(re.findall(r"m\d{4}", prompt)))
+        return json.dumps([{"id": i, "p": None, "why": "nothing on this one"} for i in ids])
+
+    _real_ask_null = globals()["ask_model"]
+    try:
+        globals()["ask_model"] = _ask_null
+        globals()["API_KEY"] = "k"
+        _nv_est, _nv_stats = estimate_all_markets(_nv_items, None, batch_size=20)
+    finally:
+        globals()["ask_model"] = _real_ask_null
+        globals()["API_KEY"] = ""
+    check("a batch of no-views is recorded as answered, not retried as a failure",
+          len(_nv_est) == 20 and _nv_stats[0]["no_view"] == 20
+          and _nv_stats[0]["answered"] == 0 and _nv_stats[0]["error"] == ""
+          and len(_nv_calls) == 1, str(_nv_stats))
 
     # A well-formed empty answer used to look like success: no error, no retry,
     # no stop, and 84 batches of nothing in one pass.
