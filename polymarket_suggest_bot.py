@@ -590,7 +590,11 @@ FALLBACK_API_KEY_4 = os.environ.get("FALLBACK_API_KEY_4", "").strip()
 # change: the rotation, the per-key day budget, the capacity line and the
 # scrub list all read the list below, so none of them needs its own edit.
 FALLBACK_API_KEY_5 = os.environ.get("FALLBACK_API_KEY_5", "").strip()
-FALLBACK_MODEL = os.environ.get("FALLBACK_MODEL", "gemini-2.5-flash").strip()
+# gemini-2.5-flash was shut down on 2026-12-01 and every call to it is routed by
+# Google to gemini-3.5-flash-lite: the bot asked for one model and was answered by
+# another, and the report named the one it asked for. This is the model that
+# actually answers, is live, and is free on the free tier.
+FALLBACK_MODEL = os.environ.get("FALLBACK_MODEL", "gemini-3.5-flash-lite").strip()
 FALLBACK_PROTOCOL = os.environ.get("FALLBACK_PROTOCOL", "chat_completions").strip()
 
 # The adversarial stage. "single" asks one reader to break the thesis; "bull_bear"
@@ -4677,6 +4681,8 @@ _MODEL_LAST_STATUS = [0]
 # blame the model's answer for the provider being down.
 _MODEL_REFUSALS = [0]
 _ANSWERED_BY = [""]
+# The model name the provider reported on its last answer, when it reported one.
+_ANSWERED_MODEL = [""]
 _MODEL_ATTEMPTS = [0]
 # True when this run skipped the model stage because the last one found the
 # provider down. The provider line has to say that, not "not used".
@@ -4996,12 +5002,14 @@ def _provider_down_phrase():
 def model_provider_line():
     """Which provider answered this run, in one short line for the report."""
     answered = _ANSWERED_BY[0]
+    served = _ANSWERED_MODEL[0]
     if answered == "primary":
-        return f"primary ({MODEL})"
+        return f"primary ({served or MODEL})"
     if answered.startswith("fallback"):
         # The label, never the key: the reader can tell which account served the
         # run without the value ever reaching a committed file.
-        return f"{answered} ({FALLBACK_MODEL}), because the primary refused"
+        return (f"{answered} ({served or FALLBACK_MODEL}), because the primary "
+                "refused")
     if not _MODEL_ATTEMPTS[0] and _PROVIDER_SKIPPED[0]:
         # The run did not ask because the last one was told the provider is down.
         # "Not used this run" is true but says nothing, and this line is where a
@@ -5224,6 +5232,12 @@ def _provider_request(provider, prompt, system, max_tokens=None, temperature=Non
         text = _chat_completion_text(payload)
         if not text:
             return None, 200, "the response had no usable text"
+        # The model that answered, which is not always the one that was asked for:
+        # a retired name is routed to a newer model by the provider, and a report
+        # that names the request instead of the answer hides that.
+        _answered = payload.get("model") if isinstance(payload, dict) else None
+        if isinstance(_answered, str) and _answered.strip():
+            _ANSWERED_MODEL[0] = _answered.strip()
         return text, 200, ""
     except requests.RequestException as exc:
         return None, 0, exc.__class__.__name__
@@ -28877,6 +28891,23 @@ def cmd_selftest():
     check("no comment is written twice over the same expression",
           _src_self.count("Three to thirty days is where a news thesis") == 1,
           str(_src_self.count("Three to thirty days is where a news thesis")))
+
+    # The fallback default named a model shut down on 2026-12-01, which Google
+    # routes to another model: the bot asked for one and was answered by another,
+    # and the report named the one it asked for.
+    check("the fallback default names a model that is still live",
+          "2.5" not in FALLBACK_MODEL, FALLBACK_MODEL)
+    _am_real = globals()["_ANSWERED_MODEL"][0]
+    _ab_real = globals()["_ANSWERED_BY"][0]
+    try:
+        globals()["_ANSWERED_BY"][0] = "fallback"
+        globals()["_ANSWERED_MODEL"][0] = "gemini-3.5-flash-lite-002"
+        _am_line = model_provider_line()
+    finally:
+        globals()["_ANSWERED_MODEL"][0] = _am_real
+        globals()["_ANSWERED_BY"][0] = _ab_real
+    check("the provider line names the model that answered, not the one asked for",
+          "gemini-3.5-flash-lite-002" in _am_line, _am_line)
 
     # One number, one word: the message count, the ledger and the report.
     _agree_rows = [{"condition_id": "p1", "question": "P1?", "estimate": {"p": 0.7, "why": "w"},

@@ -425,7 +425,7 @@ this list cannot quietly go out of date.
 | `MODEL` | `gpt-6.3-astra` | Model ID published by JarvisAI; override for another provider. |
 | `FALLBACK_API_KEY` | unset | Optional second provider, used only when the first refuses. |
 | `FALLBACK_BASE_URL` | `https://generativelanguage.googleapis.com/v1beta/openai` | Google AI Studio's OpenAI-compatible endpoint. |
-| `FALLBACK_MODEL` | `gemini-2.5-flash` | Model the fallback asks for; change it to whatever your key serves. |
+| `FALLBACK_MODEL` | `gemini-3.5-flash-lite` | Model the fallback asks for; change it to whatever your key serves. `gemini-2.5-flash` was shut down on 2026-12-01 and is routed by Google to `gemini-3.5-flash-lite`. |
 | `FALLBACK_PROTOCOL` | `chat_completions` | Google's compatible endpoint speaks Chat Completions, not Responses. |
 | `PROTOCOL` | `responses` | `responses` (streaming) or `chat_completions`; JarvisAI documents Responses only. |
 | `REPORT_PATH` | `reports/latest.md` | Latest run report; replaced on each scan. |
