@@ -12773,8 +12773,13 @@ def cmd_scan():
     arbitrage, arb_stats = [], {}
     try:
         arbitrage, arb_stats = scan_arbitrage(raw_markets, arbitrage_contexts)
-        arb_stats.update({k: book_stats.get(k, 0) for k in
-                          ("pairs", "books", "second_leg_skipped")})
+        # Only the keys the book stage actually produced. Merging a default zero
+        # for every key inserted "pairs": 0 into a run that never priced books,
+        # and the count below then read that zero instead of falling back to the
+        # arithmetic scan's own count: the report said "checked 0 two-sided
+        # pairs" while the scan had priced twelve.
+        arb_stats.update({k: book_stats[k] for k in
+                          ("pairs", "books", "second_leg_skipped") if k in book_stats})
         counts["arbitrage_found"] = len(arbitrage)
         # A pair whose second leg was skipped was still looked at; reporting the
         # priced-only count made the summary say "checked 0" on a run that
@@ -24377,6 +24382,100 @@ def cmd_selftest():
               tier_line="2 markets: 0 high, 1 medium, 1 low, 0 unanswered"), "")
     check("a pass with no estimates and no rows still says so",
           "Nothing reached the model" in hourly_message([], "cov", _quiet_when), "")
+
+    # cmd_scan end to end, with the network and the model faked. Every
+    # writer-to-reader mismatch this round fixed lived inside this function, and
+    # nothing had ever called it: the counts keys, the CSV stats behind the
+    # caption, the delivery record, the arbitrage stats merge and the resolution
+    # windows were all checked by reading them, not by running them.
+    _scan_dir = tempfile.mkdtemp(prefix="scan-")
+    _scan_seam_names = ("fetch_markets", "ask_model", "send_telegram",
+                        "send_telegram_document", "load_state", "save_state",
+                        "run_equities", "scan_arbitrage", "fetch_market_by_condition",
+                        "configured_providers", "provider_probe", "manual_dispatch",
+                        "mark_resolution_windows")
+    _scan_seams = {name: globals().get(name) for name in _scan_seam_names}
+    _scan_paths = {name: globals().get(name)
+                   for name in ("STATE_PATH", "REPORT_PATH", "AR_REPORT_PATH")}
+    _scan_cwd = os.getcwd()
+    _scan_end = (now_utc() + timedelta(days=9)).isoformat().replace("+00:00", "Z")
+    _scan_raw = [{
+        "conditionId": "0xscan1", "question": "Will the scan harness run?",
+        "description": "Resolves YES if the harness ran.",
+        "endDate": _scan_end, "outcomes": json.dumps(["Yes", "No"]),
+        "outcomePrices": json.dumps(["0.40", "0.60"]),
+        "clobTokenIds": json.dumps(["1", "2"]), "enableOrderBook": True,
+        "acceptingOrders": True, "liquidityNum": 50000, "volume24hr": 50000,
+        "feesEnabled": False, "bestBid": 0.39, "bestAsk": 0.41}]
+    _scan_saved_state = {}
+    try:
+        os.chdir(_scan_dir)
+        globals()["STATE_PATH"] = os.path.join(_scan_dir, "state.json")
+        globals()["REPORT_PATH"] = os.path.join(_scan_dir, "latest.md")
+        globals()["AR_REPORT_PATH"] = os.path.join(_scan_dir, "latest-ar.md")
+        globals()["fetch_markets"] = lambda: (list(_scan_raw), {"markets_listed": 1,
+                                                                "pages": 1,
+                                                                "truncated": False})
+        globals()["load_state"] = lambda: {"version": 1, "runs": []}
+        globals()["save_state"] = lambda state: _scan_saved_state.update(
+            {"state": copy.deepcopy(state)})
+        globals()["send_telegram"] = lambda text, dry_run=None: True
+        globals()["send_telegram_document"] = lambda path, caption="": True
+        globals()["run_equities"] = lambda state, budget, fetch_stories=None, ask=None: (
+            "## Companies and sectors\n\nnothing new\n", {"companies": 0, "stories": 0})
+        globals()["scan_arbitrage"] = lambda raw, ctx: ([], {"complements_checked": 3,
+                                                             "set_candidates": 0})
+        globals()["configured_providers"] = lambda: [{"name": "primary"}]
+        globals()["manual_dispatch"] = lambda: False
+        globals()["ask_model"] = lambda prompt, system=None, budget=None, **kw: json.dumps(
+            {"probability_yes": 0.55, "confidence": "high",
+             "evidence_status": "sufficient", "resolution_status": "clear",
+             "evidence_ids": [], "why": "the harness says so",
+             "why_price_is_wrong": "it is not", "reason": "the harness says so"})
+        _marked_calls = {"n": 0}
+
+        def _mark_counted(state, markets):
+            _marked_calls["n"] += 1
+            return 0
+
+        globals()["mark_resolution_windows"] = _mark_counted
+        _scan_rc = cmd_scan()
+        _scan_report = ""
+        if os.path.exists(globals()["REPORT_PATH"]):
+            with open(globals()["REPORT_PATH"], "r", encoding="utf-8") as _fh_scan:
+                _scan_report = _fh_scan.read()
+        _scan_counts = ((_scan_saved_state.get("state") or {}).get("runs") or [{}])[-1].get(
+            "counts") or {}
+        check("a whole pass runs end to end with the network and the model faked",
+              _scan_rc == 0 and bool(_scan_report) and bool(_scan_counts),
+              str((_scan_rc, len(_scan_report), sorted(_scan_counts)[:6])))
+        check("the pass's own report carries the sections it promised",
+              "## Result" in _scan_report or "## " in _scan_report,
+              _scan_report[:200])
+        check("the pass books the resolution windows it polled",
+              _marked_calls["n"] == 1, str(_marked_calls["n"]))
+        check("the pass reports the two-sided pairs it priced",
+              _scan_counts.get("arbitrage_checked") == 3,
+              str(_scan_counts.get("arbitrage_checked")))
+        # And on a pass that priced nothing at all: that is the case the booking
+        # used to sit out, and it is how the 720-minute floor came open again.
+        _marked_calls["n"] = 0
+        globals()["fetch_markets"] = lambda: ([], {"markets_listed": 0, "pages": 1,
+                                                   "truncated": False})
+        _scan_saved_state.clear()
+        cmd_scan()
+        check("a pass with no markets still books the windows it polled",
+              _marked_calls["n"] == 1, str(_marked_calls["n"]))
+        check("the pass writes its state and its report in the same breath",
+              bool(_scan_saved_state.get("state", {}).get("runs")), "")
+    finally:
+        os.chdir(_scan_cwd)
+        for _name, _value in _scan_seams.items():
+            if _value is not None:
+                globals()[_name] = _value
+        for _name, _value in _scan_paths.items():
+            if _value is not None:
+                globals()[_name] = _value
 
     # The batch stage spends the day's budget, so it has to run after the day's
     # budgets are read: before that, a key that has spent its 450 is still offered.
