@@ -5652,3 +5652,13 @@ Two more faults came out of the same read, both mine:
 **Measured.** Suite 1,523 -> 1,527. Five scored markets leave two ids and a count of five; a half-day market scores 0.17 against 1.0 for a week and 0.0 at sixty days; the shown-price prompt carries "YES best ask 0.460" and "NO best ask 0.580"; the replay's body no longer reads `sys.argv`.
 
 **Not claimed.** The 500 is a judgement, not a measurement: a row is deleted when it is scored, so the list only has to cover rows that could still be in the store.
+
+## Round 230 - Twenty-five lines of the Arabic report were still English
+
+**The fault.** The Arabic report is rendered from the English one line by line, and a line with no template is printed as it came. The pass has been writing new lines since the weekly read, the resolution-window note and the digest note were added, and none of them had a template: the Arabic report carried twenty-five English lines and the count at its bottom said so. The suite found it the moment a run committed a report carrying them - six checks failed on main after the 06:00 pass, all in the Arabic parity family.
+
+**The change.** Twenty-five templates: the weekly section end to end, the resolution-window line, the deep-stage distance line, the fingerprint, the provider line, the floor exception, the "held back" heading and the market count under it, and the sentence about what the calibration cannot say yet. The Arabic report now renders every line of that report.
+
+**Measured.** With the 06:00 report as the fixture, the renderer's own leftover list went from 25 lines to 0, and the two checks that count them ("every line of the English report has an Arabic template", "the Arabic report carries every number the English one does") pass on it.
+
+**Not claimed.** Two checks still fail on that same report and they are not about templates: the Latin-word detector flags the market question inside the pick table and the company headlines, which are English by design, and the company-summary check counts the weekly recap's `**Recap.**` heading as a company. Both are fixture-shaped problems in the checks themselves, not in the report, and both are open.

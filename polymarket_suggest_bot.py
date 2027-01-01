@@ -8019,6 +8019,60 @@ def arabic_latin_words(text):
 
 
 AR_SENTENCES = {
+    # The lines the pass has been writing since the weekly read, the resolution
+    # windows and the digest note were added: without a template here they were
+    # printed in English inside the Arabic report, and the count at the bottom of
+    # that report said so.
+    '- Companies: {n} watched companies, {n} stories, {n} new stories since the last check.':
+        '- الشركات: {0} شركة متابعة، {1} خبر، {2} خبر جديد من آخر فحص.',
+    'None found this run. Checked {n} two-sided pairs and {n} multi-outcome sets, and priced {n} of them at the real asks.':
+        'مفيش ولا واحد في الدورة دي. اتفحص {0} زوج من الجهتين و{1} مجموعة متعددة النتائج، واتسعّر {2} منهم على الأسعار الحقيقية.',
+    '- Markets selected for the full analysis: {n}':
+        '- أسواق اتاختارت للتحليل الكامل: {0}',
+    '- Resolution windows: {n} markets within {n} hours of resolution; {n} of them reached the deep analysis':
+        '- نوافذ الحل: {0} سوق فاضل لهم أقل من {1} ساعة للحل؛ {2} منهم وصلوا التحليل العميق',
+    '- Deep stage distance from the price: blind median {n} points over {n} markets; after the evidence audit {n} points. Measured on fallback, not the primary: the primary refused this pass, so this number is not comparable with one measured on it.':
+        '- بعد المرحلة العميقة عن السعر: الوسيط الأعمى {0} نقطة على {1} سوق؛ وبعد تدقيق الأخبار {2} نقطة. متقاس على المزوّد الاحتياطي مش الأساسي: الأساسي رفض الدورة دي، فالرقم ده مش قابل للمقارنة برقم متقاس عليه.',
+    '- Deep prompt fingerprint: {n}e{n}b{n}a{n}cf':
+        '- بصمة برومبت المرحلة العميقة: {0}e{1}b{2}a{3}cf',
+    '- Model provider: fallback (gemini-{n}-flash-lite), because the primary refused':
+        '- المزوّد: احتياطي (gemini-{0}-flash-lite)، لأن الأساسي رفض',
+    '- This pass ran {n} minutes after the last one, inside the {n}\\-minute floor, because {n} markets in the feed had crossed a resolution window since that pass\\. This pass booked them\\.':
+        '- الدورة دي جت بعد {0} دقيقة من اللي قبلها، جوّه أرضية الـ{1} دقيقة، لأن {2} سوق في السوق كله عدّوا نافذة حل من ساعة الدورة اللي قبلها. الدورة دي سجّلتهم.',
+    '- This run carried the weekly read of the record\\.':
+        '- الدورة دي شالت قراية الأسبوع من السجل.',
+    '## Held back: recorded, not recommended':
+        '## متمسكة: متسجلة، مش موصى بيها',
+    "{n} market cleared every other gate and stopped here: the bot's own estimate sat more than {n} points from the price, or its reason said the market has already resolved. Each one is in the measurement record and is scored when it settles. None of them is a suggestion.":
+        '{0} سوق عدّى كل البوابات التانية ووقف هنا: تقدير البوت كان بعيد عن السعر أكتر من {1} نقطة، أو سببه قال إن السوق اتحل خلاص. كل واحد فيهم في سجل القياس وبيتقيّم لما يتحل. مفيش واحد فيهم اقتراح.',
+    '## The week in the record':
+        '## الأسبوع في السجل',
+    '**Recap.** {n} suggestions this week, {n} still open, none settled yet, so there is nothing to score.':
+        '**تلخيص.** {0} اقتراح الأسبوع ده، {1} لسه مفتوح، ومفيش ولا واحد اتحل، فمفيش حاجة تتقيّم.',
+    'Period: {n}-{n}-{n} to {n}-{n}-{n}':
+        'الفترة: {0}-{1}-{2} لحد {3}-{4}-{5}',
+    '- Picks made this week: {n}':
+        '- اختيارات الأسبوع: {0}',
+    '- Settled this week: {n}':
+        '- اتحل الأسبوع ده: {0}',
+    '- Still open: {n}':
+        '- لسه مفتوح: {0}',
+    '- Could not be judged: {n}':
+        '- مش قادرين نحكم عليه: {0}',
+    'Nothing here is scored yet: {n} resolved suggestions in total, and {n} is the point where a first look is worth taking. This is not a good week or a bad week, it is a week with nothing to score yet.':
+        'مفيش حاجة متقيّمة هنا لسه: {0} اقتراح محلول في الإجمالي، و{1} هو الرقم اللي أول نظرة تبقى ليها معنى عنده. ده مش أسبوع حلو ولا وحش، ده أسبوع مفيش فيه حاجة تتقيّم.',
+    'Model calls this period: {n} over {n} runs, {n} per run against a ceiling of {n}.':
+        'نداءات الموديل في الفترة دي: {0} على {1} دورة، {2} للدورة مقابل سقف {3}.',
+    'Where candidates went over the last {n} runs: news the market has already priced {n}, model had no view {n}, edge too thin to size a stake {n}.':
+        'المرشحين راحوا فين على آخر {0} دورة: خبر السوق سعّره خلاص {1}، الموديل مالوش رأي {2}، الميزة أرفع من إن تتحددلها حصة {3}.',
+    'Dropped candidates that have since resolved: {n}, model Brier {n} on them.':
+        'مرشحين اتسابوا واتحلوا بعد كده: {0}، وBrier الموديل عليهم {1}.',
+    "What this cannot tell you yet: whether the model's probabilities are calibrated. That needs {n} resolved suggestions and there are {n}, so the numbers stay raw and this stays a tally rather than a verdict.":
+        'اللي ده مش قادر يقوله لسه: إذا كانت احتمالات الموديل متعايرة ولا لأ. ده محتاج {0} اقتراح محلول وفيه {1}، فالرقام تفضل خام وده يفضل عدّ مش حكم.',
+    'No suggestion has resolved yet, so there is no score. The measurement record above has scored {n} market; suggestions are what this section scores.':
+        'مفيش اقتراح اتحل لسه، فمفيش نتيجة. سجل القياس اللي فوق اتقيّم فيه {0} سوق؛ الاقتراحات هي اللي القسم ده بيقيّمها.',
+    'That is not evidence either way. Come back after a few weeks.':
+        'ده مش دليل في أي اتجاه. ارجع بعد كام أسبوع.',
     "> **This run failed before it finished.** {n}-{n}-{n} {n}:{n} UTC ({n}): {n}":
         "> **التشغيل ده باظ قبل ما يخلص.** {0}-{1}-{2} {3}:{4} UTC ({5}): {6}",
     "> Nothing below came from the failed run. Any report text that follows is from the last run that completed.":
