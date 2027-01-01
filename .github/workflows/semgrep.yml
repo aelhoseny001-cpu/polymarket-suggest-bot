@@ -1,0 +1,63 @@
+name: Semgrep
+
+# Reads the code and reports security problems. It changes nothing in the repo
+# and holds no key beyond the default read-only token.
+on:
+  workflow_dispatch: # run it by hand from the Actions tab
+  push:
+    branches: [main]
+    paths-ignore:
+      - "state.json"
+      - "state.json.bak"
+      - "reports/**"
+      - "markets-en.csv"
+      - "markets-ar.csv"
+      - "markets.html"
+  schedule:
+    - cron: "23 4 * * 1" # UTC, Mondays
+
+permissions:
+  contents: read
+
+jobs:
+  semgrep:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    container:
+      image: semgrep/semgrep:1.190.0
+    steps:
+      - name: Check out the repo
+        uses: actions/checkout@v4
+
+      # The bot is a single 1.5 MB Python file and Semgrep skips any file over
+      # its 1 MB default, so without --max-target-bytes the scan would report a
+      # clean repo without ever reading the only file that matters.
+      - name: Scan
+        env:
+          SEMGREP_SEND_METRICS: "off"
+        run: |
+          set +e
+          semgrep scan \
+            --config=p/default \
+            --config=p/python \
+            --config=p/secrets \
+            --config=p/security-audit \
+            --max-target-bytes=4000000 \
+            --json --output=semgrep.json --quiet
+          code=$?
+          set -e
+          if [ ! -s semgrep.json ]; then
+            echo "semgrep wrote no result file (exit $code)"
+            exit 1
+          fi
+          python3 -c "import json;d=json.load(open('semgrep.json'));rs=d.get('results',[]);[print(r['extra']['severity'],r['check_id'],r['path']+':'+str(r['start']['line']),'|',(r['extra']['message'] or '').splitlines()[0]) for r in rs];print('FINDINGS',len(rs));print('RULE-ERRORS',len(d.get('errors',[])));[print('ERROR',e.get('type'),(e.get('message') or '')[:160]) for e in d.get('errors',[])[:20]]"
+          echo "semgrep exit code $code (1 means it reported findings)"
+
+      - name: Keep the raw result
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: semgrep-json
+          path: semgrep.json
+          if-no-files-found: warn
+          retention-days: 14
