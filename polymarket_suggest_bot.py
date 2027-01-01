@@ -9129,6 +9129,8 @@ AR_SENTENCES = {
         '## تكلفة تأخير تشغيل واحد',
     "The bot decides at one price and could only act at another: the record's median gap is {n} minutes over the last {n} intervals, but the floor skips any pass within {n} minutes of the last one, so the delay is priced at {n} minutes. Across {n} markets it looked at, and {n} {n}-minute windows in their price paths, the YES price moved a median of {n} points in {n} minutes, and moved at least the {n} points it needs as a minimum edge in {n} of {n} ({n}%).":
         'البوت بيقرر على سعر ومش قادر ينفذ غير على سعر تاني: الوسيط في السجل {0} دقيقة على آخر {1} فترة، بس الحد الأدنى بينطّي أي تشغيل جوه {2} دقيقة من اللي قبله، فالتأخير محسوب على {3} دقيقة. على {4} سوق بص لهم، و{5} نافذة {6} دقيقة في مسارات أسعارهم، سعر YES اتحرك بوسيط {7} نقطة في {8} دقيقة، واتحرك {9} نقاط على الأقل - اللي هو الحد الأدنى للميزة - في {10} من {11} ({12}%).',
+    "The bot decides at one price and could only act at another: the record's median gap is {n} minutes over the last {n} intervals, but the floor skips any scheduled pass within {n} minutes of the last one, and a pass still runs inside it when a market crosses a resolution window, so the delay is priced at {n} minutes. Across {n} markets it looked at, and {n} {n}-minute windows in their price paths, the YES price moved a median of {n} points in {n} minutes, and moved at least the {n} points it needs as a minimum edge in {n} of {n} ({n}%).":
+        'البوت بيقرر على سعر ومش قادر ينفذ غير على سعر تاني: الوسيط في السجل {0} دقيقة على آخر {1} فترة، بس الحد الأدنى بينطّي أي تشغيل مجدول جوه {2} دقيقة من اللي قبله، فالتأخير محسوب على {3} دقيقة. على {4} سوق بص لهم، و{5} نافذة {6} دقيقة في مسارات أسعارهم، سعر YES اتحرك بوسيط {7} نقطة في {8} دقيقة، واتحرك {9} نقاط على الأقل - اللي هو الحد الأدنى للميزة - في {10} من {11} ({12}%).',
     'That drift is not a loss - it moves both ways - but it is the error a replay pays when it fills a pass late instead of at the decision price, and the size of the mistake when the edge is thin. Where a path does not reach that far, the fill is the decision price and the trade is counted as unmeasurable.':
         'الانحراف ده مش خسارة - بيجي في الاتجاهين - بس ده الغلط اللي بيدفعه أي إعادة تشغيل لما تملا التشغيل متأخر بدل سعر القرار، وهو حجم الغلطة لما الميزة تبقى رفيعة. ولما المسار ما يوصلش لبعيد كده، التنفيذ بيبقى على سعر القرار والصفقة بتتحسب مش قابلة للقياس.',
     '- Price paths stored: {n} (asked as interval={n}d at {n}s, merged run over run so each reaches back to the first fetch of that market: {n} to {n} hours of it here, {n} of {n} thinned to one point every {n}s, the rest kept at the {n}s they were fetched at)':
@@ -18043,8 +18045,13 @@ def fill_cost_section(summary, stored=0, fetched=0, markets=0, refused=0, blocke
     window_phrase = "an hour" if window_minutes == 60 else f"{window_minutes} minutes"
     runs_measured = summary.get("runs_measured") or 0
     median_gap = summary.get("median_gap_minutes")
-    floor_rule = (f"the floor skips any pass within {RUN_DUE_INTERVAL_MINUTES} minutes of "
-                  "the last one")
+    # The floor does not skip every pass: a pass still runs inside it when a market
+    # crosses a resolution window, and the report says so three lines further down
+    # ("This pass ran 82 minutes after the last one, inside the 720-minute floor").
+    # As written the two sentences contradicted each other in the same file.
+    floor_rule = (f"the floor skips any scheduled pass within {RUN_DUE_INTERVAL_MINUTES} "
+                  "minutes of the last one, and a pass still runs inside it when a "
+                  "market crosses a resolution window")
     if runs_measured and median_gap and abs(float(median_gap) - window_minutes) >= 0.5:
         # The window and the record disagree. Two reasons, said differently: a
         # median faster than the floor is the lag in the record, and a median
@@ -20837,8 +20844,21 @@ def cmd_selftest():
           and f"the delay is priced at {RUN_DUE_INTERVAL_MINUTES} minutes" in _floor_block
           and f"a run every {RUN_DUE_INTERVAL_MINUTES} minutes" not in _floor_block,
           _floor_block[:700])
+    # The same report said the floor skips any pass within 720 minutes and that
+    # this pass ran 82 minutes after the last one inside that floor. Both cannot
+    # be true of the same rule, and the second one is what happens.
+    check("the floor rule names the resolution-window pass that runs inside it",
+          "a pass still runs inside it when a market crosses a resolution window"
+          in _floor_block, _floor_block[:700])
+    # The sentence alone: the whole block carries a stored-path line whose numbers
+    # are this fixture's, and a template matches a shape, not a value.
+    _floor_sentence = [line for line in _floor_block.splitlines()
+                       if line.startswith("The bot decides at one price")][0]
+    _floor_ar, _floor_left = render_arabic_report(_floor_sentence + "\n")
+    check("the floor rule is Arabic with its exception",
+          not _floor_left and "نافذة" in _floor_ar, str(_floor_left)[:200])
     check("the floor rule is stated once, not as a contradiction",
-          "the floor skips any pass within" in _floor_block
+          "the floor skips any scheduled pass within" in _floor_block
           and "at most once every" not in _floor_block, _floor_block[:700])
     # The block used to say the drift was the error of the replay's "fill at the
     # decision price" assumption, and the replay has filled a pass late since it

@@ -6463,3 +6463,13 @@ Two couplings this exposed and fixed. `framing_edges` read the primary framing's
 **Measured.** Suite 1,775 -> 1,777 checks, green, and the committed Arabic report scans clean. Removing the strip brings the failure back with the same word.
 
 **Not claimed.** That the scan is exact: it reads shapes, and a real English word spelled only with hex letters inside a long run would now pass. That is the trade a fingerprint needs.
+
+## Round 311 - The report said the floor skips any pass, three lines above the pass that ran inside it
+
+**The fault.** The fill-cost sentence stated "the floor skips any pass within 720 minutes of the last one", and the same report, further down, said "This pass ran 82 minutes after the last one, inside the 720-minute floor, because 10 markets in the feed had crossed a resolution window". Both cannot be true of one rule: the floor skips scheduled passes, and a resolution-window pass runs anyway. A reader who took the first sentence as the rule would read the second as a bug.
+
+**The change.** The rule names its own exception, in the sentence and in its Arabic template. The old shape stays in the map beside the new one, because the report committed in the repository still carries it and would otherwise have no translation until the next pass rewrote the file.
+
+**Measured.** Suite 1,777 -> 1,779 checks, green. The sentence now reads "the floor skips any scheduled pass within 720 minutes of the last one, and a pass still runs inside it when a market crosses a resolution window", and comes out Arabic; dropping the exception fails two named checks, one of which reads the Arabic report.
+
+**Not claimed.** That the delay should be priced at the floor: this round made the sentence true, and the delay is still priced at 720 minutes. Whether that is the right window is a separate question, put to him rather than settled here.
