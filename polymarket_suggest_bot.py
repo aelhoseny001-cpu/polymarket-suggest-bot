@@ -5789,6 +5789,33 @@ AR_MONTHS = ["يناير", "فبراير", "مارس", "أبريل", "مايو",
 # the two files always list the same markets.
 AR_NO_TRANSLATION = "مفيش ترجمة"
 AR_GATE = {
+    # Every label the gate table can print, in Arabic. Twenty-three of the
+    # thirty-five had no entry, so the Arabic file's "taken" column said "no
+    # translation" for the gates a run meets most often - no news found, the news
+    # already priced, the spread too wide, no order book, the model had no view.
+    "Rules too short to settle the question": "القواعد قصيرة أوي على إنها تحسم السؤال",
+    "Rules too vague to settle the question": "القواعد غامضة أوي على إنها تحسم السؤال",
+    "The model could not read the rules with confidence": "الموديل مقدرش يقرا القواعد بثقة",
+    "Question date contradicts the resolution date": "تاريخ السؤال بيخالف تاريخ الحسم",
+    "No news found": "مفيش أخبار اتلاقت",
+    "The news search failed (rate limit or network)": "البحث عن الأخبار فشل (حد للمعدل أو الشبكة)",
+    "News the market has already priced": "خبر السوق سعّره خلاص",
+    "Spread too wide": "الفرق بين البيع والشراء واسع",
+    "No order book": "مفيش دفتر أوامر",
+    "Order book could not be read": "دفتر الأوامر مش مقروء",
+    "No article could be read": "مفيش مقال اتقرا",
+    "Model had no view": "الموديل مالوش رأي",
+    "Two estimates disagreed": "التقديرين اختلفوا",
+    "Model confidence too low": "ثقة الموديل واطية",
+    "Model answer unusable": "إجابة الموديل مش قابلة للاستخدام",
+    "The model provider could not answer": "مزود الموديل مقدرش يجاوب",
+    "No model key was configured": "مفيش مفتاح موديل متظبط",
+    "The bot's own record stopped it": "سجل البوت نفسه وقفه",
+    "Book could not fill the stake": "الدفتر مقدرش يملا الحجم",
+    "The book could not fill the paper stake": "الدفتر مقدرش يملا الحجم الورقي",
+    "Filling the stake would slip past the limit": "ملا الحجم هيعدّي حد السعر",
+    "The three samples spread past the bar": "التلات عينات افرتقوا أكتر من الحد",
+    "Reached the report": "وصل للتقرير",
     "Edge too thin to size a stake": "الفرق كبير بس مفيش حجم stake ينفع",
     "Edge too small after fees": "الفرق صغير بعد الرسوم",
     "Book could not fill the paper stake": "دفتر الأوردرات مش قادر يملا الستيك",
@@ -30201,6 +30228,12 @@ def cmd_selftest():
     check("a pair that disagrees on the movement is caught",
           any("movement" in str(failure.get("detail"))
               for failure in validate_markets_csv_pair(_pair_en, _pair_ar)["en"]), "")
+    # Every gate label the table can print has its Arabic: a missing one made the
+    # Arabic file's "taken" column say "no translation" for the commonest gates.
+    _gates_without_arabic = [label for label in GATE_LABELS.values()
+                             if label not in AR_GATE]
+    check("every gate label has an Arabic entry",
+          not _gates_without_arabic, str(_gates_without_arabic[:5]))
     check("a failed measurement write is counted as entries, not entrys",
           _count(2, "entry", "entries") == "2 entries"
           and "2 entries failed to write" in paper_funnel_line(
