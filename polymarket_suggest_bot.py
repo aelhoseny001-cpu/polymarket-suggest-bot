@@ -7664,11 +7664,25 @@ def send_telegram(text, dry_run=None):
         print("-" * 60)
         _record_delivery(0, False, "dry run", dry_run=True)
         return True
+    # Every chunk, not the first one. A caller that handed over a long message
+    # got its first 4,000 characters and a "sent" record for the rest: the weekly
+    # read of the record is long enough to hit that, and the loss was silent
+    # because the send reported success. A caller that chunks for itself sends
+    # one-chunk messages here, so this costs it nothing.
+    chunks = telegram_chunks(text)
+    for index, chunk in enumerate(chunks, start=1):
+        if not _send_telegram_chunk(chunk, token, chat_id, dry_run):
+            return False
+    return True
+
+
+def _send_telegram_chunk(chunk, token, chat_id, dry_run=None):
+    """One chunk, with the retry and the delivery record it always had."""
     for attempt in range(1, TELEGRAM_ATTEMPTS + 1):
         try:
             resp = requests.post(
                 f"{TELEGRAM}/bot{token}/sendMessage",
-                json={"chat_id": chat_id, "text": _telegram_text(text),
+                json={"chat_id": chat_id, "text": chunk,
                       "disable_web_page_preview": True},
                 timeout=30,
                 # The token is in the URL path: following a redirect would hand
@@ -27763,6 +27777,47 @@ def cmd_selftest():
     check("neither Telegram send follows a redirect that would carry the token",
           len(_tg_posts) == 2 and all(flag is False for _url, flag in _tg_posts)
           and _tg_msg is True and _tg_doc is True, str(_tg_posts))
+
+    # A message longer than one Telegram message goes out in pieces. It used to go
+    # out as its first 4,000 characters while the delivery record said "sent", and
+    # the weekly read of the record is long enough to reach that.
+    _long_posts = []
+    _real_long_post = requests.post
+    _real_long_dry = globals()["DRY_RUN"]
+    _real_long_token = os.environ.get("TELEGRAM_BOT_TOKEN")
+    _real_long_chat = os.environ.get("TELEGRAM_CHAT_ID")
+
+    class _LongOk:
+        status_code = 200
+
+        def json(self):
+            return {"ok": True}
+
+    def _long_capture(url, **kwargs):
+        _long_posts.append(kwargs.get("json", {}).get("text", ""))
+        return _LongOk()
+
+    _long_text = "\n".join(f"- line {index} of the weekly read" for index in range(600))
+    try:
+        globals()["DRY_RUN"] = False
+        os.environ["TELEGRAM_BOT_TOKEN"] = "123:selftest"
+        os.environ["TELEGRAM_CHAT_ID"] = "42"
+        requests.post = _long_capture
+        _long_sent = send_telegram(_long_text, dry_run=False)
+    finally:
+        requests.post = _real_long_post
+        globals()["DRY_RUN"] = _real_long_dry
+        for _key, _value in (("TELEGRAM_BOT_TOKEN", _real_long_token),
+                             ("TELEGRAM_CHAT_ID", _real_long_chat)):
+            if _value is None:
+                os.environ.pop(_key, None)
+            else:
+                os.environ[_key] = _value
+    check("a message longer than one Telegram message is sent whole",
+          _long_sent is True and len(_long_posts) > 1
+          and all(len(chunk) <= TELEGRAM_TEXT_LIMIT for chunk in _long_posts)
+          and "".join(_long_posts).replace("\n", "") == _long_text.replace("\n", ""),
+          str((len(_long_posts), [len(chunk) for chunk in _long_posts][:4])))
 
     # 2026-12-30 01:12 UTC: the send raised ReadTimeout, the run finished green, and
     # the report read exactly like a run that had messaged him. The send retries once

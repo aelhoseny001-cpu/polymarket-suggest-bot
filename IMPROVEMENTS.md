@@ -5672,3 +5672,13 @@ Two more faults came out of the same read, both mine:
 **Measured.** Suite 1,603 -> 1,604 checks, green. The new check renders four one-entry records - open and placeable, open and not placeable, flipped, and excluded - and fails on any line the Arabic report leaves in English. Proven: with the three templates removed it fails naming exactly `1 entry: 1 open, 0 settled.`
 
 **Not claimed.** The plural templates are unchanged, and a record with one entry still says "1" rather than "one" in English, which is the report's style everywhere else.
+
+## Round 232 - A long Telegram message went out as its first four thousand characters
+
+**The fault.** `send_telegram` posted `_telegram_text(text)`, which is the first chunk, and recorded the send as done. The results path chunks for itself, so the picks were safe; every other caller was not, and the weekly read of the record is long enough to cross the 4,000-character limit. When it did, he got the first part of the weekly read and a delivery record that said "sent", with the rest in neither the message nor the log.
+
+**The change.** `send_telegram` sends every chunk, with the same retry and the same delivery record per chunk, and returns true only when all of them went out. The results path's own chunking now hands over one-chunk messages, so it costs nothing there.
+
+**Measured.** Suite 1,604 -> 1,605 checks, green. The new check sends a 600-line message through a fake transport and requires more than one post, every post within the limit, the concatenation equal to what was sent, and the return true. Proven: with the first-chunk behaviour put back it fails with `(1, [3999])` - one post, 3,999 characters, the rest gone.
+
+**Not claimed.** A chunk that fails still stops the send and records the failure, so a message can be half-delivered; it now says so rather than claiming a complete send.
