@@ -84,6 +84,9 @@ jobs:
           FALLBACK_BASE_URL: https://generativelanguage.googleapis.com/v1beta/openai
           FALLBACK_MODEL: gemini-3.5-flash-lite
           FALLBACK_PROTOCOL: chat_completions
+          # The free strong tiers: an absent secret is an absent provider.
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
           DRY_RUN: "false"
         run: python polymarket_suggest_bot.py resolve
 
@@ -111,6 +114,9 @@ jobs:
           FALLBACK_BASE_URL: https://generativelanguage.googleapis.com/v1beta/openai
           FALLBACK_MODEL: gemini-3.5-flash-lite
           FALLBACK_PROTOCOL: chat_completions
+          # The free strong tiers: an absent secret is an absent provider.
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
           DRY_RUN: "false"
         run: python polymarket_suggest_bot.py scan
 
