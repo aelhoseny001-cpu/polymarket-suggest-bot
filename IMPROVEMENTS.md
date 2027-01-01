@@ -6895,3 +6895,11 @@ Two couplings this exposed and fixed. `framing_edges` read the primary framing's
 **The change.** All six lines are translated by rule, with the gate labels going through the same maps the rest of the page uses. The tally now counts only rows that reached the model, so its numbers add up to the analysed count the report prints above it.
 
 **Measured.** Suite 1,845 checks, green on a fresh clone carrying run 193's own report. Rendering that report: 0 lines left in English (was 6).
+
+## Round 359 - The skip rule goes in, and the framing gate stops lying
+
+**What was wrong.** Two things the numbers settled. A market with no dated news can only come back with a reason that names no event - 23 rows across two runs, none of them ever did - so every deep call spent on one was spent on an answer the blind gate refuses anyway. And the framing gate printed one label, "did not agree on a side", for two different facts: in run 193 two of its six rows had the framings pointing at opposite sides and four had one framing agreeing but under the bar.
+
+**The change.** A market with no dated news is skipped before the model, counted under its own gate ("No dated news to judge it on"), and recorded as a pre-model drop so the analysed count and the tally still agree. The framing refusal is split into `framings_disagree` and `framing_weak`, each with its own English and Arabic label, with the same strictness: a pick still needs both framings over the bar on the same side.
+
+**Measured.** Suite 1,848 checks, green on a fresh clone (was 1,845). Checks: a market with no dated news is skipped and one with dated news is not, the skip sits before the deep call in the run loop, the two framing refusals carry different words, and both are still side-taken gates.

@@ -5842,6 +5842,9 @@ AR_GATE = {
         "العينات التلاتة اختلفت أكتر من ١٠ نقط",
     "The two framings did not both clear the bar on the same side":
         "الصياغتين مش الاتنين عدّوا الحد على نفس الجهة",
+    "The two framings disagreed on the side": "الصياغتين اختلفوا على الجهة",
+    "The second framing agreed but came in under the bar": "الصياغة التانية اتفقت بس جت تحت الحد",
+    "No dated news to judge it on": "مفيش خبر بتاريخ نحكم بيه",
     "Too far from the market to recommend": "بعيد أوي عن السوق عشان يُنصح بيه",
     "The reason says the market has already resolved": "السبب بيقول السوق اتحسم خلاص",
     "Stopped by the bot's own record": "سجل البوت نفسه وقفه",
@@ -7546,6 +7549,16 @@ def pick_row(suggestion):
     }
 
 
+def dated_news_missing(context):
+    """True when a market has no dated story, so the deep stage can only return a view.
+
+    Twenty-three rows across two runs had no dated news and none of them came
+    back with a dated reason, so the call cannot change the answer: it is skipped
+    before the model rather than refused after it.
+    """
+    return not (context or {}).get("newest_news_ts")
+
+
 def dated_news_tally(rows):
     """The 2x2 the blind-path question needs: dated news against a dated reason.
 
@@ -8356,6 +8369,9 @@ AR_GATES = {
     "The estimate moved more than 25 points since the last pass": "التقدير اتحرك أكتر من 25 نقطة من آخر تشغيل",
     "Two estimates disagreed": "التقديرين اختلفوا",
     "The two framings did not both clear the bar on the same side": "الصياغتين مش عدّوا الشرط على نفس الجهة",
+    "The two framings disagreed on the side": "الصياغتين اختلفوا على الجهة",
+    "The second framing agreed but came in under the bar": "الصياغة التانية اتفقت بس جت تحت الحد",
+    "No dated news to judge it on": "مفيش خبر بتاريخ نحكم بيه",
     "Rules could not be read with confidence": "القواعد مش مقروءة بثقة",
     "No reason the market was wrong": "مفيش سبب إن السوق غلط",
     "Adversary defeated the thesis": "الفحص المضاد كسر الفكرة",
@@ -10362,6 +10378,7 @@ def gate_breakdown(counts):
         ("No model key configured", counts.get("model_not_configured", 0)),
         ("Stopped by the bot's own record", counts.get("record_stopped", 0)),
         ("Blind estimate with no dated reason", counts.get("blind_reason_generic", 0)),
+        ("No dated news to judge it on", counts.get("no_dated_news", 0)),
         ("Too far from the market to recommend", counts.get("too_far_from_market", 0)),
         ("The reason says the market has already resolved",
          counts.get("market_already_settled", 0)),
@@ -10377,8 +10394,9 @@ def gate_breakdown(counts):
                       counts["high_variance"]))
     pairs += [
         ("Two estimates disagreed", counts.get("estimates_disagree", 0)),
-        ("The two framings did not both clear the bar on the same side",
-         counts.get("framings_disagree", 0)),
+        ("The two framings disagreed on the side", counts.get("framings_disagree", 0)),
+        ("The second framing agreed but came in under the bar",
+         counts.get("framing_weak", 0)),
         ("Rules could not be read with confidence", counts.get("rules_unclear", 0)),
         ("No reason the market was wrong", counts.get("no_edge_reason", 0)),
         ("Adversary defeated the thesis", counts.get("defeated_by_adversary", 0)),
@@ -10838,7 +10856,7 @@ CONFIDENCE_RANK = {"low": 0, "medium": 1, "high": 2}
 # Reasons a market can leave before any model call is paid for. A market that
 # dies here does not use one of the two analysis slots: the next in line takes
 # the place, and the model-call budget is still the hard ceiling.
-PRE_MODEL_DROPS = {"no_article_text", "model_not_configured"}
+PRE_MODEL_DROPS = {"no_article_text", "model_not_configured", "no_dated_news"}
 
 
 # How far a candidate got before it stopped, one entry per gate the bot can
@@ -10854,7 +10872,7 @@ PRE_MODEL_DROPS = {"no_article_text", "model_not_configured"}
 # now fails a check instead of ranking zero.
 STAGE_REASONS = {
     1: ("rules_too_short", "rules_vague", "deadline_mismatch"),
-    2: ("no_news", "news_fetch_failed"),
+    2: ("no_news", "news_fetch_failed", "no_dated_news"),
     3: ("already_priced",),
     4: ("no_book", "wide_spread", "book_error"),
     5: ("no_article_text",),
@@ -10865,7 +10883,7 @@ STAGE_REASONS = {
     # The model answered and the answer did not hold up: no dated reason, or the
     # samples and the framings did not agree with themselves.
     9: ("no_edge_reason", "blind_reason_generic", "high_variance",
-        "repeats_disagree", "framings_disagree", "unstable_estimate"),
+        "repeats_disagree", "framings_disagree", "framing_weak", "unstable_estimate"),
     # A side was taken and the pick did not survive the book, the fees, or the
     # distance ceiling. The sizing gates are here for the records written before
     # the money came out; this build cannot fire them.
@@ -10914,6 +10932,8 @@ REASON_STAGE_LABELS = {
     "high_variance": "the three samples spread more than 10 points",
     "repeats_disagree": "the three samples spread past the bar",
     "framings_disagree": "the two framings did not agree on a side",
+    "framing_weak": "the second framing agreed but came in under the bar",
+    "no_dated_news": "no dated news to judge it on",
     "unstable_estimate": "the estimate moved more than 25 points since the last pass",
     "too_far_from_market": "it sat too far from the price to recommend",
     "market_already_settled": "its own reason said the market has already resolved",
@@ -11649,11 +11669,18 @@ def full_analysis(context, budget):
     estimates["framing_edges"] = dict(_framings["edges"])
     context["deep_framings"] = dict(_framings["edges"])
     if _framings["short"]:
-        log("  framings disagree on the side: "
+        # Two different facts wore one label: the framings pointing at opposite
+        # sides, and one of them agreeing but coming in under the bar. The gate is
+        # the same for both; the words are not, so the reason is split.
+        _p = _framings["edges"].get("primary")
+        _a = _framings["edges"].get("adversarial")
+        _same_side = (_p is not None and _a is not None and (_p > 0) == (_a > 0))
+        log(("  framings agree on the side, one under the bar: " if _same_side
+             else "  framings disagree on the side: ")
             + ", ".join(f"{name} {edge:+.3f}" if edge is not None else f"{name} none"
                         for name, edge in _framings["edges"].items())
             + f" against a {MIN_EDGE:.2f} bar")
-        return None, "framings_disagree"
+        return None, ("framing_weak" if _same_side else "framings_disagree")
     if ADVERSARY_MODE == "bull_bear":
         adversary = run_bull_bear(
             market, evidence, best["side"], evaluation["vwap"], p_yes,
@@ -15544,6 +15571,15 @@ def cmd_scan():
     for context in shortlist:
         if analysed >= MAX_FULL_ANALYSIS_PER_RUN or sent >= MAX_SUGGESTIONS_PER_RUN or quota_hit:
             break
+        # A market with no dated story cannot come back with a dated reason: 23
+        # rows across two runs, none of them ever did. Asking the model about it
+        # spends a deep call on an answer the blind gate refuses anyway.
+        if dated_news_missing(context):
+            counts["no_dated_news"] = counts.get("no_dated_news", 0) + 1
+            log("  skipped before the model: no dated news for this market")
+            analysed_rows.append(analysed_row(context["market"], "no_dated_news"))
+            record_coverage(sweep, context["market"].get("condition_id"), "no_dated_news")
+            continue
         budget.start_candidate()
         log(f"analysing: {context['market']['question'][:80]}")
         if context["market"].get("condition_id") in _due_ids:
@@ -17204,7 +17240,9 @@ GATE_LABELS = {
     "unstable_estimate": "The estimate moved more than 25 points since the last pass",
     "repeats_disagree": "The three samples spread past the bar",
     "high_variance": "The three samples spread more than 10 points",
-    "framings_disagree": "The two framings did not both clear the bar on the same side",
+    "framings_disagree": "The two framings disagreed on the side",
+    "framing_weak": "The second framing agreed but came in under the bar",
+    "no_dated_news": "No dated news to judge it on",
     "suggested": "Reached the report",
 }
 
@@ -17220,7 +17258,7 @@ OPERATIONAL_COUNTERS = ("model_unavailable", "model_not_configured")
 SIDE_TAKEN_GATES = ("edge_too_small", "no_fill", "no_fill_book", "no_fill_slippage",
                     "defeated_by_adversary", "record_stopped", "too_far_from_market",
                     "market_already_settled", "unstable_estimate", "repeats_disagree",
-                    "high_variance", "framings_disagree")
+                    "high_variance", "framings_disagree", "framing_weak")
 
 
 def side_stop_counts(counts):
@@ -21418,6 +21456,15 @@ def cmd_selftest():
     _open_ar = _ar_structural("  2026-12-29  YES Will the Commanders win?")
     check("an open-list row names the market in Arabic when the cache has it",
           "هل هيفوز واشنطن؟" in (_open_ar or ""), str(_open_ar))
+    # Both halves of the skip rule: no dated news never reaches the model, dated
+    # news still does.
+    check("a market with no dated news is skipped before the model",
+          dated_news_missing({}) and dated_news_missing({"newest_news_ts": None})
+          and not dated_news_missing({"newest_news_ts": 1767225600.0}), "predicate")
+    _src_now2 = open(__file__, encoding="utf-8").read()
+    check("the skip sits before the deep call in the run loop",
+          _src_now2.index("if dated_news_missing(context):")
+          < _src_now2.index("suggestion, reason = full_analysis(context, budget)"), "order")
     remember_question_ar("Will A | B happen?", "هل أ | ب يحصل؟")
     _pipe_row = "| [Will A \\| B happen?](https://x) | YES | 10% |"
     _pipe_out = _ar_table_row(_pipe_row)
@@ -29899,10 +29946,20 @@ def cmd_selftest():
         globals()["ask_model"] = _real_ask_fr
         globals()["gather_evidence"] = _real_gather_fr
         globals()["API_KEY"] = _real_key_fr
+    # The gate refuses in two shapes, and the words say which: opposite sides is a
+    # disagreement, one under the bar is a weak second opinion. The strictness is
+    # the same for both.
     check("a pick is taken only when both framings clear the bar on the same side",
-          _fr_sugg is None and _fr_reason == "framings_disagree"
-          and GATE_LABELS["framings_disagree"] and "framings_disagree" in SIDE_TAKEN_GATES,
+          _fr_sugg is None and _fr_reason in ("framings_disagree", "framing_weak")
+          and GATE_LABELS["framings_disagree"] and GATE_LABELS["framing_weak"]
+          and "framings_disagree" in SIDE_TAKEN_GATES
+          and "framing_weak" in SIDE_TAKEN_GATES,
           str(_fr_reason))
+    check("the two framing refusals say different things",
+          GATE_LABELS["framings_disagree"] != GATE_LABELS["framing_weak"]
+          and "disagreed on the side" in GATE_LABELS["framings_disagree"]
+          and "came in under the bar" in GATE_LABELS["framing_weak"],
+          GATE_LABELS["framings_disagree"] + " | " + GATE_LABELS["framing_weak"])
 
     # 4. The diagnostic that decides whether this model can pick at all.
     _audit_ratify = deep_audit_line({"deep_audit": {"markets": 12,
