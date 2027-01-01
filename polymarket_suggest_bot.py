@@ -703,7 +703,11 @@ OPENROUTER_MODEL = os.environ.get(
     "OPENROUTER_MODEL", "deepseek/deepseek-r1-0528:free").strip()
 GROQ_BASE_URL = os.environ.get("GROQ_BASE_URL", "https://api.groq.com/openai/v1").strip()
 GROQ_API_KEY = os.environ.get("GROQ_API_KEY", "").strip()
-GROQ_MODEL = os.environ.get("GROQ_MODEL", "llama-3.3-70b-versatile").strip()
+# The model that answers, not the one the docs used to list: llama-3.3-70b is
+# gone from Groq's catalogue. The second one is a separate model, and Groq's cap
+# is per model, so two of them double the day's calls.
+GROQ_MODEL = os.environ.get("GROQ_MODEL", "openai/gpt-oss-120b").strip()
+GROQ_MODEL_2 = os.environ.get("GROQ_MODEL_2", "qwen/qwen3.8-27b").strip()
 
 # Free-tier requests per day, per project, for the models a key here can ask for.
 # From Google's Gemini API pricing page and the AI Studio rate limits, read
@@ -5275,6 +5279,12 @@ def configured_providers():
     if GROQ_API_KEY:
         providers.append(_provider("groq", GROQ_BASE_URL, GROQ_API_KEY,
                                    GROQ_MODEL, "chat_completions"))
+        if GROQ_MODEL_2:
+            # A second model on the same key: Groq's daily cap is per model, so
+            # the pair is worth twice one of them, and both sit behind the
+            # stronger free tier.
+            providers.append(_provider("groq-2", GROQ_BASE_URL, GROQ_API_KEY,
+                                       GROQ_MODEL_2, "chat_completions"))
     if FALLBACK_API_KEY:
         providers.append(_provider("fallback", FALLBACK_BASE_URL, FALLBACK_API_KEY,
                                    FALLBACK_MODEL, FALLBACK_PROTOCOL))
@@ -5303,9 +5313,9 @@ def configured_providers():
     # Among the fallbacks the strong free tiers keep their order and the lite keys
     # rotate behind them: the rank is what a run reads, so a lite key that has
     # made no calls cannot jump ahead of a stronger model that has.
-    _rank = {"openrouter": 0, "groq": 1}
+    _rank = {"openrouter": 0, "groq": 1, "groq-2": 2}
     fallbacks = [provider for provider in offered if provider["name"] != "primary"]
-    fallbacks.sort(key=lambda provider: (_rank.get(provider["name"], 2),
+    fallbacks.sort(key=lambda provider: (_rank.get(provider["name"], 3),
                                          _int_or_zero(_PROVIDER_CALLS[0].get(provider["name"])),
                                          _KEY_LAST_CALL[0].get(provider["name"], 0.0)))
     return primary + fallbacks
@@ -21580,7 +21590,7 @@ def cmd_selftest():
         globals()["FALLBACK_API_KEY"] = "f"
         _names = [x["name"] for x in configured_providers()]
         check("the provider chain is primary, then the free strong tiers, then lite",
-              _names == ["primary", "openrouter", "groq", "fallback"], str(_names))
+              _names == ["primary", "openrouter", "groq", "groq-2", "fallback"], str(_names))
         globals()["OPENROUTER_API_KEY"] = ""
         globals()["GROQ_API_KEY"] = ""
         _names2 = [x["name"] for x in configured_providers()]

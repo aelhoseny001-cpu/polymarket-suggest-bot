@@ -6959,3 +6959,11 @@ Two couplings this exposed and fixed. `framing_edges` read the primary framing's
 **The change.** Both translated by rule, with their counts and their singular and plural forms.
 
 **Measured.** Suite 1,853 checks, green on a fresh clone carrying run 197's own report; rendering it leaves 0 lines in English (was 2).
+
+## Round 367 - The Groq model in the code was one Groq no longer serves
+
+**What was wrong.** `llama-3.3-70b-versatile` is gone from Groq's catalogue, so the tier would have been added to the chain and answered nothing.
+
+**The change.** The Groq tier asks for `openai/gpt-oss-120b`, and a second model on the same key - `qwen/qwen3.8-27b` - is a provider of its own, because Groq's cap is per model: 100 requests and 200K tokens a day each, 10 a minute. Two models double the day's calls to about 200, which is still short of a run's 176, so Groq stays behind the stronger free tier and behind the primary rather than carrying a run alone.
+
+**Measured.** Suite 1,853 checks, green on a fresh clone; the chain check now pins primary, openrouter, groq, groq-2, fallback.
