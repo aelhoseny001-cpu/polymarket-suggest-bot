@@ -6346,6 +6346,9 @@ ARABIC_DIGITS = {"٠": "0", "١": "1", "٢": "2", "٣": "3", "٤": "4",
                  "٥": "5", "٦": "6", "٧": "7", "٨": "8", "٩": "9"}
 
 
+_ENGLISH_MONTH_TITLES = tuple(name.capitalize() for name in ENGLISH_MONTHS)
+
+
 def _named_dates(text):
     """Every month-and-day a question or a slug names, as (month, day) pairs.
 
@@ -6369,6 +6372,16 @@ def _named_dates(text):
             r"(" + "|".join(ARABIC_MONTHS) + r")\s+(\d{1,2})\b", words):
         if 1 <= int(day) <= 31:
             found.add((ARABIC_MONTHS[month], int(day)))
+    # A question can put the day first - "31 March 2027" - and the English pass
+    # above reads "March 31" only. A day-first question therefore gave the link
+    # gate no date to compare, and a link pointing at a different date passed it.
+    # The month has to be capitalised here: a lowercase "may" in a question is
+    # the verb, not the month.
+    for day, month in re.findall(
+            r"\b(\d{1,2})\s+(" + "|".join(_ENGLISH_MONTH_TITLES) + r")\b",
+            str(text or "")):
+        if 1 <= int(day) <= 31:
+            found.add((ENGLISH_MONTHS[month.lower()], int(day)))
     return found
 
 
@@ -21232,6 +21245,19 @@ def cmd_selftest():
     check("the Arabic note counts the filtered markets outside the same list",
           "مش في الملف" in _note_ar and "وفيه كمان 7 سوق" in _note_ar
           and _note_ar.index("وفيه كمان") > _note_ar.index("مسعرهمش"), _note_ar)
+    # A question that puts the day first gave the link gate no date to compare,
+    # so a link naming a different day passed it. The month has to be capitalised
+    # in that reading, because a lowercase "may" in a question is the verb.
+    check("a day-first date in a question is read by the link gate",
+          _named_dates("Will X happen by 31 March 2027?") == {(3, 31)}
+          and _named_dates("12 June 2027 deadline") == {(6, 12)}
+          and _named_dates("it may take 3 months") == set(), "")
+    check("a day-first question and a sibling link are caught",
+          _csv_link_failure("https://polymarket.com/market/will-x-by-march-30",
+                            "Will X happen by 31 March 2027?", "en")
+          == "the link names a different date from the question"
+          and _csv_link_failure("https://polymarket.com/market/will-x-by-march-31",
+                                "Will X happen by 31 March 2027?", "en") == "", "")
     check("a single dropped market reads as one market, not as one market were",
           "A further 1 market was priced but the hard filters dropped it, so it "
           "never entered" in _csv_note(dict(_note_stats, filtered=1), "en"),
