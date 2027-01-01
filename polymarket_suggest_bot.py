@@ -11972,8 +11972,13 @@ def pick_qualifies(row):
 
     A dead market clears nothing: a market that has already settled, or whose
     end date has passed, is a number about the past, not a pick. A market with no
-    usable price clears nothing either: there is nothing to enter at.
+    usable price clears nothing either: there is nothing to enter at. And a pick
+    whose own reason says the market has already resolved is not a pick whatever
+    its numbers say - it is a statement about the past wearing a forecast's
+    clothes.
     """
+    if row_says_settled(row):
+        return False
     if row.get("suggestion"):
         # A row the deep stage took a side on has already cleared the book, the
         # slippage, the stake and the edge: the display bar is a looser test on
@@ -12006,6 +12011,19 @@ def normalize_ledger(state):
     reads only the entries that clear the bar the message uses.
     """
     for entry in state.get("ledger") or []:
+        if row_says_settled(entry):
+            # The record this rule was written for: a scored entry whose own why
+            # said the market had resolved. Its numbers stay, its status does not:
+            # an entry that was graded on an outcome known before the pick was
+            # made is not a pick that lost, and counting it as one is the record
+            # lying against itself.
+            if entry.get("status") != "excluded":
+                entry["status"] = "excluded"
+                entry["pick"] = False
+                entry["excluded_reason"] = ("its own reason said the market had "
+                                            "already resolved")
+                entry["excluded_at"] = now_utc().isoformat()
+            continue
         if entry.get("status") != "open":
             continue
         try:
@@ -12043,6 +12061,10 @@ def record_picks(state, rows, when=None):
     added = 0
     for row in rows:
         if not pick_qualifies(row):
+            continue
+        if row_says_settled(row):
+            # Belt and braces: pick_qualifies already refuses it, and this is the
+            # one place that writes a pick into the ledger.
             continue
         condition_id = row.get("condition_id")
         if not condition_id or condition_id in open_ids:
@@ -12175,7 +12197,7 @@ def tally_line(state):
                      f"{100.0 * slot['hit_rate']:.0f}%")
     excluded = len([entry for entry in (state.get("ledger") or [])
                     if entry.get("status") == "excluded"])
-    tail = f" ({excluded} excluded as void or ambiguous)" if excluded else ""
+    tail = f" ({excluded} excluded from the tally)" if excluded else ""
     return "By tier: " + ", ".join(parts) + tail
 
 
@@ -12284,6 +12306,25 @@ def paper_funnel(terms):
     return tuple(stages)
 
 
+def row_says_settled(row):
+    """Whether a row's own reason asserts the market has already resolved.
+
+    One reader for the row, the pick bar, the ledger and the measurement record:
+    on 2026-12-29 "Exact Score: Everton FC 1 - 2 Manchester City FC?" was recorded
+    as a pick with a 90.5-point gap and a why reading "Market already resolved or
+    past time.", and then scored as a maximum-Brier loss - 1.0 against the
+    market's 0.009 - for a match that had already been played. A suggestion whose
+    reason says the market is settled must never be recorded as a pick.
+    """
+    row = row or {}
+    suggestion = row.get("suggestion") or {}
+    for text in (suggestion.get("reason"), suggestion.get("why_price_is_wrong"),
+                 row.get("why"), row.get("stop"), row.get("excluded_reason")):
+        if text and _DEAD_WHY.search(str(text)):
+            return True
+    return False
+
+
 def paper_candidate(context, suggestion):
     """The measurement entry for a market the deep stage took a side on, or None.
 
@@ -12292,6 +12333,11 @@ def paper_candidate(context, suggestion):
     the price it would pay, and an edge after fees of at least MIN_EDGE. Nothing
     else decides whether the edge gets measured: there is no size to fit.
     """
+    if row_says_settled({"suggestion": suggestion}):
+        # Not a measurement of the bot's judgement: a side taken on a market that
+        # has already settled measures the model reading the result, and it would
+        # be scored as a loss the bot did not make.
+        return None
     terms = paper_terms(context, suggestion)
     return terms if "edge" in paper_funnel(terms) else None
 
@@ -14509,8 +14555,11 @@ def cmd_scan():
             # The reason says the market is settled while it still trades: either
             # the model misread the resolution text or the price has not caught up,
             # and neither is something to recommend on one reading of the rules.
+            # It is not a measurement either: the entry would be graded on an
+            # outcome that was already known when the side was taken.
             log("  pick held back: the reason says the market has already resolved")
             suggestion, reason = None, "market_already_settled"
+            _record_suggestion = None
         if suggestion:
             _unstable = unstable_since_previous(state, context,
                                                 previous=_prev_estimates)
@@ -28717,6 +28766,69 @@ def cmd_selftest():
           not pick_qualifies({**_good, "liquidity": 100}), "")
     check("a gap in the other direction counts the same",
           pick_qualifies({**_good, "gap": -0.06}), "")
+
+    # A pick whose own reason says the market has already resolved is not a pick.
+    # On 2026-12-29 the Everton score market was recorded as one with a 90.5-point
+    # gap and the why "Market already resolved or past time.", and scored as a
+    # maximum-Brier loss for a match that had already been played.
+    _settled_reason = "Market already resolved or past time."
+    check("a reason that says the market resolved is recognised in any field",
+          row_says_settled({"suggestion": {"reason": _settled_reason}})
+          and row_says_settled({"why": "the market has already settled"})
+          and row_says_settled({"stop": "Market is closed"})
+          and not row_says_settled({"why": "the filing on 2027-01-09 says so"}), "")
+    check("a row whose reason says the market resolved never clears the pick bar",
+          not pick_qualifies({**_good, "gap": 0.90,
+                              "suggestion": {"reason": _settled_reason}}), "")
+    _settled_ctx = {"market": {"condition_id": "0xeverton", "question": "Exact Score?",
+                               "market_yes_price": 0.095, "end_date": "2026-12-29",
+                               "days_to_resolution": 1.0, "category": "Sports"},
+                    "estimates": {"combined": 1.0, "tier": TIER_MEDIUM,
+                                  "news_read": True, "agree": True},
+                    "yes_ask": 0.095, "no_ask": 0.905}
+    _settled_suggestion = {"side": "yes", "side_probability": 1.0, "best_ask": 0.095,
+                           "market_price_yes": 0.095, "net_edge": 0.9,
+                           "reason": _settled_reason,
+                           "why_price_is_wrong": _settled_reason,
+                           "tier": TIER_MEDIUM, "confidence": "medium"}
+    check("the measurement record refuses an entry whose reason says it resolved",
+          paper_candidate(_settled_ctx, _settled_suggestion) is None, "")
+    _settled_state = {}
+    _settled_written = record_paper_entry(_settled_state, _settled_ctx,
+                                          _settled_suggestion, "suggested")
+    check("nothing is written to the measurement record for it",
+          _settled_written == 0 and not (_settled_state.get("paper_record") or []),
+          str(_settled_state.get("paper_record")))
+    _settled_ledger = {}
+    _settled_rows = [{**_good, "condition_id": "0xeverton", "question": "Exact Score?",
+                      "gap": 0.90, "tier": TIER_MEDIUM,
+                      "estimate": {"p": 1.0, "why": _settled_reason},
+                      "suggestion": _settled_suggestion}]
+    check("no pick is written into the ledger for it",
+          record_picks(_settled_ledger, _settled_rows) == 0
+          and not _settled_ledger.get("ledger"), str(_settled_ledger.get("ledger")))
+
+    # The entry already in the record is repaired by the same rule: its numbers
+    # stay, its status does not, and the tally stops counting it.
+    _poisoned = {"ledger": [
+        {"condition_id": "0xeverton", "question": "Exact Score: Everton 1-2 City?",
+         "estimate": 1.0, "price": 0.095, "gap": 0.905, "tier": TIER_MEDIUM,
+         "why": _settled_reason, "status": "scored", "pick": True, "won": False,
+         "brier": 1.0, "market_brier": 0.00903},
+        {"condition_id": "0xgood", "question": "A real market?", "estimate": 0.62,
+         "price": 0.50, "gap": 0.12, "tier": TIER_MEDIUM, "why": "a dated event",
+         "status": "scored", "pick": True, "won": True, "brier": 0.14}]}
+    normalize_ledger(_poisoned)
+    _bad_entry = _poisoned["ledger"][0]
+    check("the scored entry whose reason said it resolved is excluded, numbers kept",
+          _bad_entry["status"] == "excluded" and _bad_entry.get("pick") is False
+          and _bad_entry["brier"] == 1.0
+          and "already resolved" in _bad_entry.get("excluded_reason", ""),
+          str(_bad_entry))
+    check("the tally no longer counts it, and still counts the sound pick",
+          ledger_tally(_poisoned) == {"medium": {"count": 1, "right": 1, "wrong": 0,
+                                                "hit_rate": 1.0}},
+          str(ledger_tally(_poisoned)))
     _none = [{"condition_id": "n", "question": "N?", "price": 0.5, "spread": 0.02,
               "liquidity": 90000, "tier": TIER_LOW, "gap": 0.30, "estimate": {"p": 0.8}}]
     check("no qualifying pick says so plainly instead of padding",

@@ -24443,14 +24443,16 @@
       "tier": "medium",
       "why": "Market already resolved or past time.",
       "at": "2026-12-29T20:51:19.441911+00:00",
-      "status": "scored",
-      "pick": true,
+      "status": "excluded",
+      "pick": false,
       "resolution_source": "gamma outcomePrices",
       "outcome_yes": 0,
       "scored_at": "2026-12-30T00:44:47.651045+00:00",
       "won": false,
       "brier": 1.0,
-      "market_brier": 0.00903
+      "market_brier": 0.00903,
+      "excluded_reason": "its own reason said the market had already resolved",
+      "excluded_at": "2027-01-01T07:36:50.345268+00:00"
     },
     {
       "condition_id": "0x487c395a01745992556f7d4a677e5c7a3c8868532325f847cdf5200240562b2b",
@@ -24514,8 +24516,10 @@
       "tier": "high",
       "why": "Traders are misinterpreting or mis-trading a market that has already resolved — the US already launched qualifying airst",
       "at": "2026-12-30T14:46:04.329453+00:00",
-      "status": "open",
-      "pick": true
+      "status": "excluded",
+      "pick": false,
+      "excluded_reason": "its own reason said the market had already resolved",
+      "excluded_at": "2027-01-01T07:36:50.345304+00:00"
     }
   ],
   "shadow": [

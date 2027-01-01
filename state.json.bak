@@ -18516,7 +18516,18 @@
         "markets_csv": "/home/runner/work/polymarket-suggest-bot/polymarket-suggest-bot/markets-en.csv",
         "markets_csv_ar": "/home/runner/work/polymarket-suggest-bot/polymarket-suggest-bot/markets-ar.csv",
         "last_pass_recorded": 28,
-        "markets_csv_withheld": {}
+        "markets_csv_withheld": {},
+        "telegram": {
+          "attempted": 1,
+          "sent": true,
+          "reason": "",
+          "dry_run": false
+        },
+        "markets_csv_sent": [
+          "markets-en.csv",
+          "markets-ar.csv"
+        ],
+        "arabic_leftovers": 4
       },
       "coverage": {
         "pages": 21,
@@ -19449,16 +19460,16 @@
   "provider": {
     "down": false,
     "status": 503,
-    "checked_at": "2027-01-01T06:00:28.528204+00:00",
+    "checked_at": "2027-01-01T07:07:14.154908+00:00",
     "skipped_runs": 0,
     "probe_failures": 0,
     "providers": [
       "primary",
+      "fallback",
       "fallback-2",
       "fallback-3",
-      "fallback-5",
       "fallback-4",
-      "fallback"
+      "fallback-5"
     ]
   },
   "variants": [
@@ -19479,7 +19490,7 @@
         "wins": 0,
         "hit_rate": null,
         "brier": null,
-        "pnl_usd": 0.0
+        "avg_return_pct": null
       },
       "last_scored_on": 1
     }
