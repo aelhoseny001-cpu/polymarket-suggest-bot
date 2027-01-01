@@ -5963,3 +5963,23 @@ Two couplings this exposed and fixed. `framing_edges` read the primary framing's
 **Measured.** Suite 1,692 -> 1,693 checks, green. The new check pushes a raw 0.97 toward 0.99 with a correction at the limit and requires the result to stay at or under 0.97. With the old clamp put back it fails with 0.99.
 
 **Not claimed.** The correction's own movement limit and the fit are untouched: this changes where the corrected number is allowed to land, not how far it is allowed to move.
+
+## Round 261 - The one-batch Arabic line named the batch size, the model time and the unanswered count one place to the left
+
+**The fault.** The Arabic report translates the batch-estimate line from a template keyed on the line's shape with every number replaced by a placeholder. The line has two shapes: "in {n} batches" for several batches and "in {n} batch" for one, and the single-batch shape carries one number fewer because the count is the word "one" there. The Arabic value for the single-batch shape was written against the plural one, so every number after the batch count landed one place to the left. A pass with exactly one batch printed "أكبر 1" where the largest batch was 25, printed the market count as the model time ("25 ثانية" for a 25-market batch that took 8 seconds), and printed the seconds as the unanswered count. Every number on that line was a different number's number. Only a pass with exactly one batch ever shows it, which is why it survived: the live page's own line has 30 batches and rendered correctly.
+
+**The change.** The single-batch Arabic value now reads the placeholders of the shape it is keyed on: the largest batch, the model time, the unanswered count, the ids not asked for and the no-view count each from their own position.
+
+**Measured.** Suite 1,693 -> 1,694 checks, green. The new check builds the line with the real producer, `batch_report_line`, pushes it through the same `_markdown_escape` the report writer applies, renders it, and requires "أكبر 25" and "8 ثانية" with no leftovers. With the old value in place it fails, printing "أكبر 1، 25 ثانية".
+
+**Not claimed.** The plural line, which is the one every multi-batch pass uses, was already right and is unchanged.
+
+## Round 262 - The Arabic page printed the English page's markdown backslashes as part of its words
+
+**The fault.** Every note the report carries is escaped before it is written, so markdown prints a bracket or a full stop instead of eating it: `_markdown_escape` turns "(" into "\(" and a date's hyphens into "\-". The Arabic page is rendered from that escaped English, and the escapes came through into the Arabic prose. 28 of its lines carried them: a reader of the Arabic page saw "2027\-01\-02" where the English page's reader saw a date, and "\(أكبر 25، 262 ثانية ...\)\." where the English reader saw a bracket and a full stop. The translation was working and the page still looked like markup.
+
+**The change.** The Arabic page drops a backslash before a bracket, a full stop, an exclamation mark, a plus, a hyphen, a hash, a square bracket, an underscore or an asterisk. A pipe keeps its backslash, because that is what holds a table cell together. Nothing else changes: the English page keeps its escapes, since they are what makes markdown print the characters.
+
+**Measured.** Suite 1,694 -> 1,696 checks, green. The committed English page, rendered through the new writer, goes from 28 lines carrying a markdown backslash to 0, with leftovers still 0 and the batch-estimate line still Arabic. A second check requires "a \| b" to keep its escape. Removing the new rule puts the 28 lines back and fails the first check.
+
+**Not claimed.** That every backslash is gone from the Arabic page: a literal backslash inside a quoted headline is the publisher's own character and is left where it is.
