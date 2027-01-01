@@ -8104,6 +8104,7 @@ AR_TABLE_HEADERS = {
     "Market": "السوق", "Side": "الجهة", "Price": "سعر السوق", "Bot": "تقدير البوت",
     "Gap": "الفرق", "Edge after fees": "الميزة بعد الرسوم",
     "Stopped at": "وقفت عند", "Distance": "البعد", "Held back because": "اتمسك لأن",
+    "If it wins": "لو كسب", "Average return": "متوسط العائد",
     "The reason it gave": "السبب اللي قاله", "Variant": "النسخة",
     "Assumptions": "الافتراضات", "Trades": "صفقات", "Hit rate": "نسبة الإصابة",
     "Brier": "Brier", "Paper P&L": "P&L الورق", "Status": "الحالة",
@@ -8131,11 +8132,24 @@ def _ar_table_row(line):
             text = AR_TABLE_HEADERS[text]
         elif text in AR_GATES:
             text = AR_GATES[text]
+        elif re.match(r"^(\d+(?:\.\d+)?) points$", text):
+            text = re.sub(r"^(\d+(?:\.\d+)?) points$", r"\1 نقطة", text)
+        elif re.match(r"^The three samples spread more than (\d+) points$", text):
+            # The threshold is part of the label, so the exact-shape map can
+            # never hold it: the cell came out in English inside the Arabic table.
+            text = re.sub(r"^The three samples spread more than (\d+) points$",
+                          r"التلات عينات افرقتوا أكتر من \1 نقطة", text)
         elif text in AR_CATEGORY:
             text = AR_CATEGORY[text]
         out.append(" " + text + " ")
+    # The held-back table's last column is the model's own English line about the
+    # market, and there is no Arabic version of it to put there. It is quoted, so
+    # the page reads as quoting the model rather than as the bot's own prose.
+    if len(cells) == 7 and out and cells[-1].strip() and not cells[-1].strip().startswith("["):
+        tail = cells[-1].strip()
+        if not ARABIC_WORD.search(tail):
+            out[-1] = f" «{tail}» "
     return "|" + "|".join(out) + "|"
-
 
 def _ar_gate_bullet(line):
     """'- <gate>: N' in Arabic, or None when the label is not a gate."""
@@ -8170,6 +8184,27 @@ def _ar_category_list(text, prefix_ar):
 
 def _ar_structural(line):
     """The lines whose shape depends on data, translated by rule."""
+    # Three lines whose English text changes with the run's own numbers, so an
+    # exact-shape template goes stale the moment a hash or a gate list changes:
+    # the 07:07 pass on 2027-01-01 left all three in English inside the Arabic
+    # report. They are translated by rule instead.
+    match = re.match(r"^- Deep prompt fingerprint: (.+)$", line)
+    if match:
+        return f"- بصمة برومبت المرحلة العميقة: {match.group(1)}"
+    match = re.match(r"^Gates that have not fired yet: (.+)$", line)
+    if match:
+        parts = [part.strip() for part in match.group(1).split(";") if part.strip()]
+        rendered = []
+        for part in parts:
+            more = re.match(r"^and (\d+) more\.?$", part)
+            if more:
+                rendered.append(f"و{more.group(1)} غيرها")
+                continue
+            rendered.append(AR_GATES.get(part, part))
+        return "بوابات لسه ماشتغلتش: " + "؛ ".join(rendered)
+    match = re.match(r"^- The three samples spread more than (\d+) points: (\d+)$", line)
+    if match:
+        return f"- التلات عينات افرقتوا أكتر من {match.group(1)} نقطة: {match.group(2)}"
     match = re.match(r"^- Closest call: (.+) \(stopped because (.+)\)\.$", line)
     if match:
         why = (AR_STAGE_PHRASES.get(match.group(2).strip().lower())
@@ -8572,6 +8607,8 @@ def arabic_latin_words(text):
     # them is English too.
     stripped = re.sub(r"(?m)^.*; (?:article read|headline only).*$", " ", stripped)
     stripped = re.sub(r"(?m)^- أقرب حالة: .*$", " ", stripped)
+    # Quoted text is the model's own line, kept as it was written.
+    stripped = re.sub(r"«[^»]*»", " ", stripped)
     stripped = re.sub(r"(?m)^.*وقفت هنا: .*$", " ", stripped)
     words = re.findall(r"[A-Za-z][A-Za-z0-9&.\-]*", stripped)
     allowed_prefixes = ("gemini", "fallback", "markets-", "report", "latest")
@@ -8734,8 +8771,8 @@ AR_SENTENCES = {
         '- البعد عن السعر: مرحلة الدفعة {0} نقطة في المتوسط، المرحلة العميقة {1}، على {2} سوق وصلوا ليها',
     '- Estimate stability since the last pass: batch {n} markets, median {n} points (worst {n}); deep {n} markets, median {n} points (worst {n})':
         '- ثبات التقدير من آخر تشغيل: الدفعة {0} سوق، الوسيط {1} نقطة (الأسوأ {2})؛ العميق {3} سوق، الوسيط {4} نقطة (الأسوأ {5})',
-    '- Deep stage distance from the price: blind median {n} points over {n} markets; after the evidence audit {n} points. Measured on fallback-{n}, not the primary: the primary refused this pass, so this number is not comparable with one measured on it.':
-        '- بعد المرحلة العميقة عن السعر: الوسيط الأعمى {0} نقطة على {1} سوق؛ بعد فحص الأدلة {2} نقطة. مقاس على fallback-{3}، مش الأساسي: الأساسي رفض التشغيل ده، فالرقم ده مش قابل للمقارنة برقم مقاس عليه.',
+    '- Deep stage distance from the price: blind median {n} points over {n} markets; after the evidence audit {n} points. Measured on fallback-{n}, not the primary: the primary refused this pass, so this number is not comparable with one measured on it. The audit moved the estimate much closer to the price than the blind number was: on this evidence the deep stage is ratifying the market rather than disagreeing with it, and a stage that ratifies the price cannot beat it.':
+        '- بعد المرحلة العميقة عن السعر: الوسيط الأعمى {0} نقطة على {1} سوق؛ بعد فحص الأدلة {2} نقطة. مقاس على fallback-{3}، مش الأساسي: الأساسي رفض التشغيل ده، فالرقم ده مش قابل للمقارنة برقم مقاس عليه. المراجعة قرّبت التقدير من السعر أكتر من الرقم الأعمى: على الأدلة دي المرحلة العميقة بتوافق السوق بدل ما تعترض عليه، والمرحلة اللي بتوافق السعر مش هتقدر تغلبه.',
     '- Files attached: markets-en.csv, markets-ar.csv':
         '- ملفات مرفقة: markets-en.csv, markets-ar.csv',
     '## Calibration sample':
@@ -20790,6 +20827,26 @@ def cmd_selftest():
                    if a != b][:5]))
         check("every line of the English report has an Arabic template",
               not _ar_left, str(_ar_left[:3]))
+        # The lines whose English text changes with the run's own numbers. An
+        # exact-shape template goes stale the moment a hash, a gate list or a
+        # threshold changes, and the Arabic page then carries English: on
+        # 2027-01-01 07:07 all four of these did. Translated by rule now, and
+        # proved on lines written here so the check does not depend on what the
+        # last run happened to produce.
+        for _shaped, _wanted in (
+                ("- Deep prompt fingerprint: b99f13a1c2",
+                 "بصمة برومبت المرحلة العميقة"),
+                ("Gates that have not fired yet: Model answer unusable; and 7 more.",
+                 "بوابات لسه ماشتغلتش"),
+                ("- The three samples spread more than 10 points: 2",
+                 "التلات عينات افرقتوا"),
+                ("- Deep stage distance from the price: blind median 1.0 points over "
+                 "2 markets; after the evidence audit 0.5 points.",
+                 "بعد المرحلة العميقة عن السعر")):
+            _rendered, _left_over = render_arabic_report(_shaped + "\n")
+            check(f"a run-shaped line is translated by rule: {_shaped[:38]}",
+                  _wanted in _rendered and not _left_over,
+                  f"{_rendered[:80]} / {_left_over}")
         check("the Arabic report has no English prose in it",
               not arabic_latin_words(_arabic_report), str(arabic_latin_words(_arabic_report)[:8]))
         check("the Arabic report is Arabic",
@@ -20805,6 +20862,20 @@ def cmd_selftest():
                           if len(_company_block) > 1 else "")
         _companies = sorted(set(re.findall(r"^\*\*([A-Za-z0-9.\-]+)\*\* ",
                                           _company_block, re.M)))
+        # A cached section carries the headlines and no summary line, and the
+        # Arabic page can only carry the summaries the English one has. The count
+        # it is held to is therefore the companies with a summary, not every
+        # company named: a cached pass used to fail this check for a section that
+        # never claimed to have a summary in it.
+        _with_summary, _current = [], ""
+        for _line in _company_block.splitlines():
+            _m = re.match(r"^\*\*([A-Za-z0-9.\-]+)\*\* ", _line)
+            if _m:
+                _current = _m.group(1).strip().upper()
+                continue
+            if _line.startswith("- What it means:") and _current:
+                _with_summary.append(_current)
+        _with_summary = sorted(set(_with_summary))
         equity_arabic_lines({ticker: {"line": "English line",
                                       "line_ar": "سطر عربي للشركة دي",
                                       "sources": [1]} for ticker in _companies})
@@ -20813,17 +20884,24 @@ def cmd_selftest():
             r"^- يعني إيه: (.*?)(?: \((?:من خبر|مفيش خبر)[^)]*\))?$", _ar_with, re.M)
             if "مفيش ملخص عربي" not in line]
         check("every company the English section carries has an Arabic summary",
-              len(_summaries) == len(_companies) and all(ARABIC_WORD.search(s) for s in _summaries),
-              str((len(_summaries), len(_companies))))
+              len(_summaries) == len(_with_summary)
+              and all(ARABIC_WORD.search(s) for s in _summaries),
+              str((len(_summaries), len(_with_summary), len(_companies))))
         check("an Arabic summary is Arabic, not the English sentence",
               all(not re.search(r"[A-Za-z]{4,}", s) for s in _summaries), str(_summaries[:2]))
+        # Proved on a section written here rather than on the live report: a
+        # cached section has no summary line at all, so the live page cannot
+        # exercise the loud path.
         _AR_MISSING[0] = 0
         equity_arabic_lines({})
-        _ar_missing, _ = render_arabic_report(_english_report)
+        _loud_section = ("## Companies and sectors\n\n**TSLA** Tesla\n"
+                         "- What it means: the English line.\n\n"
+                         "**AAPL** Apple\n- What it means: another English line.\n")
+        _ar_missing, _ = render_arabic_report(_loud_section)
         check("a missing Arabic summary fails loudly instead of printing English",
-              _AR_MISSING[0] == len(_companies)
+              _AR_MISSING[0] == 2
               and "مفيش ملخص عربي للشركة دي" in _ar_missing
-              and "Tesla demonstrated" not in _ar_missing, str(_AR_MISSING[0]))
+              and "the English line" not in _ar_missing, str(_AR_MISSING[0]))
         equity_arabic_lines({})
 
         # The money came out of the code and the sentences went with it. The

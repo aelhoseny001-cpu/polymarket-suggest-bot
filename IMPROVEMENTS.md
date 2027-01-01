@@ -5782,3 +5782,13 @@ Two more faults came out of the same read, both mine:
 **Measured.** Suite 1,637 -> 1,638 checks, green. The end-to-end pass harness now runs a feed with one market 20 hours out and the real booking step, and requires that market to be added to the deep pool. Proven: with the old line put back it fails with `due 1, added None`.
 
 **Not claimed.** A due market still has to survive the deep stage's own gates to become a pick, and the pass now spends the calls to look at it rather than booking the window unseen.
+
+## Round 243 - The Arabic page went back to English when the run's own numbers changed
+
+**The fault.** Four lines in the English report carry the run's own data: the deep stage's distance sentence, the deep prompt fingerprint, a gate label with its threshold in it, and the list of gates that have not fired. Each had an Arabic template keyed to the exact English shape, so the page translated yesterday's numbers and today's came out in English. The 07:07 pass on 2027-01-01 changed all four at once, and the suite went red on main for the first time in this loop: every number carried, every line templated, no English prose, and the company summaries, all failing from one pass's state. Two smaller gaps came out with it: the high-tier table's "If it wins" and "Average return" headers were never in the header map, and the held-back table's reason column is the model's own English line with no Arabic version to put there.
+
+**The change.** The four lines are translated by rule now - the fingerprint and the gate list from the gate map, the threshold label by pattern, the distance sentence as one template for its current wording. The two headers are mapped. The model's reason is quoted as its own words rather than left looking like the bot's prose, and a number of points in a table cell reads as points. The company-summary check holds the Arabic page to the summaries the English one actually carries, because a cached section has none to translate, and the loud-missing path is proved on a section written in the check.
+
+**Measured.** A fresh anonymous clone of main: 1,632 pass, 6 fail before this round. After it, the same clone runs `python3 polymarket_suggest_bot.py selftest` with 1,642 pass, 0 fail. Four new checks translate a line of each shape written in the check, so the rule is proved without depending on what the last pass produced.
+
+**Not claimed.** A cached company section still carries headlines and no summary line; the Arabic page now says the same, which is honest but is not a summary.
