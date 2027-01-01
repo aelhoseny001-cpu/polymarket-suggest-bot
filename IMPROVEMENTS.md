@@ -6667,3 +6667,13 @@ Two couplings this exposed and fixed. `framing_edges` read the primary framing's
 **Measured.** Suite 1,810 -> 1,811 checks, green. A store with one unreadable row and one current row keeps the current one and counts one expired; the old test keeps both and fails the named check.
 
 **Not claimed.** That such a row can appear today: every row is written with a timestamp from the same clock. This is a guard on a path nothing currently takes, and it is cheap enough to hold.
+
+## Round 331 - Two lines the last run wrote stayed English, and a rule was needed rather than a template
+
+**The fault.** Run 189's Arabic report counted two lines in English: "Left out of markets-ar.csv: 0x... - Houthis capture Taiz city by January 31, 2027? - no Arabic for the question". Each carries its own market id and question, so every line is a different shape and no template key could ever match one - the report's own leftover counter was the only thing saying so.
+
+**The change.** A structural rule translates the prefix and the reason and leaves the market's own question as it came, the same way the other per-market lines are handled; the Arabic-prose scan is told that this line carries the market's words.
+
+**Measured.** Suite 1,811 -> 1,813 checks, green. Both lines from the live report now come out Arabic, the question is kept verbatim, and the Arabic report scans clean.
+
+**Not claimed.** That a new per-market line will get a rule: the two rounds that fixed this class both needed one written by hand.

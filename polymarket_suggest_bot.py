@@ -8574,6 +8574,20 @@ def _ar_structural(line):
         return f"- ليه السوق غلط: {prose_ar(english) or match.group(1)}"
     if line == "**Sources used:**":
         return "**المصادر المستخدمة:**"
+    # A row left out of the Arabic file carries its own market id and question,
+    # so every line is a different shape and no template can ever match it: the
+    # Arabic report carried two of these in English and counted them at the
+    # bottom. The prefix and the reason are translated; the question is the
+    # market's own words and stays as it came.
+    _left_prefix = "- Left out of markets\\-ar\\.csv: "
+    if line.startswith(_left_prefix):
+        rest = line[len(_left_prefix):]
+        parts = rest.split(" \\- ")
+        reason = parts[-1] if len(parts) > 1 else ""
+        body = " - ".join(parts[:-1]) if len(parts) > 1 else rest
+        reason_ar = ("مفيش عربي للسؤال" if reason.strip() == "no Arabic for the question"
+                     else reason)
+        return f"- مش في ملف العربي: {body} - {reason_ar}"
     match = re.match(r"^\[Market page\]\((.+)\)$", line)
     if match:
         return f"[صفحة السوق]({match.group(1)})"
@@ -9012,6 +9026,9 @@ def arabic_latin_words(text):
     # them is English too.
     stripped = re.sub(r"(?m)^.*; (?:article read|headline only).*$", " ", stripped)
     stripped = re.sub(r"(?m)^- أقرب حالة: .*$", " ", stripped)
+    # A row left out of the Arabic file names the market's own question in
+    # English; the line around it is Arabic.
+    stripped = re.sub(r"(?m)^- مش في ملف العربي: .*$", " ", stripped)
     # Quoted text is the model's own line, kept as it was written.
     stripped = re.sub(r"«[^»]*»", " ", stripped)
     stripped = re.sub(r"(?m)^.*وقفت هنا: .*$", " ", stripped)
@@ -21047,6 +21064,16 @@ def cmd_selftest():
     _bad_row = {"predictions": {"a@x": {"market_id": "a", "at": "not a date"},
                                 "b@y": {"market_id": "b", "at": now_utc().isoformat()}}}
     _pruned = prune_predictions(_bad_row)
+    # The line carries a market id and a question, so no shape template can match
+    # it: it needs a rule, not a key.
+    _left_line = ("- Left out of markets\\-ar\\.csv: 0xbe94ab12 \\- Houthis capture Taiz "
+                  "city by January 31, 2027? \\- no Arabic for the question")
+    _left_ar, _left_left = render_arabic_report(_left_line + "\n")
+    check("a row left out of the Arabic file is translated by rule",
+          not _left_left and "مش في ملف العربي" in _left_ar
+          and "مفيش عربي للسؤال" in _left_ar, f"{_left_ar.strip()} / {_left_left}")
+    check("the market's own question stays as it came",
+          "Houthis capture Taiz city" in _left_ar, _left_ar.strip())
     check("a row whose timestamp cannot be read is deleted, not kept for ever",
           _pruned["expired"] == 1 and list(_bad_row["predictions"]) == ["b@y"],
           f"{_pruned} {list(_bad_row['predictions'])}")
