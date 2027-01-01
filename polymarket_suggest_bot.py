@@ -10792,9 +10792,14 @@ def _positioning_line(suggestion):
                          f"({_markdown_escape(holder['name'])})")
     trade = whales.get("biggest_trade")
     if trade:
-        parts.append(f"largest trade in the last day: {trade['side']} {trade['outcome']} "
-                     f"{trade['size']:,.0f} shares at {trade['price']:.3f} "
-                     f"(${trade['notional_usd']:,.2f})")
+        # Shares and the price they paid, never the dollar value: he asked for no
+        # money figure anywhere near a pick, and "1,000 shares at 0.440" says the
+        # same size without turning it into an amount of his money. The dollar
+        # parenthetical also raised KeyError on a trade that carried no notional.
+        parts.append(f"largest trade in the last day: {trade.get('side')} "
+                     f"{trade.get('outcome')} "
+                     f"{_float_or_zero(trade.get('size')):,.0f} shares at "
+                     f"{_float_or_zero(trade.get('price')):.3f}")
     if not parts:
         return "not available for this market"
     return "; ".join(parts) + ". Context only, not a signal."
@@ -29971,6 +29976,16 @@ def cmd_selftest():
     # A row that says it moved and carries no number is not a first sighting.
     # The recency sentence printed the raw fraction beside lines that say points.
     _rec = _recency_line({"recency": {"gate": "no_move", "drift_since_story": 0.012}})
+    # No dollar figure anywhere near a pick: the size is shares and the price.
+    _whale_line = _positioning_line({"positioning": {"biggest_trade": {
+        "side": "BUY", "outcome": "Yes", "size": 1000, "price": 0.44,
+        "notional_usd": 440.0}}})
+    check("the positioning line names shares, never a dollar amount",
+          "1,000 shares at 0.440" in _whale_line and "$" not in _whale_line
+          and "440.00" not in _whale_line, _whale_line)
+    check("a trade with no notional does not raise",
+          "shares at" in _positioning_line({"positioning": {"biggest_trade": {
+              "side": "BUY", "outcome": "Yes", "size": 10, "price": 0.5}}}), "")
     check("the recency line states its moves in points, like every other number",
           "has not moved 4 points in the window" in _rec
           and "moved only +1.2 points since the story" in _rec
