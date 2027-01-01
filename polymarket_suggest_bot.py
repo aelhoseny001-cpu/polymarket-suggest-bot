@@ -9070,6 +9070,15 @@ AR_SENTENCES = {
         'مفيش حاجة متقيّمة هنا لسه: {0} اقتراح محلول في الإجمالي، و{1} هو الرقم اللي أول نظرة تبقى ليها معنى عنده. ده مش أسبوع حلو ولا وحش، ده أسبوع مفيش فيه حاجة تتقيّم.',
     'Model calls this period: {n} over {n} runs, {n} per run against a ceiling of {n}.':
         'نداءات الموديل في الفترة دي: {0} على {1} دورة، {2} للدورة مقابل سقف {3}.',
+    # The line is shaped for "runs" and a week with one run says "1 run", so the
+    # singular had no template and the Arabic report carried it in English.
+    'Model calls this period: {n} over {n} run, {n} per run against a ceiling of {n}.':
+        'نداءات الموديل في الفترة دي: {0} على {1} دورة، {2} للدورة مقابل سقف {3}.',
+    # A run that kept no call count is left out of the average and said so.
+    '- {n} run in this period kept no call count, so it is left out of that average.':
+        '- {0} دورة في الفترة دي مامسجلتش عدد النداءات، فمش داخلة في المتوسط ده.',
+    '- {n} runs in this period kept no call count, so they are left out of that average.':
+        '- {0} دورة في الفترة دي مامسجلوش عدد النداءات، فمش داخلين في المتوسط ده.',
     'Where candidates went over the last {n} runs: news the market has already priced {n}, model had no view {n}, edge too thin to size a stake {n}.':
         'المرشحين راحوا فين على آخر {0} دورة: خبر السوق سعّره خلاص {1}، الموديل مالوش رأي {2}، الميزة أرفع من إن تتحددلها حصة {3}.',
     'Dropped candidates that have since resolved: {n}, model Brier {n} on them.':
@@ -18397,12 +18406,24 @@ def weekly_summary(state, now=None):
     runs_in_period = [run for run in (state.get("runs") or [])
                       if (parse_iso(run.get("at")) or start) >= start]
     if runs_in_period:
-        calls = sum(int(run.get("model_calls") or 0) for run in runs_in_period)
+        # A run that kept no call count is not a run that made no calls. Summing
+        # the missing ones as zero reported "0 over 1 run, 0.0 per run" for a
+        # week the bot ran, and pulled the average down with them.
+        _counted = [run for run in runs_in_period if run.get("model_calls") is not None]
+        calls = sum(int(run.get("model_calls") or 0) for run in _counted)
         stopped = sum(1 for run in runs_in_period if run.get("budget_hit"))
-        lines += ["",
-                  f"Model calls this period: {calls} over {_count(len(runs_in_period), 'run')}, "
-                  f"{calls / len(runs_in_period):.1f} per run against a ceiling of "
-                  f"{MODEL_CALLS_PER_RUN}."]
+        lines += [""]
+        if _counted:
+            lines.append(
+                f"Model calls this period: {calls} over {_count(len(_counted), 'run')}, "
+                f"{calls / len(_counted):.1f} per run against a ceiling of "
+                f"{MODEL_CALLS_PER_RUN}.")
+        _uncounted = len(runs_in_period) - len(_counted)
+        if _uncounted:
+            lines.append(
+                f"- {_count(_uncounted, 'run')} in this period kept no call count, so "
+                + ("it is" if _uncounted == 1 else "they are")
+                + " left out of that average.")
         if stopped:
             lines.append(f"Runs that hit the ceiling and stopped early: {stopped} of "
                          f"{len(runs_in_period)}. Those runs left part of the shortlist "
@@ -23202,6 +23223,20 @@ def cmd_selftest():
     _quiet_week = weekly_summary({"suggestions": [], "runs": [],
                                   "paper_record": [{"status": "scored", "won": True,
                                                     "tier": "high"}]})
+    # A run that kept no call count is not a run that made no calls.
+    _no_count = weekly_summary({"suggestions": [], "runs": [
+        {"at": "2026-12-30T00:00:00+00:00"},
+        {"at": "2026-12-31T00:00:00+00:00", "model_calls": 40}], "paper_record": []})
+    check("a run with no call count is not averaged in as zero",
+          "Model calls this period: 40 over 1 run, 40.0 per run" in _no_count,
+          _no_count[:500])
+    check("the run left out of the average is named",
+          "1 run in this period kept no call count, so it is left out" in _no_count,
+          _no_count[:500])
+    _no_count_ar, _no_count_left = render_arabic_report(_no_count)
+    check("the note about the missing count is Arabic",
+          "مامسجلتش عدد النداءات" in _no_count_ar and not _no_count_left,
+          str(_no_count_left)[:200])
     check("a quiet week says no suggestion settled, not that nothing settled",
           "no suggestion settled" in _quiet_week and "and nothing settled" not in _quiet_week,
           _quiet_week[:300])

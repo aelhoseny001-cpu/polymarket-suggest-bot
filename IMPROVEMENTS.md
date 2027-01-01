@@ -6413,3 +6413,13 @@ Two couplings this exposed and fixed. `framing_edges` read the primary framing's
 **Measured.** Suite 1,766 -> 1,768 checks, green. A week with no suggestions but a settled measurement entry now reads "Nothing was suggested this week and no suggestion settled, so the record did not move." and comes out Arabic ("مفيش اقتراحات الأسبوع ده ومفيش اقتراح اتحل، فالسجل مكانش فيه حركة."). Restoring the old wording fails two named checks, one of which finds the line untranslated.
 
 **Not claimed.** That the recap and the measurement record now agree in every case: they count different things, and this round only stopped one of them from speaking for the other.
+
+## Round 306 - A run that kept no call count was averaged in as a run that made no calls
+
+**The fault.** The weekly cost line summed each run's stored call count with a missing field read as zero, so a week in which the bot ran but the field was not written reported "Model calls this period: 0 over 1 run, 0.0 per run" - a cost of nothing on the line that exists to show the cost. And because the line is shaped for "runs", a week with exactly one run had no Arabic template and came out in English.
+
+**The change.** Only runs that kept a count go into the sum and the average, the runs left out are named in their own line, and the singular shape has its Arabic template.
+
+**Measured.** Suite 1,768 -> 1,771 checks, green. A week with one counted run of 40 calls and one run with no count now reads "Model calls this period: 40 over 1 run, 40.0 per run against a ceiling of 890." plus "- 1 run in this period kept no call count, so it is left out of that average.", and the note comes out Arabic. Averaging the uncounted run in as zero fails three named checks.
+
+**Not claimed.** That the missing counts are recoverable: they are not stored, and this round only stops them being read as zero.
