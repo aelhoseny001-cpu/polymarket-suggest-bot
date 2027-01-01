@@ -6633,3 +6633,15 @@ Two couplings this exposed and fixed. `framing_edges` read the primary framing's
 **Measured.** Suite 1,808 -> 1,810 checks, green. A pass that judged 29 markets now reads "The model was asked about 29 markets this run and none of them came back as a pick.", a pass that asked nothing still says "Nothing reached the model this run.", and suppressing the branch fails the named check.
 
 **Not claimed.** That the count is the number the model answered rather than the number it was asked: it is the analysed count, and the wording follows it.
+
+## Round 328 - The message path, reviewed and left alone
+
+**What was reviewed.** The one message a run sends: its header, the pick lines, the movement line, the link, the coverage line and the three report links. A pick renders as "TAKE YES - <question>", then "price 40% | bot 55% | confidence high", then the movement, the reason, what would change the mind, and the market's own link.
+
+**What was found.** Nothing worth changing. The numbers carry their units, the side is named in the same words the report uses, a missing field says "not recorded" rather than printing nothing or a zero, and the coverage line and the links survive the character cap because the rows give way first. Two things were noticed and not touched: the movement line reads "first sighting" with no label, and a pick with no recorded flip says "would change the mind: not recorded". Both are accurate, and rewording them is a preference rather than a fault.
+
+**The change.** None.
+
+**Measured.** Suite 1,810 checks, green, unchanged: this round changed no code.
+
+**Not claimed.** That the message is perfect: this was one read of one path, and the rounds that found real defects here found them by building an input the run had not produced yet.
