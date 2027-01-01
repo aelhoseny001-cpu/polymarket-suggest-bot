@@ -6619,8 +6619,12 @@ def validate_markets_csv_pair(en_path, ar_path, dropped_ids=()):
                 "en": "the two files do not list the same markets",
                 "ar": "الملفين مش فيهم نفس الأسواق"})
     for market_id in sorted(set(en_rows) & set(ar_rows)):
+        # The movement column too: the two files print it in their own words, and
+        # a pair that disagreed about how far the number moved would be two files
+        # describing one market two ways - the fault this whole gate exists for.
         for label, index, kind in (("pick", 3, "pick"), ("market price", 4, "percent"),
-                                   ("estimate", 5, "percent"), ("difference", 6, "points")):
+                                   ("estimate", 5, "percent"), ("difference", 6, "points"),
+                                   ("movement", 7, "points")):
             if _csv_same_number(en_rows[market_id][index], ar_rows[market_id][index], kind):
                 continue
             for lang in ("en", "ar"):
@@ -30164,6 +30168,37 @@ def cmd_selftest():
           and "Moved since the last pass" not in _ar_rec_page, _ar_rec_page[-300:])
     # A price never prints as 0% or 100%: both are certainty the market did not
     # offer, and rounding produced them at the two ends.
+    # The pair gate compares the movement column too: two files that disagreed
+    # about how far the number moved were not caught by anything.
+    import csv as _csv_mod
+    import tempfile as _tempfile
+    _pair_dir = _tempfile.mkdtemp()
+    _pair_row = {"tier": "medium", "market": "Will X happen?", "market_ar": "هل X؟",
+                 "link": "https://polymarket.com/market/x", "side": "NO", "price": 0.44,
+                 "probability": 0.30, "gap": -0.14, "moved_note": "moved", "moved": 0.012,
+                 "taken": ("taken", ""), "category": "Crypto", "reason": "why",
+                 "reason_ar": "سبب", "flip": "fact", "flip_ar": "حقيقة", "volume": 1000.0,
+                 "liquidity": 2000.0, "market_id": "0x1", "resolves": "1 Feb 2027",
+                 "resolves_ar": "1 فبراير 2027", "on_side": False, "confidence": "high"}
+    _pair_en = os.path.join(_pair_dir, "en.csv")
+    _pair_ar = os.path.join(_pair_dir, "ar.csv")
+    for _path, _lang, _header in ((_pair_en, "en", CSV_HEADER_EN),
+                                  (_pair_ar, "ar", CSV_HEADER_AR)):
+        with open(_path, "w", encoding="utf-8", newline="") as _fh:
+            _w = _csv_mod.writer(_fh)
+            _w.writerow(_header)
+            _w.writerow(["note" if _lang == "en" else "ملاحظة", "n"]
+                        + [""] * (len(_header) - 2))
+            _w.writerow(_csv_row_values(_pair_row, _lang))
+    check("a pair that agrees on the movement passes the gate",
+          not any(validate_markets_csv_pair(_pair_en, _pair_ar).values()), "")
+    _ar_rows = list(_csv_mod.reader(open(_pair_ar, encoding="utf-8")))
+    _ar_rows[-1][7] = "+9.9 نقطة"
+    with open(_pair_ar, "w", encoding="utf-8", newline="") as _fh:
+        _csv_mod.writer(_fh).writerows(_ar_rows)
+    check("a pair that disagrees on the movement is caught",
+          any("movement" in str(failure.get("detail"))
+              for failure in validate_markets_csv_pair(_pair_en, _pair_ar)["en"]), "")
     check("a price never prints as certainty it did not offer",
           _percent_text(0.005) == "<1%" and _percent_text(0.006) == "1%"
           and _percent_text(0.996) == ">99%" and _percent_text(0.44) == "44%",
