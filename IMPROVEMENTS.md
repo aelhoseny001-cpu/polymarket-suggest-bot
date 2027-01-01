@@ -5872,3 +5872,13 @@ Two more faults came out of the same read, both mine:
 **Measured.** Suite 1,648 checks before and after, green - the removal takes a helper no check exercised, and a scan of the module's 509 top-level functions now finds none that is defined and never referenced.
 
 **Not claimed.** This is hygiene, not a behaviour change: nothing a run produces reads differently for it.
+
+## Round 252 - The headline counted two ways and the tables below it counted one
+
+**The fault.** The measurement record's score line shows the record with the entries whose rules moved after the pick, and beside it the same record without them. The two tables underneath - by tier and by category - still counted every settled entry once, so the page gave a reader two methods for the same question: the headline said 1 of 2 and the table under it said medium 1/2 with no way to tell which of the two numbers it belonged to.
+
+**The change.** Both tables now carry the same second number as the headline, labelled the same way: "The same by tier, without the 1 entry whose rules moved: medium 1/1." A page that shows two numbers in one place shows them everywhere.
+
+**Measured.** Suite 1,649 -> 1,650 checks, green. One check requires both tables' second lines on a record holding one moved entry and one unchanged one; a second requires both lines in Arabic with nothing left over. With the block disabled both fail. The Arabic is translated by rule rather than by shape, because the tier and category names come from the data - a template keyed on the exact line goes stale the first time a category changes.
+
+**Not claimed.** The second line carries the hit rate only, not the average return the first line shows: a return over one or two entries says less than the count does, and the headline's second number does not carry it either.

@@ -8156,6 +8156,30 @@ def _ar_structural(line):
     # exact-shape template goes stale the moment a hash or a gate list changes:
     # the 07:07 pass on 2027-01-01 left all three in English inside the Arabic
     # report. They are translated by rule instead.
+    match = re.match(r"^- The same by (tier|category), without the (.+?) whose rules "
+                     r"moved: (.+)\.$", line)
+    if match:
+        # The second number under each table, translated by rule because the group
+        # names come from the data: a template keyed on the exact line would go
+        # stale the first time a category changed.
+        _label_ar = "ترتيب" if match.group(1) == "tier" else "مجال"
+        _howmany = match.group(2)
+        _num = re.match(r"^(\d+)", _howmany)
+        if _num:
+            _howmany = (f"{_num.group(1)} قيد" if _num.group(1) == "1"
+                        else f"{_num.group(1)} قيود")
+        _items = []
+        for _part in match.group(3).split(", "):
+            _m = re.match(r"^(.+?) (\d+)/(\d+)$", _part)
+            if not _m:
+                _items.append(_part)
+                continue
+            _name = _m.group(1)
+            _name_ar = (AR_TIER.get(_name.strip().lower())
+                        or AR_CATEGORY.get(_name.strip()) or _name)
+            _items.append(f"{_name_ar} {_m.group(2)}/{_m.group(3)}")
+        return (f"- نفس التقسيم بال{_label_ar}، من غير {_howmany} اللي قواعدهم "
+                "اتغيرت: " + "، ".join(_items) + ".")
     match = re.match(r"^- Deep prompt fingerprint: (.+)$", line)
     if match:
         return f"- بصمة برومبت المرحلة العميقة: {match.group(1)}"
@@ -12879,6 +12903,25 @@ def paper_record_section(state):
                          + (f" ({_avg:+.1f}% a side)" if _avg is not None else ""))
         lines.append("")
         lines.append(f"By {label}: " + ", ".join(parts))
+        # The same two numbers as the headline: a table that counted every settled
+        # entry while the score above it counted two ways would give a reader two
+        # methods for the same page. Ahmed asked for one.
+        if _changed:
+            kept_groups = {}
+            for entry in _kept:
+                name = str(entry.get(key) or "unknown")
+                slot = kept_groups.setdefault(name, {"count": 0, "right": 0})
+                slot["count"] += 1
+                slot["right"] += 1 if entry.get("won") else 0
+            if kept_groups:
+                kept_parts = [f"{_markdown_escape(name)} {kept_groups[name]['right']}/"
+                              f"{kept_groups[name]['count']}"
+                              for name in sorted(kept_groups,
+                                                 key=lambda item: (-kept_groups[item]["count"],
+                                                                   item))]
+                lines.append(f"- The same by {label}, without the "
+                             f"{_count(len(_changed), 'entry', 'entries')} whose rules "
+                             "moved: " + ", ".join(kept_parts) + ".")
     return "\n".join(lines)
 
 
@@ -29263,6 +29306,15 @@ def cmd_selftest():
     _rc_ar, _rc_left = render_arabic_report(_rc_section)
     check("both numbers of the record are Arabic too",
           not _rc_left and "نفس السجل" in _rc_ar, str((_rc_left[:2], _rc_ar[-160:])))
+    _tier_lines = [ln for ln in _rc_section.splitlines() if ln.startswith("- The same by ")]
+    check("both tables carry the same two numbers as the headline",
+          len(_tier_lines) == 2
+          and all("without the 1 entry whose rules moved" in ln for ln in _tier_lines),
+          str(_tier_lines))
+    _tier_ar, _tier_left = render_arabic_report(_rc_section)
+    check("both tables' second numbers are Arabic too",
+          not _tier_left and _tier_ar.count("نفس التقسيم") == 2,
+          str((_tier_left[:2], _tier_ar.count("نفس التقسيم"))))
     check("a timestamp with an offset is unchanged",
           parse_iso("2027-01-01T00:00:00Z").utcoffset() == timedelta(0))
 
