@@ -9242,6 +9242,11 @@ def report_numbers_without_companies(text):
     not to the report's accounting. The check that every company carries an
     Arabic summary is separate, and it is the one that guards that section.
     """
+    # The English page escapes a full stop so markdown prints it, and "$5\.00"
+    # reads as two numbers there while the Arabic page reads one. Both sides are
+    # un-escaped before counting, or the check fails on the escaping rather than
+    # on a number the Arabic lost.
+    text = re.sub(r"\\([().!+\-#\[\]_*])", r"\1", str(text or ""))
     kept, in_companies = [], False
     for line in (text or "").splitlines():
         if line.startswith("## Companies and sectors") or line.startswith("## الشركات والقطاعات"):

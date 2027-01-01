@@ -6919,3 +6919,11 @@ Two couplings this exposed and fixed. `framing_edges` read the primary framing's
 **The change.** The row is built with the market's own `newest_news_ts`, whether or not an estimate exists, so the flag describes the market. Two Arabic lines from run 194 are translated by rule as well: a singular "1 resolved drop" and a gate bullet whose label lives in one map and not the other - the latter placed last in the chain so it cannot steal a line that has its own shape.
 
 **Measured.** Suite 1,851 checks, green on a fresh clone (was 1,850). Rendering run 194's own report: 0 lines left in English (was 2), and a row stopped at no_view still reports the dated news it had.
+
+## Round 362 - The number-parity check counted escaping, not numbers
+
+**What was wrong, and it is why main was red.** Run 194's report carries a question priced "$5\.00". The English page escapes the full stop, so the number reader saw two numbers there ("5" and "00"), and the Arabic page, which no longer carries that escape, saw one ("5.00"). The parity check compared the two and failed, on the escaping rather than on a number the Arabic had lost. It made main red for every commit carrying that report.
+
+**The change.** Both sides are un-escaped before their numbers are counted, so the check compares the numbers the reader sees.
+
+**Measured.** Suite 1,851 checks, green on a fresh clone carrying run 194's own report (was failing three checks there, then one after round 361).
