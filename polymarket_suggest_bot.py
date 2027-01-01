@@ -8368,6 +8368,16 @@ def arabic_latin_words(text):
 
 
 AR_SENTENCES = {
+    # The measurement record's count lines, singular. The templates were written
+    # for the plural and the report prints "1 entry" and "1 market" whenever the
+    # record holds one, so those three lines came out in English inside the
+    # Arabic report - the one place a reader notices immediately.
+    '{n} entry: {n} open, {n} settled.':
+        '{0} قيد: {1} مفتوح، {2} محلول.',
+    '{n} entry: {n} open, {n} settled, {n} excluded.':
+        '{0} قيد: {1} مفتوح، {2} محلول، {3} مستبعد.',
+    '- {n} market where the bot changed sides since it was recorded. Each is still one measurement: the entry is scored on the side it holds now, and the side and probability it held before are kept beside it.':
+        '- {0} سوق البوت غيّر جهته من ساعة ما اتسجل. كل واحد لسه قياس واحد: القيد بيتحسب على الجهة اللي هو عليها دلوقتي، والجهة والاحتمال اللي كان عليه محفوظين جنبها.',
     # The lines the pass has been writing since the weekly read, the resolution
     # windows and the digest note were added: without a template here they were
     # printed in English inside the Arabic report, and the count at the bottom of
@@ -26800,6 +26810,27 @@ def cmd_selftest():
         _own_source = _fh.read()
     check("the deep pool call site does not pass the pool size as the cap",
           _pool_size_cap not in _own_source, _pool_size_cap)
+
+    # One entry, not two: the count lines switch to the singular and every one of
+    # them has to have a template of its own. The templates were written for the
+    # plural, so the Arabic report printed "1 entry: 0 open, 1 settled" in English.
+    _one_base = {"condition_id": "0xone", "status": "open", "side": "no",
+                 "side_price": 0.30, "estimate": 0.20, "price": 0.69,
+                 "tier": TIER_MEDIUM, "category": "Sports", "placeable": True,
+                 "at": "2027-01-01T00:00:00+00:00", "flips": 0}
+    _one_cases = [
+        [_one_base],
+        [dict(_one_base, placeable=False)],
+        [dict(_one_base, flips=1, side_before="yes", probability_before=0.55)],
+        [dict(_one_base, status="excluded", excluded_reason="void")],
+    ]
+    _one_left = []
+    for _case in _one_cases:
+        _text = paper_record_section({"paper_record": [dict(_case[0])]})
+        _ar, _left = render_arabic_report(_text)
+        _one_left += list(_left)
+    check("a record with one entry is Arabic too, singular lines included",
+          not _one_left, str(_one_left[:2]))
 
     # A flipped entry. The record keeps one entry, the entry holds the side the
     # bot holds now, the old side and probability sit beside it, and the paper P&L

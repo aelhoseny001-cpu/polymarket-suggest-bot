@@ -5662,3 +5662,13 @@ Two more faults came out of the same read, both mine:
 **Measured.** With the 06:00 report as the fixture, the renderer's own leftover list went from 25 lines to 0, and the two checks that count them ("every line of the English report has an Arabic template", "the Arabic report carries every number the English one does") pass on it.
 
 **Not claimed.** Two checks still fail on that same report and they are not about templates: the Latin-word detector flags the market question inside the pick table and the company headlines, which are English by design, and the company-summary check counts the weekly recap's `**Recap.**` heading as a company. Both are fixture-shaped problems in the checks themselves, not in the report, and both are open.
+
+## Round 231 - The measurement record's singular lines were still English
+
+**The fault.** The Arabic report's templates for the measurement record were written for the plural: "{n} entries: {n} open, {n} settled" and "{n} markets where the bot changed sides". The report prints "1 entry" and "1 market" whenever the record holds exactly one, so a record with a single entry - which is what a fresh record is - printed three of its lines in English inside the Arabic report. The check that guards the record's Arabic used a two-entry fixture, so it never saw the singular.
+
+**The change.** Three singular templates: the entry count with and without an excluded entry, and the single-market flipped line.
+
+**Measured.** Suite 1,603 -> 1,604 checks, green. The new check renders four one-entry records - open and placeable, open and not placeable, flipped, and excluded - and fails on any line the Arabic report leaves in English. Proven: with the three templates removed it fails naming exactly `1 entry: 1 open, 0 settled.`
+
+**Not claimed.** The plural templates are unchanged, and a record with one entry still says "1" rather than "one" in English, which is the report's style everywhere else.
