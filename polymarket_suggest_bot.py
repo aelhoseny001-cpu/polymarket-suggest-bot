@@ -12630,6 +12630,51 @@ def batch_prompt(chunk, show_price=None):
     return "\n".join(lines)
 
 
+def _complete_objects(text):
+    """The complete JSON objects in a truncated array, in order.
+
+    A cut-off answer is a valid prefix of a valid answer: every object written
+    before the cut closed its own brace. Run 199 lost 50 of 225 markets in two
+    batches whose arrays never closed, and the verdicts already sitting in those
+    replies were thrown away with the broken tail. Scanning for balanced braces
+    recovers them; the id check downstream is what stops a half-written object
+    from counting, and the error still says the answer was cut off.
+    """
+    out = []
+    depth = 0
+    begin = None
+    in_string = False
+    escaped = False
+    for i, ch in enumerate(text):
+        if in_string:
+            if escaped:
+                escaped = False
+            elif ch == "\\":
+                escaped = True
+            elif ch == '"':
+                in_string = False
+            continue
+        if ch == '"':
+            in_string = True
+            continue
+        if ch == "{":
+            if depth == 0:
+                begin = i
+            depth += 1
+        elif ch == "}":
+            if depth:
+                depth -= 1
+                if depth == 0 and begin is not None:
+                    try:
+                        obj = json.loads(text[begin:i + 1])
+                    except ValueError:
+                        obj = None
+                    if isinstance(obj, dict):
+                        out.append(obj)
+                    begin = None
+    return out
+
+
 def parse_batch_answer(text, wanted):
     """Match the model's answer to the ids the prompt supplied.
 
@@ -12639,22 +12684,28 @@ def parse_batch_answer(text, wanted):
     Returns (verdicts, missing, unknown, error).
     """
     verdicts, unknown = {}, []
+    cut_off = False
     if not text:
         return verdicts, sorted(wanted), unknown, "no answer"
     body = re.sub(r"```[a-zA-Z]*", "", text).strip()
     start, end = body.find("["), body.rfind("]")
     if start >= 0 and end <= start:
-        # An opening bracket and no closing one is a reply that was cut off, and
-        # the fix for it is the output budget, not a retry against the provider.
-        return verdicts, sorted(wanted), unknown, "the answer was cut off before the array closed"
-    if start < 0 or end <= start:
+        # An opening bracket and no closing one is a reply that was cut off. The
+        # budget is the first fix; the objects that arrived before the cut are
+        # answers the model did give, and they are read before the tail is dropped.
+        items = _complete_objects(body[start:])
+        if not items:
+            return verdicts, sorted(wanted), unknown, "the answer was cut off before the array closed"
+        cut_off = True
+    elif start < 0:
         return verdicts, sorted(wanted), unknown, "no JSON array in the answer"
-    try:
-        items = json.loads(body[start:end + 1])
-    except ValueError:
-        return verdicts, sorted(wanted), unknown, "the answer was not valid JSON"
-    if not isinstance(items, list):
-        return verdicts, sorted(wanted), unknown, "the answer was not a list"
+    if not cut_off:
+        try:
+            items = json.loads(body[start:end + 1])
+        except ValueError:
+            return verdicts, sorted(wanted), unknown, "the answer was not valid JSON"
+        if not isinstance(items, list):
+            return verdicts, sorted(wanted), unknown, "the answer was not a list"
     rejected = 0
     no_view = 0
     for item in items:
@@ -12720,6 +12771,9 @@ def parse_batch_answer(text, wanted):
             return verdicts, sorted(wanted), unknown, "the answer carried no usable verdicts"
         return (verdicts, sorted(wanted), unknown,
                 "no id in the answer matched the batch")
+    if cut_off:
+        return (verdicts, sorted(set(wanted) - set(verdicts)), unknown,
+                "the answer was cut off before the array closed")
     return verdicts, sorted(set(wanted) - set(verdicts)), unknown, ""
 
 
@@ -31566,6 +31620,34 @@ def cmd_selftest():
         check("the run log shows what the provider actually said",
               any("the answer began" in line and "m0000" in line for line in _log_lines),
               str(_log_lines[:2]))
+        # A reply cut off after three whole objects is three answers the model did
+        # give. Run 199 lost 50 of 225 markets to two such batches, every verdict
+        # in them thrown away with the broken tail.
+        _salvage = ('[{"id":"m0000","p":0.42,"why":"a"},{"id":"m0001","p":0.61,"why":"b"},'
+                    '{"id":"m0002","p":null,"why":"no view"},{"id":"m0003","p":0.5,"wh')
+        _sv, _smiss, _sunk, _serr = parse_batch_answer(_salvage, {"m0000", "m0001",
+                                                                  "m0002", "m0003", "m0004"})
+        check("the whole verdicts before a cut are kept, and the cut is still named",
+              sorted(_sv) == ["m0000", "m0001", "m0002"] and _smiss == ["m0003", "m0004"]
+              and _serr == "the answer was cut off before the array closed",
+              f"{sorted(_sv)} missing {_smiss} err {_serr!r}")
+        check("a brace inside a quoted reason does not split the object",
+              len(_complete_objects('[{"id":"m0000","p":0.4,"why":"a } inside"}]')) == 1
+              and _complete_objects('[{"id":"m0000","p":0.4,"why":"a \\" } b"}]')[0]["id"] == "m0000",
+              str(_complete_objects('[{"id":"m0000","p":0.4,"why":"a \\" } b"}]')))
+        check("an object that never closed is not counted as an answer",
+              _complete_objects('[{"id":"m0000","p":0.42,"why":"the answer stops') == [],
+              str(_complete_objects('[{"id":"m0000","p":0.42,"why":"the answer stops')))
+        # End to end: the same cut, through the batch stage that writes the report.
+        _partial = ('[{"id":"m0000","p":0.42,"why":"a"},{"id":"m0001","p":0.58,"why":"b"},'
+                    '{"id":"m0002","p":0.5,"why":"c"},{"id":"m0003","p":0.4,"wh')
+        globals()["ask_model"] = lambda prompt, system=None, budget=None, max_tokens=None: _partial
+        _est_d, _stats_d = estimate_all_markets(_items_b[:10], None, batch_size=10)
+        check("a cut-off batch still prices the markets it did answer",
+              len(_est_d) == 3
+              and _stats_d[0]["error"] == "the answer was cut off before the array closed"
+              and _stats_d[0]["answered"] == 3,
+              f"{len(_est_d)} estimates, {_stats_d[0]}")
     finally:
         globals()["ask_model"] = _real_ask_b
         globals()["API_KEY"] = ""
