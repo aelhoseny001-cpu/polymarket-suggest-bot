@@ -8854,6 +8854,13 @@ AR_SENTENCES_BEFORE_THE_MONEY = {
 }
 
 
+# What write_latest_report returns when the Arabic page could not be written, and
+# what the English page says in that case.
+ARABIC_WRITE_FAILED = -1
+ARABIC_WRITE_FAILED_LINE = ("- The Arabic page could not be rewritten this run, so the "
+                            "one beside this report is from an earlier pass.")
+
+
 def write_latest_report(content):
     """Atomically replace the public latest-run report, in both languages.
 
@@ -8881,9 +8888,17 @@ def write_latest_report(content):
         os.replace(ar_tmp, ar_target)
     except Exception as exc:
         # The English report is the one that must land. A failed Arabic write is
-        # logged and does not take the run with it.
+        # logged and does not take the run with it - but it does not read as a
+        # translation that worked either: the English page says the Arabic one was
+        # not rewritten, so a stale latest-ar.md from an earlier pass cannot sit
+        # beside a current English page with nothing to tell them apart.
         log(f"the Arabic report could not be written ({exc.__class__.__name__})")
-        return 0
+        try:
+            with open(target, "w", encoding="utf-8", newline="\n") as fh:
+                fh.write(content.rstrip() + "\n\n" + ARABIC_WRITE_FAILED_LINE + "\n")
+        except OSError as write_exc:  # silence-ok: the English page already landed
+            log(f"the failure notice could not be added ({write_exc.__class__.__name__})")
+        return ARABIC_WRITE_FAILED
     return len(leftovers or [])
 
 
@@ -14617,7 +14632,11 @@ def cmd_scan():
         log(f"experiment ledger failed: {exc.__class__.__name__}")
     state["provider"] = provider_state_after_run(skip_model_stage, provider_last,
                                                 probed=probed)
-    counts["arabic_leftovers"] = write_latest_report(report)
+    _ar_left = write_latest_report(report)
+    counts["arabic_leftovers"] = _ar_left if _ar_left is not None and _ar_left >= 0 else 0
+    if _ar_left is not None and _ar_left < 0:
+        counts["arabic_write_failed"] = True
+        run_notes.append("The Arabic page could not be rewritten; the English one says so.")
     if counts["arabic_leftovers"]:
         log(f"the Arabic report carries {_count(counts['arabic_leftovers'], 'English line')} "
             f"with no template yet; they are counted at the bottom of "
@@ -28829,6 +28848,26 @@ def cmd_selftest():
           str(_naive))
     check("a timestamp with an offset is unchanged",
           parse_iso("2027-01-01T00:00:00Z").utcoffset() == timedelta(0))
+
+    # A failed Arabic write returned 0, which read as "nothing left in English" -
+    # a stale latest-ar.md from an earlier pass beside a current English page.
+    _arw_dir = tempfile.mkdtemp()
+    _arw_cwd = os.getcwd()
+    _real_render = globals()["render_arabic_report"]
+    try:
+        os.chdir(_arw_dir)
+        def _boom(_content):
+            raise RuntimeError("the renderer failed")
+        globals()["render_arabic_report"] = _boom
+        _arw_result = write_latest_report("# English report\n\nbody\n")
+        _arw_english = open(REPORT_PATH, encoding="utf-8").read()
+    finally:
+        globals()["render_arabic_report"] = _real_render
+        os.chdir(_arw_cwd)
+    check("a failed Arabic write is a sentinel, not a clean zero",
+          _arw_result == ARABIC_WRITE_FAILED, str(_arw_result))
+    check("the English page says the Arabic one was not rewritten",
+          ARABIC_WRITE_FAILED_LINE in _arw_english, _arw_english[-300:])
 
     # One number, one word: the message count, the ledger and the report.
     _agree_rows = [{"condition_id": "p1", "question": "P1?", "estimate": {"p": 0.7, "why": "w"},
