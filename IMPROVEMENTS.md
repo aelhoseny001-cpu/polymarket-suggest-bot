@@ -5742,3 +5742,13 @@ Two more faults came out of the same read, both mine:
 **Measured.** Suite 1,633 -> 1,634 checks, green. The old case is rewritten as a NO leg at 0.99 (one book, skipped, counted), and a new check prices a pair whose listed price is 0.60 against a 0.50 NO leg - the old sum skipped it. Proven: with the listed price put back into the bound it fails with `1 books, 0 context`.
 
 **Not claimed.** The skip fires less often now, so a run that skips the model fetches the YES book for pairs the old rule would have dropped unlooked: at most eight more requests on such a run, against a book that had a real pair sitting behind the shortcut.
+
+## Round 239 - A rate limit the retry survived made the reader go faster
+
+**The fault.** The news reader paces itself: it waits 1.2 seconds between searches, and only tightens to the 0.5 floor after five clean ones. The comment above it promises that "one 429 puts it back to the slow pace". It did not. A 429 on the first attempt sleeps six seconds and retries, and when the retry succeeded the call fell through to the clean-call line and counted as a good search - the streak went up, not to zero. A runner being refused every few searches therefore kept tightening its pace into more refusals, which is the opposite of what the wait is for.
+
+**The change.** The refusal itself resets the clean streak, before the retry, whatever the retry then does.
+
+**Measured.** Suite 1,634 -> 1,635 checks, green. The new check runs one search whose first attempt answers 429 and whose second answers a real feed, starting from the fast pace, and requires the streak to come back under the speed-up threshold. Proven: with the reset taken out it fails with `1 items, streak 6`.
+
+**Not claimed.** The six-second wait before the retry is unchanged, and a refusal still costs that search its evidence for the run.

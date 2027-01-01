@@ -2936,6 +2936,13 @@ def fetch_stories_for(query_text, lookback, limit):
             status = getattr(exc.response, "status_code", None)
             if status == 429 and attempt == 1:
                 log(f"news rate limited for '{query_text[:40]}'; waiting once")
+                # The paragraph above this reader promises that one 429 puts the
+                # pace back to the cautious value. It only did when the retry
+                # also failed: a 429 the retry survived fell through to the
+                # clean-call line below and counted as a good search, so a runner
+                # being refused every few searches kept tightening its pace into
+                # more refusals. The refusal is the signal, whatever happens next.
+                _NEWS_CLEAN_STREAK[0] = 0
                 time.sleep(NEWS_RETRY_SLEEP_SECONDS)
                 continue
             if status == 429:
@@ -19709,6 +19716,56 @@ def cmd_selftest():
         # One search engine is a single point of failure. When it refuses, the
         # same search goes to a second free source rather than leaving the run
         # with no evidence at all.
+        # One 429 that the retry survives is still a refusal: the pace has to go
+        # back to the cautious value, or an intermittent block speeds the reader
+        # up into a longer one.
+        _feed_ok = (b"<rss><channel><item><title>Story</title>"
+                    b"<link>https://example.org/a</link>"
+                    b"<pubDate>Fri, 01 Jan 2027 00:00:00 GMT</pubDate>"
+                    b"<source>Example</source></item></channel></rss>")
+
+        class _OnceResp:
+            def __init__(self, status, content=b""):
+                self.status_code = status
+                self.content = content
+                self.headers = {"Content-Type": "application/rss+xml; charset=utf-8"}
+                self.encoding = "utf-8"
+
+            def raise_for_status(self):
+                if self.status_code >= 400:
+                    raise real_requests.HTTPError(response=self)
+
+            def iter_content(self, size=65536):
+                yield self.content
+
+            def close(self):
+                return None
+
+        _once = {"n": 0}
+
+        def _refuse_once(*args, **kwargs):
+            _once["n"] += 1
+            return _OnceResp(429) if _once["n"] == 1 else _OnceResp(200, _feed_ok)
+
+        _save_transport = globals().get("_PINNED_TRANSPORT")
+        _save_retry = globals()["NEWS_RETRY_SLEEP_SECONDS"]
+        _save_counters = (_NEWS_CLEAN_STREAK[0], _NEWS_429_STREAK[0], _NEWS_FAILURES[0])
+        try:
+            globals()["_PINNED_TRANSPORT"] = _refuse_once
+            globals()["NEWS_RETRY_SLEEP_SECONDS"] = 0
+            _NEWS_429_STREAK[0] = 0
+            _NEWS_FAILURES[0] = 0
+            _NEWS_CLEAN_STREAK[0] = NEWS_CLEAN_CALLS_BEFORE_SPEEDUP  # already at the fast pace
+            _got_once = fetch_stories_for("test query", "14d", 5)
+            check("a 429 the retry survives still resets the clean streak",
+                  bool(_got_once)
+                  and _NEWS_CLEAN_STREAK[0] < NEWS_CLEAN_CALLS_BEFORE_SPEEDUP,
+                  f"{len(_got_once)} items, streak {_NEWS_CLEAN_STREAK[0]}")
+        finally:
+            globals()["_PINNED_TRANSPORT"] = _save_transport
+            globals()["NEWS_RETRY_SLEEP_SECONDS"] = _save_retry
+            _NEWS_CLEAN_STREAK[0], _NEWS_429_STREAK[0], _NEWS_FAILURES[0] = _save_counters
+
         check("a Google query is cut down to what the fallback can use",
               _gdelt_query('"Amazon" (shares OR earnings OR "AMZN")') == "Amazon AMZN",
               _gdelt_query('"Amazon" (shares OR earnings OR "AMZN")'))
