@@ -700,7 +700,12 @@ OPENROUTER_API_KEY = os.environ.get("OPENROUTER_API_KEY", "").strip()
 # A free model, not the first one listed: this one is the largest free model
 # OpenRouter serves that answers a market question with a reason and a number.
 OPENROUTER_MODEL = os.environ.get(
-    "OPENROUTER_MODEL", "deepseek/deepseek-r1-0528:free").strip()
+    "OPENROUTER_MODEL", "nvidia/nemotron-3-ultra-550b-a55b:free").strip()
+# The next hop on the same key: it answers, but with empty content at a small
+# token ceiling, so it is tried after the model that answered first time and
+# never instead of it.
+OPENROUTER_MODEL_2 = os.environ.get(
+    "OPENROUTER_MODEL_2", "nvidia/nemotron-3.5-lightning:free").strip()
 GROQ_BASE_URL = os.environ.get("GROQ_BASE_URL", "https://api.groq.com/openai/v1").strip()
 GROQ_API_KEY = os.environ.get("GROQ_API_KEY", "").strip()
 # The model that answers, not the one the docs used to list: llama-3.3-70b is
@@ -5276,6 +5281,10 @@ def configured_providers():
     if OPENROUTER_API_KEY:
         providers.append(_provider("openrouter", OPENROUTER_BASE_URL, OPENROUTER_API_KEY,
                                    OPENROUTER_MODEL, "chat_completions"))
+        if OPENROUTER_MODEL_2:
+            providers.append(_provider("openrouter-2", OPENROUTER_BASE_URL,
+                                       OPENROUTER_API_KEY, OPENROUTER_MODEL_2,
+                                       "chat_completions"))
     if GROQ_API_KEY:
         providers.append(_provider("groq", GROQ_BASE_URL, GROQ_API_KEY,
                                    GROQ_MODEL, "chat_completions"))
@@ -5313,9 +5322,9 @@ def configured_providers():
     # Among the fallbacks the strong free tiers keep their order and the lite keys
     # rotate behind them: the rank is what a run reads, so a lite key that has
     # made no calls cannot jump ahead of a stronger model that has.
-    _rank = {"openrouter": 0, "groq": 1, "groq-2": 2}
+    _rank = {"openrouter": 0, "openrouter-2": 1, "groq": 2, "groq-2": 3}
     fallbacks = [provider for provider in offered if provider["name"] != "primary"]
-    fallbacks.sort(key=lambda provider: (_rank.get(provider["name"], 3),
+    fallbacks.sort(key=lambda provider: (_rank.get(provider["name"], 4),
                                          _int_or_zero(_PROVIDER_CALLS[0].get(provider["name"])),
                                          _KEY_LAST_CALL[0].get(provider["name"], 0.0)))
     return primary + fallbacks
@@ -21590,7 +21599,8 @@ def cmd_selftest():
         globals()["FALLBACK_API_KEY"] = "f"
         _names = [x["name"] for x in configured_providers()]
         check("the provider chain is primary, then the free strong tiers, then lite",
-              _names == ["primary", "openrouter", "groq", "groq-2", "fallback"], str(_names))
+              _names == ["primary", "openrouter", "openrouter-2", "groq", "groq-2",
+                         "fallback"], str(_names))
         globals()["OPENROUTER_API_KEY"] = ""
         globals()["GROQ_API_KEY"] = ""
         _names2 = [x["name"] for x in configured_providers()]

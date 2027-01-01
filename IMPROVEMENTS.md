@@ -6967,3 +6967,11 @@ Two couplings this exposed and fixed. `framing_edges` read the primary framing's
 **The change.** The Groq tier asks for `openai/gpt-oss-120b`, and a second model on the same key - `qwen/qwen3.8-27b` - is a provider of its own, because Groq's cap is per model: 100 requests and 200K tokens a day each, 10 a minute. Two models double the day's calls to about 200, which is still short of a run's 176, so Groq stays behind the stronger free tier and behind the primary rather than carrying a run alone.
 
 **Measured.** Suite 1,853 checks, green on a fresh clone; the chain check now pins primary, openrouter, groq, groq-2, fallback.
+
+## Round 368 - The OpenRouter tier now asks for the model that answered
+
+**What was wrong.** The default was a free model nobody had tested. The account's own trial says only one free model answers first time: `nvidia/nemotron-3-ultra-550b-a55b:free`. Three others return "Provider returned error" from upstream capacity, and `nvidia/nemotron-3.5-lightning:free` answers but comes back empty at a small token ceiling.
+
+**The change.** OpenRouter asks for the model that answered, and the lightning one is a second provider on the same key, behind it - a next hop, never the first choice. The chain is now primary, openrouter, openrouter-2, groq, groq-2, fallback.
+
+**Measured.** Suite 1,853 checks, green on a fresh clone; the chain check pins the new order.
