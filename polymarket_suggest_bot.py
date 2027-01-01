@@ -14277,6 +14277,25 @@ def prune_resolved(item):
     return item
 
 
+def mark_record_unresolved(item, reason, now=None):
+    """Set one malformed record aside with its reason, instead of stopping the step.
+
+    cmd_resolve reads each stored suggestion's own fields. A record missing one -
+    written by an older version, or truncated by a bad write - raised on the
+    first index, before save_state, so the same record stopped the resolve step
+    on every run after it and nothing behind it was ever scored. A record that
+    cannot be scored is marked unresolved with the field named, and the rest of
+    the batch is scored.
+    """
+    if not isinstance(item, dict):
+        return False
+    item["status"] = "unresolved"
+    item["unresolved_reason"] = f"malformed record: {reason}"
+    item["resolved_at"] = (now or now_utc()).isoformat()
+    prune_resolved(item)
+    return True
+
+
 def mark_unresolved(items, now=None, grace_days=UNRESOLVED_GRACE_DAYS):
     """Entries whose market never reported an outcome, marked honestly.
 
@@ -14289,6 +14308,8 @@ def mark_unresolved(items, now=None, grace_days=UNRESOLVED_GRACE_DAYS):
     now = now or now_utc()
     marked = 0
     for item in items or []:
+        if not isinstance(item, dict):
+            continue
         if item.get("status") != "open":
             continue
         end = parse_iso(item.get("end_date"))
@@ -14331,14 +14352,23 @@ def cmd_resolve():
     if stale or stale_shadow:
         log(f"marked {stale} suggestion(s) and {stale_shadow} dropped candidate(s) "
             f"as unresolved: no outcome was available in time")
-    open_items = [s for s in state["suggestions"] if s.get("status") == "open"]
+    open_items = [s for s in state.get("suggestions") or []
+                  if isinstance(s, dict) and s.get("status") == "open"]
+    malformed = 0
+    by_condition = {}
+    for item in open_items:
+        condition_id = str(item.get("condition_id") or "").strip()
+        if not condition_id:
+            # No market id, no lookup: this record could never be resolved, and
+            # indexing it here raised before save_state and stopped the step.
+            if mark_record_unresolved(item, "no condition_id"):
+                malformed += 1
+            continue
+        by_condition.setdefault(condition_id, []).append(item)
     if not open_items:
         log("no open suggestions to resolve")
         save_state(state)
         return 0
-    by_condition = {}
-    for item in open_items:
-        by_condition.setdefault(item["condition_id"], []).append(item)
     resolved = 0
     lookup_failures = 0
     for condition_id, items in by_condition.items():
@@ -14359,29 +14389,51 @@ def cmd_resolve():
         current = rules_fingerprint((raw or {}).get("description"),
                                     (raw or {}).get("resolutionSource"))
         for item in items:
-            stored = item.get("rules_fingerprint")
-            if stored and stored != current:
-                # The outcome still happened and is still scored. The flag says
-                # the rules moved under the forecast, which is a fact about the
-                # record and not a reason to throw the result away.
-                item["rules_changed"] = True
-            won = (outcome_yes == 1) if item["side"] == "yes" else (outcome_yes == 0)
-            payout = item["shares"] if won else 0.0
-            item["status"] = "resolved"
-            item["outcome_yes"] = outcome_yes
-            item["brier"] = round((item["model_probability_yes"] - outcome_yes) ** 2, 5)
-            # The market's own price at the moment of the suggestion, scored the
-            # same way. This is the number the bot has to beat to be worth
-            # anything: if it cannot forecast better than the price it read, it
-            # is adding noise, not information.
-            market_price = item.get("market_price_yes")
-            if isinstance(market_price, (int, float)):
-                item["market_brier"] = round((float(market_price) - outcome_yes) ** 2, 5)
-            item["pnl_usd"] = round(payout - item["stake_usd"] - item.get("fee_usd", 0.0), 3)
-            item["won"] = bool(won)
-            item["resolved_at"] = now_utc().isoformat()
-            prune_resolved(item)
-            resolved += 1
+            try:
+                stored = item.get("rules_fingerprint")
+                if stored and stored != current:
+                    # The outcome still happened and is still scored. The flag says
+                    # the rules moved under the forecast, which is a fact about the
+                    # record and not a reason to throw the result away.
+                    item["rules_changed"] = True
+                side = str(item.get("side") or "").strip().lower()
+                if side not in ("yes", "no"):
+                    raise ValueError("side is not yes or no")
+                won = (outcome_yes == 1) if side == "yes" else (outcome_yes == 0)
+                shares = item.get("shares")
+                stake = item.get("stake_usd")
+                probability = item.get("model_probability_yes")
+                if not isinstance(shares, (int, float)) or isinstance(shares, bool):
+                    raise ValueError("shares is not a number")
+                if not isinstance(stake, (int, float)) or isinstance(stake, bool):
+                    raise ValueError("stake_usd is not a number")
+                if not isinstance(probability, (int, float)) or isinstance(probability, bool):
+                    raise ValueError("model_probability_yes is not a number")
+                payout = float(shares) if won else 0.0
+                item["status"] = "resolved"
+                item["outcome_yes"] = outcome_yes
+                item["brier"] = round((float(probability) - outcome_yes) ** 2, 5)
+                # The market's own price at the moment of the suggestion, scored the
+                # same way. This is the number the bot has to beat to be worth
+                # anything: if it cannot forecast better than the price it read, it
+                # is adding noise, not information.
+                market_price = item.get("market_price_yes")
+                if isinstance(market_price, (int, float)):
+                    item["market_brier"] = round((float(market_price) - outcome_yes) ** 2, 5)
+                item["pnl_usd"] = round(payout - float(stake)
+                                        - _float_or_zero(item.get("fee_usd")), 3)
+                item["won"] = bool(won)
+                item["resolved_at"] = now_utc().isoformat()
+                prune_resolved(item)
+                resolved += 1
+            except Exception as exc:
+                # One record that cannot be read must not take the step with it:
+                # the reason is named on that record and the rest are scored.
+                if mark_record_unresolved(
+                        item, f"{exc.__class__.__name__}: {exc}" if str(exc) else
+                        exc.__class__.__name__):
+                    malformed += 1
+                continue
         time.sleep(0.3)
     ledger_scored = score_ledger(state)
     if ledger_scored:
@@ -14403,6 +14455,9 @@ def cmd_resolve():
         log("calibration left as it was: this run did not change the resolved record")
     save_state(state)
     log(f"resolved {resolved} suggestion(s) and {shadow_resolved} dropped candidate(s)")
+    if malformed:
+        log(f"{malformed} stored record(s) could not be scored and are marked "
+            "unresolved with the reason named; they no longer stop the step")
     if lookup_failures:
         log(f"{lookup_failures} market lookup(s) failed this run: those entries stay "
             "open and are retried next run, and the record says the lookup failed")
@@ -19201,6 +19256,48 @@ def cmd_selftest():
           str(_saved_counts))
     check("the committed run carries the Arabic leftover count",
           _saved_counts.get("arabic_leftovers") == 4, str(_saved_counts))
+
+    # cmd_resolve indexed each stored record's own fields, so one record missing
+    # one of them raised before save_state and wedged the step on every run after
+    # it. Each record is guarded now: it is marked unresolved with the field
+    # named, and the rest of the batch is scored.
+    _res_dir = tempfile.mkdtemp(prefix="resolve-")
+    _res_real_state = globals()["STATE_PATH"]
+    _res_real_fetch = globals()["fetch_market_by_condition"]
+    try:
+        globals()["STATE_PATH"] = os.path.join(_res_dir, "state.json")
+        globals()["fetch_market_by_condition"] = lambda cid: {
+            "conditionId": cid, "closed": True, "outcomePrices": '["1", "0"]'}
+        _res_state = {"version": 1, "runs": [], "suggestions": [
+            {"status": "open", "question": "a record with no market id"},
+            {"status": "open", "condition_id": "0xgood", "side": "yes", "shares": 10.0,
+             "stake_usd": 5.0, "model_probability_yes": 0.8, "market_price_yes": 0.5,
+             "end_date": (now_utc() + timedelta(days=3)).isoformat()},
+            {"status": "open", "condition_id": "0xbad", "side": "yes",
+             "stake_usd": 5.0, "model_probability_yes": 0.8},
+        ]}
+        with open(STATE_PATH, "w", encoding="utf-8") as fh:
+            json.dump(_res_state, fh)
+        check("a malformed record does not stop the resolve step",
+              cmd_resolve() == 0, "")
+        with open(STATE_PATH, encoding="utf-8") as fh:
+            _res_saved = json.load(fh)
+        _res_items = {item.get("condition_id") or item.get("question"): item
+                      for item in _res_saved.get("suggestions") or []}
+        check("a record with no market id is marked unresolved, with the reason named",
+              _res_items["a record with no market id"]["status"] == "unresolved"
+              and "no condition_id" in _res_items["a record with no market id"]
+              ["unresolved_reason"], str(_res_items.get("a record with no market id")))
+        check("a record missing a number is marked unresolved, with the field named",
+              _res_items["0xbad"]["status"] == "unresolved"
+              and "shares" in _res_items["0xbad"]["unresolved_reason"],
+              str(_res_items.get("0xbad")))
+        check("the sound record behind them is still scored",
+              _res_items["0xgood"]["status"] == "resolved"
+              and _res_items["0xgood"].get("won") is True, str(_res_items.get("0xgood")))
+    finally:
+        globals()["STATE_PATH"] = _res_real_state
+        globals()["fetch_market_by_condition"] = _res_real_fetch
     globals()["STATE_PATH"] = _deliv_old_path
 
     # The Arabic report: same numbers, Arabic words, written by the same writer.
