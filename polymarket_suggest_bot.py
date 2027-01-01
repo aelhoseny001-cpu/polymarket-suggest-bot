@@ -6630,7 +6630,8 @@ def _price_cell(price):
     return "%.0f%%" % (value * 100.0)
 
 
-def write_markets_page(markets, analysed_rows, coverage, when, provider_name="", tail=None):
+def write_markets_page(markets, analysed_rows, coverage, when, provider_name="", tail=None,
+                       priced=0, duplicates=0):
     """Every open market on one page he can open on his phone.
 
     The model can judge six to ten markets an hour; this page is the other side
@@ -6702,6 +6703,26 @@ def write_markets_page(markets, analysed_rows, coverage, when, provider_name="",
                 tail_blocks.append("<li class=more>and %d more in this group</li>" % (len(items) - 400))
             tail_blocks.append("</ul></details>")
     tail_html = "\n".join(tail_blocks)
+    # The meta line said "every market priced this pass (713)" over a page that
+    # lists 676 rows: a claim of completeness that the page itself contradicts,
+    # and anyone who saw a market priced and came here for it would not find it.
+    # The numbers are derived, not written: what the page shows, what the pass
+    # priced, and the duplicates the feed collapsed on the way in.
+    shown = len(rows) + sum(len(v) for v in (tail or {}).values())
+    page_note = ""
+    if priced and shown != priced:
+        _dupes = _int_or_zero(duplicates)
+        _other = priced - shown - _dupes
+        page_note = f"{shown:,} of the {priced:,} markets priced this pass are on this page"
+        if _dupes and _other > 0:
+            page_note += (f": {_count(_dupes, 'duplicate listing', 'duplicate listings')} "
+                          f"of an event already here, and {_other:,} priced but not listed")
+        elif _dupes:
+            page_note += (f": {_count(_dupes, 'duplicate listing', 'duplicate listings')} "
+                          "of an event already here")
+        elif _other > 0:
+            page_note += f"; {_other:,} priced but not listed"
+        page_note = " &middot; " + _html_escape(page_note)
 
     html = """<!doctype html><html lang=en><meta charset=utf-8>
 <meta name=viewport content="width=device-width,initial-scale=1">
@@ -6728,7 +6749,7 @@ details li.more{color:#777;font-style:italic}
 @media(max-width:520px){td.vol,th.vol,td.liq,th.liq{display:none}}
 </style>
 <h1>Polymarket, every market priced between %d%% and %d%%</h1>
-<p class=meta>%s &middot; %s%s</p>
+<p class=meta>%s &middot; %s%s%s</p>
 <table><thead><tr><th>#</th><th>market</th><th>yes</th><th>1d</th>
 <th class=vol>vol 24h</th><th class=liq>liquidity</th><th>rank</th></tr></thead><tbody>
 %s
@@ -6738,6 +6759,7 @@ details li.more{color:#777;font-style:italic}
              _html_escape(utc_stamp(when)),
              _html_escape(coverage or ""),
              (" &middot; " + _html_escape(provider_name)) if provider_name else "",
+             page_note,
              "\n".join(rows), tail_html)
 
     path = os.path.join(os.getcwd(), MARKETS_PAGE)
@@ -13741,7 +13763,9 @@ def cmd_scan():
         log(f"untradable tail failed: {exc.__class__.__name__}")
     try:
         _page = write_markets_page(markets, analysed_rows, _coverage_text,
-                                   run_started, _ANSWERED_BY[0] or "", tail=_tail)
+                                   run_started, _ANSWERED_BY[0] or "", tail=_tail,
+                                   priced=len(estimates),
+                                   duplicates=counts.get("duplicate_markets_dropped", 0))
         counts["markets_page"] = str(_page)
     except Exception as exc:
         counts["errors"] += 1
@@ -27681,6 +27705,33 @@ def cmd_selftest():
           _cal_line.rstrip().endswith("...")
           and _cal_line.rstrip()[:-3].split()[-1].rstrip(",") in _cal_words,
           _cal_line)
+
+    # markets.html said "every market priced this pass (713)" over a page of 676
+    # rows. The meta line now says how many of the priced markets it carries, and
+    # the numbers are derived from what the page shows and what the pass priced.
+    _pg_dir = tempfile.mkdtemp()
+    _pg_cwd = os.getcwd()
+    try:
+        os.chdir(_pg_dir)
+        _pg_mk = [{"condition_id": "0xpg%d" % i, "question": "Q%d?" % i,
+                   "market_yes_price": 0.5, "rank_score": 1.0 - i / 100.0,
+                   "volume_24h_usd": 10.0, "liquidity_usd": 10.0} for i in range(3)]
+        _pg = write_markets_page(
+            _pg_mk, [], "every market priced this pass (5)", now_utc(), "",
+            tail={"no book": [{"question": "T?", "price": 0.5}]},
+            priced=5, duplicates=1)
+        _pg_html = open(_pg, encoding="utf-8").read()
+        check("the page says how many of the priced markets it lists",
+              "4 of the 5 markets priced this pass are on this page" in _pg_html
+              and "1 duplicate listing of an event already here" in _pg_html,
+              _pg_html[:700])
+        _pg2 = write_markets_page(_pg_mk, [], "every market priced this pass (3)",
+                                  now_utc(), "", priced=3)
+        _pg2_html = open(_pg2, encoding="utf-8").read()
+        check("a page that carries every priced market makes no breakdown claim",
+              "are on this page" not in _pg2_html, _pg2_html[:500])
+    finally:
+        os.chdir(_pg_cwd)
 
     # One number, one word: the message count, the ledger and the report.
     _agree_rows = [{"condition_id": "p1", "question": "P1?", "estimate": {"p": 0.7, "why": "w"},
