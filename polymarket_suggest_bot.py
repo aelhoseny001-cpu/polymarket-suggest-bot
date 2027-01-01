@@ -7053,7 +7053,11 @@ def write_markets_page(markets, analysed_rows, coverage, when, provider_name="",
                 index, question_html,
                 ("<span class=v>%s</span>" % _html_escape(verdict)) if verdict else "",
                 _price_cell(price),
-                ("%+.2f" % move) if move else "0.00",
+                # The day's move, in percent like the price beside it, and a
+                # dash when the feed gave none: "0.00" claimed the price had not
+                # moved on a market whose move was simply missing.
+                ("%+.1f%%" % (_float_or_zero(market.get("change_1d")) * 100))
+                if market.get("change_1d") not in (None, "") else "-",
                 "%.0f" % _float_or_zero(market.get("volume_24h_usd")),
                 "%.0f" % _float_or_zero(market.get("liquidity_usd")),
                 ("%.2f" % score) if score is not None else "-"))
@@ -30266,6 +30270,21 @@ def cmd_selftest():
         _page_text = open(_page_path, encoding="utf-8").read()
     finally:
         os.chdir(_cwd)
+    # The day's move was a bare fraction, and a missing one printed as 0.00.
+    _move_dir = _tf.mkdtemp()
+    _cwd2 = os.getcwd()
+    try:
+        os.chdir(_move_dir)
+        _move_path = write_markets_page([
+            {"condition_id": "0x1", "question": "Moved", "slug": "a",
+             "market_yes_price": 0.44, "change_1d": 0.02},
+            {"condition_id": "0x2", "question": "No move given", "slug": "b",
+             "market_yes_price": 0.44}], [], "coverage", now_utc())
+        _move_text = open(_move_path, encoding="utf-8").read()
+    finally:
+        os.chdir(_cwd2)
+    check("the market page states the day's move in percent, and a dash when there is none",
+          "+2.0%" in _move_text and "0.00" not in _move_text, _move_text[:400])
     check("the market page states the band it counted, not a claim it breaks",
           "every open market this pass" in _page_text
           and "1 of 3 priced between 15% and 85%" in _page_text
