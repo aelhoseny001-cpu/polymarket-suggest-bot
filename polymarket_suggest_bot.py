@@ -12661,7 +12661,12 @@ def correct_estimate(probability, price, curve):
     corrected = float(probability) - a + (1.0 - b) * float(price)
     limit = BIAS_MAX_POINTS / 100.0
     corrected = max(float(probability) - limit, min(float(probability) + limit, corrected))
-    return round(min(0.99, max(0.01, corrected)), 4)
+    # The same band the model's own answers are clamped to: parse_model_answer
+    # holds a raw probability inside 0.03 to 0.97, and a correction that pushed a
+    # number past that would make the bot more certain than it lets the model be -
+    # a certainty the pipeline refuses everywhere else. 0.99 was reachable: a raw
+    # 0.97 with a correction at the 30-point limit lands on it.
+    return round(min(0.97, max(0.03, corrected)), 4)
 
 
 def bias_line(state):
@@ -30167,6 +30172,13 @@ def cmd_selftest():
           and _cat_ar_line.strip() == "بالمجال: جيوسياسة 1/1، كريبتو 2/3"
           and not _tier_ar_left and not _cat_ar_left,
           str((_tier_ar_line.strip(), _cat_ar_line.strip())))
+    # The correction must not be able to make the bot more certain than the model
+    # is allowed to be: 0.99 was reachable from a raw 0.97 and a 30-point limit.
+    _wild = {"a": -0.30, "b": 0.0}
+    check("a correction cannot push a number outside the band the model is held to",
+          correct_estimate(0.97, 0.99, _wild) <= 0.97
+          and correct_estimate(0.03, 0.01, _wild) >= 0.03,
+          str((correct_estimate(0.97, 0.99, _wild), correct_estimate(0.03, 0.01, _wild))))
     check("a timestamp with an offset is unchanged",
           parse_iso("2027-01-01T00:00:00Z").utcoffset() == timedelta(0))
 

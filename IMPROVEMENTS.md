@@ -5953,3 +5953,13 @@ Two couplings this exposed and fixed. `framing_edges` read the primary framing's
 **Measured.** Suite 1,686 -> 1,688 checks, green. One check runs the whole deep stage with a fitted curve in place and requires a pick to come out with the corrected number (0.663 from a raw 0.54 against a 0.55 price), the raw kept, and both framings corrected with the same curve (0.673 and 0.653). With the price line left where it was, that check raises.
 
 **Not claimed.** The movement column will read high on the first pass after this: `estimate_prev` holds the numbers before the correction, so one pass compares corrected numbers against raw ones. It is a one-pass artifact of changing what is stored, not a change in the model.
+
+## Round 260 - The bias correction could make the bot more certain than it lets the model be
+
+**The fault.** Every model answer is clamped to 0.03 - 0.97 the moment it is parsed, and the prompt tells the model the same band. The correction fitted from the record clamped its output to 0.01 - 0.99 instead. A raw 0.97 with a correction at the 30-point limit lands on 0.99 - a certainty the pipeline refuses everywhere else, produced by the bot's own arithmetic rather than by the model, and stored as the number a pick is judged on.
+
+**The change.** The corrected number is clamped to the same 0.03 - 0.97 band, so the correction can move an estimate but cannot make the bot more certain than the model is allowed to be.
+
+**Measured.** Suite 1,692 -> 1,693 checks, green. The new check pushes a raw 0.97 toward 0.99 with a correction at the limit and requires the result to stay at or under 0.97. With the old clamp put back it fails with 0.99.
+
+**Not claimed.** The correction's own movement limit and the fit are untouched: this changes where the corrected number is allowed to land, not how far it is allowed to move.
