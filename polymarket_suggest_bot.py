@@ -5588,7 +5588,10 @@ def candidate_rows(markets, estimates=None, deep_rows=None, tail=None, previous=
         if tier == TIER_LOW:
             stats["low"] += 1
             continue
-        stats[tier] = stats.get(tier, 0) + 1
+        # The tier is counted in the kept branch below, not here. Counted here it
+        # also counted the rows the below-edge drop then removed, so a file of 23
+        # rows was announced as "27 candidates" and the same sentence called four
+        # of those candidates "left out".
         try:
             probability = float(found["p"])
             gap = probability - float(price) if price is not None else None
@@ -5688,6 +5691,8 @@ def candidate_rows(markets, estimates=None, deep_rows=None, tail=None, previous=
                                            or abs(float(row["gap"])) < MIN_EDGE):
             stats["below_edge"] = stats.get("below_edge", 0) + 1
             continue
+        # Counted here, where the row is kept: this is the file's own row count.
+        stats[row["tier"]] = stats.get(row["tier"], 0) + 1
         kept.append(row)
     rows = kept
     rows.sort(key=lambda row: (0 if row["tier"] == TIER_HIGH else 1,
@@ -5754,6 +5759,32 @@ def _csv_row_values(row, lang):
             _csv_text_cell(row.get("market_id") or "")]
 
 
+def csv_candidate_counts(stats):
+    """The counts both the file's note and the chat caption are built from.
+
+    One function owns the denominator. The note and the caption each used to add
+    up their own: the caption's total left out the below-edge and self-
+    contradicting rows entirely, and both called the file's rows "candidates"
+    before the below-edge drop had removed any, so the same file was described as
+    "27 candidates" over 23 data rows with "four of them left out".
+    """
+    stats = stats or {}
+    high = _int_or_zero(stats.get("high"))
+    medium = _int_or_zero(stats.get("medium"))
+    low = _int_or_zero(stats.get("low"))
+    below_edge = _int_or_zero(stats.get("below_edge"))
+    contradictory = _int_or_zero(stats.get("contradictory"))
+    unpriced = _int_or_zero(stats.get("unpriced"))
+    listed = high + medium
+    # Every market that had an estimate and was considered for the file: the rows
+    # in it, plus the ones each reason left out. "filtered" is not here - those
+    # markets never entered the pool the file is drawn from.
+    dropped = low + below_edge + contradictory + unpriced
+    return {"high": high, "medium": medium, "low": low, "below_edge": below_edge,
+            "contradictory": contradictory, "unpriced": unpriced,
+            "listed": listed, "dropped": dropped, "total": listed + dropped}
+
+
 def markets_csv_caption(stats, when_text, detail_files=()):
     """The line that travels with the file, saying which candidates of how many.
 
@@ -5761,35 +5792,38 @@ def markets_csv_caption(stats, when_text, detail_files=()):
     the two numbers were both true of different things: the file carries the high
     and medium rows and leaves the low-confidence and unpriced ones out. A reader
     comparing the file with the report could not tell which number was wrong.
+    Every number here comes from csv_candidate_counts, the same function the
+    file's own note uses, so the two cannot disagree about the same file.
     """
-    listed = int(stats.get("high", 0)) + int(stats.get("medium", 0))
-    total = listed + int(stats.get("low", 0)) + int(stats.get("unpriced", 0))
-    return (f"{listed} of {total} candidates ({stats.get('high', 0)} high, "
-            f"{stats.get('medium', 0)} medium); {stats.get('low', 0)} low-confidence "
-            f"and {stats.get('unpriced', 0)} unpriced left out. "
-            f"{when_text} UTC. " + " + ".join(detail_files))
+    nums = csv_candidate_counts(stats)
+    return (f"{nums['listed']} of {nums['total']} candidates ({nums['high']} high, "
+            f"{nums['medium']} medium); {nums['low']} low-confidence, "
+            f"{nums['below_edge']} within {round(MIN_EDGE * 100)} points of the price, "
+            f"{nums['contradictory']} self-contradicting and {nums['unpriced']} unpriced "
+            f"left out. {when_text} UTC. " + " + ".join(detail_files))
 
 
 def _csv_note(stats, lang):
-    listed = stats["high"] + stats["medium"]
+    _nums = csv_candidate_counts(stats)
+    listed = _nums["listed"]
     if lang == "ar":
-        return (f"{listed} مرشح: {stats['high']} ثقة عالية، "
-                f"{stats['medium']} متوسطة. مش في الملف: "
-                f"{stats['low']} سوق تقديرهم ضعيف بس، "
-                f"و{stats.get('below_edge', 0)} سوق فرقهم أقل من {round(MIN_EDGE * 100)} نقط، "
-                f"و{stats.get('contradictory', 0)} سوق أرقامهم نفسها بتخالف الجهة اللي مكتوبة، "
-                f"و{stats.get('filtered', 0)} سوق متسعّر بس مش عدّى الفلاتر، "
-                f"و{stats['unpriced']} سوق البوت مسعرهمش.")
-    return (f"{_count(listed, 'candidate')}: {stats['high']} high confidence, "
-            f"{stats['medium']} medium. Left out of this file: "
-            f"{_count(stats['low'], 'market')} with only a low-confidence estimate, "
-            f"{_count(stats.get('below_edge', 0), 'market')} whose estimate is within "
+        return (f"{listed} مرشح: {_nums['high']} ثقة عالية، "
+                f"{_nums['medium']} متوسطة. مش في الملف: "
+                f"{_nums['low']} سوق تقديرهم ضعيف بس، "
+                f"و{_nums['below_edge']} سوق فرقهم أقل من {round(MIN_EDGE * 100)} نقط، "
+                f"و{_nums['contradictory']} سوق أرقامهم نفسها بتخالف الجهة اللي مكتوبة، "
+                f"و{_int_or_zero(stats.get('filtered'))} سوق متسعّر بس مش عدّى الفلاتر، "
+                f"و{_nums['unpriced']} سوق البوت مسعرهمش.")
+    return (f"{_count(listed, 'candidate')}: {_nums['high']} high confidence, "
+            f"{_nums['medium']} medium. Left out of this file: "
+            f"{_count(_nums['low'], 'market')} with only a low-confidence estimate, "
+            f"{_count(_nums['below_edge'], 'market')} whose estimate is within "
             f"{round(MIN_EDGE * 100)} points of the price, "
-            f"{_count(stats.get('contradictory', 0), 'market')} whose own numbers "
+            f"{_count(_nums['contradictory'], 'market')} whose own numbers "
             "contradicted the side they named, "
-            f"{_count(stats.get('filtered', 0), 'market')} it priced but the hard "
-            "filters dropped, "
-            f"and {_count(stats['unpriced'], 'market')} it did not price.")
+            f"{_count(_int_or_zero(stats.get('filtered')), 'market')} it priced but the "
+            "hard filters dropped, "
+            f"and {_count(_nums['unpriced'], 'market')} it did not price.")
 
 
 def write_markets_csv(markets, tail, when, coverage, estimates=None, deep_rows=None,
@@ -13483,7 +13517,6 @@ def cmd_scan():
             try:
                 if counts.get("markets_csv") or counts.get("markets_csv_ar"):
                     _st = _CSV_STATS
-                    _listed = _st["high"] + _st["medium"]
                     # Only a file the gate passed is attached, and only a file
                     # Telegram accepted is recorded as sent.
                     counts["markets_csv_sent"] = []
@@ -19048,6 +19081,32 @@ def cmd_selftest():
     check("the file caption says which candidates of how many",
           "29 of 31 candidates" in _cap_text and "2 low-confidence" in _cap_text,
           _cap_text)
+    # The 0500 pair said "27 candidates" over a file of 23 rows and called four
+    # of those candidates "left out": the tier was counted before the below-edge
+    # drop. The note and the caption now read one function, so the denominator
+    # is the file's own rows plus the rows each reason removed.
+    _b_market = {"condition_id": "0xbelow", "question": "Will the count agree?",
+                 "market_yes_price": 0.50, "category": "Other",
+                 "liquidity_usd": 1000.0, "volume_24h_usd": 500.0}
+    _b_rows, _b_stats = candidate_rows(
+        [_b_market], {"0xbelow": {"tier": TIER_HIGH, "p": 0.53, "why": "a reason"}})
+    check("a high row the below-edge drop removes is not a candidate the file carries",
+          _b_rows == [] and _b_stats.get("high") == 0
+          and _b_stats.get("below_edge") == 1, str(_b_stats))
+    _b_nums = csv_candidate_counts({"high": 20, "medium": 9, "low": 2, "unpriced": 0,
+                                    "below_edge": 4, "contradictory": 1, "filtered": 7})
+    _b_caption = markets_csv_caption({"high": 20, "medium": 9, "low": 2, "unpriced": 0,
+                                      "below_edge": 4, "contradictory": 1}, "23:35")
+    check("the note and the caption count one file, rows plus every left-out reason",
+          _b_nums["listed"] == 29 and _b_nums["total"] == 36
+          and "29 of 36 candidates" in _b_caption
+          and "4 within 6 points" in _b_caption
+          and "1 self-contradicting" in _b_caption, _b_caption)
+    check("the file's own note carries the same listed count as the caption",
+          _csv_note({"high": 20, "medium": 9, "low": 2, "unpriced": 0,
+                     "below_edge": 4, "contradictory": 1}, "en").startswith("29 candidates"),
+          _csv_note({"high": 20, "medium": 9, "low": 2, "unpriced": 0,
+                     "below_edge": 4, "contradictory": 1}, "en"))
 
     # The per-finding number divides the seconds the line prints.
     _eff_runs = []
