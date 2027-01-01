@@ -7621,7 +7621,7 @@ def taken_rows(rows):
 
 
 def top_five_message(rows, when, coverage="", notes=None, detail_files=None,
-                     record_text=None):
+                     record_text=None, lang="ar"):
     """The five markets worth his eye, in Arabic, with the eleven things he asked for.
 
     He asked for the message to stop being a wall of counters: the file carries
@@ -7632,8 +7632,13 @@ def top_five_message(rows, when, coverage="", notes=None, detail_files=None,
     would change it, and the link. A pick left out of the chat for room is
     counted, never dropped silently.
     """
+    # One builder, two languages. He asked for both, so the switch is here rather
+    # than in a second function that would drift from this one: the rows, the
+    # order and the numbers are the same, only the words around them change.
+    _en = str(lang or "ar").lower().startswith("en")
     rows = sorted(rows or [], key=pick_quality_key)
-    lines = [f"بوليماركت {when.strftime('%H:%M')} بتوقيت جرينتش"]
+    lines = [(f"Polymarket {when.strftime('%H:%M')} UTC" if _en
+              else f"بوليماركت {when.strftime('%H:%M')} بتوقيت جرينتش")]
     if coverage:
         lines.append(coverage)
     if rows:
@@ -7643,9 +7648,10 @@ def top_five_message(rows, when, coverage="", notes=None, detail_files=None,
         # The fallback is the Arabic sentence too: this message is the Arabic
         # one, and a caller that passes no record line used to get the English
         # "this edge has never been settled" under an Arabic header.
-        lines.append(record_text or RECORD_UNMEASURED_AR)
+        lines.append(record_text or (RECORD_UNMEASURED if _en else RECORD_UNMEASURED_AR))
     if not rows:
-        lines.append("مفيش حاجة تستاهل النهاردة.")
+        lines.append("Nothing worth taking today." if _en
+                     else "مفيش حاجة تستاهل النهاردة.")
     shown = rows
     for index, row in enumerate(shown, start=1):
         price, probability, gap = row["price"], row["probability"], row["gap"]
@@ -7659,22 +7665,29 @@ def top_five_message(rows, when, coverage="", notes=None, detail_files=None,
         question = (clean_arabic(row.get("market_ar"), "a pick question")
                     or question_ar(row.get("market") or "")
                     or row.get("market") or "")
-        side = {"YES": "نعم", "NO": "لا"}.get(row["side"], row["side"])
+        if _en:
+            question = row.get("market") or question
+        side = (row["side"] if _en
+                else {"YES": "نعم", "NO": "لا"}.get(row["side"], row["side"]))
         # The instruction first, then the numbers it stands on, one line each.
-        lines.append(f"{index}. خد {side} — {question}")
-        numbers = [f"السعر {_percent_text(price)}",
-                   f"البوت {_percent_text(probability)}"]
+        lines.append(f"{index}. {'Take' if _en else 'خد'} {side} — {question}")
+        numbers = ([f"Price {_percent_text(price)}", f"Bot {_percent_text(probability)}"]
+                   if _en else
+                   [f"السعر {_percent_text(price)}", f"البوت {_percent_text(probability)}"])
         if gap is not None:
-            numbers.append(f"الفرق {gap * 100:+.1f} نقطة")
-        confidence = AR_CONFIDENCE.get(str(row.get("tier") or "").strip().lower())
+            numbers.append(f"Gap {gap * 100:+.1f} points" if _en
+                           else f"الفرق {gap * 100:+.1f} نقطة")
+        _tier_word = str(row.get("tier") or "").strip().lower()
+        confidence = _tier_word if _en else AR_CONFIDENCE.get(_tier_word)
         if confidence:
-            numbers.append(f"ثقة {confidence}")
+            numbers.append(f"confidence {confidence}" if _en else f"ثقة {confidence}")
         lines.append("   " + " | ".join(numbers))
         paid = []
         if_wins = win_return_pct(price)
         if if_wins is not None:
-            paid.append(f"لو كسب: {if_wins:+.0f}%")
-        paid.append(_ar_movement(row))
+            paid.append(f"if it wins: {if_wins:+.0f}%" if _en
+                        else f"لو كسب: {if_wins:+.0f}%")
+        paid.append(_movement_text(row) if _en else _ar_movement(row))
         lines.append("   " + " | ".join(paid))
         # The Arabic the model wrote, and the English it wrote when it wrote no
         # Arabic: a marker saying a translation is missing is worse than the
@@ -7685,11 +7698,11 @@ def top_five_message(rows, when, coverage="", notes=None, detail_files=None,
         reason = (clean_arabic(row.get("reason_ar"), "a pick reason")
                   or prose_ar(row.get("reason") or "")
                   or AR_REASON_UNTRANSLATED)
-        lines.append(f"   السبب: {reason}")
+        lines.append(f"   {'Reason' if _en else 'السبب'}: {reason}")
         change = (clean_arabic(row.get("flip_ar"), "a pick change of mind")
                   or prose_ar(row.get("flip") or "")
                   or AR_FLIP_UNTRANSLATED)
-        lines.append(f"   اللي هيغيّر التقدير: {change}")
+        lines.append(f"   {'What would change it' if _en else 'اللي هيغيّر التقدير'}: {change}")
         link = row.get("link")
         if link:
             lines.append(f"   {link}")
@@ -7700,9 +7713,11 @@ def top_five_message(rows, when, coverage="", notes=None, detail_files=None,
     # withheld is named on its own line, above this one, with the check it failed.
     files = list(detail_files) if detail_files is not None else [MARKETS_CSV_AR, MARKETS_CSV_EN]
     if files:
-        lines.append("التفاصيل في " + " و ".join(files))
+        lines.append(("Details in " + " and ".join(files)) if _en
+                     else ("التفاصيل في " + " و ".join(files)))
     else:
-        lines.append("مفيش ملف اتبعت النهاردة.")
+        lines.append("No file was sent today." if _en
+                     else "مفيش ملف اتبعت النهاردة.")
     return "\n".join(lines)
 
 
@@ -7711,7 +7726,7 @@ def hourly_message(rows, coverage, when, provider_name="", budget_stopped=False,
                    estimate_lines=None, tier_line="", batch_note="",
                    page_failed=False, record_text=None,
                    top=None, file_notes=None, detail_files=None,
-                   judged=None) -> str:
+                   judged=None, lang="ar") -> str:
     """The one message a run sends: the markets it judged, best first.
 
     The first few get a full line - price, the day's move, the rank, the model's
@@ -7725,8 +7740,10 @@ def hourly_message(rows, coverage, when, provider_name="", budget_stopped=False,
     if top is not None:
         # The five lines he asked for, and nothing else: the file has the detail.
         return top_five_message(top, when, coverage, notes=file_notes,
-                                detail_files=detail_files)
-    header = [f"POLYMARKET {when.strftime('%H:%M')} UTC"]
+                                detail_files=detail_files, lang=lang)
+    header = [(f"POLYMARKET {when.strftime('%H:%M')} UTC"
+               if str(lang or "ar").lower().startswith("en")
+               else f"بوليماركت {when.strftime('%H:%M')} بتوقيت جرينتش")]
     if batch_note:
         # A pass that priced nothing must not read like a pass that priced
         # everything and found no edge: the difference is the whole message.
@@ -15951,8 +15968,26 @@ def cmd_scan():
             # The rows are the picks: every one carries the side the deep stage
             # took, so the message and the picks cannot disagree.
             _message_rows = list(_shown)
+            # He asked for both languages, so the same builder runs twice over the
+            # same rows: the English message first, the Arabic one after it, each
+            # complete on its own. The two cannot disagree about a number because
+            # there is one set of rows and one builder; only the words change.
+            line_en = hourly_message(_message_rows, _coverage_text, run_started, provider_name,
+                                     record_text=record_line(state), lang="en",
+                                     budget_stopped=bool(counts.get("budget_stopped")),
+                                     budget_note=counts.get("budget_stopped_note") or "",
+                                     estimate_lines=(estimate_message_lines(estimate_rows_now,
+                                                                           counts=counts)
+                                                     if not _message_rows else []),
+                                     page_failed=not counts.get("markets_page"),
+                                     file_notes=_csv_notes,
+                                     detail_files=_csv_detail_files,
+                                     top=(taken_rows(_CSV_TOP)
+                                          if counts.get("markets_csv") else None),
+                                     judged=_int_or_zero(counts.get("markets_analysed")),
+                                     tier_line="")
             line = hourly_message(_message_rows, _coverage_text, run_started, provider_name,
-                                  record_text=record_line_ar(state),
+                                  record_text=record_line_ar(state), lang="ar",
                                   budget_stopped=bool(counts.get("budget_stopped")),
                                   budget_note=counts.get("budget_stopped_note") or "",
                                   estimate_lines=(estimate_message_lines(estimate_rows_now,
@@ -15977,7 +16012,10 @@ def cmd_scan():
             # Every pick he qualifies for goes out. A message too long for one
             # Telegram send is sent as several, never shortened: dropping the
             # tail of the list is the one thing a digest of picks must not do.
+            _en_parts_sent, _en_parts_failed = send_every_chunk(telegram_chunks(line_en))
             _parts_sent, _parts_failed = send_every_chunk(telegram_chunks(line))
+            _parts_sent += _en_parts_sent
+            _parts_failed += _en_parts_failed
             if not _parts_failed:
                 state["last_summary_date"] = today
             else:
@@ -26899,6 +26937,29 @@ def cmd_selftest():
         _latin_stripped = re.sub(r"[A-Za-z0-9_\-]+\.csv", " ", _latin_stripped)
         check("the message carries no Latin outside a URL and the two file names",
               not re.search(r"[A-Za-z]", _latin_stripped), _latin_stripped[:400])
+        # He asked for both languages: one builder, two runs over the same rows.
+        _both_row = {"market": "Will it rain?", "market_ar": "هل تمطر؟", "side": "YES",
+                     "price": 0.3, "probability": 0.45, "gap": 0.15, "on_side": False,
+                     "tier": TIER_HIGH, "link": "https://polymarket.com/market/will-it-rain",
+                     "reason": "No rain is forecast.", "reason_ar": "مفيش مطر متوقع.",
+                     "flip": "The forecast changes.", "flip_ar": "لو الدنيا اتغيّرت.",
+                     "moved": 0.03, "moved_note": "moved"}
+        _both_en = top_five_message([_both_row], _qr_when, "60 candidates", lang="en")
+        _both_ar = top_five_message([_both_row], _qr_when, "60 candidates", lang="ar")
+        check("one builder renders the same pick in both languages",
+              _both_en.splitlines()[0].startswith("Polymarket ")
+              and _both_ar.splitlines()[0].startswith("بوليماركت ")
+              and "1. Take YES" in _both_en and "1. خد نعم" in _both_ar
+              and "السعر 30%" in _both_ar and "Price 30%" in _both_en
+              and "البوت 45%" in _both_ar and "Bot 45%" in _both_en
+              and "لو كسب: +233%" in _both_ar and "if it wins: +233%" in _both_en
+              and "Will it rain?" in _both_en and "هل تمطر؟" in _both_ar,
+              _both_en + " --- " + _both_ar)
+        check("each language's message is complete on its own",
+              "https://polymarket.com/market/will-it-rain" in _both_en
+              and "https://polymarket.com/market/will-it-rain" in _both_ar
+              and "Details in" in _both_en and "التفاصيل في" in _both_ar,
+              _both_en[-120:] + " --- " + _both_ar[-120:])
         check("the message's header names the timezone in Arabic, not as UTC",
               "بتوقيت جرينتش" in _top.splitlines()[0] and "UTC" not in _top,
               _top.splitlines()[0])
@@ -30422,6 +30483,11 @@ def cmd_selftest():
     # steps set it false, and the notify step did not - so the notice printed
     # itself to the run log and sent nothing. The code now forces it.
     _wf_forces = 'DRY_RUN: "false"' in _notify_block
+    # He asked for both languages in one chat: the English message first, the
+    # Arabic one after it, each sent whole before the next begins.
+    check("the run sends the English message before the Arabic one",
+          _src.index("send_every_chunk(telegram_chunks(line_en))")
+          < _src.index("send_every_chunk(telegram_chunks(line))"), "send order")
     _code_forces = "send_telegram(text, dry_run=False)" in _src
     check("the failure notice cannot be silenced by a step that forgets DRY_RUN",
           _code_forces or _wf_forces,

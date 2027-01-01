@@ -6757,3 +6757,11 @@ Two couplings this exposed and fixed. `framing_edges` read the primary framing's
 **The change.** The builder asks the prose cache the run already fills for that sentence's Arabic, then the pick's own Arabic, then says in Arabic that the reason was not translated. It never prints the English sentence. The change of mind takes the same path.
 
 **Measured.** Suite 1,818 checks, green on a fresh clone. Rendering run 189's message: the only Latin left is the brand name OpenAI inside Arabic sentences, the five links and the two file names.
+
+## Round 342 - The chat carries both languages now, from one builder
+
+**What changed.** He asked for both languages, normally. The run now sends two messages: the full English one first, the full Arabic one after it, each complete on its own with its own header, record line, picks, links and file names. Both come from the same rows and the same builder, which takes a language switch instead of there being a second function to drift: the numbers, the order and the picks are identical by construction.
+
+**The change, in the code.** `top_five_message` and `hourly_message` take `lang`, Arabic by default, and every label inside them is chosen by it - header, the side, the price and bot labels, the gap, the confidence, the return, the movement, the reason and change of mind, the files line, and the empty sentence. The send site builds `line_en` with `record_line(state)` and `line` with `record_line_ar(state)` over the same `_message_rows`, sends the English chunks first, then the Arabic ones, and counts failures across both.
+
+**Measured.** Suite 1,821 checks, green on a fresh clone (was 1,818), including one builder rendering the same pick in both languages with the same numbers, each message complete on its own, and the English send ahead of the Arabic one.
