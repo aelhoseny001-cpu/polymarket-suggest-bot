@@ -6533,3 +6533,13 @@ Two couplings this exposed and fixed. `framing_edges` read the primary framing's
 **Measured.** Suite 1,791 checks, green, unchanged: neither lead produced a change to the code.
 
 **Not claimed.** That either lead is impossible: a future caller could pass a row of the shape the probe built, and the page writer would raise. The guard is cheap, and it belongs with whoever adds that caller.
+
+## Round 318 - The gate table could not be added up to the markets that passed the filters
+
+**The fault.** The table is headed "Where the others went", and on run 187 its rows summed to 44 drops beside 43 candidates while the report said 77 markets passed the hard filters. Nothing in the report explained the difference, and a reader adding the table could not reach the filter count. The difference is the ranking: the pool is the top of the ranking, so markets that cleared every filter and did not make the pool are in no row at all. On run 187 that was 43 markets - 77 passed, 34 were ranked, 43 became candidates (34 ranked plus 9 added for resolution windows).
+
+**The change.** The report states the remainder in its own line under the table, with the reason: those markets passed the filters and were not ranked, so the rows above do not add up to the filter count. It carries its Arabic template.
+
+**Measured.** Suite 1,791 -> 1,794 checks, green. The report now prints "43 of those markets passed the filters and were not ranked this pass: the pool is the top of the ranking, so the rows above do not add up to the filter count." and nothing when the pool took everything; suppressing the line fails the named check, and the Arabic report carries it.
+
+**Not claimed.** That the rows and the two halves now reconcile with the pipeline: this round says why they cannot, and leaves the counts where they are.

@@ -9076,6 +9076,9 @@ AR_SENTENCES = {
         'مش متفحص (مفيش أسواق رجعت، فشكل الفيد ما اتقدرش يتقيّم)',
     '{n} of {n} markets well formed, and nothing recorded a problem: the count is what the record shows.':
         '{0} من {1} سوق سليمين، ومفيش حاجة سجلت مشكلة: العد هو اللي السجل بيوريه.',
+    # The line that explains why the gate rows do not reach the filter count.
+    '{n} of those markets passed the filters and were not ranked this pass: the pool is the top of the ranking, so the rows above do not add up to the filter count.':
+        '{0} من الأسواق دي عدّت الفلاتر ومش دخلت الترتيب الدورة دي: البولة هي أعلى الترتيب، فالسطور اللي فوق مش بتوصل لعدد الفلاتر.',
     # A pass with no deep pool states no coverage; without a template the Arabic
     # report carried that sentence in English.
     'deep analysis: no market was in the deep pool this pass, so there is no coverage to state; {n} of {n} model calls used':
@@ -10256,6 +10259,19 @@ def build_latest_report(run_started, counts, quota_hit, suggestions, state,
                   and value]
     gate_lines = [f"- {label}: {value}" for label, value in gate_breakdown(counts)
                   if (label, value) not in _not_gates]
+    # The rows above do not add up to the markets that passed the filters, and
+    # nothing said why: on run 187, 77 markets passed, 34 were ranked, 43 were
+    # candidates (34 ranked plus 9 added for resolution windows) and 11 were
+    # dropped before the model. The other 43 were never ranked - the pool is the
+    # top of the ranking, not everything that cleared the filters - so a reader
+    # adding the table could not reach the filter count.
+    _unranked_line = ""
+    _found = _int_or_zero(counts.get("markets_found"))
+    _ranked = _int_or_zero(counts.get("ranked_pool"))
+    if _found and _ranked and _found > _ranked:
+        _unranked_line = (f"{_found - _ranked} of those markets passed the filters and were "
+                          "not ranked this pass: the pool is the top of the ranking, so the "
+                          "rows above do not add up to the filter count.")
     _not_gate_line = ""
     if _not_gates:
         _not_gate_line = ("Not gates: " + ", ".join(f"{label.lower()} {value}"
@@ -10269,6 +10285,8 @@ def build_latest_report(run_started, counts, quota_hit, suggestions, state,
         lines += ["", "Where the others went:", *gate_lines]
         if _not_gate_line:
             lines += ["", _not_gate_line]
+        if _unranked_line:
+            lines += ["", _unranked_line]
         # The table counts every market the run judged; the file carries only the
         # ones worth reading. On 2027-01-01 the table said three markets stopped
         # at one gate and the file carried one of them, and nothing said the two
@@ -22437,6 +22455,24 @@ def cmd_selftest():
                 and gate_breakdown_total({reason: 1}) != 1]
     # One table, three readers, two policies: the printed rows and the halves left
     # the provider counters out, the total counted them.
+    # The gate rows could not be added up to the markets that passed the filters,
+    # and nothing said why: the unranked remainder had no line.
+    _gap_report = build_latest_report(
+        now_utc(), {"markets_listed": 2090, "markets_found": 77, "ranked_pool": 34,
+                    "candidates": 43, "wide_spread": 11}, False, [], {})
+    check("the report says how many filtered markets were never ranked",
+          "43 of those markets passed the filters and were not ranked this pass"
+          in _gap_report,
+          _gap_report[_gap_report.find("Where the others went"):][:600])
+    _gap_ar, _gap_left = render_arabic_report(
+        "43 of those markets passed the filters and were not ranked this pass: the pool "
+        "is the top of the ranking, so the rows above do not add up to the filter count.\n")
+    check("the unranked line is Arabic",
+          not _gap_left and "مش دخلت الترتيب" in _gap_ar, str(_gap_left)[:160])
+    check("a pass that ranked everything carries no unranked line",
+          "were not ranked this pass" not in build_latest_report(
+              now_utc(), {"markets_listed": 10, "markets_found": 5, "ranked_pool": 5,
+                          "candidates": 5}, False, [], {}), "")
     check("the total counts the same rows the table prints",
           gate_breakdown_total({"model_unavailable": 2, "wide_spread": 3}) == 3,
           str(gate_breakdown_total({"model_unavailable": 2, "wide_spread": 3})))
