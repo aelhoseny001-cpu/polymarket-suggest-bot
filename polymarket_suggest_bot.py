@@ -9054,6 +9054,10 @@ AR_SENTENCES = {
         '**تلخيص.** {0} اقتراح الأسبوع ده، {1} لسه مفتوح، ومفيش ولا واحد اتحل، فمفيش حاجة تتقيّم.',
     # The week with nothing in it had no template, so that recap was the one line
     # of the Arabic report in English.
+    # A pass with no deep pool states no coverage; without a template the Arabic
+    # report carried that sentence in English.
+    'deep analysis: no market was in the deep pool this pass, so there is no coverage to state; {n} of {n} model calls used':
+        'التحليل العميق: مفيش سوق كان في البولة العميقة الدورة دي، فمفيش تغطية تتقال؛ {0} من {1} نداء موديل اتستخدموا.',
     '**Recap.** Nothing was suggested this week and no suggestion settled, so the record did not move.':
         '**تلخيص.** مفيش اقتراحات الأسبوع ده ومفيش اقتراح اتحل، فالسجل مكانش فيه حركة.',
     'Period: {n}-{n}-{n} to {n}-{n}-{n}':
@@ -11719,6 +11723,13 @@ def coverage_note(cov):
     if covered > total:
         return (f"deep analysis: {_count(covered, 'market')} covered today, "
                 f"{_int_or_zero(cov.get('calls'))} of {capacity} model calls used")
+    # "0 of 0 markets covered today" is not a coverage number: it is a sentence
+    # that contradicts itself, and it is what a pass with no pool to rank wrote.
+    # The same guard already existed on the priced line.
+    if not total:
+        return (f"deep analysis: no market was in the deep pool this pass, so there is "
+                f"no coverage to state; {_int_or_zero(cov.get('calls'))} of {capacity} "
+                "model calls used")
     return (f"deep analysis: {covered} of {_count(total, 'market')} covered today, "
             f"{_int_or_zero(cov.get('calls'))} of {capacity} model calls used")
 
@@ -31494,6 +31505,14 @@ def cmd_selftest():
           and "26 markets covered today" in coverage_note(_wide_cov)
           and "2 of 25 markets covered today" in coverage_note(
               {"pool": list(range(25)), "verdicts": {"a": 1, "b": 1}}), "")
+
+    # A pass with no pool to rank wrote "0 of 0 markets covered today".
+    _empty_cov = coverage_note({})
+    check("a pass with no pool states no coverage instead of zero of zero",
+          "0 of 0" not in _empty_cov and "no coverage to state" in _empty_cov, _empty_cov)
+    _empty_cov_ar, _empty_left = render_arabic_report(_empty_cov)
+    check("the no-coverage line is Arabic too",
+          not _empty_left and "0 of 0" not in _empty_cov_ar, str(_empty_left)[:160])
 
     _legacy = {"ledger": [{"condition_id": "cuba", "question": "Cuban regime falls?",
                            "estimate": 0.12, "price": 0.065, "gap": 0.055,

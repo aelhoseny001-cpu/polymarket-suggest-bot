@@ -6423,3 +6423,13 @@ Two couplings this exposed and fixed. `framing_edges` read the primary framing's
 **Measured.** Suite 1,768 -> 1,771 checks, green. A week with one counted run of 40 calls and one run with no count now reads "Model calls this period: 40 over 1 run, 40.0 per run against a ceiling of 890." plus "- 1 run in this period kept no call count, so it is left out of that average.", and the note comes out Arabic. Averaging the uncounted run in as zero fails three named checks.
 
 **Not claimed.** That the missing counts are recoverable: they are not stored, and this round only stops them being read as zero.
+
+## Round 307 - A pass with no pool wrote "0 of 0 markets covered today"
+
+**The fault.** The coverage line states covered over pool, and a pass whose pool was empty wrote "0 of 0 markets covered today": a sentence that contradicts itself, on the line that tells him how much of the deep analysis the day has reached. The same guard already existed on the priced line, where "3 of 0" was fixed, and it was never carried to this one.
+
+**The change.** A pass with no pool says there is no coverage to state and keeps the model-call half of the line, and the sentence has its Arabic template.
+
+**Measured.** Suite 1,771 -> 1,773 checks, green. The line now reads "deep analysis: no market was in the deep pool this pass, so there is no coverage to state; 0 of 450 model calls used" and comes out Arabic; removing the guard brings back "0 of 0" and fails two named checks.
+
+**Not claimed.** That an empty pool is a normal pass: it is what a feed outage looks like from inside, and the line now says so instead of printing a ratio.
