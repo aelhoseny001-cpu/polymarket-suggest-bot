@@ -6929,7 +6929,7 @@ def nothing_priced_message(when, reason, log_url="", answered=0, kept=0):
     # reason, which was the one thing this function must never say.
     clause = (reason or "").strip().rstrip(".")
     tail = f": {clause}." if clause else "."
-    lines = [f"بوليماركت {when.strftime('%H:%M')} UTC - مفيش حاجة اتسعّرت"]
+    lines = [f"بوليماركت {when.strftime('%H:%M')} بتوقيت جرينتش - مفيش حاجة اتسعّرت"]
     if answered and not kept:
         lines.append(f"الموديل رد على {answered} سوق، والتشغيل ماخدش ولا واحد منهم"
                      + tail)
@@ -7633,7 +7633,7 @@ def top_five_message(rows, when, coverage="", notes=None, detail_files=None,
     counted, never dropped silently.
     """
     rows = sorted(rows or [], key=pick_quality_key)
-    lines = [f"بوليماركت {when.strftime('%H:%M')} UTC"]
+    lines = [f"بوليماركت {when.strftime('%H:%M')} بتوقيت جرينتش"]
     if coverage:
         lines.append(coverage)
     if rows:
@@ -26828,6 +26828,16 @@ def cmd_selftest():
               "السبب: مفيش مطر متوقع." in _top
               and "اللي هيغيّر التقدير: لو الدنيا اتغيّرت." in _top
               and "https://polymarket.com/market/will-it-rain" in _top, _top[:400])
+        # He reads this message in the chat, so every word of it is Arabic. A URL
+        # and the two attachment names are the only Latin the message may carry;
+        # anything else Latin is a label that leaked English into his chat.
+        _latin_stripped = re.sub(r"https?://\S+", " ", _top)
+        _latin_stripped = re.sub(r"[A-Za-z0-9_\-]+\.csv", " ", _latin_stripped)
+        check("the message carries no Latin outside a URL and the two file names",
+              not re.search(r"[A-Za-z]", _latin_stripped), _latin_stripped[:400])
+        check("the message's header names the timezone in Arabic, not as UTC",
+              "بتوقيت جرينتش" in _top.splitlines()[0] and "UTC" not in _top,
+              _top.splitlines()[0])
         check("no pick is dropped from the chat for room",
               "كمان في الملف" not in _top, _top[-200:])
         check("an Arabic pick carries no amount of money",

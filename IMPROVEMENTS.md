@@ -6725,3 +6725,11 @@ Two couplings this exposed and fixed. `framing_edges` read the primary framing's
 **What was found.** Nothing. The closing line has three cases - sent before the failure, failed inside the scan, nothing sent - and the one call site passes the step and the outcomes so that exactly one of them is printed. A failure message with no step names the steps instead.
 
 **The change.** None. **Measured.** Suite 1,813 checks, green, unchanged.
+
+## Round 338 - The message's header said UTC, in Latin, in his Arabic chat
+
+**What was wrong.** He said everything he is sent is written in English. Rendering the chat message from run 189's own Arabic file, the header was "بوليماركت 11:37 UTC" - the only Latin on the line, and the first line he reads. The empty-priced notice carried the same header.
+
+**The change.** Both headers name the timezone in Arabic now: "بوليماركت 11:37 بتوقيت جرينتش". Two checks: the rendered message's header names the timezone in Arabic and carries no "UTC", and the whole message carries no Latin letter outside a URL and the two attachment names.
+
+**Measured.** Suite 1,815 checks, green on a fresh clone (was 1,813). The rendered message for run 189's picks now holds Latin only in the five links and the two file names.
