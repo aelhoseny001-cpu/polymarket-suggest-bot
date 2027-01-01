@@ -1,17 +1,18 @@
 name: polymarket-suggest
 
-# Public-runner schedule: a slot every hour; times are approximate under GitHub
-# load, which drops slots. Judged on 2026-12-29 from the bot's own record: a
-# fifteen-minute cron delivered a run every 56.5 minutes and a thirty-minute cron
-# every 57.2, so asking twice as often bought nothing - the loss is a share of the
-# slots offered, not a queue that clears sooner. The cron therefore stays hourly,
-# and the cadence the bot means to keep lives in the code: a pass is refused if
-# the last one finished under MIN_RUN_GAP_MINUTES ago (720 minutes - two passes
-# a day, which buys a deeper pool of markets per pass). A dropped slot then costs
-# minutes instead of a whole pass.
+# Public-runner schedule: a slot every two hours. Judged on 2027-01-01 from the
+# bot's own record: 24 hourly slots spent the day's 2,305 model calls on 22 passes,
+# and the last two got 42 and then 12 calls against the 176 to 181 a full pass
+# needs - the batch stage priced a few markets and the deep stage had no model. A
+# full pass is about 180 calls and the day has about 2,300, so 12 slots is the most
+# that finishes; the free tiers' own daily calls are the slack above it. Asking
+# every fifteen or thirty minutes was measured on 2026-12-29 and delivered no more
+# passes than hourly, so the slot count is the only lever that matters. A pass is
+# still refused if the last one finished under MIN_RUN_GAP_MINUTES ago unless a
+# market crossed a resolution window, so a dropped slot costs minutes, not a pass.
 on:
   schedule:
-    - cron: "2 * * * *" # UTC; hourly, keeps the :02 stagger.
+    - cron: "2 */2 * * *" # UTC; every two hours, keeps the :02 stagger.
   workflow_dispatch:          # lets you run it by hand from the Actions tab
 
 permissions:
@@ -54,8 +55,8 @@ jobs:
 
       - name: Skip a slot the last pass already covered
         id: gate
-        # The cron offers a slot every hour so a dropped slot costs minutes; the
-        # bot refuses a slot that arrives sooner than MIN_RUN_GAP_MINUTES after
+        # The cron offers a slot every two hours, sized to the day's model calls;
+        # the bot refuses a slot that arrives sooner than MIN_RUN_GAP_MINUTES after
         # the last pass that finished. A surplus slot writes nothing at all - no
         # state, no report, no page, no message, no model call - so it cannot move
         # the coverage numbers, the call ledger or the cadence in the record.
