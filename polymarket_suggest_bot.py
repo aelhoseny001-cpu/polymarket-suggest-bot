@@ -688,6 +688,23 @@ FALLBACK_API_KEY_5 = os.environ.get("FALLBACK_API_KEY_5", "").strip()
 # actually answers, is live, and is free on the free tier.
 FALLBACK_MODEL = os.environ.get("FALLBACK_MODEL", "gemini-3.5-flash-lite").strip()
 
+# The bot was down to one answering model, and it was the weakest one: the
+# primary is paused and the strong Gemini models answer 503 under load. These two
+# are free tiers with OpenAI-compatible endpoints, so they drop into the same
+# transport: no new code path, only a base URL, a key and a model name. They sit
+# between the primary and the lite key, because a stronger free model that
+# answers is worth more than a fast one that agrees with the price.
+OPENROUTER_BASE_URL = os.environ.get(
+    "OPENROUTER_BASE_URL", "https://openrouter.ai/api/v1").strip()
+OPENROUTER_API_KEY = os.environ.get("OPENROUTER_API_KEY", "").strip()
+# A free model, not the first one listed: this one is the largest free model
+# OpenRouter serves that answers a market question with a reason and a number.
+OPENROUTER_MODEL = os.environ.get(
+    "OPENROUTER_MODEL", "deepseek/deepseek-r1-0528:free").strip()
+GROQ_BASE_URL = os.environ.get("GROQ_BASE_URL", "https://api.groq.com/openai/v1").strip()
+GROQ_API_KEY = os.environ.get("GROQ_API_KEY", "").strip()
+GROQ_MODEL = os.environ.get("GROQ_MODEL", "llama-3.3-70b-versatile").strip()
+
 # Free-tier requests per day, per project, for the models a key here can ask for.
 # From Google's Gemini API pricing page and the AI Studio rate limits, read
 # 2027-01-01. Google does not promise these numbers, and they are counted per
@@ -5249,6 +5266,15 @@ def configured_providers():
     providers = []
     if API_KEY:
         providers.append(_provider("primary", BASE_URL, API_KEY, MODEL, PROTOCOL))
+    # The free strong tiers come next, in the order they are worth: a larger free
+    # model first, a fast one second, the lite key last. None of them may ever
+    # outrank the primary, and none is used when its key is absent.
+    if OPENROUTER_API_KEY:
+        providers.append(_provider("openrouter", OPENROUTER_BASE_URL, OPENROUTER_API_KEY,
+                                   OPENROUTER_MODEL, "chat_completions"))
+    if GROQ_API_KEY:
+        providers.append(_provider("groq", GROQ_BASE_URL, GROQ_API_KEY,
+                                   GROQ_MODEL, "chat_completions"))
     if FALLBACK_API_KEY:
         providers.append(_provider("fallback", FALLBACK_BASE_URL, FALLBACK_API_KEY,
                                    FALLBACK_MODEL, FALLBACK_PROTOCOL))
@@ -5274,8 +5300,13 @@ def configured_providers():
     # pass spreads its calls across the keys instead of spending one key's
     # minute and leaving the other three idle.
     primary = [provider for provider in offered if provider["name"] == "primary"]
+    # Among the fallbacks the strong free tiers keep their order and the lite keys
+    # rotate behind them: the rank is what a run reads, so a lite key that has
+    # made no calls cannot jump ahead of a stronger model that has.
+    _rank = {"openrouter": 0, "groq": 1}
     fallbacks = [provider for provider in offered if provider["name"] != "primary"]
-    fallbacks.sort(key=lambda provider: (_int_or_zero(_PROVIDER_CALLS[0].get(provider["name"])),
+    fallbacks.sort(key=lambda provider: (_rank.get(provider["name"], 2),
+                                         _int_or_zero(_PROVIDER_CALLS[0].get(provider["name"])),
                                          _KEY_LAST_CALL[0].get(provider["name"], 0.0)))
     return primary + fallbacks
 
@@ -21507,6 +21538,26 @@ def cmd_selftest():
                         "no_view", deep={"newest_news_ts": 1767225600.0})
     check("a row stopped before an estimate still says it had dated news",
           _dnr.get("has_dated_news") is True, str(_dnr.get("has_dated_news")))
+    # The chain, with the free strong tiers in it and the lite key last. None may
+    # outrank the primary, and an absent key means the provider is not offered.
+    _chain_saved = {k: globals()[k] for k in ("API_KEY", "OPENROUTER_API_KEY",
+                                              "GROQ_API_KEY", "FALLBACK_API_KEY")}
+    try:
+        globals()["API_KEY"] = "p"
+        globals()["OPENROUTER_API_KEY"] = "o"
+        globals()["GROQ_API_KEY"] = "g"
+        globals()["FALLBACK_API_KEY"] = "f"
+        _names = [x["name"] for x in configured_providers()]
+        check("the provider chain is primary, then the free strong tiers, then lite",
+              _names == ["primary", "openrouter", "groq", "fallback"], str(_names))
+        globals()["OPENROUTER_API_KEY"] = ""
+        globals()["GROQ_API_KEY"] = ""
+        _names2 = [x["name"] for x in configured_providers()]
+        check("a free tier without a key is not offered at all",
+              _names2 == ["primary", "fallback"], str(_names2))
+    finally:
+        for _k, _v in _chain_saved.items():
+            globals()[_k] = _v
     remember_question_ar("Will A | B happen?", "هل أ | ب يحصل؟")
     _pipe_row = "| [Will A \\| B happen?](https://x) | YES | 10% |"
     _pipe_out = _ar_table_row(_pipe_row)

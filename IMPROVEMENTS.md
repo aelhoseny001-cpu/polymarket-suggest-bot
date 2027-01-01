@@ -6927,3 +6927,11 @@ Two couplings this exposed and fixed. `framing_edges` read the primary framing's
 **The change.** Both sides are un-escaped before their numbers are counted, so the check compares the numbers the reader sees.
 
 **Measured.** Suite 1,851 checks, green on a fresh clone carrying run 194's own report (was failing three checks there, then one after round 361).
+
+## Round 363 - The chain had one answering model, and it was the weakest
+
+**What was wrong.** The primary is paused and the strong Gemini models answer 503 under load, so every run was answered by `gemini-3.5-flash-lite`: the bot was not choosing the lite model, it was the only one that answered.
+
+**The change.** Two free tiers with OpenAI-compatible endpoints are in the chain, between the primary and the lite key: OpenRouter (default `deepseek/deepseek-r1-0528:free`) and Groq (default `llama-3.3-70b-versatile`). Both drop into the existing transport - a base URL, a key and a model name - so no new code path. The order is primary, OpenRouter, Groq, then the lite keys, and a provider without a key is not offered at all. Nothing may outrank the primary.
+
+**Measured.** Suite 1,853 checks, green on a fresh clone (was 1,851). Two checks pin the chain with all keys present and with the free tiers absent. Neither provider has been asked a question yet: both need a key, and a key is the user's to give.
