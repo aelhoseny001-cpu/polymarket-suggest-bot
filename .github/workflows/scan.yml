@@ -121,11 +121,13 @@ jobs:
         # surplus slot: that slot did no work, so it has nothing to commit.
         if: always() && steps.gate.outputs.run == 'true'
         env:
-          # The token is scoped to this step's shell, and the remote URL that
-          # carries it is set here rather than by checkout.
+          # The token is scoped to this step's shell. It is passed to git on the
+          # command line and never written into .git/config: the failure-notice
+          # step runs Python in this same directory afterwards, and a remote URL
+          # carrying the token is readable by any code that runs there.
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          git remote set-url origin "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          push_url="https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
           if [ -s state.json ] || [ -s reports/latest.md ] || [ -s markets-en.csv ] || [ -s markets-ar.csv ]; then
             git config user.name "suggestion-bot"
             git config user.email "actions@users.noreply.github.com"
@@ -172,9 +174,9 @@ jobs:
               # dropped schedule. Retry on top of whatever landed.
               pushed=0
               for attempt in 1 2 3; do
-                if git push; then pushed=1; break; fi
+                if git push "$push_url" HEAD:main; then pushed=1; break; fi
                 echo "push failed (attempt $attempt); rebasing on origin/main"
-                git pull --rebase --no-edit origin main || break
+                git pull --rebase --no-edit "$push_url" main || break
                 sleep 3
               done
               if [ "$pushed" -ne 1 ]; then
