@@ -5522,3 +5522,23 @@ Two more faults came out of the same read, both mine:
 **Measured.** Suite 1,470 -> 1,474 checks, green. Four new checks: the article fetch resolves a name exactly once and the pinned transport is handed that address under the publisher's host name; a name whose own resolution is private never reaches a connection at all; a page past the cap is cut, marked and still parsed; and the fetch no longer calls the raw client - a source check that fails the moment a raw call returns to it. The suite's two existing fetch tests now drive the pinned seam instead of replacing `requests.get`, so they exercise the path production uses.
 
 **Not claimed.** The proof that the old code resolved twice is the reviewer's instrumented `getaddrinfo`; what this suite proves is the new code's shape - one resolution per hop, the connection on that address, and no raw client left in the function. Truncation of an oversized page behaves as before, so a page that is only readable past the cap still reads as thin text. And no pass has run since, so the live evidence path is unproven until the next one.
+
+## Round 217 - The settled-picks line could never leave zero
+
+**The fault.** The record line beside every pick read "Settled so far: 0 - this edge has never been settled, so it is unmeasured, not a track record" and would have gone on reading it after every settlement. The count took the resolved suggestions and asked `suggestion_is_pick` whether each one cleared the bar; that test reads `best_ask`, and `prune_resolved` - which runs on every resolved suggestion to keep state.json small - did not keep `best_ask`. So from the first settlement the entry stopped counting as a pick, `resolved` was empty, and the line fell into its "never settled" branch. The suite stayed green because its fixture carried `best_ask` and asserted on a shape production never produces.
+
+**The change.** `best_ask` is kept by pruning, and pruning now freezes whether the entry is a pick, before it drops the numbers that answer the question; the record line reads the frozen flag for a resolved entry and asks the question directly for an open one. The flag is what cannot rot: the numbers the bar is computed from are exactly the numbers pruning exists to drop.
+
+**Measured.** Suite 1,474 -> 1,477 checks, green. Three checks, and the first goes through `prune_resolved` the way production does: pruning a resolved pick keeps `best_ask`, freezes `pick: True` and drops the bulk; the record line then reads "Settled so far: 1 of 1"; and the mechanism is kept as a check - the same entry without the ask and without the flag is not a pick, and the line says "never been settled", which is what the bot printed.
+
+**Not claimed.** The live record has no settled suggestion yet - all three open suggestions in state.json are still open - so this was caught before it could show up in a message rather than after. And an entry resolved by an older build carries no frozen flag, so it is still judged by the pruned numbers; that is the same answer it gave before, not a worse one.
+
+## Round 218 - The source guard was on the path the bot does not take
+
+**The fault.** `SOURCE_GUARD` - the paragraph that tells the model everything between the source markers is data, not instructions - is appended to the prompts by a loop at import. The three blind prompts are built from three of those prompts earlier in the file, before the loop runs, so they were the only prompts without it. `PRICE_BLIND` defaults on, so the blind prompts are the ones the estimate, batch and variance paths actually send, with the market's own rules and the scraped article text inside them. The guard was protecting the path the bot does not use and missing from the path it does.
+
+**The change.** The prompts that get the guard are named once, in `GUARDED_PROMPTS`, and the blind three are in that list. A second loop at import fails the run if any named prompt is missing the guard, so a prompt added later cannot silently miss it either.
+
+**Measured.** Suite 1,477 -> 1,480 checks, green. Three checks: every prompt in `GUARDED_PROMPTS` carries the guard; the blind path is the default one and both of its prompts carry it; and the guard does not put a price back into a blind message - `_assert_blind_messages` is run again after the guard is appended and must still pass, which it does because the guard names the market's own text and no price.
+
+**Not claimed.** This does not prove a model obeys the guard; it proves the paragraph is in the message the model is sent, which is the part the code can guarantee. The guard's wording is unchanged.
