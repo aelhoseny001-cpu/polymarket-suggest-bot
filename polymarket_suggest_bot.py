@@ -15514,8 +15514,13 @@ def render_gate_history(state, runs=GATE_HISTORY_RUNS):
         return ""
     ordered = sorted(((key, count) for key, count in totals.items()
                       if count and key != "suggested"), key=lambda pair: -pair[1])
+    # The gates the money removal turned into history are not gates that have not
+    # fired yet: nothing can fire them any more, and listing them under "Gates
+    # that have not fired yet" tells the reader three filters are waiting when
+    # they are gone. HISTORICAL_GATE_REASONS is the list of exactly those.
     quiet = sorted(key for key in GATE_LABELS
-                   if not totals.get(key) and key not in ("suggested",) + OPERATIONAL_COUNTERS)
+                   if not totals.get(key) and key not in ("suggested",) + OPERATIONAL_COUNTERS
+                   and key not in HISTORICAL_GATE_REASONS)
     lines = ["## Which gates do the work", "",
              f"Removals over the last {window} runs:", ""]
     if ordered:
@@ -22606,6 +22611,15 @@ def cmd_selftest():
     check("the busiest gate is listed first",
           text.index("already priced") < text.index("No news found"))
     check("quiet gates are named", "have not fired yet" in text)
+    # The three sizing gates are history: nothing in the code can fire them any
+    # more, so listing them as gates that "have not fired yet" tells the reader
+    # three filters are waiting when they are gone.
+    _quiet_line = [line for line in text.splitlines() if "have not fired yet" in line]
+    check("a gate the money removal retired is not listed as quiet",
+          bool(_quiet_line)
+          and not any(word in _quiet_line[0]
+                      for word in ("minimum order", "bankroll", "size a stake")),
+          _quiet_line[0] if _quiet_line else "no quiet line")
     check("the honest note about quiet gates is present",
           "not necessarily a dead gate" in text)
     check("one run is not enough for a history",

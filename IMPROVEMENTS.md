@@ -5682,3 +5682,13 @@ Two more faults came out of the same read, both mine:
 **Measured.** Suite 1,604 -> 1,605 checks, green. The new check sends a 600-line message through a fake transport and requires more than one post, every post within the limit, the concatenation equal to what was sent, and the return true. Proven: with the first-chunk behaviour put back it fails with `(1, [3999])` - one post, 3,999 characters, the rest gone.
 
 **Not claimed.** A chunk that fails still stops the send and records the failure, so a message can be half-delivered; it now says so rather than claiming a complete send.
+
+## Round 233 - The gate table named three gates that no longer exist
+
+**The fault.** `render_gate_history` lists every gate in `GATE_LABELS` that has never fired under "Gates that have not fired yet". The money removal took the three sizing gates out of the pipeline - nothing in the code can produce `no_fill_stake`, `no_fill_bankroll` or `no_fill_min_order` any more - but they are still in `GATE_LABELS` (correctly, as history), so the report told the reader three filters were waiting to fire when they had been deleted.
+
+**The change.** The quiet list excludes `HISTORICAL_GATE_REASONS`, the list that already names exactly those gates. They still appear where history belongs: the gate table's own history note and the record's stop reasons.
+
+**Measured.** Suite 1,605 -> 1,606 checks, green. The new check reads the "have not fired yet" line out of a two-run gate history and fails if it names the minimum order, the bankroll or the stake sizing.
+
+**Not claimed.** The gates still fire in the historical counts where they really fired before the removal; only the "waiting to fire" list changes.
