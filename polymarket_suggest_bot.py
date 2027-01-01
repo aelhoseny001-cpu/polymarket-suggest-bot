@@ -5818,13 +5818,24 @@ _CSV_ROWS = []
 
 
 def _percent_text(value):
-    """A price or a probability as the percentage he reads, never as 0.42."""
+    """A price or a probability as the percentage he reads, never as 0.42.
+
+    A cell never claims 0% or 100%: a price of 0.005 rounded to "0%" and one of
+    0.996 rounded to "100%", and both are certainty the market did not offer. The
+    two ends are printed as "<1%" and ">99%", which is what they are.
+    """
     if value is None:
         return "not priced"
     try:
-        return f"{float(value) * 100:.0f}%"
+        value = float(value)
     except (TypeError, ValueError):
         return "not priced"
+    rounded = round(value * 100)
+    if rounded <= 0:
+        return "<1%"
+    if rounded >= 100:
+        return ">99%"
+    return f"{rounded}%"
 
 
 def _points_text(gap):
@@ -30151,6 +30162,12 @@ def cmd_selftest():
     check("the movement field is Arabic on the Arabic page",
           "- **من آخر تشغيل:** +1.2 نقطة" in _ar_rec_page
           and "Moved since the last pass" not in _ar_rec_page, _ar_rec_page[-300:])
+    # A price never prints as 0% or 100%: both are certainty the market did not
+    # offer, and rounding produced them at the two ends.
+    check("a price never prints as certainty it did not offer",
+          _percent_text(0.005) == "<1%" and _percent_text(0.006) == "1%"
+          and _percent_text(0.996) == ">99%" and _percent_text(0.44) == "44%",
+          str((_percent_text(0.005), _percent_text(0.996))))
     check("the pick block states the price in percent too",
           "**Side:** YES at 44%" in _mv_block and "at 0.440" not in _mv_block,
           [line for line in _mv_block.splitlines() if "**Side:**" in line])
