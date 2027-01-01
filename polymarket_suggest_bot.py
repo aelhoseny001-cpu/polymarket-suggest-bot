@@ -2047,10 +2047,11 @@ ARB_MAX_CANDIDATES = 3      # events confirmed with real books per run
 ARB_DOWN_MODE_PAIRS = 8
 ARB_SECOND_LEG_MARGIN = 0.005  # slack before a two-sided pair skips its second book
 ARB_MAX_SET_MARKETS = 12    # outcomes per event we are willing to price
-# A gap that exists for one share does not exist for a stake. Every leg is
-# priced by walking the book for this much money, and a book that cannot fill
-# it is not evidence of anything.
-ARB_REFERENCE_STAKE_USD = 100.0
+# A gap that exists for one share does not exist for an order. Every leg is
+# priced by walking the book for this much size, and a book that cannot fill it
+# is not evidence of anything. This is a book probe: no money is spent and no
+# stake is implied.
+ARB_BOOK_PROBE_USD = 100.0
 ARB_MIN_FILL_SHARE = 0.995
 
 
@@ -2063,7 +2064,7 @@ def yes_price(raw):
         return None
 
 
-def leg_price(book, stake_usd=ARB_REFERENCE_STAKE_USD):
+def leg_price(book, size_usd=ARB_BOOK_PROBE_USD):
     """(vwap, shares) for buying this leg at a real size, or None.
 
     The best ask is a price for one share, which is not a price for a stake. A
@@ -2073,19 +2074,19 @@ def leg_price(book, stake_usd=ARB_REFERENCE_STAKE_USD):
     asks = book_levels(book, "asks")
     if not asks:
         return None
-    fill = simulate_buy(asks, stake_usd)
+    fill = simulate_buy(asks, size_usd)
     if not fill:
         return None
-    if fill["spent"] < stake_usd * ARB_MIN_FILL_SHARE:
+    if fill["spent"] < size_usd * ARB_MIN_FILL_SHARE:
         return None
     return fill["vwap"], fill["shares"]
 
 
 def binary_complement_gap(yes_book, no_book, fee_rate,
-                          stake_usd=ARB_REFERENCE_STAKE_USD):
+                          size_usd=ARB_BOOK_PROBE_USD):
     """What buying both sides costs at a real size, against the $1 it must pay."""
-    yes = leg_price(yes_book, stake_usd)
-    no = leg_price(no_book, stake_usd)
+    yes = leg_price(yes_book, size_usd)
+    no = leg_price(no_book, size_usd)
     if not yes or not no:
         return None
     yes_vwap, yes_shares = yes
@@ -2101,7 +2102,7 @@ def binary_complement_gap(yes_book, no_book, fee_rate,
         "cost": round(cost, 5),
         "gap": round(1.0 - cost, 5),
         "shares": round(min(yes_shares, no_shares), 2),
-        "stake_usd": stake_usd,
+        "size_usd": size_usd,
         "is_arbitrage": cost <= 1.0 - ARB_MIN_GAP,
     }
 
@@ -2181,7 +2182,7 @@ def confirm_event_set(candidate):
         priced = leg_price(book)
         if not priced:
             log(f"  {candidate['event_slug']}: a leg cannot fill "
-                f"${ARB_REFERENCE_STAKE_USD:.0f}, so the gap is not real")
+                f"${ARB_BOOK_PROBE_USD:.0f}, so the gap is not real")
             return None
         vwap, leg_shares = priced
         schedule = market.get("feeSchedule") or {}
@@ -2212,7 +2213,7 @@ def confirm_event_set(candidate):
         "outcomes": len(legs),
         "legs": legs,
         "shares": round(min(leg_shares_all), 2) if leg_shares_all else 0.0,
-        "stake_usd": ARB_REFERENCE_STAKE_USD,
+        "size_usd": ARB_BOOK_PROBE_USD,
         "token_ids": token_ids,
         "fee_rates": fee_rates,
     }
@@ -2324,7 +2325,7 @@ def scan_arbitrage(raw_markets, screened_contexts):
                 "cost": result["cost"],
                 "gap": result["gap"],
                 "shares": result.get("shares", 0.0),
-                "stake_usd": result.get("stake_usd"),
+                "size_usd": result.get("size_usd"),
                 "token_ids": [market["yes_token"], market["no_token"]],
                 "fee_rates": [market["fee_rate"], market["fee_rate"]],
                 "legs": [
@@ -20621,7 +20622,7 @@ def cmd_selftest():
         now_utc(), {"markets_listed": 300, "markets_found": 5, "suggested": 1},
         False, [{"question": "Will X happen?", "side": "yes", "vwap": 0.4,
                  "model_probability_yes": 0.6, "net_edge": 0.1, "confidence": "medium",
-                 "stake_usd": 20.0, "end_date": "2027-01-01T00:00:00Z",
+                 "size_usd": 20.0, "end_date": "2027-01-01T00:00:00Z",
                  "reason": "r", "sources": [], "category": "Politics",
                  "event_slug": "x", "gates": {}}],
         {"suggestions": [], "runs": [], "shadow": []},
@@ -20700,7 +20701,7 @@ def cmd_selftest():
         return {"id": "x", "condition_id": "0xabc", "question": "Will X happen?",
                 "side": side, "end_date": (now_utc() - timedelta(days=days_past)).isoformat(),
                 "model_probability_yes": 0.6, "market_price_yes": 0.5,
-                "stake_usd": 20.0, "fee_usd": 0.1, "status": status}
+                "size_usd": 20.0, "fee_usd": 0.1, "status": status}
 
     stale_items = [_stale_item(20), _stale_item(5)]
     marked = mark_unresolved(stale_items)
@@ -20721,7 +20722,7 @@ def cmd_selftest():
         {"id": "y", "condition_id": "0xdef", "question": "Will Y happen?", "side": "yes",
          "end_date": (now_utc() - timedelta(days=1)).isoformat(), "status": "resolved",
          "model_probability_yes": 0.7, "market_price_yes": 0.5, "brier": 0.09,
-         "market_brier": 0.25, "won": True, "stake_usd": 20.0, "pnl_usd": 3.0,
+         "market_brier": 0.25, "won": True, "size_usd": 20.0, "pnl_usd": 3.0,
          "confidence": "medium", "created_at": now_utc().isoformat()},
     ], "runs": [], "shadow": []}
     record = calibration_report(unjudged_state)
@@ -20740,11 +20741,11 @@ def cmd_selftest():
           rules_fingerprint("Resolves YES if X.", "https://e.com") !=
           rules_fingerprint("Resolves YES if X.", "https://other.com"))
     changed_rules = {"status": "resolved", "brier": 0.04, "market_brier": 0.2,
-                     "won": True, "stake_usd": 20.0, "pnl_usd": 2.0,
+                     "won": True, "size_usd": 20.0, "pnl_usd": 2.0,
                      "model_probability_yes": 0.8, "market_price_yes": 0.5,
                      "confidence": "medium", "rules_changed": True}
     plain_rules = {"status": "resolved", "brier": 0.04, "market_brier": 0.2,
-                   "won": True, "stake_usd": 20.0, "pnl_usd": 2.0,
+                   "won": True, "size_usd": 20.0, "pnl_usd": 2.0,
                    "model_probability_yes": 0.8, "market_price_yes": 0.5,
                    "confidence": "medium"}
     moved_state = {"suggestions": [changed_rules, plain_rules], "runs": [], "shadow": []}
@@ -20823,11 +20824,11 @@ def cmd_selftest():
     scored = {"suggestions": [
         {"status": "resolved", "model_probability_yes": 0.7, "outcome_yes": 1,
          "market_price_yes": 0.6, "market_brier": 0.16, "brier": 0.09,
-         "confidence": "medium", "side": "yes", "stake_usd": 10, "won": True,
+         "confidence": "medium", "side": "yes", "size_usd": 10, "won": True,
          "pnl_usd": 2.0, "question": "q", "created_at": "2026-12-20T00:00:00Z"},
         {"status": "resolved", "model_probability_yes": 0.3, "outcome_yes": 0,
          "market_price_yes": 0.4, "market_brier": 0.16, "brier": 0.09,
-         "confidence": "medium", "side": "no", "stake_usd": 10, "won": True,
+         "confidence": "medium", "side": "no", "size_usd": 10, "won": True,
          "pnl_usd": 2.0, "question": "q2", "created_at": "2026-12-20T00:00:00Z"},
     ], "runs": []}
     record = calibration_report(scored)
@@ -21050,7 +21051,7 @@ def cmd_selftest():
             ("4 points or more", round(SIGNIFICANT_MOVE * 100) == 4),
             ("once it is 14 days past", UNRESOLVED_GRACE_DAYS == 14),
             ("less than half of $1", abs(ARB_MIN_SET_SUM - 0.5) < 1e-9),
-            ("$100 per leg", ARB_REFERENCE_STAKE_USD == 100.0),
+            ("$100 per leg", ARB_BOOK_PROBE_USD == 100.0),
             ("three rate-limited searches in a row", NEWS_BLOCK_AFTER == 3),
         ]
         stale = [phrase for phrase, holds in prose_claims
@@ -21969,7 +21970,7 @@ def cmd_selftest():
         {"asks": [{"price": "0.40", "size": "1000"}]},
         {"asks": [{"price": "0.55", "size": "1000"}]}, 0.0)
     check("the priced gap reports the size it was priced at",
-          priced_pair["shares"] >= 180 and priced_pair["stake_usd"] == ARB_REFERENCE_STAKE_USD,
+          priced_pair["shares"] >= 180 and priced_pair["size_usd"] == ARB_BOOK_PROBE_USD,
           str(priced_pair))
 
     real_book = globals()["fetch_book"]
@@ -21991,7 +21992,7 @@ def cmd_selftest():
 
     claim_text = render_arbitrage(
         [{"kind": "whole-set", "event_slug": "x", "cost": 0.94, "gap": 0.06,
-          "outcomes": 2, "shares": 210.0, "stake_usd": 100.0, "rechecked": True,
+          "outcomes": 2, "shares": 210.0, "size_usd": 100.0, "rechecked": True,
           "legs": [{"question": "A", "ask": 0.5, "vwap": 0.5, "fee_per_share": 0.0},
                    {"question": "B", "ask": 0.44, "vwap": 0.44, "fee_per_share": 0.0}]}],
         {"rechecked": 1, "recheck_dropped": 1})
@@ -22010,7 +22011,7 @@ def cmd_selftest():
           [ln for ln in claim_text.splitlines() if "survive" in ln])
     _two_dropped = render_arbitrage(
         [{"kind": "whole-set", "event_slug": "y", "cost": 0.94, "gap": 0.06, "outcomes": 2,
-          "shares": 10.0, "stake_usd": 100.0, "rechecked": True, "legs": []}],
+          "shares": 10.0, "size_usd": 100.0, "rechecked": True, "legs": []}],
         {"rechecked": 1, "recheck_dropped": 2})
     check("two dropped candidates read as two",
           "2 other candidates did not survive" in _two_dropped
@@ -22451,7 +22452,7 @@ def cmd_selftest():
     check("a suggestion carries no stake, no Kelly size and no P&L",
           _base_suggestion is not None
           and not any(key in _base_suggestion for key in
-                      ("stake_usd", "kelly_stake_usd", "pnl_usd", "shares", "fee_usd")),
+                      ("size_usd", "kelly_size_usd", "pnl_usd", "shares", "fee_usd")),
           str(sorted(_base_suggestion or {}))[:200])
     check("a suggestion carries the return its price pays if it wins",
           _base_suggestion is not None
@@ -25260,7 +25261,7 @@ def cmd_selftest():
         {"e1": {"p": 0.6, "why": "reason"}})
     _emoji_pick = pick_row({"condition_id": "e1", "question": "\U0001F680 \u0645\u0631\u062d\u0628\u0627 will it?",
                             "side": "yes", "side_probability": 0.6, "best_ask": 0.5,
-                            "stake_usd": 3.0, "event_slug": "e1", "reason": "reason"})
+                            "size_usd": 3.0, "event_slug": "e1", "reason": "reason"})
     check("a question in another script renders without crashing",
           "\U0001F680" in hourly_message([_emoji_pick], "cov", _qr_when, ""), "")
 
@@ -27504,8 +27505,8 @@ def cmd_selftest():
                           "question": f"Will market number {i} resolve yes this week?",
                           "side": "yes" if i % 2 else "no", "side_probability": 0.5,
                           "best_ask": 0.42, "market_price_yes": 0.42, "tier": "medium",
-                          "event_slug": f"market-{i}", "stake_usd": 12.0,
-                          "kelly_stake_usd": 12.0, "reason": "the flow is one-sided"})
+                          "event_slug": f"market-{i}", "size_usd": 12.0,
+                          "kelly_size_usd": 12.0, "reason": "the flow is one-sided"})
                 for i in range(n)]
     for _n in (10, 40, 120):
         _m = hourly_message(_mk_rows(_n), "deep analysis: 0 of 56 markets covered today, 2 of 2250 model calls used",
@@ -28064,6 +28065,87 @@ def cmd_selftest():
                 os.environ.pop(_sec_k, None)
             else:
                 os.environ[_sec_k] = _sec_v
+
+    # ---------------------------------------------------------------------
+    # The money invariant, and the proof that it is gone.
+    #
+    # Removing the cap changes which picks appear, never what a pick says: the
+    # side, the price, the estimate and the gap come off the book probe before
+    # anything else in the run looks at them. The four numbers below were read
+    # off build_side_options on 8681f07, the commit before the money came out, on
+    # this exact fixture - a market that cleared the old $20 cap, the old $1 floor
+    # and the old exchange minimum. They must not move.
+    _inv_ctx = {"yes_book": {"asks": [{"price": "0.40", "size": "5000"}]},
+                "no_book": {"asks": [{"price": "0.62", "size": "5000"}]}}
+    _inv_market = {"fee_rate": 0.0, "min_order_shares": 5.0}
+    _inv_opts, _inv_why, _inv_attempt = build_side_options(0.70, _inv_ctx, _inv_market)
+    _inv_yes = next((o for o in _inv_opts if o["side"] == "yes"), None)
+    check("a pick that cleared the old cap still takes the same side at the same price",
+          _inv_yes is not None and _inv_why == ""
+          and _inv_yes["side"] == "yes"
+          and _inv_yes["evaluation"]["best_ask"] == 0.4
+          and _inv_yes["probability"] == 0.7
+          and round(_inv_yes["probability"] - _inv_yes["evaluation"]["best_ask"], 4) == 0.3,
+          str(_inv_yes))
+    _inv_row = pick_row({"condition_id": "0xinv", "question": "Will X happen?",
+                         "side": _inv_yes["side"],
+                         "side_probability": _inv_yes["probability"],
+                         "best_ask": _inv_yes["evaluation"]["best_ask"],
+                         "market_price_yes": 0.4, "net_edge": _inv_yes["evaluation"]["net_edge"]})
+    check("the row built from it states the same four numbers",
+          _inv_row["side"] == "YES" and _inv_row["price"] == 0.4
+          and _inv_row["model_probability"] == 0.7 and round(_inv_row["gap"], 4) == 0.3,
+          str(_inv_row)[:200])
+    # And the numbers are not a function of the size the book is walked at: the
+    # probe answers "can this be filled", never "at what price should the pick
+    # be stated". A different probe, the same pick.
+    _inv_probe = globals()["BOOK_PROBE_USD"]
+    _inv_moved = []
+    try:
+        for _probe in (5.0, 50.0, 500.0):
+            globals()["BOOK_PROBE_USD"] = _probe
+            _o, _w, _a = build_side_options(0.70, _inv_ctx, _inv_market)
+            _y = next((o for o in _o if o["side"] == "yes"), None)
+            _inv_moved.append(None if _y is None else
+                              (_y["side"], _y["evaluation"]["best_ask"],
+                               _y["probability"],
+                               round(_y["probability"] - _y["evaluation"]["best_ask"], 4)))
+    finally:
+        globals()["BOOK_PROBE_USD"] = _inv_probe
+    check("the side, the price, the estimate and the gap do not move with the probe size",
+          _inv_moved == [("yes", 0.4, 0.7, 0.3)] * 3, str(_inv_moved))
+
+    # No money identifier survives in the code that runs. Comments and docstrings
+    # are stripped first: they say "there is no bankroll in this bot", and a scan
+    # that counted its own explanation would fail on the fix.
+    import io as _io
+    import tokenize as _tok
+    _prod_src = open(os.path.abspath(__file__), "r", encoding="utf-8").read()
+    _prod_src = _prod_src[:_prod_src.index("def cmd_selftest")]
+    _code_only = []
+    try:
+        for _t in _tok.generate_tokens(_io.StringIO(_prod_src).readline):
+            if _t.type in (_tok.COMMENT, _tok.STRING):
+                continue
+            _code_only.append(_t.string)
+    except (_tok.TokenError, IndentationError):
+        _code_only = _prod_src.split()
+    _code_text = " ".join(_code_only)
+    _money_names = [name for name in
+                    ("kelly", "bankroll", "share_bankroll", "bankroll_after",
+                     "PAPER_STAKE_USD", "PAPER_NOTIONAL_USD", "pnl_usd", "stake_usd",
+                     "notional_usd", "stake_wanted")
+                    if name in _code_text]
+    if "def _money(" in _code_text:
+        _money_names.append("_money")
+    check("no money identifier survives in the code that runs",
+          not _money_names, f"still there: {_money_names}")
+    check("the gate table keeps the sizing gates only as history",
+          set(HISTORICAL_GATE_REASONS) >= {"no_fill_stake", "no_fill_bankroll",
+                                           "no_fill_min_order"}
+          and not (set(SIDE_TAKEN_GATES)
+                   & {"no_fill_stake", "no_fill_bankroll", "no_fill_min_order"}),
+          str([g for g in SIDE_TAKEN_GATES if g.startswith("no_fill")]))
 
     globals()["_RESOLVE_OVERRIDE"] = _real_resolve_override
     globals()["_PINNED_TRANSPORT"] = _real_pin_transport

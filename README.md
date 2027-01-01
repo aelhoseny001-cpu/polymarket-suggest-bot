@@ -392,7 +392,7 @@ this list cannot quietly go out of date.
 | `SIGNIFICANT_MOVE` | `0.04` | A move between hourly points that counts as a re-pricing. |
 | `SINCE_NEWS_MOVE` | `0.03` | Price drift since a story that means it is already priced. |
 | `ARB_MIN_GAP` | `0.02` | Gap per $1 set, after fees, before an arbitrage is reported. |
-| `ARB_REFERENCE_STAKE_USD` | `100.0` | Each leg of an arbitrage is priced by walking the book for this much. |
+| `ARB_BOOK_PROBE_USD` | `100.0` | Each leg of an arbitrage is priced by walking the book for this much. |
 | `ARB_MIN_FILL_SHARE` | `0.995` | How much of that probe size the book must fill before a leg counts as priced. |
 | `ARB_MIN_SET_SUM` | `0.5` | A set costing less than this is an incomplete outcome list, not a gap. |
 | `SHADOW_MAX` | `120` | Dropped candidates kept for later scoring. |
