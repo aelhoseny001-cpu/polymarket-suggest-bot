@@ -113,7 +113,7 @@ broken run is visible in the repository instead of only in a log that expires.
    sources it rests on, and an uncited case is recorded as not run rather than as
    a cleared objection.
 4. **Prices the entry.** The real cost of buying is not the headline price. It
-   walks the live order book for the stake, adds the market's own taker fee, and
+   walks the live order book at one reference size, adds the market's own taker fee, and
    compares that effective cost to the model's probability. Below a 6-point gap
    after fees, nothing is sent.
 5. **Writes the report.** The main output is `reports/latest.md`, which opens with five lines: whether
@@ -168,7 +168,7 @@ record. The company part only tells you what happened.
 A pick carries one line about positioning: the largest holder on each side
 and the largest trade in the last day, read from Polymarket's public data API
 with no key. It is context, not a signal - it never gates a pick and never
-changes the stake, because a large holder can be a market maker, a hedge, or
+changes what is shown, because a large holder can be a market maker, a hedge, or
 someone who knows nothing. Recording it with every pick is what will let
 the calibration record answer, later and with numbers, whether it predicts
 anything.
@@ -495,7 +495,7 @@ number.
    missing, misreading, or unable to price yet. "I think it is higher" with no
    reason is dropped.
 7. **The price has to be worth it.** The real entry cost is the order book walked
-   with the stake, plus the market's taker fee. Under a 6-point gap after fees,
+   at the reference size, plus the market's taker fee. Under a 6-point gap after fees,
    nothing is sent.
 8. **It has to survive an argument.** A final call is asked to destroy the
    thesis with the strongest concrete objection the same evidence supports:
@@ -534,7 +534,7 @@ only thing that says whether any of this works.
 Two numbers decide everything.
 
 **What it costs to buy.** The best ask is only the first cent. The bot walks the
-ask ladder with the stake, gets a volume-weighted price, then adds the taker fee.
+ask ladder at one reference size, gets a volume-weighted price, then adds the taker fee.
 Polymarket's published formula is `fee = shares × rate × p × (1 − p)`, with the
 rate read from each market's own fee schedule (0.05 for elections, 0.01 for most
 other politics, 0 for geopolitics). So the effective cost is
@@ -542,9 +542,10 @@ other politics, 0 for geopolitics). So the effective cost is
 
 **What the model thinks it is worth.** A probability for YES. If the model says
 "no view", the market is dropped. If the model's probability minus the effective
-cost is under `MIN_EDGE`, the market is dropped. If it clears, the paper stake is
-a quarter Kelly on the gap, capped at $20, and it buys the side with the bigger
-gap (YES or NO, whichever the model disagrees with more).
+cost is under `MIN_EDGE`, the market is dropped. If it clears, the pick is the
+side with the bigger gap (YES or NO, whichever the model disagrees with more),
+stated at its price with what that price pays if it wins. Nothing is sized and
+nothing is staked: there is no bankroll in this bot.
 
 Everything it rejected is counted in the run log, so you can see whether it is
 finding nothing because the market is efficient or because the filters are too
@@ -588,7 +589,7 @@ or loss. `report` prints:
 
 - mean Brier score (0.25 means "always says 50%"; lower is better),
 - hit rate,
-- paper P&L,
+- the average return in percent on the settled ones,
 - the same numbers split by the model's own confidence label.
 
 Once ten suggestions have resolved, the record also prints a reliability table:
@@ -686,8 +687,8 @@ that could ever say otherwise.
 - **A quiet day is normal.** Prediction markets are usually priced correctly. Most
   days the honest answer is "nothing worth taking", and the bot says so.
 - **An arithmetic gap has to survive a second read.** Every leg is priced by
-  walking the book for a real stake, not by taking the best ask for one share: a
-  book that cannot fill that stake is not evidence of anything. Every candidate
+  walking the book at a reference size, not by taking the best ask for one share:
+  a book that cannot fill that size is not evidence of anything. Every candidate
   is then priced again from a fresh book immediately before the report is
   written, and a gap that does not survive is dropped and counted.
 - **Arithmetic mispricings are rare and small.** The scan usually finds nothing,
