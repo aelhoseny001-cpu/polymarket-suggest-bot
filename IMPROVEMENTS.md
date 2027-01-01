@@ -6741,3 +6741,19 @@ Two couplings this exposed and fixed. `framing_edges` read the primary framing's
 **The change.** The builder now asks the cache the run already fills for that question's Arabic before it falls back to English, so a pick whose own field is empty still reads in Arabic. The old check that asserted the English fallback now asserts the Arabic one, and says why the reason and the change of mind still fall back: neither has a cache yet.
 
 **Measured.** Suite 1,815 checks, green on a fresh clone. The rendered message for run 189 carries no Latin question at all; the only English left in a chat line is a reason or a change of mind the model wrote in English.
+
+## Round 340 - A Japanese character inside an Arabic word reached his chat
+
+**What was wrong.** Run 189's fifth pick carried the Arabic reason "تたとيح OpenAI صدارة قوية": two hiragana (U+305F, U+3068) inside an Arabic word. The model wrote them, nothing checked the script, and they went to his chat and his Arabic file.
+
+**The change.** `clean_arabic` now runs on every Arabic field the model returns - the question, the reason and the change of mind - at the point the run stores them. A sentence may hold Arabic letters, Latin letters for a brand, digits and punctuation; any other character is removed and named in the log with its code point and the text around it, so a model writing rubbish is visible instead of silently repaired. The chat also cleans the three fields on the way out.
+
+**Measured.** Suite 1,818 checks, green on a fresh clone (was 1,815), including one that feeds "تたとيح قوية" through and asserts it comes back "تيح قوية" with U+305F named in the log.
+
+## Round 341 - A pick's English reason printed in English in his chat
+
+**What was wrong.** A pick with no Arabic reason printed the model's English sentence under an Arabic header - the last English sentence the message could carry.
+
+**The change.** The builder asks the prose cache the run already fills for that sentence's Arabic, then the pick's own Arabic, then says in Arabic that the reason was not translated. It never prints the English sentence. The change of mind takes the same path.
+
+**Measured.** Suite 1,818 checks, green on a fresh clone. Rendering run 189's message: the only Latin left is the brand name OpenAI inside Arabic sentences, the five links and the two file names.

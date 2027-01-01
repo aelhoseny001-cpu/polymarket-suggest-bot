@@ -7656,7 +7656,8 @@ def top_five_message(rows, when, coverage="", notes=None, detail_files=None,
         # The chat is Arabic, so a pick whose Arabic question was never written
         # takes the Arabic the cache already holds for that English question
         # before it falls back to printing the English in his chat.
-        question = (row.get("market_ar") or question_ar(row.get("market") or "")
+        question = (clean_arabic(row.get("market_ar"), "a pick question")
+                    or question_ar(row.get("market") or "")
                     or row.get("market") or "")
         side = {"YES": "نعم", "NO": "لا"}.get(row["side"], row["side"])
         # The instruction first, then the numbers it stands on, one line each.
@@ -7678,9 +7679,16 @@ def top_five_message(rows, when, coverage="", notes=None, detail_files=None,
         # The Arabic the model wrote, and the English it wrote when it wrote no
         # Arabic: a marker saying a translation is missing is worse than the
         # sentence he can read.
-        reason = row.get("reason_ar") or row.get("reason") or "مفيش سبب متسجل"
+        # The chat is Arabic: the pick's own Arabic, else the Arabic the run
+        # already cached for that same English sentence, else an Arabic line
+        # saying it was not translated. Never the English sentence itself.
+        reason = (clean_arabic(row.get("reason_ar"), "a pick reason")
+                  or prose_ar(row.get("reason") or "")
+                  or AR_REASON_UNTRANSLATED)
         lines.append(f"   السبب: {reason}")
-        change = row.get("flip_ar") or row.get("flip") or "مفيش حاجة مسجلة"
+        change = (clean_arabic(row.get("flip_ar"), "a pick change of mind")
+                  or prose_ar(row.get("flip") or "")
+                  or AR_FLIP_UNTRANSLATED)
         lines.append(f"   اللي هيغيّر التقدير: {change}")
         link = row.get("link")
         if link:
@@ -8836,6 +8844,55 @@ def render_arabic_report(english):
 # reader saw a bracket. They are dropped from the Arabic page. A pipe keeps its
 # backslash, because that is what holds a table cell together.
 _AR_ESCAPE = re.compile(r"\\([().!+\-#\[\]_*])")
+
+
+# A sentence the model wrote in Arabic must be Arabic. It came back once with two
+# Japanese characters inside an Arabic word ("تたとيح"), which nothing checked
+# and which reached his chat. Arabic letters, Latin letters for a brand name,
+# digits and punctuation are allowed; anything else is removed and named in the
+# log, because a silent repair hides a model that is writing rubbish.
+AR_FOREIGN_STRIPPED = []
+
+
+def _script_ok(ch):
+    o = ord(ch)
+    return (
+        ch.isspace()
+        or "0" <= ch <= "9"
+        or "A" <= ch <= "Z" or "a" <= ch <= "z"
+        or 0x0600 <= o <= 0x06FF          # Arabic
+        or 0x0750 <= o <= 0x077F          # Arabic supplement
+        or 0x08A0 <= o <= 0x08FF          # Arabic extended-A
+        or 0xFB50 <= o <= 0xFDFF          # Arabic presentation forms-A
+        or 0xFE70 <= o <= 0xFEFF          # Arabic presentation forms-B
+        or o in (0x066B, 0x066C, 0x060C, 0x061B, 0x061F, 0x00AB, 0x00BB,
+                 0x2013, 0x2014, 0x2026, 0x00B7, 0x20AC, 0x00A0)
+        or 0x20 <= o <= 0x7E               # ASCII punctuation
+    )
+
+
+def clean_arabic(text, where=""):
+    """One Arabic sentence with any foreign character removed, and the log line.
+
+    Returns the sentence unchanged when it is clean, so a clean pass costs nothing.
+    """
+    raw = str(text or "")
+    bad = [(i, ch) for i, ch in enumerate(raw) if not _script_ok(ch)]
+    if not bad:
+        return raw
+    kept = "".join(ch for ch in raw if _script_ok(ch))
+    kept = " ".join(kept.split())
+    note = (f"arabic text cleaned in {where or 'a field'}: removed "
+            + " ".join(f"U+{ord(ch):04X}" for _, ch in bad[:10])
+            + (f" and {len(bad) - 10} more" if len(bad) > 10 else "")
+            + f" - {raw[max(0, bad[0][0] - 20):bad[0][0] + 20]!r}")
+    AR_FOREIGN_STRIPPED.append(note)
+    log(note)
+    return kept
+
+
+AR_REASON_UNTRANSLATED = "السبب مكتوب بالإنجليزي ومترجمش."
+AR_FLIP_UNTRANSLATED = "اللي هيغيّر التقدير مكتوب بالإنجليزي ومترجمش."
 
 
 def _arabic_page_plain(line):
@@ -11433,7 +11490,8 @@ def full_analysis(context, budget):
         # prompt asks for q_ar, so this costs no call; when the model left it out
         # the question earlier passes remembered is used, and when there is none
         # the Arabic page prints the English question rather than an empty cell.
-        "question_ar": (remember_question_ar(market["question"], estimates.get("q_ar"))
+        "question_ar": (remember_question_ar(
+            market["question"], clean_arabic(estimates.get("q_ar"), "a deep question"))
                         or question_ar(market["question"])),
         "category": market.get("category", "Other"),
         "side": best["side"],
@@ -11456,10 +11514,12 @@ def full_analysis(context, budget):
         # The model's own Arabic for the two sentences he reads in the chat and on
         # the page. The deep answer writes both; a missing one falls back to the
         # English rather than to a marker.
-        "reason_ar": remember_prose_ar(estimates.get("why_price_is_wrong"),
-                                       estimates.get("why_price_is_wrong_ar")),
-        "change_mind_ar": remember_prose_ar(estimates.get("flip"),
-                                            estimates.get("flip_ar")),
+        "reason_ar": remember_prose_ar(
+            estimates.get("why_price_is_wrong"),
+            clean_arabic(estimates.get("why_price_is_wrong_ar"), "a deep reason")),
+        "change_mind_ar": remember_prose_ar(
+            estimates.get("flip"),
+            clean_arabic(estimates.get("flip_ar"), "a deep change of mind")),
         "rules_fingerprint": rules_fingerprint(
             market.get("description"), market.get("resolution_source")),
         "resolution": {
@@ -31527,15 +31587,26 @@ def cmd_selftest():
           _msg_ar)
     _msg_en = top_five_message([dict(_msg_row, market_ar="", reason_ar="", flip_ar="")],
                                now_utc(), "cov")
-    # The question comes back in Arabic from the cache the run already filled,
-    # not in the English it was asked in: the chat is Arabic end to end. The
-    # reason and the change of mind have no cache, so those two still fall back
-    # to the model's English sentence rather than to a marker.
+    # The chat is Arabic end to end. The question comes back in Arabic from the
+    # cache the run already filled, and a reason or a change of mind with no
+    # Arabic anywhere is said in Arabic, not printed in the model's English.
     check("the chat's question comes back in Arabic from the cache, not in English",
-          _ar_q in _msg_en and _ar_p2["question"] not in _msg_en
-          and "السبب: the market overvalues the ranking" in _msg_en
-          and "اللي هيغيّر التقدير: Georgia loses the quarterfinal" in _msg_en
-          and AR_NO_TRANSLATION not in _msg_en, _msg_en)
+          _ar_q in _msg_en and _ar_p2["question"] not in _msg_en, _msg_en)
+    check("a pick with no Arabic reason says so in Arabic, never in English",
+          f"السبب: {AR_REASON_UNTRANSLATED}" in _msg_en
+          and f"اللي هيغيّر التقدير: {AR_FLIP_UNTRANSLATED}" in _msg_en
+          and "the market overvalues the ranking" not in _msg_en
+          and "Georgia loses the quarterfinal" not in _msg_en, _msg_en)
+    check("a pick whose cached Arabic reason exists prints that Arabic",
+          top_five_message([dict(_msg_row, reason_ar="", flip_ar="",
+                                 reason="the market overvalues the ranking",
+                                 flip="Georgia loses the quarterfinal")],
+                           now_utc(), "cov").count("the market overvalues") == 0,
+          "cache path")
+    check("a foreign character in the Arabic is removed and named in the log",
+          clean_arabic("تたとيح قوية") == "تيح قوية"
+          and any("U+305F" in note for note in AR_FOREIGN_STRIPPED),
+          str(AR_FOREIGN_STRIPPED[-1:]))
 
     # The chat told him to take markets the bot had refused: the file's first five
     # rows include markets it did not take, and the message prints "خد" over each.
