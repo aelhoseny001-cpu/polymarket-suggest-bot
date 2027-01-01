@@ -4835,6 +4835,12 @@ _MODEL_REFUSALS = [0]
 _ANSWERED_BY = [""]
 # The model name the provider reported on its last answer, when it reported one.
 _ANSWERED_MODEL = [""]
+# Every provider that answered this run, in the order it first did, as
+# (name, model). _ANSWERED_BY keeps only the last one, and with five tiers in the
+# chain "the last one" is not "the one that served the run": run 200 was answered
+# by three free models and then lost its deep stage to a rate limit, and the
+# report said no model provider could answer at all.
+_ANSWERED_SERVED = []
 _MODEL_ATTEMPTS = [0]
 # True when this run skipped the model stage because the last one found the
 # provider down. The provider line has to say that, not "not used".
@@ -5175,6 +5181,17 @@ def _provider_down_phrase():
     return f", since at least {started.strftime('%Y-%m-%d %H:%M UTC')} ({span})"
 
 
+def _free_tier_served():
+    """True when the tier that last answered this run is one of the free ones.
+
+    The primary and the lite keys have their own branches in both the line and
+    the note; a free tier in the middle of the chain had none, so its answers fell
+    through to the "no model provider could answer" branch.
+    """
+    answered = _ANSWERED_BY[0]
+    return bool(answered) and answered != "primary" and not answered.startswith("fallback")
+
+
 def model_provider_line():
     """Which provider answered this run, in one short line for the report."""
     answered = _ANSWERED_BY[0]
@@ -5186,6 +5203,19 @@ def model_provider_line():
         # run without the value ever reaching a committed file.
         return (f"{answered} ({served or FALLBACK_MODEL}), because the primary "
                 "refused")
+    if _free_tier_served():
+        # A free tier served part of this run and a later stage got nothing. The
+        # line used to fall through to the "primary and N fallback keys were
+        # unavailable" branch, which was the opposite of what happened: run 200
+        # printed that after three models had answered 48 markets.
+        served_by = ", ".join(f"{name} ({model})" for name, model in _ANSWERED_SERVED)
+        if _EXHAUSTED_KEYS[0]:
+            return (f"{served_by}; after that every remaining key was rate limited "
+                    "(HTTP 429)")
+        if _MODEL_REFUSALS[0] or model_unavailable():
+            return (f"{served_by}; the calls after that failed "
+                    f"(HTTP {_MODEL_LAST_STATUS[0]})")
+        return served_by
     if not _MODEL_ATTEMPTS[0] and _PROVIDER_SKIPPED[0]:
         # The run did not ask because the last one was told the provider is down.
         # "Not used this run" is true but says nothing, and this line is where a
@@ -5226,6 +5256,19 @@ def model_provider_note():
     # once the run has given up asking: a two-market run may never reach the
     # block threshold, and a failure with no explanation is the silence this
     # note exists to end.
+    if _free_tier_served() and (_MODEL_REFUSALS[0] or model_unavailable()
+                                or _EXHAUSTED_KEYS[0]):
+        # Part of the run was answered. Saying "no model provider could answer
+        # this run" after three of them did is the one sentence the report must
+        # never print, and run 200 printed it.
+        served_by = ", ".join(f"{name} ({model})" for name, model in _ANSWERED_SERVED)
+        if _EXHAUSTED_KEYS[0]:
+            return (f"Part of this run was answered by {served_by}. After that every "
+                    "remaining key was rate limited, so the stages after it had no "
+                    "model to ask: those markets are unanswered, not judged.")
+        return (f"Part of this run was answered by {served_by}. The calls after that "
+                f"failed (HTTP {_MODEL_LAST_STATUS[0]}), so the stages after it had no "
+                "model to ask: those markets are unanswered, not judged.")
     if _MODEL_REFUSALS[0] or model_unavailable():
         if fallback_key_names():
             return ("No model provider could answer this run. The primary said: "
@@ -5531,12 +5574,16 @@ def ask_model(prompt, system=SYSTEM_PROMPT, budget=None, max_tokens=None, temper
         detail = redact(detail)
         if text:
             _ANSWERED_BY[0] = provider["name"]
+            if (provider["name"], provider["model"]) not in _ANSWERED_SERVED:
+                _ANSWERED_SERVED.append((provider["name"], provider["model"]))
             _PROVIDER_CALLS[0][provider["name"]] = (
                 _PROVIDER_CALLS[0].get(provider["name"], 0) + 1)
             if provider["name"] == "primary":
                 _MODEL_FAIL_STREAK[0] = 0
             else:
-                log(f"answered by the fallback provider ({provider['model']})")
+                # The tier's own name: with five of them, calling every non-primary
+                # provider "the fallback" hid which one answered.
+                log(f"answered by {provider['name']} ({provider['model']})")
             return text
         if status >= 500 or status == 0:
             if provider["name"] == "primary":
@@ -8648,6 +8695,54 @@ def _ar_structural(line):
     # covered one market ("deep 1 market" is not "deep {n} markets"), a provider
     # note whose reason was "refused every call" rather than "was unavailable",
     # and a batch line with the failure sentence the map's key does not carry.
+    # The provider line and the note that goes under it. Run 200 was served by a
+    # free tier and then lost its deep stage to a rate limit, and the page carried
+    # both sentences in English: the map holds shapes for the primary and the lite
+    # keys, and nothing for a free tier or for a run that was partly answered.
+    _plain = line.replace("\\", "")
+    match = re.match(r"^- Model provider: the primary and (\d+) fallback keys? "
+                     r"(were unavailable|refused every call|could not be reached) "
+                     r"\(HTTP (\d+)\)$", _plain)
+    if match:
+        phrase = {"were unavailable": "مكانوش متاحين",
+                  "refused every call": "رفضوا كل النداءات",
+                  "could not be reached": "معرفناش نوصلهم"}[match.group(2)]
+        return (f"- مزوّد الموديل: الأساسي و{match.group(1)} مفاتيح بديلة {phrase} "
+                f"(HTTP {match.group(3)})")
+    match = re.match(r"^- Model provider: (.+?) \(([^)]+)\); after that every "
+                     r"remaining key was rate limited \(HTTP (\d+)\)$", _plain)
+    if match:
+        return (f"- مزوّد الموديل: «{match.group(1)} ({match.group(2)})»؛ بعد كده كل "
+                f"المفاتيح الباقية وصلت حد المعدل (HTTP {match.group(3)})")
+    match = re.match(r"^- Model provider: (.+?) \(([^)]+)\); the calls after that "
+                     r"failed \(HTTP (\d+)\)$", _plain)
+    if match:
+        return (f"- مزوّد الموديل: «{match.group(1)} ({match.group(2)})»؛ بعد كده "
+                f"النداءات فشلت (HTTP {match.group(3)})")
+    match = re.match(r"^- Model provider: (groq|groq-2|openrouter|openrouter-2) "
+                     r"\(([^)]+)\)$", _plain)
+    if match:
+        return f"- مزوّد الموديل: «{match.group(1)} ({match.group(2)})»"
+    match = re.match(r"^Part of this run was answered by (.+?)\. After that every "
+                     r"remaining key was rate limited, so the stages after it had no "
+                     r"model to ask: those markets are unanswered, not judged\.$", _plain)
+    if match:
+        return (f"جزء من التشغيل ده جاوبت عليه «{match.group(1)}». بعد كده كل المفاتيح "
+                "الباقية وصلت حد المعدل، فالمراحل اللي بعده مكنش فيه موديل تسأله: "
+                "الأسواق دي من غير إجابة، مش متقيّمة.")
+    match = re.match(r"^Part of this run was answered by (.+?)\. The calls after that "
+                     r"failed \(HTTP (\d+)\), so the stages after it had no model to "
+                     r"ask: those markets are unanswered, not judged\.$", _plain)
+    if match:
+        return (f"جزء من التشغيل ده جاوبت عليه «{match.group(1)}». النداءات بعد كده فشلت "
+                f"(HTTP {match.group(2)})، فالمراحل اللي بعده مكنش فيه موديل تسأله: "
+                "الأسواق دي من غير إجابة، مش متقيّمة.")
+    match = re.match(r"^No model provider could answer this run\. The primary said: "
+                     r"(.+?)\. No forecast could be made, so this is a broken provider, "
+                     r"not a quiet day\.$", _plain)
+    if match:
+        return ("مفيش مزوّد موديل قدر يجاوب التشغيل ده. الأساسي قال: "
+                f"«{match.group(1)}». مفيش توقع اتعمل، فده مزوّد واقع مش يوم هادي.")
     match = re.match(r"^- Estimate stability since the last pass: (.+)$", line)
     if match and "market," in match.group(1):
         parts = []
@@ -12322,6 +12417,7 @@ def reset_run_globals(state):
     _MODEL_LAST_REFUSAL[0] = ""
     _MODEL_LAST_STATUS[0] = 0
     _ANSWERED_BY[0] = ""
+    _ANSWERED_SERVED.clear()
     _MODEL_ATTEMPTS[0] = 0
     _MODEL_REFUSALS[0] = 0
     _NO_PROVIDER_LOGGED[0] = False
@@ -22241,6 +22337,34 @@ def cmd_selftest():
         check("the report says neither provider could answer",
               "No model provider could answer" in model_provider_note(),
               model_provider_note())
+        # Run 200: a free tier answered three batches, then every key was rate
+        # limited and the deep stage had no model. The report said the primary and
+        # five fallback keys were unavailable with HTTP 503, and the note said no
+        # model provider could answer the run at all.
+        _saved_served = list(_ANSWERED_SERVED)
+        _saved_exhausted = set(_EXHAUSTED_KEYS[0])
+        try:
+            _ANSWERED_BY[0] = "groq"
+            _ANSWERED_SERVED[:] = [("groq", "openai/gpt-oss-120b"),
+                                   ("groq-2", "qwen/qwen3.8-27b")]
+            _EXHAUSTED_KEYS[0] = {"openrouter", "openrouter-2", "groq", "groq-2"}
+            _MODEL_ATTEMPTS[0] = 1
+            _MODEL_REFUSALS[0] = 1
+            _MODEL_LAST_STATUS[0] = 503
+            check("a run served by a free tier names the models that served it",
+                  "groq (openai/gpt-oss-120b)" in model_provider_line()
+                  and "rate limited" in model_provider_line()
+                  and "unavailable" not in model_provider_line(),
+                  model_provider_line())
+            check("a run served by a free tier never says no model could answer",
+                  "No model provider could answer" not in model_provider_note()
+                  and "Part of this run was answered by" in model_provider_note()
+                  and "rate limited" in model_provider_note(),
+                  model_provider_note())
+        finally:
+            _ANSWERED_SERVED[:] = _saved_served
+            _EXHAUSTED_KEYS[0] = _saved_exhausted
+            _ANSWERED_BY[0] = ""
         # The provider's own words for a refusal are outside text, and they land
         # in a markdown report: a body carrying a link used to render as a link.
         _saved_refusal = _MODEL_LAST_REFUSAL[0]
@@ -23139,6 +23263,27 @@ def cmd_selftest():
         check("the three lines run 199 wrote in English are translated",
               not _shapes_left and not arabic_latin_words(_shapes_ar),
               str(_shapes_left or arabic_latin_words(_shapes_ar)))
+        # Run 200 was served by a free tier and then rate limited, and both the
+        # provider line and the note under it shipped in English: the map had
+        # shapes for the primary and the lite keys and none for a free tier.
+        _served_en = ("- Model provider: groq (openai/gpt-oss-120b); after that every "
+                      "remaining key was rate limited (HTTP 429)\n"
+                      "Part of this run was answered by groq (openai/gpt-oss-120b). After "
+                      "that every remaining key was rate limited, so the stages after it "
+                      "had no model to ask: those markets are unanswered, not judged.")
+        _served_ar, _served_left = render_arabic_report(_served_en)
+        check("a run a free tier served reads in Arabic too",
+              not _served_left and not arabic_latin_words(_served_ar),
+              str(_served_left or arabic_latin_words(_served_ar)))
+        check("the free tier's own name stays on the Arabic page, in quotes",
+              "«groq (openai/gpt-oss-120b)»" in _served_ar, _served_ar[:200])
+        _noprov_en = ("No model provider could answer this run. The primary said: paused "
+                      "for maintenance. No forecast could be made, so this is a broken "
+                      "provider, not a quiet day.")
+        _noprov_ar, _noprov_left = render_arabic_report(_noprov_en)
+        check("a run with no answer at all says so in Arabic",
+              not _noprov_left and not arabic_latin_words(_noprov_ar),
+              str(_noprov_left or arabic_latin_words(_noprov_ar)))
         check("a failed batch keeps its reason on the Arabic page, in quotes",
               "«the answer was cut off before the array closed»" in _shapes_ar,
               _shapes_ar[-200:])
