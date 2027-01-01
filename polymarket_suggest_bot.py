@@ -5744,6 +5744,10 @@ def candidate_rows(markets, estimates=None, deep_rows=None, tail=None, previous=
             "flip_ar": flip_ar[:400],
             "moved": moved,
             "moved_note": moved_note,
+            # The edge the deep stage measured on this side, when it reached the
+            # deep stage at all: the quality order reads it, and a batch-only row
+            # has none.
+            "net_edge": (deep or {}).get("edge"),
             "volume": _float_or_zero(market.get("volume_24h_usd")),
             "liquidity": _float_or_zero(market.get("liquidity_usd") or market.get("liquidity")),
         })
@@ -6999,6 +7003,7 @@ def pick_row(suggestion):
         "price": price,
         "model_probability": probability,
         "gap": float(probability) - float(price),
+        "net_edge": _float_or_zero(suggestion.get("net_edge")),
         "why": why,
         "tier": tier,
         "confidence": str(suggestion.get("confidence") or "").strip().lower(),
@@ -7057,6 +7062,8 @@ def analysed_row(market, reason, suggestion=None, deep=None):
         "tier": (suggestion.get("tier") or deep.get("tier") or ""),
         "gap": gap,
         "price": price,
+        "net_edge": _float_or_zero(suggestion.get("net_edge")
+                                  if suggestion else deep.get("edge")),
         "why": (suggestion.get("why_price_is_wrong") or suggestion.get("reason")
                 or deep.get("why_price_is_wrong") or ""),
         "confidence": str(suggestion.get("confidence") or "").strip().lower(),
@@ -7069,19 +7076,42 @@ def analysed_row(market, reason, suggestion=None, deep=None):
     }
 
 
+AR_CONFIDENCE = {"high": "عالية", "medium": "متوسطة", "low": "ضعيفة"}
+
+
+def _ar_movement(row):
+    """How far the estimate moved since the last pass, in Arabic, or that this is
+    the first time the market has been priced."""
+    note = str(row.get("moved_note") or "")
+    moved = row.get("moved")
+    if note == "moved" and isinstance(moved, (int, float)):
+        points = float(moved) * 100
+        return ("مستقر من آخر تشغيل" if abs(points) < 0.5
+                else f"اتحرك {points:+.1f} نقطة من آخر تشغيل")
+    if note == "unknown":
+        return "مفيش رقم قديم نقارن بيه"
+    return "أول مرة"
+
+
 def top_five_message(rows, when, coverage="", notes=None, detail_files=None):
-    """The five markets worth his eye, in Arabic, one line each.
+    """The five markets worth his eye, in Arabic, with the eleven things he asked for.
 
     He asked for the message to stop being a wall of counters: the file carries
-    the detail, and the chat carries the five markets whose estimate sits
-    furthest from the price, in the order the file lists them.
+    the detail, and the chat carries the markets whose estimate sits furthest
+    from the price, best first. Each one states the side to take, the question,
+    the price, the bot's number, the difference, the confidence, what it pays if
+    it wins, how far it moved since the last pass, the reason, the fact that
+    would change it, and the link. A pick left out of the chat for room is
+    counted, never dropped silently.
     """
+    rows = sorted(rows or [], key=pick_quality_key)
     lines = [f"بوليماركت {when.strftime('%H:%M')} UTC"]
     if coverage:
         lines.append(coverage)
     if not rows:
         lines.append("مفيش حاجة تستاهل النهاردة.")
-    for index, row in enumerate(rows[:5], start=1):
+    shown = rows[:5]
+    for index, row in enumerate(shown, start=1):
         price, probability, gap = row["price"], row["probability"], row["gap"]
         if (row["side"] == "NO" and not row["on_side"]
                 and price is not None and probability is not None):
@@ -7089,9 +7119,34 @@ def top_five_message(rows, when, coverage="", notes=None, detail_files=None):
             gap = -gap if gap is not None else None
         question = row.get("market_ar") or row.get("market") or ""
         side = {"YES": "نعم", "NO": "لا"}.get(row["side"], row["side"])
-        gap_text = "الفرق مش متاح" if gap is None else f"{gap * 100:+.1f} نقطة"
-        lines.append(f"{index}. {question} — {side} — السوق {_percent_text(price)} — "
-                     f"البوت {_percent_text(probability)} — {gap_text}")
+        # The instruction first, then the numbers it stands on, one line each.
+        lines.append(f"{index}. خد {side} — {question}")
+        numbers = [f"السعر {_percent_text(price)}",
+                   f"البوت {_percent_text(probability)}"]
+        if gap is not None:
+            numbers.append(f"الفرق {gap * 100:+.1f} نقطة")
+        confidence = AR_CONFIDENCE.get(str(row.get("tier") or "").strip().lower())
+        if confidence:
+            numbers.append(f"ثقة {confidence}")
+        lines.append("   " + " | ".join(numbers))
+        paid = []
+        if_wins = win_return_pct(price)
+        if if_wins is not None:
+            paid.append(f"لو كسب: {if_wins:+.0f}%")
+        paid.append(_ar_movement(row))
+        lines.append("   " + " | ".join(paid))
+        reason = row.get("reason_ar") or AR_NO_TRANSLATION
+        lines.append(f"   السبب: {reason}")
+        change = row.get("flip_ar") or ("مفيش" if not row.get("flip")
+                                         else AR_NO_TRANSLATION)
+        lines.append(f"   اللي هيغيّر التقدير: {change}")
+        link = row.get("link")
+        if link:
+            lines.append(f"   {link}")
+    if len(rows) > len(shown):
+        # A pick left out for room is counted here: the chat is a digest, and a
+        # digest that loses rows without saying so reads as the whole list.
+        lines.append(f"وفيه {len(rows) - len(shown)} كمان في الملف.")
     for note in (notes or []):
         lines.append(note)
     # Only the files that are actually attached are named here: a file the gate
@@ -7187,7 +7242,10 @@ def hourly_message(rows, coverage, when, provider_name="", budget_stopped=False,
         # in the order he asked for: the price, the bot's number, the difference,
         # the confidence, what it pays if it wins, how far it moved, the reason,
         # the fact that would change it, and where it lives.
-        block = [f"{index}. TAKE {side} - {_short_market_name(question)}"]
+        # The question is not cut at the row's old 44 characters: the pick block
+        # has room for it now, and a question that stops mid-sentence is not the
+        # question he is being asked to judge.
+        block = [f"{index}. TAKE {side} - {_short_market_name(question, limit=90)}"]
         numbers = []
         if price is not None:
             numbers.append(f"price {_float_or_zero(price) * 100:.0f}%")
@@ -7251,6 +7309,21 @@ _DANGLING_WORDS = frozenset({"the", "a", "an", "of", "in", "on", "at", "to", "an
 
 _CLAUSE_SPLIT = re.compile(r"(?<=[.;:!?])\s+|,\s+|\s+-\s+|\s+(?:because|but|while|after|"
                            r"since|which|though|although|so)\s+")
+
+
+def pick_quality_key(row):
+    """The order the picks are shown in: quality, best first.
+
+    The edge after fees is what makes a pick worth his attention, so it leads.
+    The size of the claim breaks a tie between two sides with the same edge, and
+    the deep stage's own ranking breaks what is left, so the order is the run's
+    judgement and not the order the markets happened to be analysed in. There is
+    no fourth key: a sort in Python is stable, so two rows identical on all three
+    keep the deep-stage order they arrived in.
+    """
+    return (-_float_or_zero(row.get("net_edge")),
+            -abs(_float_or_zero(row.get("gap"))),
+            -_float_or_zero(row.get("rank_score")))
 
 
 def _movement_text(row):
@@ -8570,6 +8643,10 @@ def suggestion_section_lines(suggestions, record_text=None):
     are the same, and format_suggestion_markdown still does the writing.
     """
     lines = ["", "## Picks", ""]
+    # One order everywhere: the report lists the picks in the order of quality,
+    # the same order the message uses, so the two cannot disagree about which
+    # pick comes first.
+    suggestions = sorted(suggestions or [], key=pick_quality_key)
     if suggestions:
         lines += [record_text or RECORD_UNMEASURED, ""]
         lines += ["Best first. A pick is a side and a price, not a position: "
@@ -13315,7 +13392,11 @@ def cmd_scan():
     # and the message carries exactly those rows. Before this the message listed
     # markets that cleared the display bar on the batch numbers while the picks
     # were the suggestions, and on 2026-12-29 the two counts read 2 and 0.
-    _shown = [row for row in (pick_row(item) for item in report_suggestions) if row]
+    # Every pick the run took, in the order of quality: the edge after fees, the
+    # size of the claim, then the deep stage's own ranking. Nothing is dropped
+    # for what it would cost, because nothing is bought.
+    _shown = sorted([row for row in (pick_row(item) for item in report_suggestions) if row],
+                    key=pick_quality_key)
     counts["picks_shown"] = len(_shown)
     counts["picks"] = len(_shown)
     counts["picks_recorded"] = record_picks(state, _shown, run_started)
@@ -23698,12 +23779,27 @@ def cmd_selftest():
               str((_par_en[3:7], _par_ar[3:7])))
         _top = top_five_message(
             [{"market": "Will it rain?", "market_ar": "هل تمطر؟", "side": "YES",
-              "price": 0.3, "probability": 0.45, "gap": 0.15, "on_side": False}] * 6,
+              "price": 0.3, "probability": 0.45, "gap": 0.15, "on_side": False,
+              "tier": TIER_HIGH, "link": "https://polymarket.com/market/will-it-rain",
+              "reason_ar": "مفيش مطر متوقع.", "flip_ar": "لو الدنيا اتغيّرت.",
+              "moved": 0.03, "moved_note": "moved"}] * 6,
             _qr_when, "60 مرشح")
-        check("the message carries five lines at most, in Arabic, one per market",
-              _top.count("هل تمطر؟") == 5 and "السوق 30%" in _top
+        check("the message carries five picks at most, in Arabic, one block each",
+              _top.count("هل تمطر؟") == 5 and "السعر 30%" in _top
               and "البوت 45%" in _top and "+15.0 نقطة" in _top
-              and "markets-ar.csv" in _top, _top[:200])
+              and "markets-ar.csv" in _top, _top[:300])
+        check("an Arabic pick states the side, the confidence, the return and the move",
+              "1. خد نعم" in _top and "ثقة عالية" in _top
+              and "لو كسب: +233%" in _top and "اتحرك +3.0 نقطة من آخر تشغيل" in _top,
+              _top[:400])
+        check("an Arabic pick carries the reason, what would change it and the link",
+              "السبب: مفيش مطر متوقع." in _top
+              and "اللي هيغيّر التقدير: لو الدنيا اتغيّرت." in _top
+              and "https://polymarket.com/market/will-it-rain" in _top, _top[:400])
+        check("a pick left out of the chat for room is counted, not dropped quietly",
+              "وفيه 1 كمان في الملف." in _top, _top[-200:])
+        check("an Arabic pick carries no amount of money",
+              "$" not in _top and "ستيك" not in _top, _top[:200])
         _quiet_path = write_markets_csv(
             [{"condition_id": "q", "question": "Will it rain?", "market_yes_price": 0.3,
               "liquidity_usd": 9000}], {}, _qr_when, "cov",
