@@ -6483,3 +6483,13 @@ Two couplings this exposed and fixed. `framing_edges` read the primary framing's
 **Measured.** Suite 1,779 -> 1,783 checks, green. The line now reads "Picks taken: not recorded - the deep stage did not run this pass, so nothing was judged" for a pass with no count, "Picks taken: 0" for a pass that judged and declined, and the number for a pass that took picks; the Arabic report carries the first. Putting the zero default back fails four named checks.
 
 **Not claimed.** That a pass which took no picks always recorded the count: this round made the two cases say different things, and the writing side is unchanged.
+
+## Round 313 - The fill was priced over a schedule the bot does not run on
+
+**The fault.** The cost of running late was priced at the 720-minute design floor, while the record shows a pass every 60.5 minutes: passes run inside the floor whenever a market crosses a resolution window, and on 2027-01-01 most of them did. So the report measured the error of a twelve-hour delay for a bot that acts within the hour, and the same report said both - the floor as the rule, and the pass that ran 82 minutes after the last one.
+
+**The change.** The delay is the cadence the record shows; the floor is used only when the record has no cadence to measure, and it is still stated as the design rule in the same sentence, so a reader can see which of the two the number uses.
+
+**Measured.** Suite 1,779 -> 1,783 checks, green. On the twelve stored paths the 60-minute windows the bot now prices give 990 windows with a median move of 0.0 points and 3.6% reaching the 6-point edge; the 720-minute windows it priced before gave 429 windows, a median of 1.0 and 12.8%, so the old number overstated the cost of running late by about three and a half times. Putting the floor back into the delay fails a named check with the value it returns.
+
+**Not claimed.** That the hour is the true delay on every pass: it is the median over the last 23 intervals, and a pass after a skipped slot pays more. The report states the cadence it measured, and the record it came from.

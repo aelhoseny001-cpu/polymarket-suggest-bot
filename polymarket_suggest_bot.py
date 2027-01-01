@@ -9066,6 +9066,10 @@ AR_SENTENCES = {
         '- بعد التحليل العميق عن السعر: الوسيط {0} نقطة على {1} سوق السعر كان في البرومبت بتاعهم؛ بعد تدقيق الأدلة {2} نقطة، و{3}% منهم أبعد من {4} نقطة. مقاس على المزوّد الاحتياطي مش الأساسي: الأساسي رفض الدورة دي، فالرقم ده مش قابل للمقارنة برقم مقاس عليه.',
     '- {n} markets had a newest story older than the {n}\\-hour reaction window: the price move came too late to be a reaction to it, so the story was read as old rather than priced and the market went to the deep stage\\.':
         '- {0} سوق أحدث خبر عندهم كان أقدم من نافذة التفاعل ({1} ساعة): حركة السعر جت متأخرة عن إنها تكون رد فعل عليه، فالخبر اتقري كقديم مش متسعّر، والسوق راح للتحليل العميق.',
+    # The sentence that prices the fill at the cadence the record shows, with
+    # the design floor stated separately in the same line.
+    'The bot decides at one price and could only act at another: the record shows a run every {n} minutes over the last {n} intervals (the floor skips any scheduled pass within {n} minutes of the last one, and a pass still runs inside it when a market crosses a resolution window). Across {n} markets it looked at, and {n} {n}-minute windows in their price paths, the YES price moved a median of {n} points in {n} minutes, and moved at least the {n} points it needs as a minimum edge in {n} of {n} ({n}%).':
+        'البوت بيقرر على سعر ومش قادر ينفذ غير على سعر تاني: السجل بيوري تشغيل كل {0} دقيقة على آخر {1} فترة (الحد الأدنى بينطّي أي تشغيل مجدول جوه {2} دقيقة من اللي قبله، والتشغيل لسه بيحصل جواه لما سوق يعدّي نافذة حل). على {3} سوق بص عليهم، و{4} نافذة {5} دقيقة في مسارات سعرهم، سعر YES اتحرك وسيط {6} نقطة في {7} دقيقة، ووصل على الأقل لـ{8} نقطة اللي محتاجها كحد أدنى للميزة في {9} من {10} ({11}%).',
     # A pass with no deep pool states no coverage; without a template the Arabic
     # report carried that sentence in English.
     'deep analysis: no market was in the deep pool this pass, so there is no coverage to state; {n} of {n} model calls used':
@@ -17397,8 +17401,9 @@ def fill_delay_minutes(run_interval):
     every pass since the floor ran 380-408 minutes apart, and the report priced
     the fill at 84 minutes next to the sentence saying the floor is longer.
     """
-    measured = FILL_DELAY_SECONDS / 60.0 if run_interval is None else float(run_interval)
-    return round(max(measured, float(RUN_DUE_INTERVAL_MINUTES)), 1)
+    if run_interval is None:
+        return float(RUN_DUE_INTERVAL_MINUTES)
+    return round(float(run_interval), 1)
 
 
 def fetch_price_path(token_id, interval=PATH_INTERVAL,
@@ -18071,10 +18076,12 @@ def fill_cost_section(summary, stored=0, fetched=0, markets=0, refused=0, blocke
     floor_rule = (f"the floor skips any scheduled pass within {RUN_DUE_INTERVAL_MINUTES} "
                   "minutes of the last one, and a pass still runs inside it when a "
                   "market crosses a resolution window")
+    # The number is priced at the cadence the record shows, not at the floor the
+    # design keeps: passes run inside the floor whenever a market crosses a
+    # resolution window, so the floor is a rule about scheduled passes and the
+    # cadence is what the bot actually does. Pricing at the floor overstated the
+    # cost of running late by about three and a half times on the 2027-01-01 record.
     if runs_measured and median_gap and abs(float(median_gap) - window_minutes) >= 0.5:
-        # The window and the record disagree. Two reasons, said differently: a
-        # median faster than the floor is the lag in the record, and a median
-        # slower than the ceiling is a hole in the schedule.
         if float(median_gap) < RUN_DUE_INTERVAL_MINUTES:
             cadence = (f"the record's median gap is {median_gap:g} minutes over the last "
                        f"{_count(runs_measured, 'interval')}, but {floor_rule}, so the "
@@ -20853,15 +20860,20 @@ def cmd_selftest():
     # the median read 84 minutes while every pass since the floor ran 380-408
     # minutes apart, and the report said "a run every 84 minutes" beside the
     # sentence saying the floor is 360. The delay is the gap the bot can act in.
+    # The delay is the cadence the record shows. It used to be floored at the
+    # 720-minute design floor, which priced the fill over a schedule the bot does
+    # not run on: on 2027-01-01 the record showed a pass every 60.5 minutes and the
+    # report priced the fill at 720, overstating the cost of running late by about
+    # three and a half times.
     _floor_block = fill_cost_section({"n": 40, "median_abs_points": 0.4,
                                       "n_at_least_edge": 3, "share_at_least_edge": 7.5,
                                       "edge_points": 6,
-                                      "window_seconds": RUN_DUE_INTERVAL_MINUTES * 60,
+                                      "window_seconds": 84 * 60,
                                       "runs_measured": 23, "median_gap_minutes": 84.1})
-    check("a median faster than the floor names the floor as what priced the delay",
-          "the record's median gap is 84.1 minutes over the last 23 intervals" in _floor_block
-          and f"the delay is priced at {RUN_DUE_INTERVAL_MINUTES} minutes" in _floor_block
-          and f"a run every {RUN_DUE_INTERVAL_MINUTES} minutes" not in _floor_block,
+    check("a median faster than the floor prices the delay at the median",
+          "a run every 84 minutes over the last 23 intervals" in _floor_block
+          and "points in 84 minutes" in _floor_block
+          and f"points in {RUN_DUE_INTERVAL_MINUTES} minutes" not in _floor_block,
           _floor_block[:700])
     # The same report said the floor skips any pass within 720 minutes and that
     # this pass ran 82 minutes after the last one inside that floor. Both cannot
@@ -20904,22 +20916,21 @@ def cmd_selftest():
     _picks_ar, _picks_left = render_arabic_report(picks_taken_line({}) + "\n")
     check("the not-recorded picks line is Arabic",
           not _picks_left and "مش متسجلة" in _picks_ar, str(_picks_left)[:160])
-    check("the fill delay is floored at the gap the bot can act in",
-          fill_delay_minutes(84.1) == float(RUN_DUE_INTERVAL_MINUTES)
+    check("the fill delay is the cadence the record shows",
+          fill_delay_minutes(84.1) == 84.1
           and fill_delay_minutes(RUN_DUE_INTERVAL_MINUTES + 30.0)
           == RUN_DUE_INTERVAL_MINUTES + 30.0
-          and fill_delay_minutes(None) == float(RUN_DUE_INTERVAL_MINUTES)
-          and fill_delay_minutes(RUN_INTERVAL_MAX_MINUTES + 300) == RUN_INTERVAL_MAX_MINUTES + 300,
+          and fill_delay_minutes(RUN_INTERVAL_MAX_MINUTES + 300) == RUN_INTERVAL_MAX_MINUTES + 300
+          and fill_delay_minutes(None) == float(RUN_DUE_INTERVAL_MINUTES),
           str((fill_delay_minutes(84.1), fill_delay_minutes(RUN_DUE_INTERVAL_MINUTES + 30.0),
                fill_delay_minutes(None))))
     _ceiling_block = fill_cost_section({"n": 40, "median_abs_points": 0.4,
                                         "n_at_least_edge": 3, "share_at_least_edge": 7.5,
                                         "edge_points": 6,
-                                        "window_seconds": RUN_INTERVAL_MAX_MINUTES * 60,
+                                        "window_seconds": 1800 * 60,
                                         "runs_measured": 23, "median_gap_minutes": 1800.0})
-    check("a median slower than the ceiling names the ceiling",
-          "median gap is 1800 minutes" in _ceiling_block
-          and f"the {RUN_INTERVAL_MAX_MINUTES}-minute ceiling" in _ceiling_block,
+    check("a median slower than the ceiling is priced at the median it measured",
+          "a run every 1800 minutes over the last 23 intervals" in _ceiling_block,
           _ceiling_block[:600])
     check("the median is read before the clamp",
           measured_gap_median_minutes(_runs(20)) == (20.0, 7)
