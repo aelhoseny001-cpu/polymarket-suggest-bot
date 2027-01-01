@@ -398,8 +398,33 @@ _PRICE_BLIND = [PRICE_BLIND]
 
 
 def price_blind():
-    """Whether the estimate prompt carries the price this run."""
+    """Whether the batch stage's prompt carries the price this run.
+
+    The batch stage is the eligibility stage: its number is compared to the price
+    to decide which markets earn the expensive analysis. It stays blind, because
+    a number that echoed the price would decide eligibility from the price itself.
+    The deep stage has its own switch below, and its default is the other way.
+    """
     return bool(_PRICE_BLIND[0])
+
+
+# The deep stage decides the pick, and it sees the price. Blind, it re-derived
+# what the market already knew from the same reporting the market had read, and
+# landed on the price: across the 114 deep rows stored on 2027-01-01 the deep
+# estimate sat 18.8 points from the price on average with a signed bias of -13.3,
+# and the stage then "ratified the market" - the pick audit's word for four model
+# calls spent reproducing the price. The price is context in the prompt, not
+# evidence (SYSTEM_PROMPT rule 1 says exactly that), and the comparison happens in
+# code after the answer exists, so showing it cannot make the number right by
+# construction. DEEP_PRICE_BLIND=1 puts the old blind deep stage back.
+DEEP_PRICE_BLIND = os.environ.get("DEEP_PRICE_BLIND", "0").strip().lower() not in (
+    "0", "false", "no")
+_DEEP_PRICE_BLIND = [DEEP_PRICE_BLIND]
+
+
+def deep_price_blind():
+    """Whether the deep stage's prompts carry the price this run."""
+    return bool(_DEEP_PRICE_BLIND[0])
 
 FILL_DELAY_SECONDS = 3600       # fallback window when the record has too few runs
 RUN_INTERVAL_WINDOW_RUNS = 24   # runs the measured cadence is taken over
@@ -4341,7 +4366,7 @@ def run_bull_bear(market, evidence, side, price, probability, market_price_yes,
     objection: an unsourced argument is an opinion, and the whole point of this
     stage is that the reasoning can be checked.
     """
-    blind = price_blind()
+    blind = deep_price_blind()
     prompt = build_adversary_prompt(market, evidence, side,
                                     None if blind else price, probability,
                                     None if blind else market_price_yes, why_wrong,
@@ -8814,6 +8839,20 @@ AR_SENTENCES = {
         '- تقديرات الدفعة: {0} من {1} سوق رجعوا برقم في {2} دفعة \\(أكبر {3}، {4} ثانية وقت موديل، {5} من غير إجابة، {6} معرفش نسأل عليه\\)\\.',
     # The same line with the no-view count, and its singular: a pass that priced
     # its markets in one batch wrote "in 1 batch" and had no template for it.
+    # The deep stage now sees the price, so its distance line says so. Two shapes,
+    # because a pass can report one market.
+    "- The audit moved the estimate much closer to the price than the model's own first number was: on this evidence the deep stage is ratifying the market rather than disagreeing with it, and a stage that ratifies the price cannot beat it.":
+        'المراجعة قرّبت التقدير من السعر أوي أكتر من أول رقم طلعه الموديل نفسه: بالأدلة دي المرحلة العميقة بتصادق على السوق مش بتختلف معاه، ومرحلة بتصادق على السعر مش هتقدر تغلبه\\.',
+    '- Deep stage distance from the price: {n} points median over {n} markets with the price in the prompt; after the evidence audit {n} points, and {n}% of them more than {n} points away.':
+        '- بعد المرحلة العميقة عن السعر: وسيط {0} نقطة على {1} سوق والسعر في البرومبت؛ بعد مراجعة الأدلة {2} نقطة، و{3}% منهم أبعد من {4} نقطة\\.',
+    '- Deep stage distance from the price: {n} points median over {n} market with the price in the prompt; after the evidence audit {n} points, and {n}% of them more than {n} points away.':
+        '- بعد المرحلة العميقة عن السعر: وسيط {0} نقطة على سوق واحد والسعر في البرومبت؛ بعد مراجعة الأدلة {2} نقطة، و{3}% منهم أبعد من {4} نقطة\\.',
+    'The batch prompt carried no price this run: every market the eligibility stage priced was priced blind, and the price was compared to the answer in code afterwards.':
+        'برومبت الدفعة مكانش فيه سعر التشغيل ده: كل سوق مرحلة الأهلية سعّرته اتسعّر أعمى، والسعر اتقارن بالإجابة في الكود بعدها.',
+    'The deep prompt carried the price this run: the stage that decides a pick was shown what the market thinks, and its number was compared to that price in code afterwards.':
+        'برومبت المرحلة العميقة كان فيه السعر التشغيل ده: المرحلة اللي بتقرر الاختيار شافت السوق شايف إيه، ورقمها اتقارن بالسعر ده في الكود بعدها.',
+    'The deep prompt carried no price this run: the stage that decides a pick was asked blind, and the price was compared to the answer in code afterwards.':
+        'برومبت المرحلة العميقة مكانش فيه سعر التشغيل ده: المرحلة اللي بتقرر الاختيار اتسألت أعمى، والسعر اتقارن بالإجابة في الكود بعدها.',
     '- Batch estimates: {n} of {n} markets came back with a number in {n} batches \\(largest {n}, {n}s of model time, {n} unanswered, {n} ids not asked for, {n} no view\\)\\.':
         '- تقديرات الدفعة: {0} من {1} سوق رجعوا برقم في {2} دفعة \\(أكبر {3}، {4} ثانية وقت موديل، {5} من غير إجابة، {6} معرفش نسأل عليه، {7} من غير رأي\\)\\.',
     '- Batch estimates: {n} of {n} markets came back with a number in {n} batch \\(largest {n}, {n}s of model time, {n} unanswered, {n} ids not asked for, {n} no view\\)\\.':
@@ -10223,16 +10262,16 @@ def run_estimates(context, budget):
     evidence = context["evidence"]
     data_block, _data_why = santiment_block(market, _SANTIMENT[0],
                                             index=len(evidence) + 1)
-    # Blind by default: the prompt carries no book and no market probability, so
-    # the answer cannot be the price read back. The comparison happens below, in
-    # code, where the gap between the estimate and the price is what it is.
-    asks = (None, None, None) if price_blind() else (
+    # The price is in the prompt by default (DEEP_PRICE_BLIND=1 turns it off): a
+    # reader that is not told what the market thinks spends its answer re-deriving
+    # it. The comparison still happens below, in code, after the answer exists.
+    asks = (None, None, None) if deep_price_blind() else (
         f"{context['yes_ask']:.3f}", f"{context['no_ask']:.3f}",
         market["market_yes_price"])
     prompt = build_prompt(market, evidence, asks[0], asks[1], asks[2],
                           data_block=data_block)
-    system = BLIND_SYSTEM_PROMPT if price_blind() else SYSTEM_PROMPT
-    opposed_system = BLIND_OPPOSED_PROMPT if price_blind() else OPPOSED_PROMPT
+    system = BLIND_SYSTEM_PROMPT if deep_price_blind() else SYSTEM_PROMPT
+    opposed_system = BLIND_OPPOSED_PROMPT if deep_price_blind() else OPPOSED_PROMPT
     first = parse_model_answer(ask_model(prompt, system=system, budget=budget),
                                len(evidence))
     # The same market, the same reporting, a different question: argue the other
@@ -10255,11 +10294,13 @@ def run_estimates(context, budget):
     confidence = min((first["confidence"], second["confidence"]),
                      key=lambda name: CONFIDENCE_RANK.get(name, 0))
     estimates = {
-        # The primary framing's own number, produced with no price in the prompt
-        # and stored before anything is compared to a price: this is the "blind
-        # first" the diagnostic reads. `combined` stays exactly what it was, so
-        # nothing downstream changes behaviour.
-        "deep_blind": round(float(first["probability_yes"]), 4),
+        # The primary framing's own number, stored before anything is compared to
+        # a price: this is the "before the audit" number the diagnostic reads.
+        # `deep_blind` is the same value and is only set when the prompt was blind,
+        # so a distance labelled blind is a distance measured blind. `combined`
+        # stays exactly what it was, so nothing downstream changes behaviour.
+        "deep_first": round(float(first["probability_yes"]), 4),
+        "deep_priced": not deep_price_blind(),
         "first": first["probability_yes"],
         "second": second["probability_yes"],
         "spread": spread,
@@ -10283,12 +10324,17 @@ def run_estimates(context, budget):
     # two independent estimates, a book that can be entered. Every surface reads
     # this stored value instead of recomputing it from a batch number that never
     # saw the news, which is why the high tier was unreachable in production.
+    if deep_price_blind():
+        estimates["deep_blind"] = estimates["deep_first"]
     estimates["news_read"] = bool(evidence)
     estimates["agree"] = spread <= ESTIMATE_TOLERANCE
-    if (estimates["agree"] and price_blind()
+    if (estimates["agree"] and deep_price_blind()
             and abs(combined - market["market_yes_price"]) * 100 >= BLIND_SUSPECT_POINTS):
         # Two readers who agree 30 points from the price are not two confirmations;
-        # they are one model with one bias, until the record says otherwise.
+        # they are one model with one bias, until the record says otherwise. With
+        # the price in the prompt this cannot fire: two readers who saw the price
+        # and still agreed far from it have said something about the market, not
+        # about themselves.
         estimates["shared_bias"] = True
         _SHARED_BIAS[0] += 1
         log(f"  both readers agreed {round(abs(combined - market['market_yes_price']) * 100)} "
@@ -10375,7 +10421,7 @@ def run_adversary(market, evidence, side, price, probability, market_price_yes,
     report says which one it was, so a broken call never looks like a cleared
     objection.
     """
-    blind = price_blind()
+    blind = deep_price_blind()
     prompt = build_adversary_prompt(market, evidence, side,
                                     None if blind else price, probability,
                                     None if blind else market_price_yes, why_wrong,
@@ -10566,8 +10612,16 @@ def framing_edges(estimates, side, cost):
     def side_probability(p_yes):
         return float(p_yes) if side == "yes" else 1.0 - float(p_yes)
 
+    # The primary framing's number, whichever prompt produced it. It is stored as
+    # deep_first always and as deep_blind only when the prompt was blind; reading
+    # the blind key here made every pick die at "the two framings did not both
+    # clear the bar" the moment the price went into the deep prompt, because the
+    # key it looked for was absent rather than short.
+    primary = estimates.get("deep_first")
+    if primary is None:
+        primary = estimates.get("deep_blind")
     edges = {}
-    for name, p_yes in (("primary", estimates.get("deep_blind")),
+    for name, p_yes in (("primary", primary),
                         ("adversarial", estimates.get("second"))):
         if not isinstance(p_yes, (int, float)):
             edges[name] = None
@@ -10775,7 +10829,12 @@ def full_analysis(context, budget):
             ),
         },
         "estimates": {
+            # The primary framing's number and whether the prompt carried the
+            # price: a distance the report calls blind has to have been measured
+            # blind, and this is what the record keeps to prove it.
+            "deep_first": estimates.get("deep_first"),
             "deep_blind": estimates.get("deep_blind"),
+            "deep_priced": estimates.get("deep_priced"),
             "first": estimates["first"],
             "second": estimates["second"],
             "spread": estimates["spread"],
@@ -12582,25 +12641,48 @@ def record_estimate_stability(state, estimates, when=None, previous=None):
 
 
 def deep_audit_line(counts):
-    """How far the blind deep number sat from the price, and after the audit.
+    """How far the deep number sat from the price, and how far after the audit.
 
     This is the number that decides whether the deep stage can pick at all. The
-    batch stage is blind and sits far from the price; the deep stage reads the
-    news and lands close to it. If the second number is much smaller than the
-    first, the evidence is not moving the estimate away from the market, it is
-    moving it onto the market - and a stage that ratifies the price cannot beat
-    it. Said plainly, because it is the one line that answers "is this model any
-    good".
+    batch stage sits far from the price; the deep stage reads the news and lands
+    close to it. If the second number is much smaller than the first, the evidence
+    is not moving the estimate away from the market, it is moving it onto the
+    market - and a stage that ratifies the price cannot beat it. Said plainly,
+    because it is the one line that answers "is this model any good".
+
+    Which prompt produced the first number is said in the line: a distance
+    measured blind and a distance measured with the price in the prompt are two
+    different measurements, and reading one as the other would make the price
+    change look like an improvement in the model.
     """
     audit = (counts or {}).get("deep_audit") or {}
     markets = _int_or_zero(audit.get("markets"))
-    blind = audit.get("blind_median_points")
     audited = audit.get("audited_median_points")
-    if not markets or blind is None or audited is None:
+    blind = audit.get("blind_median_points")
+    if not markets or audited is None:
         return ""
-    line = (f"- Deep stage distance from the price: blind median {blind} points over "
-            f"{_count(markets, 'market')}; after the evidence audit "
-            f"{audited} points.")
+    before = None
+    if audit.get("priced"):
+        # The deep prompt now carries the price. The number that says whether the
+        # stage is still re-deriving the market is the distance after the audit,
+        # and its tail: the picks come from the far end, so the share beyond 25
+        # points is what says whether a 6-point bar filters anything.
+        first = audit.get("first_median_points")
+        if first is None:
+            return ""
+        beyond = _int_or_zero(audit.get("beyond25_pct"))
+        before = first
+        line = (f"- Deep stage distance from the price: {first} points median over "
+                f"{_count(markets, 'market')} with the price in the prompt; after the "
+                f"evidence audit {audited} points, and {beyond}% of them more than "
+                f"{round(MAX_RECOMMEND_DISTANCE * 100)} points away.")
+    else:
+        if blind is None:
+            return ""
+        before = blind
+        line = (f"- Deep stage distance from the price: blind median {blind} points over "
+                f"{_count(markets, 'market')}; after the evidence audit "
+                f"{audited} points.")
     # Which model produced the number. A distance measured on the fallback is not
     # comparable with one measured on the primary, and without this the change
     # from 22.5 to something else could be a model change read as a pipeline one.
@@ -12612,11 +12694,21 @@ def deep_audit_line(counts):
                      "number is not comparable with one measured on it.")
         else:
             line += "."
-    if audited + 3.0 < blind:
-        line += (" The audit moved the estimate much closer to the price than the "
-                 "blind number was: on this evidence the deep stage is ratifying the "
-                 "market rather than disagreeing with it, and a stage that ratifies "
-                 "the price cannot beat it.")
+    if before is not None and audited + 3.0 < before:
+        if audit.get("priced"):
+            # Its own bullet, not a tail on the distance line: a sentence appended
+            # to a line makes one shape out of two, and every combination of
+            # model, mode and behaviour then needs its own template. One bullet,
+            # one template.
+            line += ("\n- The audit moved the estimate much closer to the price than "
+                     "the model's own first number was: on this evidence the deep stage "
+                     "is ratifying the market rather than disagreeing with it, and a "
+                     "stage that ratifies the price cannot beat it.")
+        else:
+            line += (" The audit moved the estimate much closer to the price than the "
+                     "blind number was: on this evidence the deep stage is ratifying the "
+                     "market rather than disagreeing with it, and a stage that ratifies "
+                     "the price cannot beat it.")
     return line
 
 
@@ -12741,7 +12833,7 @@ def strict_repeat_prompt(context):
     market = context["market"]
     evidence = (context.get("evidence") or [])[:5]
     data_block, _why = santiment_block(market, _SANTIMENT[0], index=len(evidence) + 1)
-    if price_blind():
+    if deep_price_blind():
         asks = (None, None, None)
     else:
         asks = (f"{context['yes_ask']:.3f}", f"{context['no_ask']:.3f}",
@@ -12773,7 +12865,7 @@ def estimate_variance(context, budget):
     act on. Costs three calls instead of seven.
     """
     prompt, known = strict_repeat_prompt(context)
-    system = BLIND_SYSTEM_PROMPT if price_blind() else SYSTEM_PROMPT
+    system = BLIND_SYSTEM_PROMPT if deep_price_blind() else SYSTEM_PROMPT
     usable = []
     stopped = ""
     made = 0
@@ -12826,7 +12918,7 @@ def estimate_repeats(context, budget):
     VARIANCE_PROBE_NOTE: the scan no longer calls this.
     """
     prompt, known = strict_repeat_prompt(context)
-    system = BLIND_SYSTEM_PROMPT if price_blind() else SYSTEM_PROMPT
+    system = BLIND_SYSTEM_PROMPT if deep_price_blind() else SYSTEM_PROMPT
     parsed, usable = [], []
     for _ in range(REPLICATES):
         raw = ask_model(prompt, system=system, budget=budget, temperature=0.0)
@@ -14208,12 +14300,15 @@ def cmd_scan():
                         and isinstance(_now, (int, float))):
                     suggestion["moved"] = float(_now) - float(_before)
                     suggestion["moved_note"] = "moved"
-        if suggestion and price_blind():
+        if suggestion:
             _blind_why = blind_pick_reason(suggestion)
             if _blind_why:
                 # Not shown, still measured: the estimate goes to the record with
                 # its numbers, and the message carries nothing it cannot justify.
-                log(f"  blind pick held back: {_blind_why}")
+                # This is the bar Ahmed set for a pick - a dated event, and why
+                # that event is not in the price - so it applies whether or not
+                # the price was in the prompt.
+                log(f"  pick held back: {_blind_why}")
                 suggestion, reason = None, "blind_reason_generic"
         # The record keeps the numbers whether or not the ceiling holds the pick
         # back: the ceiling decides what he is told, never what is measured.
@@ -14305,12 +14400,18 @@ def cmd_scan():
                 if isinstance(_batch_p, (int, float)):
                     _stage["batch_points"] += abs(_batch_p - _price) * 100
                 _stage["deep_points"] += abs(_deep_p - _price) * 100
-                _blind_p = (context.get("estimates") or {}).get("deep_blind")
-                if isinstance(_blind_p, (int, float)):
-                    _stage.setdefault("blind_points", []).append(
-                        abs(float(_blind_p) - _price) * 100)
+                _first_p = (context.get("estimates") or {}).get("deep_first")
+                if isinstance(_first_p, (int, float)):
+                    _stage.setdefault("first_points", []).append(
+                        abs(float(_first_p) - _price) * 100)
                     _stage.setdefault("audited_points", []).append(
                         abs(float(_deep_p) - _price) * 100)
+                _blind_p = (context.get("estimates") or {}).get("deep_blind")
+                if isinstance(_blind_p, (int, float)):
+                    # Only set when the prompt really was blind, so a distance
+                    # labelled blind is a distance measured blind.
+                    _stage.setdefault("blind_points", []).append(
+                        abs(float(_blind_p) - _price) * 100)
         except Exception as exc:
             log(f"evidence cache failed: {exc.__class__.__name__}")
         _deep = context.get("estimates") or {}
@@ -14373,9 +14474,17 @@ def cmd_scan():
         run_notes.append(crowd_note)
         log(crowd_note)
     if price_blind():
-        run_notes.append("The estimate prompts carried no price this run: the model "
-                         "was asked blind, and the price was compared to the answer "
-                         "in code afterwards.")
+        run_notes.append("The batch prompt carried no price this run: every market "
+                         "the eligibility stage priced was priced blind, and the "
+                         "price was compared to the answer in code afterwards.")
+    if deep_price_blind():
+        run_notes.append("The deep prompt carried no price this run: the stage that "
+                         "decides a pick was asked blind, and the price was compared "
+                         "to the answer in code afterwards.")
+    else:
+        run_notes.append("The deep prompt carried the price this run: the stage that "
+                         "decides a pick was shown what the market thinks, and its "
+                         "number was compared to that price in code afterwards.")
     if _SHARED_BIAS[0]:
         run_notes.append(
             f"{_count(_SHARED_BIAS[0], 'market')} where both readers agreed at least "
@@ -14463,15 +14572,25 @@ def cmd_scan():
     try:
         _stage = counts.get("stage_distance") or {}
         _blind = sorted(_stage.get("blind_points") or [])
+        _first = sorted(_stage.get("first_points") or [])
         _audited = sorted(_stage.get("audited_points") or [])
-        if _blind and _audited:
+        if _first and _audited:
             def _median(values):
                 middle = len(values) // 2
                 return round(values[middle] if len(values) % 2
                              else (values[middle - 1] + values[middle]) / 2.0, 1)
-            counts["deep_audit"] = {"markets": len(_blind),
-                                    "blind_median_points": _median(_blind),
-                                    "audited_median_points": _median(_audited)}
+            counts["deep_audit"] = {
+                "markets": len(_first),
+                "blind_median_points": _median(_blind) if _blind else None,
+                "first_median_points": _median(_first),
+                "audited_median_points": _median(_audited),
+                # The tail matters more than the median: the picks come from the
+                # far end of this distribution, so the share beyond 25 points is
+                # the number that says whether a 6-point bar is a filter at all.
+                "beyond25_pct": round(100.0 * sum(1 for value in _audited
+                                                  if value > 25.0) / len(_audited)),
+                "priced": not deep_price_blind(),
+            }
             log(deep_audit_line(counts)[2:])
     except Exception as exc:
         counts["errors"] += 1
@@ -23701,7 +23820,8 @@ def cmd_selftest():
                  "articles_tried": 1, "articles_parsed": 1, "sources_parsed": ["e.com"],
                  "unparsed": []})
 
-    def _run(estimates, adversary, why="the market is asleep", price_yes=0.55,
+    def _run(estimates, adversary,
+             why="the court ruled on 2027-01-14 that the ban lifts", price_yes=0.55,
              budget=None):
         # Nothing is sized any more, so there is no bankroll to set here: a side
         # is taken or it is not, and the book probe decides whether it has a price.
@@ -23831,6 +23951,16 @@ def cmd_selftest():
     suggestion, reason, calls, _b = _run([0.55, 0.53], {"defeats_thesis": False, "reason": "no objection"})
     check("agreeing estimates produce a suggestion",
           suggestion is not None and suggestion["side"] == "yes", str(suggestion)[:80])
+    # The dated-reason bar is Ahmed's standard for a pick, not a blind-mode
+    # diagnostic: with the price in the deep prompt it applies the same way.
+    _undated, _undated_reason, _uc, _ub = _run(
+        [0.55, 0.53], {"defeats_thesis": False, "reason": "no objection"},
+        why="the market is asleep")
+    _scan_source = open(os.path.abspath(__file__), encoding="utf-8").read()
+    check("the dated-reason bar is not switched off when the price is shown",
+          "if suggestion and price_blind():\n            _blind_why" not in _scan_source
+          and "if suggestion:\n            _blind_why = blind_pick_reason(suggestion)"
+          in _scan_source, "")
     check("the two estimates are recorded",
           suggestion and abs(suggestion["estimates"]["spread"] - 0.02) < 1e-9)
     check("the adversary verdict is recorded",
@@ -23922,10 +24052,12 @@ def cmd_selftest():
     # in: the blind variant carries no claim that the model was shown a price.
     check("the second estimate is asked a different question, not the same one again",
           len(_opp_asked) == 2 and _opp_asked[0][1] != _opp_asked[1][1]
-          and _opp_asked[1][0] == (BLIND_OPPOSED_PROMPT if price_blind() else OPPOSED_PROMPT),
+          and _opp_asked[1][0] == (BLIND_OPPOSED_PROMPT if deep_price_blind()
+                                   else OPPOSED_PROMPT),
           str(len(_opp_asked)))
     check("the first reader's system message follows the same mode",
-          _opp_asked[0][0] == (BLIND_SYSTEM_PROMPT if price_blind() else SYSTEM_PROMPT), "")
+          _opp_asked[0][0] == (BLIND_SYSTEM_PROMPT if deep_price_blind()
+                               else SYSTEM_PROMPT), "")
     check("the second reader is told to argue the case for NO first",
           "case that" in _opp_asked[1][1] and "NO" in _opp_asked[1][1]
           and "other side" in _opp_asked[1][1], _opp_asked[1][1][-300:])
@@ -27078,15 +27210,26 @@ def cmd_selftest():
         _adv_prompts.append((system, prompt))
         return json.dumps({"defeats_thesis": False, "reason": "the evidence supports it"})
 
+    _real_deep_blind_adv = _DEEP_PRICE_BLIND[0]
     try:
         globals()["ask_model"] = _ask_adv
         run_adversary(_adv_market, _adv_evidence, "yes", 0.540, 0.62, 0.56, "a reason",
                       ModelBudget())
+        _adv_priced = list(_adv_prompts)
+        _DEEP_PRICE_BLIND[0] = True
+        run_adversary(_adv_market, _adv_evidence, "yes", 0.540, 0.62, 0.56, "a reason",
+                      ModelBudget())
+        _adv_blind = _adv_prompts[len(_adv_priced):]
     finally:
         globals()["ask_model"] = _real_ask_adv
+        _DEEP_PRICE_BLIND[0] = _real_deep_blind_adv
+    check("the adversary is asked with the price when the deep prompt carries it",
+          _adv_priced and _adv_priced[0][0] == ADVERSARY_PROMPT
+          and "Market's own YES price: 0.56" in _adv_priced[0][1],
+          str(_adv_priced[:1])[:200])
     check("the adversary is asked with the blind message and no price in blind mode",
-          _adv_prompts and _adv_prompts[0][0] == BLIND_ADVERSARY_PROMPT
-          and "Market's own YES price" not in _adv_prompts[0][1], str(_adv_prompts[:1])[:200])
+          _adv_blind and _adv_blind[0][0] == BLIND_ADVERSARY_PROMPT
+          and "Market's own YES price" not in _adv_blind[0][1], str(_adv_blind[:1])[:200])
     # Both stages' numbers go into the record against the price: a batch number
     # far from it with a deep number back on it says which stage is anchoring.
     _stage_state = {}
@@ -27250,17 +27393,28 @@ def cmd_selftest():
 
     _real_ask_shared = globals()["ask_model"]
     _real_bias = _SHARED_BIAS[0]
+    _real_deep_blind_shared = _DEEP_PRICE_BLIND[0]
     try:
         globals()["ask_model"] = _ask_shared
         _SHARED_BIAS[0] = 0
+        _DEEP_PRICE_BLIND[0] = True
         _shared_ctx = _test_context(0.56)
         _shared_ctx["evidence"] = _stub_gather([])[0]
         _shared_est, _ = run_estimates(_shared_ctx, ModelBudget())
+        _SHARED_BIAS[0] = 0
+        _DEEP_PRICE_BLIND[0] = False
+        _priced_ctx = _test_context(0.56)
+        _priced_ctx["evidence"] = _stub_gather([])[0]
+        _priced_est, _ = run_estimates(_priced_ctx, ModelBudget())
     finally:
         globals()["ask_model"] = _real_ask_shared
+        _DEEP_PRICE_BLIND[0] = _real_deep_blind_shared
     check("two readers agreeing far from the price is a shared bias, not confidence",
-          _shared_est and _shared_est.get("shared_bias") is True and _SHARED_BIAS[0] == 1,
+          _shared_est and _shared_est.get("shared_bias") is True and _SHARED_BIAS[0] == 0,
           str(_shared_est.get("shared_bias") if _shared_est else None))
+    check("the same agreement with the price in the prompt is not called a bias",
+          _priced_est and not _priced_est.get("shared_bias"),
+          str((_priced_est or {}).get("shared_bias")))
     globals()["_SHARED_BIAS"][0] = _real_bias
     _distance_line = hourly_message(
         [{"side": "YES", "question": "Will X happen?", "price": 0.47, "model_probability": 0.35,
@@ -27578,10 +27732,18 @@ def cmd_selftest():
     #    number everything downstream reads is left exactly as it was.
     _blind_sugg, _blind_reason, _blind_calls, _blind_budget = _run(
         [0.55, 0.53], {"defeats_thesis": False, "reason": "no objection"})
-    check("the deep estimate is stored blind, before any price is compared",
+    check("the primary framing's number is stored before any price is compared",
           bool(_blind_sugg)
-          and _blind_sugg["estimates"]["deep_blind"] == 0.55
+          and _blind_sugg["estimates"]["deep_first"] == 0.55
           and _blind_sugg["estimates"]["combined"] == 0.54,
+          str((_blind_sugg or {}).get("estimates")))
+    # The price is in the deep prompt now, so the number is no longer a blind
+    # one: deep_blind is only set when the prompt really was blind, and a
+    # distance the report labels blind is a distance measured blind.
+    check("the price being in the prompt is recorded with the estimate",
+          bool(_blind_sugg)
+          and _blind_sugg["estimates"].get("deep_priced") is True
+          and _blind_sugg["estimates"].get("deep_blind") is None,
           str((_blind_sugg or {}).get("estimates")))
 
     # 2. Three warm samples as an uncertainty probe: the answer is never traded.
@@ -27723,6 +27885,69 @@ def cmd_selftest():
           and "ratifying the market" in _audit_ratify
           and "ratifying" not in _audit_hold and deep_audit_line({}) == "",
           _audit_ratify[:200])
+    # The deep prompt carries the price now. The prompt is the thing that
+    # changed, so the check reads the prompt, in both positions of the switch.
+    _dp_prompts = []
+
+    def _ask_dp(prompt, system=None, budget=None, max_tokens=None):
+        _dp_prompts.append((system, prompt))
+        return json.dumps({"speaks_to_question": True, "probability_yes": 0.55,
+                           "confidence": "medium", "reason": "r", "base_rate": "b",
+                           "why_price_is_wrong": "the filing on 2027-01-09 says so",
+                           "resolution_risk": "clear", "resolution_note": "n",
+                           "used_sources": [1]})
+
+    _real_ask_dp = globals()["ask_model"]
+    _real_deep_blind_dp = _DEEP_PRICE_BLIND[0]
+    try:
+        globals()["ask_model"] = _ask_dp
+        _DEEP_PRICE_BLIND[0] = False
+        _dp_priced_ctx = _test_context(0.55)
+        _dp_priced_ctx["evidence"] = _stub_gather([])[0]
+        run_estimates(_dp_priced_ctx, ModelBudget())
+        _dp_priced = list(_dp_prompts)
+        _DEEP_PRICE_BLIND[0] = True
+        _dp_blind_ctx = _test_context(0.55)
+        _dp_blind_ctx["evidence"] = _stub_gather([])[0]
+        run_estimates(_dp_blind_ctx, ModelBudget())
+        _dp_blind = _dp_prompts[len(_dp_priced):]
+    finally:
+        globals()["ask_model"] = _real_ask_dp
+        _DEEP_PRICE_BLIND[0] = _real_deep_blind_dp
+    check("the deep prompt carries the price, both readers, unless the switch says otherwise",
+          _dp_priced and len(_dp_priced) == 2
+          and all("Current market prices:" in prompt for _system, prompt in _dp_priced)
+          and all("the market's own YES price is 0.55" in prompt
+                  for _system, prompt in _dp_priced)
+          and _dp_priced[0][0] == SYSTEM_PROMPT
+          and _dp_priced[1][0] == OPPOSED_PROMPT
+          and _dp_blind and len(_dp_blind) == 2
+          and all("Current market prices:" not in prompt for _system, prompt in _dp_blind)
+          and _dp_blind[0][0] == BLIND_SYSTEM_PROMPT
+          and _dp_blind[1][0] == BLIND_OPPOSED_PROMPT,
+          str([(bool(_s), "price" if "Current market prices:" in _p else "blind")
+               for _s, _p in (_dp_priced + _dp_blind)]))
+
+    # The distance line in the priced mode, and its Arabic.
+    _audit_saved = _ANSWERED_BY[0]
+    _ANSWERED_BY[0] = ""
+    try:
+        _audit_priced = deep_audit_line({"deep_audit": {"markets": 12, "priced": True,
+                                                        "first_median_points": 18.5,
+                                                        "audited_median_points": 14.0,
+                                                        "beyond25_pct": 25}})
+    finally:
+        _ANSWERED_BY[0] = _audit_saved
+    check("the deep line says the price was in the prompt, and gives the tail",
+          "with the price in the prompt" in _audit_priced
+          and "25% of them more than 25 points away" in _audit_priced,
+          _audit_priced)
+    # The page writes these lines as they come: no parentheses, so nothing to
+    # escape, and the template keys are the plain shape.
+    _audit_priced_ar, _audit_priced_left = render_arabic_report(_audit_priced)
+    check("the priced deep line is Arabic too",
+          not _audit_priced_left and "والسعر في البرومبت" in _audit_priced_ar,
+          str((_audit_priced_left, _audit_priced_ar[-160:])))
     check("the two new gates have their own names and an Arabic label",
           GATE_LABELS["high_variance"] == "The three samples spread more than 10 points"
           and "high_variance" in SIDE_TAKEN_GATES
