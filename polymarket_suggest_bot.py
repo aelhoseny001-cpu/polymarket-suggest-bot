@@ -5754,10 +5754,10 @@ def candidate_rows(markets, estimates=None, deep_rows=None, tail=None, previous=
             "category": category,
             "resolves": _day_text(market),
             "resolves_ar": _day_text_ar(market),
-            "reason": reason[:600],
-            "reason_ar": reason_ar[:600],
-            "flip": flip[:300],
-            "flip_ar": flip_ar[:400],
+            "reason": _clip_words(reason, 600),
+            "reason_ar": _clip_words(reason_ar, 600),
+            "flip": _clip_words(flip, 300),
+            "flip_ar": _clip_words(flip_ar, 400),
             "moved": moved,
             "moved_note": moved_note,
             # The edge the deep stage measured on this side, when it reached the
@@ -6828,10 +6828,10 @@ def tier_row(market, deep, reason, suggestion=None, context=None):
         # line carries, so the two surfaces cannot describe one side two ways.
         "return_pct": (suggestion.get("return_pct") if suggestion
                        else win_return_pct(price)),
-        "why": " ".join(str(deep.get("why_price_is_wrong") or "").split())[:240],
-        "why_ar": " ".join(str(deep.get("why_price_is_wrong_ar") or "").split())[:400],
-        "flip": " ".join(str(deep.get("flip") or "").split())[:240],
-        "flip_ar": " ".join(str(deep.get("flip_ar") or "").split())[:300],
+        "why": _clip_words(deep.get("why_price_is_wrong"), 240),
+        "why_ar": _clip_words(deep.get("why_price_is_wrong_ar"), 400),
+        "flip": _clip_words(deep.get("flip"), 240),
+        "flip_ar": _clip_words(deep.get("flip_ar"), 300),
         "stop": GATE_LABELS.get(reason, reason),
         "became_pick": bool(suggestion),
         "link": market_link(market),
@@ -7585,6 +7585,25 @@ def delivery_line(counts):
         return ("- Telegram: no credentials configured, so nothing was sent and this "
                 "report is the only copy.")
     return ""
+
+
+def _clip_words(text, limit):
+    """Prose cut to a length, on a word boundary, and marked as cut.
+
+    A hard slice ended three rows of the 2027-01-01 file mid-word: "supporting
+    the lower probability of 0.52 give", "persistent narrat". A reader takes that
+    for a typo rather than for a truncation, and the report printed the same cut
+    because the row stored it. Cutting on the last space before the limit costs a
+    few characters and reads as what it is.
+    """
+    text = " ".join(str(text or "").split())
+    if len(text) <= limit:
+        return text
+    cut = text[:limit]
+    space = cut.rfind(" ")
+    if space > limit // 2:
+        cut = cut[:space]
+    return cut.rstrip(" ,;:.-") + "..."
 
 
 def _markdown_escape(value):
@@ -9521,7 +9540,7 @@ def parse_followup(text):
     if not 0.0 <= probability <= 1.0:
         return None
     return {"p": round(probability, 4),
-            "why": " ".join(str(item.get("why") or "").split())[:160]}
+            "why": _clip_words(item.get("why"), 160)}
 
 
 _SHARED_BIAS = [0]
@@ -10749,11 +10768,11 @@ def parse_batch_answer(text, wanted):
         if key in wanted:
             verdicts[key] = {
                 "p": probability,
-                "why": " ".join(str(item.get("why") or "").split())[:120],
-                "why_ar": " ".join(str(item.get("why_ar") or "").split())[:200],
-                "q_ar": " ".join(str(item.get("q_ar") or "").split())[:200],
-                "flip": " ".join(str(item.get("flip") or "").split())[:160],
-                "flip_ar": " ".join(str(item.get("flip_ar") or "").split())[:200],
+                "why": _clip_words(item.get("why"), 120),
+                "why_ar": _clip_words(item.get("why_ar"), 200),
+                "q_ar": _clip_words(item.get("q_ar"), 200),
+                "flip": _clip_words(item.get("flip"), 160),
+                "flip_ar": _clip_words(item.get("flip_ar"), 200),
             }
         elif key:
             unknown.append(key)
@@ -16796,7 +16815,8 @@ def calibration_report(state):
     if open_items:
         lines += ["", "Open paper suggestions:"]
         for s in open_items[:15]:
-            lines.append(f"  {s['created_at'][:10]}  {s['side'].upper():3s} {s['question'][:60]}")
+            lines.append(f"  {s['created_at'][:10]}  {s['side'].upper():3s} "
+                         f"{_clip_words(s['question'], 60)}")
     return "\n".join(lines)
 
 
@@ -27620,6 +27640,47 @@ def cmd_selftest():
           and _lp_state["last_pass"]["p"]["0xlp1"] == 0.65
           and _lp_state["last_pass"]["p"]["0xlp2"] == 0.65,
           str(_lp_state.get("last_pass")))
+
+    # Three rows of the 2027-01-01 file carried a reason exactly 160 characters
+    # long, cut mid-word: "0.52 give", "persistent narrat". The report printed
+    # the same cut, because the row had stored it.
+    _long_reason = ("Georgia faces a grueling multi-game playoff gauntlet and the market "
+                    "overvalues its ranking, which is the whole of the claim supporting "
+                    "the lower probability of 0.52 give")
+    _clipped = _clip_words(_long_reason, 160)
+    _whole_words = set(_long_reason.split())
+    check("a long reason is cut on a word boundary and says it was cut",
+          len(_clipped) <= 163 and _clipped.endswith("...")
+          and _clipped[:-3].split()[-1] in _whole_words, _clipped[-40:])
+    check("a reason that fits is not cut at all",
+          _clip_words("a short reason", 160) == "a short reason"
+          and _clip_words("", 160) == "")
+    # The deep row stores the cut, so the report and the file both print it.
+    _longer_reason = _long_reason + " " + " ".join(["and the rest of the argument"] * 8)
+    _deep_row = tier_row({"condition_id": "0xclip", "question": "Q?", "market_yes_price": 0.5},
+                         {"tier": TIER_HIGH, "combined": 0.65,
+                          "why_price_is_wrong": _longer_reason,
+                          "why_price_is_wrong_ar": "سبب طويل جدا " * 40},
+                         "no_fill_min_order", None, {})
+    check("the row keeps the reason's cut on a word boundary",
+          _deep_row["why"].endswith("...")
+          and _deep_row["why"][:-3].split()[-1] in set(_longer_reason.split()),
+          _deep_row["why"][-40:])
+    check("the Arabic reason is cut the same way",
+          _deep_row["why_ar"].endswith("..."), _deep_row["why_ar"][-20:])
+    # The last line of both reports cut a question off mid-sentence at exactly 60
+    # characters, with no ellipsis: "continues through January 15,".
+    _cal_state = {"suggestions": [{
+        "status": "open", "created_at": "2026-12-30T00:00:00+00:00", "side": "no",
+        "question": "US x Cuba effective ceasefire continues through January 15, 2027?"}]}
+    _cal_line = [line for line in calibration_report(_cal_state).splitlines()
+                 if "US x Cuba" in line][0]
+    _cal_words = set("US x Cuba effective ceasefire continues through January 15, "
+                     "2027?".replace(",", "").split())
+    check("the open-suggestion list cuts a question on a word boundary",
+          _cal_line.rstrip().endswith("...")
+          and _cal_line.rstrip()[:-3].split()[-1].rstrip(",") in _cal_words,
+          _cal_line)
 
     # One number, one word: the message count, the ledger and the report.
     _agree_rows = [{"condition_id": "p1", "question": "P1?", "estimate": {"p": 0.7, "why": "w"},
