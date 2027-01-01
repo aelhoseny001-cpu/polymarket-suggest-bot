@@ -8655,6 +8655,21 @@ def _ar_structural(line):
                  or match.group(1))
         return (f"- {label}: {match.group(2)} صفوف محلولة، البوت أقرب من السعر في "
                 f"{match.group(3)} من {match.group(4)}.")
+    # The ledger's own line and the sentence under it: both carry run numbers, so
+    # neither has an exact-shape template and both shipped in English.
+    match = re.match(r"^(\d+) entries: (\d+) open, (\d+) settled\. Right (\d+) of "
+                     r"(\d+) \((\d+)%\), Brier ([\d.]+) against the price's ([\d.]+), "
+                     r"average return (-?[\d.]+)% a side\.$", line)
+    if match:
+        return (f"{match.group(1)} صف: {match.group(2)} مفتوح، {match.group(3)} اتحسم. "
+                f"صح {match.group(4)} من {match.group(5)} ({match.group(6)}%)، "
+                f"Brier {match.group(7)} مقابل {match.group(8)} للسعر، "
+                f"متوسط العائد {match.group(9)}% للجهة.")
+    if line.strip() == ("No suggestion has resolved yet, so there is no score. The measurement "
+                        "record above has scored 3 markets; suggestions are what this section "
+                        "scores."):
+        return ("مفيش اختيار اتحسم لحد دلوقتي، فمفيش نتيجة. سجل القياس اللي فوق اتقيّم على "
+                "3 أسواق؛ القسم ده بيقيّم الاختيارات.")
     match = re.match(r"^- Santiment: cached from (\S+) (\S+) UTC "
                      r"\\?\(([^)]*)\\?\); no call made this run\\?\.$", line)
     if match:
