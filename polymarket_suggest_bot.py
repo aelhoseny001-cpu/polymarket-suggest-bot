@@ -7653,7 +7653,11 @@ def top_five_message(rows, when, coverage="", notes=None, detail_files=None,
                 and price is not None and probability is not None):
             price, probability = 1.0 - price, 1.0 - probability
             gap = -gap if gap is not None else None
-        question = row.get("market_ar") or row.get("market") or ""
+        # The chat is Arabic, so a pick whose Arabic question was never written
+        # takes the Arabic the cache already holds for that English question
+        # before it falls back to printing the English in his chat.
+        question = (row.get("market_ar") or question_ar(row.get("market") or "")
+                    or row.get("market") or "")
         side = {"YES": "نعم", "NO": "لا"}.get(row["side"], row["side"])
         # The instruction first, then the numbers it stands on, one line each.
         lines.append(f"{index}. خد {side} — {question}")
@@ -31523,8 +31527,12 @@ def cmd_selftest():
           _msg_ar)
     _msg_en = top_five_message([dict(_msg_row, market_ar="", reason_ar="", flip_ar="")],
                                now_utc(), "cov")
-    check("the chat falls back to the English sentence, not a marker",
-          _ar_p2["question"] in _msg_en
+    # The question comes back in Arabic from the cache the run already filled,
+    # not in the English it was asked in: the chat is Arabic end to end. The
+    # reason and the change of mind have no cache, so those two still fall back
+    # to the model's English sentence rather than to a marker.
+    check("the chat's question comes back in Arabic from the cache, not in English",
+          _ar_q in _msg_en and _ar_p2["question"] not in _msg_en
           and "السبب: the market overvalues the ranking" in _msg_en
           and "اللي هيغيّر التقدير: Georgia loses the quarterfinal" in _msg_en
           and AR_NO_TRANSLATION not in _msg_en, _msg_en)

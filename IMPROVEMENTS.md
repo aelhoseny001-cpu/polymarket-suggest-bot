@@ -6733,3 +6733,11 @@ Two couplings this exposed and fixed. `framing_edges` read the primary framing's
 **The change.** Both headers name the timezone in Arabic now: "بوليماركت 11:37 بتوقيت جرينتش". Two checks: the rendered message's header names the timezone in Arabic and carries no "UTC", and the whole message carries no Latin letter outside a URL and the two attachment names.
 
 **Measured.** Suite 1,815 checks, green on a fresh clone (was 1,813). The rendered message for run 189's picks now holds Latin only in the five links and the two file names.
+
+## Round 339 - A pick with no Arabic question printed the English one in his chat
+
+**What was wrong.** The message prints the pick's Arabic question, and when the run had written none it printed the English question instead - a Latin sentence in an Arabic chat, which is what he said he keeps being sent.
+
+**The change.** The builder now asks the cache the run already fills for that question's Arabic before it falls back to English, so a pick whose own field is empty still reads in Arabic. The old check that asserted the English fallback now asserts the Arabic one, and says why the reason and the change of mind still fall back: neither has a cache yet.
+
+**Measured.** Suite 1,815 checks, green on a fresh clone. The rendered message for run 189 carries no Latin question at all; the only English left in a chat line is a reason or a change of mind the model wrote in English.
