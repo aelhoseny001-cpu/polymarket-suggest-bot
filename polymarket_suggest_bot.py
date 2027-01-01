@@ -381,7 +381,10 @@ def price_blind():
 
 FILL_DELAY_SECONDS = 3600       # fallback window when the record has too few runs
 RUN_INTERVAL_WINDOW_RUNS = 24   # runs the measured cadence is taken over
-SCHEDULE_INTERVAL_FALLBACK_MINUTES = 30  # used only when the workflow cannot be read
+# Used only when the workflow cannot be read. It has to be the cron's real
+# interval, or the one line that exists for the unreadable case states a schedule
+# that does not exist: the cron is hourly and this said thirty.
+SCHEDULE_INTERVAL_FALLBACK_MINUTES = 60
 
 
 def _cron_interval_minutes(path=None, default=SCHEDULE_INTERVAL_FALLBACK_MINUTES):
@@ -5497,7 +5500,7 @@ AR_GATE = {
     "Adversary defeated the thesis": "المراجع المعارض كسر الفكرة",
     "No reason the market was wrong": "مفيش سبب مقنع إن السوق غلط",
     "Blind estimate with no dated reason": "تقدير أعمى من غير سبب بتاريخ",
-    "The estimate moved 25 points or more since the last pass": "التقدير اتحرك 25 نقطة أو أكتر من آخر تشغيل",
+    "The estimate moved more than 25 points since the last pass": "التقدير اتحرك أكتر من 25 نقطة من آخر تشغيل",
     "The seven repeats did not support the pick": "التكرار السبعة مش داعمين الاختيار",
     "The three samples spread more than 10 points":
         "العينات التلاتة اختلفت أكتر من ١٠ نقط",
@@ -7506,7 +7509,7 @@ AR_GATES = {
     "Blind estimate with no dated reason": "تقدير أعمى من غير سبب بتاريخ",
     "Too far from the market to recommend": "بعيد عن السوق أكتر من إننا نرشحه",
     "The reason says the market has already resolved": "السبب بيقول السوق اتحل خلاص",
-    "The estimate moved 25 points or more since the last pass": "التقدير اتحرك 25 نقطة أو أكتر من آخر تشغيل",
+    "The estimate moved more than 25 points since the last pass": "التقدير اتحرك أكتر من 25 نقطة من آخر تشغيل",
     "Two estimates disagreed": "التقديرين اختلفوا",
     "The two framings did not both clear the bar on the same side": "الصياغتين مش عدّوا الشرط على نفس الجهة",
     "Rules could not be read with confidence": "القواعد مش مقروءة بثقة",
@@ -8575,7 +8578,7 @@ def gate_breakdown(counts):
         ("Too far from the market to recommend", counts.get("too_far_from_market", 0)),
         ("The reason says the market has already resolved",
          counts.get("market_already_settled", 0)),
-        ("The estimate moved 25 points or more since the last pass",
+        ("The estimate moved more than 25 points since the last pass",
          counts.get("unstable_estimate", 0)),
     ]
     # The seven temperature-zero votes are gone: three warmer samples replace
@@ -11706,6 +11709,7 @@ def estimate_variance(context, budget):
     system = BLIND_SYSTEM_PROMPT if price_blind() else SYSTEM_PROMPT
     usable = []
     stopped = ""
+    made = 0
     for _ in range(VARIANCE_SAMPLES):
         try:
             raw = ask_model(prompt, system=system, budget=budget,
@@ -11718,8 +11722,11 @@ def estimate_variance(context, budget):
             stopped = "the budget ran out before the samples"
             break
         except Exception as exc:
+            # The request went out and failed: that is a call spent.
+            made += 1
             stopped = f"the provider raised {exc.__class__.__name__} on the samples"
             break
+        made += 1
         vote = parse_strict_vote(raw, known) if isinstance(raw, str) else None
         if vote and vote["p"] is not None:
             usable.append(vote["p"])
@@ -11740,7 +11747,7 @@ def estimate_variance(context, budget):
         reasons.append(f"the samples spread {round(spread * 100)} points, past "
                        f"{round(HIGH_VARIANCE_POINTS * 100)}")
     return {"status": "abstain" if reasons else "estimate", "p": median,
-            "spread": spread, "usable": len(usable), "calls": VARIANCE_SAMPLES,
+            "spread": spread, "usable": len(usable), "calls": made,
             "reason": "; ".join(reasons) or "the samples hold still",
             "prompt_hash": hashlib.sha256(prompt.encode("utf-8")).hexdigest()[:12],
             "temperature": VARIANCE_TEMPERATURE}
@@ -14585,7 +14592,7 @@ GATE_LABELS = {
     "blind_reason_generic": "Blind estimate with no dated reason",
     "too_far_from_market": "Too far from the market to recommend",
     "market_already_settled": "The reason says the market has already resolved",
-    "unstable_estimate": "The estimate moved 25 points or more since the last pass",
+    "unstable_estimate": "The estimate moved more than 25 points since the last pass",
     "repeats_disagree": "The three samples spread past the bar",
     "high_variance": "The three samples spread more than 10 points",
     "framings_disagree": "The two framings did not both clear the bar on the same side",
@@ -19473,6 +19480,21 @@ def cmd_selftest():
     finally:
         for _name, _value in _g_real_keys.items():
             globals()[_name] = _value
+
+    # The line that exists for "the workflow could not be read" stated a schedule
+    # that does not exist: the cron is hourly and the fallback said thirty.
+    check("the schedule fallback is the interval the cron actually asks for",
+          SCHEDULE_INTERVAL_FALLBACK_MINUTES == _cron_interval_minutes()
+          and _cron_interval_minutes("/nonexistent/scan.yml") == 60,
+          str((SCHEDULE_INTERVAL_FALLBACK_MINUTES, _cron_interval_minutes())))
+    # The gate fires past 25 points; the label said "25 points or more".
+    check("the instability label says more than 25 points, which is the rule",
+          round(ESTIMATE_MOVE_LIMIT * 100) == 25
+          and GATE_LABELS["unstable_estimate"]
+          == "The estimate moved more than 25 points since the last pass"
+          and "The estimate moved more than 25 points since the last pass"
+          in AR_GATES and "The estimate moved more than 25 points since the last pass"
+          in AR_GATE, GATE_LABELS["unstable_estimate"])
 
     # A pass inside the floor owes the reader a line saying why it ran.
     check("a pass inside the floor names the window that opened it",
@@ -25917,6 +25939,20 @@ def cmd_selftest():
           _var_spent["status"] == "abstain"
           and "budget ran out before the samples" in _var_spent["reason"],
           str(_var_spent))
+    check("a probe that made no call says it made none",
+          _var_spent["calls"] == 0, str(_var_spent))
+
+    def _ask_raises(prompt, system=None, budget=None, temperature=None, max_tokens=None):
+        raise RuntimeError("boom")
+
+    try:
+        globals()["ask_model"] = _ask_raises
+        _var_raised = estimate_variance(_rc, None)
+    finally:
+        globals()["ask_model"] = _real_ask_ex
+    check("a probe whose request failed counts the call it made",
+          _var_raised["calls"] == 1 and "raised RuntimeError" in _var_raised["reason"],
+          str(_var_raised))
 
     def _ask_thin(prompt, system=None, budget=None, temperature=None, max_tokens=None):
         _var_state["n"] += 1

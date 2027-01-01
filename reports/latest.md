@@ -79,7 +79,7 @@ Where the others went:
 - Blind estimate with no dated reason: 0
 - Too far from the market to recommend: 0
 - The reason says the market has already resolved: 0
-- The estimate moved 25 points or more since the last pass: 0
+- The estimate moved more than 25 points since the last pass: 0
 - Two estimates disagreed: 0
 - The two framings did not both clear the bar on the same side: 0
 - Rules could not be read with confidence: 0
