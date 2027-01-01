@@ -5732,3 +5732,13 @@ Two more faults came out of the same read, both mine:
 **Measured.** Suite 1,633 checks before and after, green: one check retired with the field, one added in its place. The new check parses a market that carries `orderMinSize: 5` from the feed and requires no sizing key on the result. Proven: with the field put back it fails with `['min_order_shares']`.
 
 **Not claimed.** The historical gate name and its stop reason stay in the table, because records from before the removal really do carry them. This removes the live field, not the history.
+
+## Round 238 - The arbitrage scan could skip a pair it had not ruled out
+
+**The fault.** The scan that runs when the model is out prices a few two-sided pairs, and to save a request it reads the NO book first and skips the YES book when the pair already looks too expensive. The skip added the market's own listed YES price to the NO leg and called that a lower bound for the YES ask. A listed price is a last price, not a bound: on 57 live books read today, one market was listed at 0.885 with a 0.820 ask. When the ask sits below the listed price the sum overstates the pair, so a pair that was genuinely cheap could be skipped and never priced - in exactly the mode where arbitrage is the only thing left that can find anything.
+
+**The change.** The bound is now the NO leg alone: if that leg already reaches the reporting bar, the YES ask is above zero and the pair is too expensive whatever it is. That is sound, it needs no assumption about a price we have not read, and the listed price is out of the sum.
+
+**Measured.** Suite 1,633 -> 1,634 checks, green. The old case is rewritten as a NO leg at 0.99 (one book, skipped, counted), and a new check prices a pair whose listed price is 0.60 against a 0.50 NO leg - the old sum skipped it. Proven: with the listed price put back into the bound it fails with `1 books, 0 context`.
+
+**Not claimed.** The skip fires less often now, so a run that skips the model fetches the YES book for pairs the old rule would have dropped unlooked: at most eight more requests on such a run, against a book that had a real pair sitting behind the shortcut.

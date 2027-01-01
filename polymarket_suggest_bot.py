@@ -2370,11 +2370,13 @@ def arbitrage_only_contexts(markets, limit=ARB_DOWN_MODE_PAIRS, stats=None):
     half checked nothing. This fetches the books it needs and nothing else.
 
     Two books per market is one more request than the answer needs. Buying both
-    legs costs no_ask + yes_ask, and yes_ask is never below the market's own
-    listed price - so once the NO book is in hand, if no_ask plus the listed YES
-    price already reaches the reporting bar, the YES book cannot make the pair
-    cheap and is not fetched. The bound is one-sided on purpose: it can only
-    skip a pair the arithmetic already rules out, never one it might report.
+    legs costs no_ask + yes_ask, and the YES ask is above zero, so once the NO
+    leg alone reaches the reporting bar the YES book cannot make the pair cheap
+    and is not fetched. The bound is one-sided on purpose: it can only skip a
+    pair the arithmetic already rules out, never one it might report. It used to
+    lean on the market's own listed YES price instead, which is a last price and
+    not a bound - it sits above the ask often enough (one of 57 live books on
+    2027-01-01) to have dropped a real pair.
     """
     contexts = []
     tallies = {"pairs": 0, "books": 0, "second_leg_skipped": 0, "failed": 0}
@@ -2390,11 +2392,17 @@ def arbitrage_only_contexts(markets, limit=ARB_DOWN_MODE_PAIRS, stats=None):
         if not no_book:
             tallies["failed"] += 1
             continue
-        listed_yes = market.get("market_yes_price")
         priced_no = leg_price(no_book)
-        if priced_no and listed_yes is not None:
-            lower_bound = priced_no[0] + float(listed_yes)
-            if lower_bound >= 1.0 - ARB_MIN_GAP + ARB_SECOND_LEG_MARGIN:
+        if priced_no:
+            # One leg past the reporting bar is enough on its own: the other ask
+            # is above zero, so the pair is already too expensive before the
+            # second book is opened. That is the whole bound, and it is sound.
+            # It used to add the market's listed YES price to it, which is not a
+            # bound - it is a last price, and on a live book it can sit above the
+            # ask (one of 57 books read on 2027-01-01 showed 0.885 listed against
+            # a 0.820 ask). With the listed price in the sum the skip could drop
+            # a pair the arithmetic had not ruled out.
+            if priced_no[0] >= 1.0 - ARB_MIN_GAP + ARB_SECOND_LEG_MARGIN:
                 tallies["second_leg_skipped"] += 1
                 continue
         try:
@@ -22947,12 +22955,15 @@ def cmd_selftest():
                 "_no": {"asks": [{"price": str(no_ask), "size": "1000"}]}}
 
     try:
-        hopeless = _pair(0.50, 0.49)          # 0.49 + 0.50 = 0.99 >= 0.98 + margin
-        _set_fetch(_book_fetcher({"N": 0.49, "Y": 0.50}))
+        # The NO leg alone is past the bar: the YES ask is above zero, so the
+        # pair is too expensive whatever it is. The listed price is no part of
+        # this bound any more - it can sit above the ask.
+        hopeless = _pair(0.50, 0.99)
+        _set_fetch(_book_fetcher({"N": 0.99, "Y": 0.50}))
         _fetched.clear()
         book_stats = {}
         ctx = arbitrage_only_contexts([hopeless], limit=1, stats=book_stats)
-        check("a pair the listed price already rules out fetches one book, not two",
+        check("a pair one leg already rules out fetches one book, not two",
               len(_fetched) == 1 and _fetched == ["N"], str(_fetched))
         check("the skipped second leg is counted where the report can say it",
               book_stats.get("second_leg_skipped") == 1 and book_stats.get("books") == 1,
@@ -22968,6 +22979,17 @@ def cmd_selftest():
               len(_fetched) == 2 and len(ctx) == 1, f"{len(_fetched)} books, {len(ctx)} context")
         check("nothing is counted as skipped when it was looked at",
               book_stats.get("second_leg_skipped") == 0, str(book_stats))
+
+        # A last price is not a bound: 0.885 listed against a 0.820 ask was one
+        # of 57 live books on 2027-01-01, and the old sum (NO leg + listed price)
+        # skipped this pair. The NO leg is 0.50, so there is nothing to rule out.
+        listed_high = _pair(0.60, 0.50)
+        _set_fetch(_book_fetcher({"N": 0.50, "Y": 0.40}))
+        _fetched.clear()
+        _ctx_high = arbitrage_only_contexts([listed_high], limit=1)
+        check("a listed price above the ask does not skip the second book",
+              len(_fetched) == 2 and len(_ctx_high) == 1,
+              f"{len(_fetched)} books, {len(_ctx_high)} context")
 
         unknown = _pair(None, 0.90)           # no listed price: cannot rule it out
         _set_fetch(_book_fetcher({"N": 0.90, "Y": 0.90}))
