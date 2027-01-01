@@ -6911,3 +6911,11 @@ Two couplings this exposed and fixed. `framing_edges` read the primary framing's
 **The change in the record.** Every tier row now carries `liquidity_usd` and `volume_24h_usd`, so a pick can be read against the depth it would have to trade into, and the two runs that follow are a measurement of the real funnel rather than a projection.
 
 **Measured.** Suite 1,850 checks, green on a fresh clone (was 1,848), including the two settings against the README, which moved with them, and a row carrying its book size.
+
+## Round 361 - The dated-news flag described the estimate, not the market
+
+**What was wrong, found in run 194.** The flag was read from the estimates record, and a market the model declined on never builds one, so 42 rows in the tally were counted as "no dated news" when the truth was "no estimate was recorded". That inflated the very number the skip rule was decided on.
+
+**The change.** The row is built with the market's own `newest_news_ts`, whether or not an estimate exists, so the flag describes the market. Two Arabic lines from run 194 are translated by rule as well: a singular "1 resolved drop" and a gate bullet whose label lives in one map and not the other - the latter placed last in the chain so it cannot steal a line that has its own shape.
+
+**Measured.** Suite 1,851 checks, green on a fresh clone (was 1,850). Rendering run 194's own report: 0 lines left in English (was 2), and a row stopped at no_view still reports the dated news it had.

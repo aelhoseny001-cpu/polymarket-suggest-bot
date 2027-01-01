@@ -8616,7 +8616,7 @@ def _ar_structural(line):
                         "this evidence the gates were not throwing away an edge."):
         return ("الصفوف اللي اتشالت مكانتش أحسن من سعر السوق، فالحجّة دي البوابات "
                 "مكانتش بترمي ميزة.")
-    match = re.match(r"^- (.+): (\d+) resolved drops, model closer than the price in "
+    match = re.match(r"^- (.+): (\d+) resolved drops?, model closer than the price in "
                      r"(\d+) of (\d+)\.$", line)
     if match:
         label = (AR_GATE_PHRASES.get(match.group(1).strip().lower())
@@ -8801,6 +8801,13 @@ def _ar_structural(line):
         label = AR_GATES.get(match.group(1))
         if label:
             return f"- {label} ({match.group(2)})"
+    # Last: a gate bullet whose label lives in AR_GATE but not in the map the
+    # bullet helper reads. It runs after every specific rule so a line with its
+    # own shape keeps it - the samples-spread line was being caught here and came
+    # back with Arabic-Indic digits.
+    match = re.match(r"^- ([^:]+): (\d+)$", line)
+    if match and match.group(1).strip() in AR_GATE:
+        return f"- {AR_GATE[match.group(1).strip()]}: {match.group(2)}"
     return None
 
 
@@ -15763,7 +15770,13 @@ def cmd_scan():
             # that stopped it: on 2026-12-29 the message read "| suggested |" in
             # the reason column and silently dropped the gap and the tier, because
             # the row held a gate label where the argument should be.
-            analysed_rows.append(analysed_row(context["market"], reason, deep=_deep))
+            # The dated-news flag comes from the market's own context, not from
+            # the estimates record: a market the model declined on (no_view) never
+            # builds one, and the flag then read "no dated news" for a market that
+            # had plenty. The tally counted 42 of those in run 194.
+            analysed_rows.append(analysed_row(
+                context["market"], reason,
+                deep=dict(_deep or {}, newest_news_ts=context.get("newest_news_ts"))))
             record_shadow(state, context, reason)
             continue
         if len(report_suggestions) < MANIFOLD_COMPARE_LIMIT:
@@ -21483,6 +21496,12 @@ def cmd_selftest():
     check("a tier row carries the book's size and the day's volume",
           _liq_row.get("liquidity_usd") == 6400.0
           and _liq_row.get("volume_24h_usd") == 1200.0, str(_liq_row.get("liquidity_usd")))
+    # The flag has to describe the market, not whether an estimate record exists.
+    _dnr = analysed_row({"condition_id": "c6", "question": "Will Z happen?",
+                         "market_yes_price": 0.5, "event_slug": "z"},
+                        "no_view", deep={"newest_news_ts": 1767225600.0})
+    check("a row stopped before an estimate still says it had dated news",
+          _dnr.get("has_dated_news") is True, str(_dnr.get("has_dated_news")))
     remember_question_ar("Will A | B happen?", "هل أ | ب يحصل؟")
     _pipe_row = "| [Will A \\| B happen?](https://x) | YES | 10% |"
     _pipe_out = _ar_table_row(_pipe_row)
