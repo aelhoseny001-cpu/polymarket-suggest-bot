@@ -564,6 +564,12 @@ BATCH_OUTPUT_TOKENS_BASE = 320
 # question in Arabic, the fact that would flip it and that fact in Arabic.
 BATCH_OUTPUT_TOKENS_PER_MARKET = 190
 BATCH_OUTPUT_TOKENS_CAP = 8192
+# Every other read in this file has a byte ceiling. The provider stream is the
+# one read that a server can keep writing to for as long as it holds the
+# connection, so it gets a character ceiling of its own: an answer is a few
+# thousand characters and a batch answer a few tens of thousands, and anything
+# past this is not an answer.
+MODEL_STREAM_MAX_CHARS = 400_000
 # A provider that is down for maintenance answers every call with the same
 # error. Retrying it once per market wastes the run and reads, in the report,
 # exactly like a model that had nothing to say. After a few refusals in a row
@@ -4532,9 +4538,26 @@ def response_output_text(response_data):
     return parts
 
 
+# Why the last stream was refused, when the reason was the stream itself rather
+# than the provider turning the call down: _provider_request turns this into the
+# run's own detail line instead of blaming the answer.
+_STREAM_REFUSAL = [""]
+
+
 def _responses_stream_text(resp):
-    """Collect Responses API SSE text, accepting only a completed response."""
+    """Collect Responses API SSE text, accepting only a completed response.
+
+    Capped in characters, like every other read in this file. A provider can hold
+    the connection open and keep writing, and an uncapped list of deltas grows
+    until the runner runs out of memory. The tail is what is kept, so the list
+    stays bounded while the rest of the stream is read, and a stream that passes
+    the cap is refused with a reason rather than returned cut: a cut answer parses
+    as a whole one, and a whole answer is what every caller assumes it has.
+    """
+    _STREAM_REFUSAL[0] = ""
     deltas = []
+    size = 0
+    overflow = False
     final_text = None
     completed = False
     failed = False
@@ -4560,17 +4583,34 @@ def _responses_stream_text(resp):
             delta = event.get("delta")
             if isinstance(delta, str):
                 deltas.append(delta)
+                size += len(delta)
+                # Past the cap, the stream is refused - and the list is trimmed
+                # from the front as it goes, so reading the rest of it stays
+                # bounded instead of holding every character the provider sent.
+                if size > MODEL_STREAM_MAX_CHARS:
+                    overflow = True
+                while len(deltas) > 1 and size - len(deltas[0]) >= MODEL_STREAM_MAX_CHARS:
+                    size -= len(deltas.pop(0))
         elif event_type == "response.output_text.done":
             value = event.get("text")
             if isinstance(value, str):
                 final_text = value
+                if len(value) > MODEL_STREAM_MAX_CHARS:
+                    overflow = True
         elif event_type == "response.completed":
             completed = True
             response_data = event.get("response")
             if not final_text and not deltas:
                 deltas += response_output_text(response_data)
+                size += sum(len(part) for part in deltas)
+                if size > MODEL_STREAM_MAX_CHARS:
+                    overflow = True
         elif event_type in ("error", "response.failed", "response.incomplete") or event.get("error"):
             failed = True
+    if overflow:
+        _STREAM_REFUSAL[0] = (f"the stream passed {MODEL_STREAM_MAX_CHARS} characters "
+                              "and was refused rather than cut")
+        return None
     if not completed or failed:
         return None
     return final_text or ("".join(deltas) or None)
@@ -5123,7 +5163,7 @@ def _provider_request(provider, prompt, system, max_tokens=None, temperature=Non
         if provider["protocol"] == "responses":
             text = _responses_stream_text(response)
             if not text:
-                return None, 200, "the stream had no usable text"
+                return None, 200, _STREAM_REFUSAL[0] or "the stream had no usable text"
             return text, 200, ""
         try:
             payload = response.json()
@@ -18159,6 +18199,26 @@ def cmd_selftest():
           _responses_stream_text(completed_only) == '{"ok":true}')
     check("a payload with no output_text parts yields nothing",
           response_output_text({"output": [{"content": [{"type": "tool_use", "text": "x"}]}]}) == [])
+    # The stream is a read like every other one, and it needs its own ceiling: a
+    # provider that keeps writing grows the delta list until the runner dies.
+    _flood = [{"type": "response.output_text.delta", "delta": "x" * 50000}
+              for _ in range(40)]
+    _flood.append({"type": "response.completed", "response": {"output": []}})
+    _flooded = _responses_stream_text(FakeResponseStream(_flood))
+    check("a provider stream past the character cap is refused, with its reason",
+          _flooded is None and "characters" in _STREAM_REFUSAL[0], _STREAM_REFUSAL[0])
+    _under = FakeResponseStream([
+        {"type": "response.output_text.delta", "delta": "y" * 1000},
+        {"type": "response.completed", "response": {"output": []}}])
+    check("a stream under the cap is returned whole, and clears the reason",
+          _responses_stream_text(_under) == "y" * 1000 and _STREAM_REFUSAL[0] == "",
+          _STREAM_REFUSAL[0])
+    _huge_done = FakeResponseStream([
+        {"type": "response.output_text.done", "text": "z" * (MODEL_STREAM_MAX_CHARS + 1)},
+        {"type": "response.completed", "response": {"output": []}}])
+    check("a finished payload past the cap is refused too",
+          _responses_stream_text(_huge_done) is None and "characters" in _STREAM_REFUSAL[0],
+          _STREAM_REFUSAL[0])
     chat_payload = {"choices": [{"message": {"content": '{"ok":true}'}}]}
     check("Chat Completions text extracts", _chat_completion_text(chat_payload) == '{"ok":true}')
 
