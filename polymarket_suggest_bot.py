@@ -5631,7 +5631,8 @@ def _taken_text(code, lang="en"):
     return "not taken - the deep stage did not reach it this run"
 
 
-def candidate_rows(markets, estimates=None, deep_rows=None, tail=None, previous=None):
+def candidate_rows(markets, estimates=None, deep_rows=None, tail=None, previous=None,
+                   last_pass=None):
     """Every priced market worth his attention, in one order, with both languages.
 
     Returns (rows, stats). The message and both files are built from this one
@@ -5717,14 +5718,23 @@ def candidate_rows(markets, estimates=None, deep_rows=None, tail=None, previous=
         except Exception:
             category = "Other"
         # How far this market's estimate moved since the pass before this one.
-        # The number compared against is the one the previous pass stored for this
-        # market id - the number the file showed him last pass, whatever stage
-        # produced it, because that is what he is reading against. A key that is
-        # absent is a first sighting, and only that.
-        seen = previous.get(market.get("condition_id") or "")
-        before = seen.get("p") if isinstance(seen, dict) else None
+        # The number compared against is the one the file showed him last pass,
+        # whatever stage produced it, because that is what he is reading against.
+        # The estimate store is the fallback: it is capped while a pass prices
+        # several hundred markets, so it can lose a row the file carried. A
+        # market that was in the last file but has no number there is "not
+        # comparable"; "first sighting" is only for one that was in neither.
+        _cid = market.get("condition_id") or ""
+        in_last_file = isinstance(last_pass, dict) and _cid in last_pass
+        before, known = None, False
+        if in_last_file:
+            before, known = last_pass.get(_cid), True
+        else:
+            seen = previous.get(_cid)
+            if isinstance(seen, dict):
+                before, known = seen.get("p"), True
         moved, moved_note = None, "first"
-        if isinstance(seen, dict):
+        if known:
             moved_note = "unknown"
             if (isinstance(before, (int, float)) and not isinstance(before, bool)
                     and isinstance(found.get("p"), (int, float))):
@@ -5907,7 +5917,7 @@ def _csv_note(stats, lang):
 
 
 def write_markets_csv(markets, tail, when, coverage, estimates=None, deep_rows=None,
-                      previous=None):
+                      previous=None, last_pass=None):
     """The candidates as two files he can open anywhere: one English, one Arabic.
 
     Same rows, same order, both languages: the headers, the category, the date,
@@ -5929,7 +5939,8 @@ def write_markets_csv(markets, tail, when, coverage, estimates=None, deep_rows=N
     and the pair in another.
     """
     import csv as _csv
-    rows, stats = candidate_rows(markets, estimates, deep_rows, tail, previous)
+    rows, stats = candidate_rows(markets, estimates, deep_rows, tail, previous,
+                                 last_pass)
     _CSV_STATS.update(stats)
     _CSV_TOP[:] = rows[:5]
     _CSV_ROWS[:] = rows
@@ -11686,6 +11697,34 @@ def category_distance_line(state):
             + "; ".join(parts))
 
 
+def record_last_pass(state, rows, when=None):
+    """What the file showed him this pass, for the next pass to compare against.
+
+    The movement column is read against the number he saw last pass, and until
+    now that number was looked up in the estimate store. The store is capped at
+    ESTIMATE_PREV_KEPT entries and a pass prices six to seven hundred markets, so
+    a row can be evicted between two passes while the file that carried it is
+    still the last thing he read: on 2027-01-01 the Georgia market was in the
+    05:00 file with a number and a move, and at 06:00 the column called it a
+    first sighting. The file is the record of what he saw, so the file is what
+    the next pass compares against.
+
+    Bounded by the rows the file carries, which is the shortlist, not the feed.
+    """
+    when = when or now_utc()
+    shown = {}
+    for row in rows or []:
+        cid = str((row or {}).get("market_id") or "")
+        if not cid:
+            continue
+        p = (row or {}).get("probability")
+        shown[cid] = (round(float(p), 4)
+                      if isinstance(p, (int, float)) and not isinstance(p, bool)
+                      else None)
+    state["last_pass"] = {"at": when.isoformat(), "p": shown}
+    return len(shown)
+
+
 def record_estimate_prev(state, estimates, when=None):
     """Store this pass's number for every market it priced, for the next pass.
 
@@ -13052,6 +13091,11 @@ def cmd_scan():
     _prev_estimates = state.get("estimate_prev")
     if not isinstance(_prev_estimates, dict):
         _prev_estimates = {}
+    # What the file showed him last pass, read before this pass writes its own:
+    # the movement column compares against it, and it outlives the capped store.
+    _last_pass = state.get("last_pass")
+    if not isinstance(_last_pass, dict):
+        _last_pass = {}
     if not skip_model_stage:
         try:
             _batch_items = batch_visible(raw_markets)
@@ -13689,7 +13733,7 @@ def cmd_scan():
     # Arabic still gets its one ask.
     try:
         _rows_due = candidate_rows(markets, estimates, tier_rows, _tail,
-                                   _prev_estimates)[0]
+                                   _prev_estimates, _last_pass)[0]
         _missing_rows = {row["market_id"]: estimates.get(row["market_id"]) or {}
                          for row in _rows_due
                          if arabic_missing(estimates.get(row["market_id"]) or {})}
@@ -13712,8 +13756,13 @@ def cmd_scan():
     try:
         counts["markets_csv"] = write_markets_csv(
             markets, _tail, run_started, _coverage_text, estimates=estimates,
-            deep_rows=tier_rows, previous=_prev_estimates)
+            deep_rows=tier_rows, previous=_prev_estimates,
+            last_pass=_last_pass)
         counts["markets_csv_ar"] = _CSV_PATHS.get("ar")
+        # The file is the record of what he saw. The next pass reads its numbers
+        # for the movement column, so a row the capped estimate store drops is
+        # still "not comparable" rather than a market he has never been shown.
+        counts["last_pass_recorded"] = record_last_pass(state, _CSV_ROWS, run_started)
     except Exception as exc:
         counts["errors"] += 1
         log(f"markets csv failed: {exc.__class__.__name__}")
@@ -27532,6 +27581,45 @@ def cmd_selftest():
         _os5.chdir(_cwd5)
         import shutil as _sh5
         _sh5.rmtree(_tmp5, ignore_errors=True)
+
+        # On 2027-01-01 Georgia was in the 05:00 file with a number and a move, and
+    # the estimate store had lost its row by 06:00: the column said "first
+    # sighting" one line after showing him the market. The file he read is what
+    # the next pass compares against, and a market in it without a number is
+    # "not comparable", never a first sighting.
+    _lp_markets = [{"condition_id": "0xlp1", "question": "In the last file",
+                    "market_yes_price": 0.5, "best_bid": 0.49, "best_ask": 0.51,
+                    "liquidity_usd": 1000.0, "volume_24h_usd": 100.0,
+                    "end_date": "2027-02-01"},
+                   {"condition_id": "0xlp2", "question": "In the last file, no number",
+                    "market_yes_price": 0.5, "best_bid": 0.49, "best_ask": 0.51,
+                    "liquidity_usd": 1000.0, "volume_24h_usd": 100.0,
+                    "end_date": "2027-02-01"},
+                   {"condition_id": "0xlp3", "question": "In neither",
+                    "market_yes_price": 0.5, "best_bid": 0.49, "best_ask": 0.51,
+                    "liquidity_usd": 1000.0, "volume_24h_usd": 100.0,
+                    "end_date": "2027-02-01"}]
+    _lp_estimates = {cid: {"p": 0.65, "tier": TIER_HIGH, "why": "because"}
+                     for cid in ("0xlp1", "0xlp2", "0xlp3")}
+    _lp_rows, _ = candidate_rows(_lp_markets, _lp_estimates, None, None,
+                                 {"0xlp2": {"p": 0.60, "stage": "deep"}},
+                                 {"0xlp1": 0.60, "0xlp2": None})
+    _lp_by_id = {row["market_id"]: row for row in _lp_rows}
+    check("a market the last file carried with a number moves against that number",
+          _lp_by_id["0xlp1"]["moved_note"] == "moved"
+          and round(_lp_by_id["0xlp1"]["moved"], 4) == 0.05,
+          str(_lp_by_id["0xlp1"]))
+    check("a market the last file carried without a number is not comparable",
+          _lp_by_id["0xlp2"]["moved_note"] == "unknown", str(_lp_by_id["0xlp2"]))
+    check("a market in neither the last file nor the store is a first sighting",
+          _lp_by_id["0xlp3"]["moved_note"] == "first", str(_lp_by_id["0xlp3"]))
+    # And the file it is compared against is the one that was written.
+    _lp_state = {}
+    check("the last pass's file is recorded for the next pass",
+          record_last_pass(_lp_state, _lp_rows, now_utc()) == 3
+          and _lp_state["last_pass"]["p"]["0xlp1"] == 0.65
+          and _lp_state["last_pass"]["p"]["0xlp2"] == 0.65,
+          str(_lp_state.get("last_pass")))
 
     # One number, one word: the message count, the ledger and the report.
     _agree_rows = [{"condition_id": "p1", "question": "P1?", "estimate": {"p": 0.7, "why": "w"},
