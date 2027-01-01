@@ -6273,3 +6273,13 @@ Two couplings this exposed and fixed. `framing_edges` read the primary framing's
 **Measured.** Suite 1,735 -> 1,736 checks, green. A funnel with two failures now reads "2 entries failed to write".
 
 **Not claimed.** That the count was wrong: the number was right and the word after it was not. This round also shipped a check that read the wrong argument, which turned main red for one push; the next commit fixed the check, and the suite is green on a fresh clone at 06c8cb5.
+
+## Round 292 - Two thirds of the gate labels had no Arabic, so the Arabic file said "no translation"
+
+**The fault.** The Arabic market file prints, for every row, the gate that stopped it. The gate table can print thirty-five labels and nineteen had an Arabic entry: the other twenty-three - no news found, the news already priced, the spread too wide, no order book, the model had no view, the provider could not answer, no key configured - printed "مفيش ترجمة" in the column that says why a market was not taken. Six Arabic entries were also keyed on wordings the table no longer uses ("Book could not fill the paper stake" beside the label "Book could not fill the stake"), so they never matched anything.
+
+**The change.** Every label the table can print now has its Arabic, written in the file's own idiom, and a check fails if a label is added without one.
+
+**Measured.** Suite 1,736 -> 1,737 checks, green. The gate table's thirty-five labels all resolve; the Arabic file's "taken" column no longer says "no translation" for any of them.
+
+**Not claimed.** That the stale keys were removed: they are left where they are, because another surface may still use them, and the check now pins the direction that matters - every label has a translation.
