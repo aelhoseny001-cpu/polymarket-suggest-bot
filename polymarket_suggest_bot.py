@@ -9573,8 +9573,10 @@ def format_suggestion_markdown(suggestion, heading="###", movement=None):
         f"- **Side:** {suggestion['side'].upper()} at "
         f"{float(suggestion.get('best_ask') or suggestion['vwap']):.3f}",
         f"- **Bot P(YES):** {suggestion['model_probability_yes']:.2f}",
-        f"- **Edge after fees:** {suggestion['net_edge']:+.3f} "
-        f"({suggestion['net_edge'] * 100:+.1f} points)",
+        # Points, like every other gap on the page. The bare fraction beside it
+        # ("+0.080 (+8.0 points)") was the same number twice in two units, and
+        # the reader had to work out that the first one was a probability.
+        f"- **Edge after fees:** {suggestion['net_edge'] * 100:+.1f} points",
         f"- **Confidence:** {_markdown_escape(suggestion['confidence'])}",
         # The movement since the last pass: one of the fields he asked every pick
         # to carry, and the one this block did not have. The chat has it, the file
@@ -30030,6 +30032,12 @@ def cmd_selftest():
     # once under the gates.
     _dup_block = format_suggestion_markdown(dict(_mv_sug, resolution={"risk": "clear",
                                                                     "source": "AP"}))
+    # One unit per fact: the edge is stated in points, not as a fraction beside
+    # the same number in points.
+    check("the pick block states the edge in points, once",
+          "**Edge after fees:** +8.0 points" in _mv_block
+          and "+0.080" not in _mv_block,
+          [line for line in _mv_block.splitlines() if "Edge" in line])
     check("the pick block states how it settles once, not twice",
           _dup_block.count("AP; the model read the rules as clear") == 1
           and "How it settles" not in _dup_block,
