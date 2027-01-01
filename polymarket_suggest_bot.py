@@ -9243,6 +9243,8 @@ AR_SENTENCES = {
         '## عينة المعايرة',
     '- Sampling rule: every market the deep stage answered, plus the {n} batch-priced markets closest to settling, one row per market per pass. By construction the sample is weighted toward markets that settle soon, so these numbers describe near-dated markets better than the whole feed.':
         '- قاعدة العينة: كل سوق جاوبت عليه المرحلة العميقة، زائد {0} سوق من الدفعة الأقرب للحل، صف لكل سوق في كل تشغيل. العينة بطبيعتها متقلّة ناحية الأسواق اللي بتحل قريب، فالأرقام دي بتوصف الأسواق القريبة أحسن من الفيد كله.',
+    '- Sampling rule: every market the deep stage answered and had a price for, plus up to the {n} batch-priced markets closest to settling, one row per market per pass. By construction the sample is weighted toward markets that settle soon, so these numbers describe near-dated markets better than the whole feed.':
+        '- قاعدة العينة: كل سوق المرحلة العميقة جاوبت عليه وكان ليه سعر، وزوّد عليها لحد {0} سوق متسعّر في الدفعة الأقرب للحل، سطر واحد لكل سوق في كل دورة. العينة بطبيعتها متحيّزة لأسواق بتحل قريب، فالرقام دي بتوصف الأسواق القريبة أكتر من الفيد كله.',
     '- Stored now: {n} rows over {n} markets waiting to settle; {n} rows expired unscored since this record began (older than {n} days).':
         '- متخزن دلوقتي: {0} صف على {1} سوق مستنيين الحل؛ {2} صف انتهت صلاحيتهم من غير تقييم من بداية السجل (أقدم من {3} يوم).',
     '- Scored: {n} markets, {n} rows.':
@@ -14743,10 +14745,15 @@ def prediction_block(state):
     lines = [
         "## Calibration sample",
         "",
-        "- Sampling rule: every market the deep stage answered, plus the 100 batch-priced "
-        "markets closest to settling, one row per market per pass. By construction the "
-        "sample is weighted toward markets that settle soon, so these numbers describe "
-        "near-dated markets better than the whole feed.",
+        # The rule overstated the sample the record holds: run 188 kept 8 deep rows
+        # against 29 markets the deep stage answered, and 26 batch rows, because a
+        # row needs a price and a resolution date and many markets have neither.
+        # The cap and the condition are what the code does; the promise was not.
+        "- Sampling rule: every market the deep stage answered and had a price for, plus "
+        f"up to the {PREDICTION_BATCH_SAMPLE} batch-priced markets closest to settling, one "
+        "row per market per pass. By construction the sample is weighted toward markets "
+        "that settle soon, so these numbers describe near-dated markets better than the "
+        "whole feed.",
         f"- Stored now: {_count(len(store), 'row')} over {_count(waiting, 'market')} waiting "
         f"to settle; {_count(_int_or_zero(scores.get('expired')), 'row')} expired unscored "
         f"since this record began (older than {PREDICTION_MAX_AGE_DAYS} days).",
@@ -31136,6 +31143,16 @@ def cmd_selftest():
           _cal_line.rstrip().endswith("...")
           and _cal_line.rstrip()[:-3].split()[-1].rstrip(",") in _cal_words,
           _cal_line)
+
+    # The sampling rule promised every deep answer and 100 batch rows; run 188
+    # kept 8 deep rows of 29 answered and 26 batch rows.
+    _sample_text = prediction_block({"predictions": {}})
+    check("the sampling rule states the condition and the cap, not a promise",
+          "answered and had a price for" in _sample_text and "up to the 100" in _sample_text,
+          _sample_text[:400])
+    _sample_ar, _sample_left = render_arabic_report(_sample_text)
+    check("the sampling rule is Arabic",
+          not _sample_left and "قاعدة العينة" in _sample_ar, str(_sample_left)[:200])
 
     # markets.html said "every market priced this pass (713)" over a page of 676
     # rows. The meta line now says how many of the priced markets it carries, and

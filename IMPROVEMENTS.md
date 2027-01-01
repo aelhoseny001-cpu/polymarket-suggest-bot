@@ -6573,3 +6573,13 @@ Two couplings this exposed and fixed. `framing_edges` read the primary framing's
 **Measured.** Suite 1,799 -> 1,800 checks, green. The rendered page's title no longer carries the band claim and the heading still states the set; putting the old title back fails the named check.
 
 **Not claimed.** That the page's other wording is consistent with it: this round fixed the one line that travels with the link.
+
+## Round 322 - The sampling rule promised a sample the record does not hold
+
+**The fault.** The calibration section stated its rule as "every market the deep stage answered, plus the 100 batch-priced markets closest to settling". Run 188 kept 8 deep rows against 29 markets the deep stage answered, and 26 batch rows, because a row needs both a price and a resolution date and many markets have neither. A reader checking the rule against the record would find a sample a third of the size the sentence promises, in a section whose whole point is that its numbers can be checked.
+
+**The change.** The rule states what the code does: every market the deep stage answered and had a price for, plus up to the 100 batch-priced markets closest to settling. It carries its Arabic template, and the old shape stays in the map for the report already committed.
+
+**Measured.** Suite 1,800 -> 1,802 checks, green. The section now reads "answered and had a price for" and "up to the 100", and the Arabic report carries it; removing the condition fails the named check.
+
+**Not claimed.** That the sample is big enough to be a calibration number: at 34 rows a pass it will take weeks, and the section already says so.
