@@ -5812,3 +5812,13 @@ Two more faults came out of the same read, both mine:
 **Measured.** Suite 1,643 checks before and after, green: one check retired with the loop entry for the dead prompt, one added in its place, and the guard-count check back at nine. `BATCH_SYSTEM` now contains the source guard, where it did not.
 
 **Not claimed.** The guard is a sentence to the model, not a filter on what it is shown: the fencing and the flagging still do the work on text that arrives addressed to the model.
+
+## Round 246 - Three live markets were dropped for settling six days after the date they name
+
+**The fault.** The deadline check refuses a market whose question names a date far from its own end date, and it allowed 3 days. Its own docstring says a small gap is normal and weeks apart is the disagreement - so the number and the rule disagreed. Across 500 live markets read on 2027-01-01, 249 name a date within 3 days of their end date, exactly 3 sit at 6 days, and none sit anywhere between 8 days and beyond. The three are real markets - "Will Anthropic's valuation hit (HIGH) $4.0T by December 31?", resolving 2027-01-05 - dropped as if their question disagreed with their rules.
+
+**The change.** The tolerance is 7 days, on Ahmed's word after seeing that evidence. Nothing in the measured spread sits between 8 days and the next real disagreement, so the wider window admits those three and no market whose question actually disagrees with its end date.
+
+**Measured.** Suite 1,643 -> 1,645 checks, green. Two checks pin the boundary: a six-day settlement lag passes, a question naming December 31 against an end date of January 20 is still refused. With the constant put back to 3 the first fails.
+
+**Not claimed.** A market that settles a week after the date it names is still admitted; that is what the tolerance now means, and the rule the docstring states.

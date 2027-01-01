@@ -560,7 +560,16 @@ REQUIRE_ARTICLE_TEXT = True     # no article actually read, no model call
 # Resolution rules. A market that cannot be settled unambiguously cannot be
 # analysed: the model would be forecasting a question nobody can answer.
 RESOLUTION_RULE_MIN_CHARS = 60
-RESOLUTION_DATE_TOLERANCE_DAYS = 3
+# How far the date a question names may sit from the market's own end date. A
+# market that settles a few days after the deadline it names is a settlement lag,
+# not a disagreement; weeks apart is the disagreement this exists to catch. It was
+# 3 days, which dropped three live markets that resolve six days after the
+# deadline they name ("Will Anthropic's valuation hit $4.0T by December 31?",
+# end 2027-01-05). Measured across 500 live markets: 249 name a date within 3
+# days, 3 sit at 6 days, and none sit between 8 days and beyond - so 7 days
+# admits those three and admits nothing whose question really disagrees with its
+# end date. Ahmed raised it to 7 on 2027-01-01.
+RESOLUTION_DATE_TOLERANCE_DAYS = 7
 VAGUE_RULE_PHRASES = (
     "tbd", "to be determined", "to be announced", "at the discretion",
     "at its sole discretion", "subject to change", "reasonable interpretation",
@@ -29198,6 +29207,14 @@ def cmd_selftest():
           _naive is not None and _naive.tzinfo is not None
           and abs((_naive - now_utc()).total_seconds()) > 0,
           str(_naive))
+    # The date a question names and the market's end date: a settlement lag of a
+    # few days is normal, weeks apart is the disagreement this check exists for.
+    check("a settlement lag of six days is not a disagreement",
+          deadline_matches_end("Will X happen by December 31?",
+                               "2027-01-06T00:00:00Z") is True, "")
+    check("a question whose date is weeks from the end date is still refused",
+          deadline_matches_end("Will X happen by December 31?",
+                               "2027-01-20T00:00:00Z") is False, "")
     check("a timestamp with an offset is unchanged",
           parse_iso("2027-01-01T00:00:00Z").utcoffset() == timedelta(0))
 
