@@ -10696,7 +10696,12 @@ def normalize_ledger(state):
         # The band applies to the history too: an entry recorded before the band
         # existed at 10.6% or at 4.5% is not a pick today, and the open count the
         # message prints must not include it.
-        entry["pick"] = bool(gap_ok and in_pick_band(entry.get("price")))
+        # The tier bar too: the message shows high and medium only, and an entry
+        # written under an older rule must not count as a pick the message would
+        # show. Every entry in the record is high or medium, so this changes
+        # nothing about the history and stops the two rules drifting apart.
+        tier_ok = str(entry.get("tier") or "").strip().lower() in (TIER_HIGH, TIER_MEDIUM)
+        entry["pick"] = bool(gap_ok and tier_ok and in_pick_band(entry.get("price")))
     return state.get("ledger") or []
 
 
@@ -10734,6 +10739,11 @@ def record_picks(state, rows, when=None):
             "gap": round(float(row["gap"]), 4),
             "gap_band": gap_band(row["gap"]),
             "tier": row.get("tier"),
+            # The side the pick took. Every number above belongs to that side -
+            # pick_row writes the ask and the probability of the side it took -
+            # and the score has to read them the same way, so the side is written
+            # with them instead of being inferred later.
+            "side": str(row.get("side") or "yes").strip().lower(),
             "why": (estimate.get("why") or "")[:120],
             "at": when.isoformat(),
             "status": "open",
@@ -10758,10 +10768,14 @@ def record_picks(state, rows, when=None):
 def score_ledger(state):
     """Score every open pick whose market has resolved.
 
-    A pick is right when the estimate was on the right side of the price: the bot
-    said YES was underpriced and YES happened, or the bot said it was overpriced
-    and NO happened. Both brier scores are kept - the bot's and the price's - so
-    the record can say whether the estimate beat the market it was reading.
+    A pick is right when the estimate was on the right side of the price, judged
+    on the side the pick took: the number and the price are both that side's, so
+    the outcome has to be that side's too. The rule used to be YES-relative while
+    the numbers were side-relative, which scored every NO pick backwards - a NO
+    pick the market proved right counted as wrong, and both Brier scores were
+    computed against the wrong outcome. An entry with no side on it was written
+    before the side was recorded, and its numbers are YES-relative, so it scores
+    as YES and its history does not change under him.
     """
     scored = 0
     excluded = 0
@@ -10794,10 +10808,13 @@ def score_ledger(state):
         entry["outcome_yes"] = outcome
         entry["status"] = "scored"
         entry["scored_at"] = now_utc().isoformat()
-        entry["won"] = bool((estimate > price and outcome == 1)
-                            or (estimate < price and outcome == 0))
-        entry["brier"] = round((estimate - outcome) ** 2, 5)
-        entry["market_brier"] = round((price - outcome) ** 2, 5)
+        side = str(entry.get("side") or "yes").strip().lower()
+        side_outcome = outcome if side == "yes" else 1 - outcome
+        entry["side_outcome"] = side_outcome
+        entry["won"] = bool((estimate > price and side_outcome == 1)
+                            or (estimate < price and side_outcome == 0))
+        entry["brier"] = round((estimate - side_outcome) ** 2, 5)
+        entry["market_brier"] = round((price - side_outcome) ** 2, 5)
         scored += 1
         time.sleep(0.3)
     if excluded:
@@ -24482,6 +24499,71 @@ def cmd_selftest():
     finally:
         globals()["fetch_market_by_condition"] = _real_fetch3
         globals()["resolution_of"] = _real_resolution3
+
+    # The ledger scores a pick on the side it took. Every number pick_row writes
+    # is that side's - the ask it would pay and the probability it holds - so the
+    # outcome has to be that side's too. The rule was YES-relative, which counted
+    # every NO pick backwards: a NO pick the market proved right came out wrong,
+    # and both Brier scores were computed against the wrong outcome. These two
+    # checks go through record_picks and score_ledger, not hand-built entries.
+    _no_row = {"condition_id": "0xno", "question": "Will X fail?",
+               "side": "NO", "tier": TIER_HIGH,
+               "suggestion": {"side": "no", "best_ask": 0.44, "side_probability": 0.62},
+               "estimate": {"p": 0.62, "why": "the vote failed", "tier": TIER_HIGH},
+               "price": 0.44, "gap": 0.18, "spread": 0.02, "liquidity": 90000.0}
+    _yes_row = {"condition_id": "0xyes", "question": "Will Y happen?",
+                "side": "YES", "tier": TIER_MEDIUM,
+                "suggestion": {"side": "yes", "best_ask": 0.40, "side_probability": 0.58},
+                "estimate": {"p": 0.58, "why": "the filing landed", "tier": TIER_MEDIUM},
+                "price": 0.40, "gap": 0.18, "spread": 0.02, "liquidity": 90000.0}
+    _real_fetch_led = globals()["fetch_market_by_condition"]
+    _real_resolution_led = globals()["resolution_of"]
+    try:
+        globals()["fetch_market_by_condition"] = lambda cid: {"conditionId": cid}
+        _led_state = {}
+        record_picks(_led_state, [_no_row, _yes_row], when=now_utc())
+        _written = {entry["condition_id"]: entry for entry in _led_state["ledger"]}
+        check("the ledger keeps the side each pick took",
+              _written["0xno"].get("side") == "no" and _written["0xyes"].get("side") == "yes",
+              str({k: v.get("side") for k, v in _written.items()}))
+        # NO resolves: the NO pick is right, and its Brier is against NO winning.
+        globals()["resolution_of"] = lambda raw: (0, "test", "")
+        score_ledger(_led_state)
+        _no_scored = _written["0xno"]
+        check("a NO pick the market settles NO is counted right",
+              _no_scored.get("won") is True and _no_scored.get("side_outcome") == 1
+              and _no_scored.get("brier") == round((0.62 - 1) ** 2, 5)
+              and _no_scored.get("market_brier") == round((0.44 - 1) ** 2, 5),
+              str({k: _no_scored.get(k) for k in ("won", "side_outcome", "brier",
+                                                  "market_brier")}))
+        check("the YES pick the market settles NO is counted wrong",
+              _written["0xyes"].get("won") is False, str(_written["0xyes"].get("won")))
+        # And the other way round: YES resolves, so the NO pick lost.
+        _led_state2 = {}
+        record_picks(_led_state2, [_no_row], when=now_utc())
+        globals()["resolution_of"] = lambda raw: (1, "test", "")
+        score_ledger(_led_state2)
+        _no_lost = _led_state2["ledger"][0]
+        check("a NO pick the market settles YES is counted wrong",
+              _no_lost.get("won") is False and _no_lost.get("side_outcome") == 0
+              and _no_lost.get("brier") == round((0.62 - 0) ** 2, 5),
+              str({k: _no_lost.get(k) for k in ("won", "side_outcome", "brier")}))
+        check("the tally counts the NO pick that was right",
+              ledger_tally(_led_state).get(TIER_HIGH, {}).get("right") == 1,
+              str(ledger_tally(_led_state)))
+    finally:
+        globals()["fetch_market_by_condition"] = _real_fetch_led
+        globals()["resolution_of"] = _real_resolution_led
+    _norm_state = {"ledger": [
+        {"condition_id": "0xlo", "status": "open", "gap": 0.12, "price": 0.40,
+         "tier": TIER_LOW},
+        {"condition_id": "0xhi", "status": "open", "gap": 0.12, "price": 0.40,
+         "tier": TIER_HIGH}]}
+    normalize_ledger(_norm_state)
+    check("an open entry below the tier bar is not counted as a pick",
+          _norm_state["ledger"][0]["pick"] is False
+          and _norm_state["ledger"][1]["pick"] is True,
+          str([entry["pick"] for entry in _norm_state["ledger"]]))
     _line_state = {"suggestions": [], "paper_record": [_stopped, {**_pick_entry, "at": "x"}]}
     _line = record_line(_line_state)
     check("the record line carries the measurement number beside the pick number",
