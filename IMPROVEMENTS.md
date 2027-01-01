@@ -6223,3 +6223,23 @@ Two couplings this exposed and fixed. `framing_edges` read the primary framing's
 **Measured.** Suite 1,728 -> 1,729 checks, green. The line reads "**Side:** NO at 44%", and a pick whose vwap is 0.459 still shows 44% rather than 46%.
 
 **Not claimed.** That the page and the chat now read identically: the chat's row is a single line by design and the page is a block of fields.
+
+## Round 287 - The Arabic page carried the English record line and an English movement value
+
+**The fault.** Two facts about a pick arrived in English on the page he reads in Arabic. The record line - "Settled so far: 0 - this edge has never been settled, so it is unmeasured, not a track record" - was handed to both pages as one English string, so the sentence that qualifies every pick was the one sentence he had to translate. And the movement field this block gained last round printed its English value ("first sighting", "+1.2 points") under an Arabic label.
+
+**The change.** The report builder now keeps both languages of the record line and the renderer swaps in the Arabic one; the movement value is translated by rule, since it is three fixed phrases or a number of points.
+
+**Measured.** Suite 1,729 -> 1,730 checks, green. A page with a pick now carries "اتحسم لحد دلوقتي: 0 - الميزة دي عمرها ما اتحسمت، فمقاسة مش سجل." and "- **من آخر تشغيل:** +1.2 نقطة", and neither English sentence appears.
+
+**Not claimed.** That the English page changed: it keeps its own line, which is the one it had.
+
+## Round 288 - The last English prose on the Arabic pick page was the recency and resolution sentences
+
+**The fault.** With the record line and the movement fixed, a pick on the Arabic page still carried two English sentences: "Settles by: the rules name AP; the model read the rules as clear" and "Recency: the price has not moved 4 points in the window". Both are built from fixed halves - where the rules point, how the model read them, and the five sentences the recency gate can produce - so a reader of the Arabic page got English exactly where the page was explaining itself.
+
+**The change.** The resolution sentence is translated by its two halves, with the source's own name left as the market wrote it; the recency sentence is translated by its five shapes, two of them by their numbers. A sentence the map does not know is left as it came rather than replaced by a guess.
+
+**Measured.** Suite 1,730 -> 1,732 checks, green. A page built with a real pick - Arabic question, reason, flip, recency and resolution - now renders with 0 English leftovers, where the same page carried five before this block of work.
+
+**Not claimed.** That every Arabic page is now clean: a page whose run had no Arabic question for a market still prints the English one, which is what the leftovers line counts.
