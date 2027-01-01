@@ -7277,6 +7277,12 @@ def tier_row(market, deep, reason, suggestion=None, context=None):
         "flip_ar": _clip_words(deep.get("flip_ar"), 300),
         "stop": GATE_LABELS.get(reason, reason),
         "became_pick": bool(suggestion),
+        # The two facts the blind-path and framing decisions are read from. The
+        # state's tier rows are built here, not from the analysed row, so without
+        # this they carried neither while the report's line had both.
+        "framing_edges": dict((deep or {}).get("framing_edges") or {}),
+        "dated_news_at": (deep or {}).get("newest_news_ts") or None,
+        "has_dated_news": bool((deep or {}).get("newest_news_ts")),
         "link": market_link(market),
     }
 
@@ -8566,6 +8572,13 @@ def _ar_structural(line):
                 continue
             rendered.append(AR_GATES.get(part, part))
         return "بوابات لسه ماشتغلتش: " + "؛ ".join(rendered)
+    match = re.match(r"^- Santiment: cached from (\S+) (\S+) UTC "
+                     r"\\?\(([^)]*)\\?\); no call made this run\\?\.$", line)
+    if match:
+        # The age inside the brackets is written by the run, so this line has no
+        # exact-shape template either: translated by rule, like the refreshed one.
+        return (f"- سانتيمنت: محفوظ من {match.group(1)} {match.group(2)} UTC "
+                f"({match.group(3).rstrip(chr(92))})؛ مفيش نداء اتعمل في التشغيل ده.")
     match = re.match(r"^- Santiment: refreshed (.+) at (\S+) (\S+) UTC "
                      r"\\?\(call (\d+) of (\d+) today\\?\)\\?\.$", line)
     if match:
@@ -8602,7 +8615,7 @@ def _ar_structural(line):
         # model wrote one, and the English question when it did not - never an
         # empty cell.
         return (f"  {match.group(1)}  {match.group(2)} "
-                f"{question_ar(match.group(3)) or match.group(3)}")
+                f"{_ar_question_token(match.group(3))}")
     # A pick's own line: the label is the report's, the value is not prose.
     match = re.match(r"^- \*\*(Side|Bot P\(YES\)|Edge after fees|Confidence|"
                      r"If it wins|Resolves):\*\* (.+)$", line)
@@ -21344,6 +21357,26 @@ def cmd_selftest():
     _dn_ar, _dn_left = render_arabic_report(_dn_line + "\n")
     check("the dated-news line is Arabic in the Arabic report",
           not _dn_left and "خبر بتاريخ" in _dn_ar, _dn_ar)
+    # The state's tier rows are built by tier_row, not from the analysed row: the
+    # two facts have to be there too, or the record has them nowhere.
+    _tr = tier_row({"condition_id": "c7", "question": "Will X happen?",
+                    "market_yes_price": 0.5, "event_slug": "x"},
+                   {"tier": TIER_MEDIUM, "framing_edges": {"primary": 0.07,
+                                                           "adversarial": 0.01},
+                    "newest_news_ts": 1767225600.0},
+                   "framings_disagree", context={"deep_side": "yes"})
+    check("a tier row keeps both framing edges and whether it had dated news",
+          _tr.get("framing_edges") == {"primary": 0.07, "adversarial": 0.01}
+          and _tr.get("has_dated_news") is True, str(_tr.get("framing_edges")))
+    _cached_ar = _ar_structural("- Santiment: cached from 2027\\-01\\-01 13:51 UTC "
+                                "\\(1 hour old\\); no call made this run\\.")
+    check("the cached Santiment line is Arabic, with no stray backslash",
+          _cached_ar and "سانتيمنت" in _cached_ar
+          and "\\" not in _cached_ar.replace("\\-", ""), str(_cached_ar))
+    remember_question_ar("Will the Commanders win?", "هل هيفوز واشنطن؟")
+    _open_ar = _ar_structural("  2026-12-29  YES Will the Commanders win?")
+    check("an open-list row names the market in Arabic when the cache has it",
+          "هل هيفوز واشنطن؟" in (_open_ar or ""), str(_open_ar))
     remember_question_ar("Will A | B happen?", "هل أ | ب يحصل؟")
     _pipe_row = "| [Will A \\| B happen?](https://x) | YES | 10% |"
     _pipe_out = _ar_table_row(_pipe_row)

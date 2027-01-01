@@ -6879,3 +6879,11 @@ Two couplings this exposed and fixed. `framing_edges` read the primary framing's
 **The change.** The line is translated by rule instead of by an exact shape: the asset names stay as names, the words around them are Arabic, and the escaping the English page puts on the date and the brackets is accepted either way. The asset names join the allowed-Latin list, because a name is not prose.
 
 **Measured.** Suite 1,842 checks, green on a fresh clone carrying run 191's own report; the Arabic page of that report now has 0 lines left in English (was 1).
+
+## Round 357 - Run 192's record could not answer the two questions it was built for
+
+**What was wrong, from run 192.** Three things. The state's tier rows carried neither framing edges nor dated news, because those rows are built by `tier_row` and not from the analysed row I had extended - so the report printed the numbers and the record kept none. The Arabic report still had an English Santiment line ("cached from ... no call made this run"), a second variant with a run-written age inside the brackets. And the open list printed its market question in English even when the Arabic was cached.
+
+**The change.** `tier_row` carries `framing_edges`, `dated_news_at` and `has_dated_news`. The cached Santiment line is translated by rule, like the refreshed one, with the stray backslash the age group could swallow stripped. The open list's question goes through the same token helper the closest call uses.
+
+**Measured.** Suite 1,845 checks, green on a fresh clone (was 1,842). Three checks: a tier row keeps both framing edges and its dated-news flag, the cached line is Arabic with no stray backslash, and an open-list row names its market in Arabic. Rendering run 192's own report: 0 lines left in English.
