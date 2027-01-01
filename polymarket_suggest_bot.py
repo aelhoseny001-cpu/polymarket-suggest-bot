@@ -864,6 +864,30 @@ def _recover_state(exc):
     return state
 
 
+def _load_evidence_cache():
+    """The evidence cache from its own file, or empty when there is none."""
+    try:
+        with open(EVIDENCE_CACHE_PATH, "r", encoding="utf-8") as fh:
+            cache = json.load(fh)
+    except (OSError, ValueError, RecursionError):
+        return {}
+    return cache if isinstance(cache, dict) else {}
+
+
+def _save_evidence_cache(cache):
+    """Write the evidence cache beside the state, atomically, never into it."""
+    if not cache:
+        try:
+            os.remove(EVIDENCE_CACHE_PATH)
+        except OSError:
+            pass
+        return
+    tmp = EVIDENCE_CACHE_PATH + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as fh:
+        json.dump(cache, fh, ensure_ascii=False)
+    os.replace(tmp, EVIDENCE_CACHE_PATH)
+
+
 def load_state():
     if not os.path.exists(STATE_PATH):
         return _empty_state()
@@ -878,6 +902,13 @@ def load_state():
     state.setdefault("runs", [])
     state.setdefault("last_summary_date", None)
     state.setdefault("last_weekly_at", None)
+    # The cache is not read from this file any more, and a record written before
+    # the split still carries it: dropping it here is what stops that copy being
+    # written back into the committed state on the next save.
+    state.pop("evidence_cache", None)
+    cache = _load_evidence_cache()
+    if cache:
+        state["evidence_cache"] = cache
     return state
 
 
@@ -892,20 +923,29 @@ def save_state(state):
     the rest, and _recover_state falls back to it.
     """
     tmp = STATE_PATH + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as fh:
-        json.dump(state, fh, indent=2, ensure_ascii=False)
+    # The evidence cache is not written to this file. It is publisher text and
+    # market rules verbatim, this file is committed to a public repository on
+    # every pass, and the comparison reads the cache from its own file instead.
+    cache = state.pop("evidence_cache", None)
     try:
-        if os.path.exists(STATE_PATH):
-            # Only a copy that parses is worth keeping. A corrupt state.json is
-            # exactly what the backup exists for, and copying it over the last
-            # good one leaves the next unreadable record with nothing to fall
-            # back to.
-            with open(STATE_PATH, "r", encoding="utf-8") as fh:
-                json.load(fh)
-            shutil.copyfile(STATE_PATH, STATE_PATH + ".bak")
-    except (OSError, ValueError, RecursionError):
-        pass
-    os.replace(tmp, STATE_PATH)
+        with open(tmp, "w", encoding="utf-8") as fh:
+            json.dump(state, fh, indent=2, ensure_ascii=False)
+        try:
+            if os.path.exists(STATE_PATH):
+                # Only a copy that parses is worth keeping. A corrupt state.json
+                # is exactly what the backup exists for, and copying it over the
+                # last good one leaves the next unreadable record with nothing to
+                # fall back to.
+                with open(STATE_PATH, "r", encoding="utf-8") as fh:
+                    json.load(fh)
+                shutil.copyfile(STATE_PATH, STATE_PATH + ".bak")
+        except (OSError, ValueError, RecursionError):
+            pass
+        os.replace(tmp, STATE_PATH)
+    finally:
+        if cache is not None:
+            state["evidence_cache"] = cache
+    _save_evidence_cache(cache or {})
 
 
 def last_finished_run(state):
@@ -12735,6 +12775,12 @@ def collect_markets(raw_markets, coverage, counts, run_notes):
 EVIDENCE_CACHE_KEPT = 12
 EVIDENCE_CACHE_TEXT = 800
 EVIDENCE_CACHE_BYTES = 80_000
+# The cache is not part of the state that is written to the repository. It holds
+# publisher article text and the market's own rules verbatim, and state.json is
+# committed to a public repository on every pass, so the cache lives in its own
+# file beside it: written by the pass, read by the comparison, never staged.
+EVIDENCE_CACHE_PATH = os.environ.get("EVIDENCE_CACHE_PATH") or os.path.join(
+    os.path.dirname(os.path.abspath(STATE_PATH)), "evidence-cache.json")
 
 
 def cache_evidence(state, context, batch_p=None, picked=False):
@@ -26420,6 +26466,36 @@ def cmd_selftest():
     check("the evidence cache stays under its byte ceiling",
           len(json.dumps(_cache_state["evidence_cache"])) <= EVIDENCE_CACHE_BYTES,
           str(len(json.dumps(_cache_state["evidence_cache"]))))
+    # state.json is committed to a public repository on every pass, and the cache
+    # is publisher article text and the market's own rules verbatim. It belongs
+    # beside the state, in a file the workflow never stages.
+    _cache_dir = tempfile.mkdtemp(prefix="evidence-cache-")
+    _real_state_path = globals()["STATE_PATH"]
+    _real_cache_path = globals()["EVIDENCE_CACHE_PATH"]
+    try:
+        globals()["STATE_PATH"] = os.path.join(_cache_dir, "state.json")
+        globals()["EVIDENCE_CACHE_PATH"] = os.path.join(_cache_dir, "evidence-cache.json")
+        save_state({"version": 1, "suggestions": [], "runs": [],
+                    "evidence_cache": {"0xkeep": {
+                        "at": "2027-01-01T00:00:00+00:00",
+                        "market": {"question": "Q?", "description": "Rules text."},
+                        "evidence": [{"title": "t", "text": "Article body."}]}}})
+        _written = open(STATE_PATH, "r", encoding="utf-8").read()
+        check("the committed state carries no article text and no market rules",
+              "Article body." not in _written and "Rules text." not in _written,
+              _written[:160])
+        _sidecar = json.load(open(EVIDENCE_CACHE_PATH, "r", encoding="utf-8"))
+        check("the evidence cache is kept in its own file instead",
+              "0xkeep" in _sidecar and "Article body." in json.dumps(_sidecar),
+              str(list(_sidecar)))
+        _reloaded = load_state()
+        check("the cache comes back from its own file, not from the state",
+              ((_reloaded.get("evidence_cache") or {}).get("0xkeep") or {})
+              .get("market", {}).get("description") == "Rules text.",
+              str(_reloaded.get("evidence_cache"))[:160])
+    finally:
+        globals()["STATE_PATH"] = _real_state_path
+        globals()["EVIDENCE_CACHE_PATH"] = _real_cache_path
     _real_load = globals()["load_state"]
     _real_ask_cmp = globals()["ask_model"]
     _cmp_calls = []

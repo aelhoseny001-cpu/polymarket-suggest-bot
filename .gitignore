@@ -8,3 +8,5 @@ state.json.corrupt
 reports/latest.md.tmp
 markets-en.csv.tmp
 markets-ar.csv.tmp
+evidence-cache.json
+evidence-cache.json.tmp
