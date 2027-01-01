@@ -8675,6 +8675,17 @@ def _ar_structural(line):
     if match:
         return (f"- صحة فيد الأسواق: {match.group(1)} من {match.group(2)} سوق مظبوط، "
                 "ومفيش حاجة سجلت مشكلة: العدد هو اللي السجل بيقوله.")
+    match = re.match(r"^- Arabic asked again on (\d+) markets?: (\d+) came back with it, "
+                     r"(\d+) did not$", line)
+    if match:
+        return (f"- العربي اتسأل تاني على {match.group(1)} سوق: {match.group(2)} رجعوا "
+                f"بالعربي، و{match.group(3)} لأ")
+    match = re.match(r"^(\d+) markets? reached it this run\. Every one is listed, "
+                     r"including the ones that did not become a pick, with the gate that "
+                     r"stopped it\.$", line)
+    if match:
+        return (f"{match.group(1)} سوق وصلوا المرحلة دي في التشغيل ده. كلهم متسجلين، "
+                "حتى اللي مبقوش اختيار، مع البوابة اللي وقفتهم.")
     match = re.match(r"^- Santiment: cached from (\S+) (\S+) UTC "
                      r"\\?\(([^)]*)\\?\); no call made this run\\?\.$", line)
     if match:

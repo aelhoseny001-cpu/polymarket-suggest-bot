@@ -6951,3 +6951,11 @@ Two couplings this exposed and fixed. `framing_edges` read the primary framing's
 **The change.** Translated by rule, with both counts.
 
 **Measured.** Suite 1,853 checks, green on a fresh clone carrying run 196's own report; rendering it leaves 0 lines in English (was 1).
+
+## Round 366 - Run 197's two new lines were English in the Arabic report
+
+**What was wrong.** Two lines this run wrote for the first time had no Arabic: the Arabic re-ask tally ("Arabic asked again on 1 market: 1 came back with it, 0 did not") and the sentence that introduces the tier list ("1 market reached it this run. Every one is listed...").
+
+**The change.** Both translated by rule, with their counts and their singular and plural forms.
+
+**Measured.** Suite 1,853 checks, green on a fresh clone carrying run 197's own report; rendering it leaves 0 lines in English (was 2).
