@@ -4450,6 +4450,11 @@ def parse_model_answer(text, source_count):
     speaks = data.get("speaks_to_question")
     if isinstance(speaks, str):
         speaks = speaks.strip().lower() in ("true", "yes", "1")
+    elif isinstance(speaks, int) and not isinstance(speaks, bool):
+        # The string form above accepts "1", and the integer form was rejected:
+        # a model that answered 1 instead of true had its whole answer thrown
+        # away as "no view".
+        speaks = speaks == 1
     prob = data.get("probability_yes")
     if speaks is not True or prob is None:
         risk, note = _resolution_risk(data)
@@ -28793,6 +28798,23 @@ def cmd_selftest():
     check("an entry with no market price is still built, with no price on it",
           _pt is not None and _pt["price"] is None and _pt["price_yes"] is None,
           str(_pt)[:200])
+
+    # "speaks_to_question": 1 is the integer form of "true", and it was rejected
+    # while the string "1" was accepted three lines above.
+    _spk_one = parse_model_answer(json.dumps({"speaks_to_question": 1,
+                                             "probability_yes": 0.6,
+                                             "confidence": "medium",
+                                             "reason": "r"}), 0)
+    _spk_str = parse_model_answer(json.dumps({"speaks_to_question": "1",
+                                             "probability_yes": 0.6,
+                                             "confidence": "medium",
+                                             "reason": "r"}), 0)
+    check("the integer form of a yes/no field reads the same as the string form",
+          _spk_one and _spk_str
+          and _spk_one["speaks_to_question"] is True
+          and _spk_one["probability_yes"] == _spk_str["probability_yes"],
+          str(_spk_one)[:160])
+
     # One number, one word: the message count, the ledger and the report.
     _agree_rows = [{"condition_id": "p1", "question": "P1?", "estimate": {"p": 0.7, "why": "w"},
                     "price": 0.5, "gap": 0.2, "spread": 0.02, "liquidity": 90000.0,
