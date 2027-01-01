@@ -189,6 +189,29 @@ anything.
 - It does not ask you for estimates. It forms its own view, badly or well.
 
 
+## The one exposure that stays open: text the model reads
+
+The model's prompt is built from text this project does not write. The market
+question and its resolution rules come from Polymarket; the evidence comes from
+news pages, headlines and, when it is configured, Santiment. Anyone who can write
+a market description or get a story published can put words in front of the
+model. That is prompt injection, and no wording in a prompt removes it.
+
+What makes it survivable today is that every output of this bot is text: a
+report, a CSV, a Telegram message, and a record it scores itself. It cannot place
+an order, move money, sign anything, or call an address a stranger chose. A
+successful injection can cost a wrong probability in a paper record. It cannot
+cost money.
+
+**Read this before you give the bot any new action.** Any feature that turns a
+model answer into an action (an order, a webhook, a write outside this repo, a
+message to anyone but Ahmed) turns this from a wrong number into a wrong action
+taken on a stranger's words. If that day comes, a model answer has to stop being
+treated as an instruction: the action needs a fixed schema, a check of every
+field in code, an allowlist of destinations, and a record of the evidence the
+answer came from. None of that exists here, on purpose, because there is no
+action to guard.
+
 ## Location and order restrictions
 
 This project is paper-only and does not submit orders. Egypt is not listed in Polymarket’s current geographic-restrictions list; that is separate from Egyptian law and payment rules. The Central Bank of Egypt has published a warning about crypto activity under its banking law. This bot does not trade or move money, and this note is not a legal determination.

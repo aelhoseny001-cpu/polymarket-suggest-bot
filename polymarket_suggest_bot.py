@@ -4119,6 +4119,17 @@ def cmd_santiment(force=False):
 # 4. The model
 # ---------------------------------------------------------------------------
 
+# Everything below is built from text this project does not write: the market
+# question and its rules come from Polymarket, the evidence from news pages and
+# headlines. A stranger who can write either can put words in front of the model,
+# and no wording in a prompt removes that. It is survivable only because every
+# output of this program is text: a report, a CSV, a Telegram message, a scored
+# record. Nothing here turns a model answer into an action.
+#
+# Before adding anything that does, read "The one exposure that stays open" in
+# README.md. A model answer must not become an instruction: the action needs a
+# fixed schema, a check of every field in code, an allowlist of destinations, and
+# a record of the evidence the answer came from.
 SYSTEM_PROMPT = """You are a careful forecaster who is paid for accuracy, not for having an opinion.
 
 You get one prediction-market question, its resolution rules, its current price,
