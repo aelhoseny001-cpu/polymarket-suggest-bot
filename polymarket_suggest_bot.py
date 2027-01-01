@@ -8437,6 +8437,15 @@ def render_arabic_report(english):
         if not line.strip():
             out.append(line)
             continue
+        if line.startswith("- **Market:** "):
+            # A label and a link. The label is translated and the link is kept
+            # exactly as it is: a translated URL opens nothing.
+            _market_tail = line[len("- **Market:** "):]
+            out.append("- **السوق:** " + (
+                "مفيش رابط دقيق من المصدر"
+                if _market_tail == "no exact link published by the feed"
+                else _market_tail))
+            continue
         if line.startswith("## Companies and sectors"):
             in_companies = True
             out.append(AR_SENTENCES.get(line, line))
@@ -9420,6 +9429,9 @@ def format_suggestion_markdown(suggestion, heading="###"):
         f"- **Resolves:** {_markdown_escape(str(suggestion['end_date'])[:10])}",
         f"- **Settles by:** {_markdown_escape(_resolution_line(suggestion))}",
         f"- **Why:** {_markdown_escape(suggestion.get('reason', 'no reason given'))}",
+        ("- **Market:** " + _safe_markdown_url(suggestion.get("link")))
+        if suggestion.get("link")
+        else "- **Market:** no exact link published by the feed",
         f"- **Positioning:** {_positioning_line(suggestion)}",
         "",
         "**Sources used:**",
@@ -10917,6 +10929,10 @@ def full_analysis(context, budget):
         # The fact that would change this number, in the model's own words: the
         # same line the file carries as "what would change my mind".
         "change_mind": estimates.get("flip") or "",
+        # The market's own page. He asked for the link on every pick, and this
+        # block was the one surface without it: the message and both files carried
+        # it, the report's pick block did not.
+        "link": market_link(market),
         "news_query": context["query"],
         "sources": [
             {"title": item["title"], "publisher": item["publisher"],
@@ -24655,6 +24671,28 @@ def cmd_selftest():
     check("the report prints how it settles",
           suggestion is not None
           and "**Settles by:**" in format_suggestion_markdown(suggestion))
+    # He asked for the market's own link on every pick. The message and both
+    # files carried it; the report's pick block did not, so a reader of the page
+    # had the sources and no way back to the market.
+    _link_sug = {"question": "Will X happen?", "side": "yes", "best_ask": 0.44,
+                 "vwap": 0.45, "model_probability_yes": 0.55, "net_edge": 0.08,
+                 "confidence": "medium", "return_pct": 127.0, "change_mind": "a fact",
+                 "reason": "a reason", "end_date": "2027-02-01", "sources": [],
+                 "link": "https://polymarket.com/market/will-x-happen-2027-02-01"}
+    _link_block = format_suggestion_markdown(_link_sug)
+    check("the report's pick block carries the market's own link",
+          "**Market:** https://polymarket.com/market/will-x-happen-2027-02-01"
+          in _link_block, _link_block[-200:])
+    _link_ar, _link_left = render_arabic_report(_link_block)
+    check("the market link is Arabic on the Arabic page and the link is untouched",
+          any(line.startswith("- **السوق:** https://polymarket.com/market/"
+                              "will-x-happen-2027-02-01")
+              for line in _link_ar.splitlines())
+          and "**Market:**" not in _link_ar, _link_ar[-200:])
+    _no_link_ar, _ = render_arabic_report(format_suggestion_markdown(
+        {k: v for k, v in _link_sug.items() if k != "link"}))
+    check("a pick with no exact link says so in Arabic, not in English",
+          "مفيش رابط دقيق من المصدر" in _no_link_ar, _no_link_ar[-160:])
 
     suggestion, reason, _c, _b = _run([0.55, 0.53], {"defeats_thesis": True, "reason": "rules say otherwise"})
     check("a defeated thesis is dropped",
