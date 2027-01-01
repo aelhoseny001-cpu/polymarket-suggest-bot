@@ -8099,8 +8099,8 @@ AR_SENTENCES = {
         '- الشركات: {0} شركة متابعة، {1} خبر، {2} خبر جديد من آخر فحص.',
     'None found this run. Checked {n} two-sided pairs and {n} multi-outcome sets, and priced {n} of them at the real asks.':
         'مفيش ولا واحد في الدورة دي. اتفحص {0} زوج من الجهتين و{1} مجموعة متعددة النتائج، واتسعّر {2} منهم على الأسعار الحقيقية.',
-    '- Markets selected for the full analysis: {n}':
-        '- أسواق اتاختارت للتحليل الكامل: {0}',
+    '- Markets selected for the deep analysis: {n}':
+        '- أسواق اتاختارت للتحليل العميق: {0}',
     '- Resolution windows: {n} markets within {n} hours of resolution; {n} of them reached the deep analysis':
         '- نوافذ الحل: {0} سوق فاضل لهم أقل من {1} ساعة للحل؛ {2} منهم وصلوا التحليل العميق',
     '- Deep stage distance from the price: blind median {n} points over {n} markets; after the evidence audit {n} points. Measured on fallback, not the primary: the primary refused this pass, so this number is not comparable with one measured on it.':
@@ -8199,12 +8199,20 @@ AR_SENTENCES = {
         '- أسواق مكررة لنفس الحدث: {0}',
     '- Markets screened without a model call: {n}':
         '- أسواق اتفحصت من غير نداء موديل: {0}',
-    '- Markets that reached the full analysis: {n}':
-        '- أسواق وصلت للتحليل الكامل: {0}',
+    '- Markets that reached the deep analysis: {n}':
+        '- أسواق وصلت للتحليل العميق: {0}',
     '- Resolution windows: {n} market within {n} hours of resolution; {n} of them reached the deep analysis':
         '- نوافذ حل: {0} سوق جوه {1} ساعة من الحل؛ {2} منهم وصلوا للتحليل العميق',
     '- Model calls spent: {n} (ceiling {n})':
         '- نداءات موديل اتصرفت: {0} (الحد {1})',
+    '- Markets the deep stage analysed: {n} (ceiling {n})':
+        '- أسواق حللتها المرحلة العميقة: {0} (الحد {1})',
+    # The wording these three lines carried before the deep stage was named
+    # properly. The report already committed in the repository still has it.
+    '- Markets selected for the full analysis: {n}':
+        '- أسواق اتاختارت للتحليل الكامل: {0}',
+    '- Markets that reached the full analysis: {n}':
+        '- أسواق وصلت للتحليل الكامل: {0}',
     '- Markets that reached the model: {n} (ceiling {n})':
         '- أسواق وصلت للموديل: {0} (الحد {1})',
     '- Picks taken: {n}':
@@ -8994,8 +9002,8 @@ def build_latest_report(run_started, counts, quota_hit, suggestions, state,
         f"- Markets passing the hard filters: {counts.get('markets_found', 0)}",
         f"- Market feed health: {_feed_health_line(feed_health)}",
         f"- Duplicate markets of the same event: {counts.get('duplicate_markets_dropped', 0)}",
-        f"- Markets selected for the full analysis: {counts.get('candidates', 0)}",
-        f"- Markets that reached the full analysis: {counts.get('shortlisted', 0)}",
+        f"- Markets selected for the deep analysis: {counts.get('candidates', 0)}",
+        f"- Markets that reached the deep analysis: {counts.get('shortlisted', 0)}",
         # Why a pass can run inside the floor: a market crossed a resolution
         # window, and the pass says so instead of looking like a broken schedule.
         *([f"- Resolution windows: {_count(counts['resolution_due'], 'market')} within "
@@ -9006,7 +9014,11 @@ def build_latest_report(run_started, counts, quota_hit, suggestions, state,
           if counts.get("resolution_due") else []),
         f"- Model calls spent: {model_calls if model_calls is not None else 'not recorded'}"
         f" (ceiling {MODEL_CALLS_PER_RUN})",
-        f"- Markets that reached the model: {counts.get('markets_analysed', 0)}"
+        # The batch stage asks the model about every market it priced, so
+        # "reached the model: 18" eight lines under "713 of 713 markets came back
+        # with a number" cannot both be true. This number is the deep stage: the
+        # few that earn the expensive analysis, under its own ceiling.
+        f"- Markets the deep stage analysed: {counts.get('markets_analysed', 0)}"
         f" (ceiling {MAX_FULL_ANALYSIS_PER_RUN})",
         # Two numbers, two meanings: a pick is a suggestion the run took, and the
         # rows the message listed are what cleared the display bar on the numbers
@@ -19523,7 +19535,7 @@ def cmd_selftest():
     check("the report says when the provider is asked again",
           "It is asked again at" in _skipped_report, _skipped_report[:600])
     check("a skipped run does not claim it screened markets",
-          "Markets selected for the full analysis: 0" in _skipped_report,
+          "Markets selected for the deep analysis: 0" in _skipped_report,
           _skipped_report[:900])
     check("a skipped run does not print sixteen gates that never ran",
           "No market was screened this run, so no gate fired." in _skipped_report
@@ -20984,8 +20996,8 @@ def cmd_selftest():
           "hit the ceiling" not in weekly_summary(
               {"suggestions": [], "shadow": [], "runs": [
                   {"at": now_utc().isoformat(), "model_calls": 3, "budget_hit": False}]}))
-    check("the run report shows markets that reached the model",
-          f"Markets that reached the model: 2 (ceiling {MAX_FULL_ANALYSIS_PER_RUN})"
+    check("the run report shows the markets the deep stage analysed",
+          f"Markets the deep stage analysed: 2 (ceiling {MAX_FULL_ANALYSIS_PER_RUN})"
           in build_latest_report(
               now_utc(), {"markets_listed": 300, "markets_found": 0,
                           "markets_analysed": 2}, False, [], {}))
@@ -27732,6 +27744,20 @@ def cmd_selftest():
               "are on this page" not in _pg2_html, _pg2_html[:500])
     finally:
         os.chdir(_pg_cwd)
+
+    # "Markets that reached the model: 18" sat eight lines under "713 of 713
+    # markets came back with a number". Both were true of different stages, and
+    # the one a reader remembers was the wrong one.
+    _stage_report = build_latest_report(
+        now_utc(), {"markets_listed": 2097, "markets_found": 68, "candidates": 33,
+                    "shortlisted": 18, "markets_analysed": 18, "estimates": 713},
+        False, [], {})
+    check("the deep stage's count is labelled as the deep stage, with its ceiling",
+          f"Markets the deep stage analysed: 18 (ceiling {MAX_FULL_ANALYSIS_PER_RUN})"
+          in _stage_report
+          and "Markets that reached the model:" not in _stage_report
+          and "Markets that reached the deep analysis: 18" in _stage_report,
+          _stage_report[:1200])
 
     # One number, one word: the message count, the ledger and the report.
     _agree_rows = [{"condition_id": "p1", "question": "P1?", "estimate": {"p": 0.7, "why": "w"},
