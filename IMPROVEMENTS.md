@@ -5712,3 +5712,13 @@ Two more faults came out of the same read, both mine:
 **Measured.** Suite 1,630 -> 1,632 checks, green. Two new checks read a daily and a weekly cron through a temporary workflow file and require 1,440. Before the change the same probe printed 60 for both.
 
 **Not claimed.** A weekly or monthly cron is still reported as a day rather than its real gap: the cadence lines work in days and cap there, so the number they print is the cap, not a lie about the schedule's shape.
+
+## Round 236 - Every election written "win the 2028" was filed as sport
+
+**The fault.** The category rules are ordered and the first match wins, with Sports near the top so a game is not misfiled as politics. One of its needles was a bare `win the \d{4}` - "Will the Republican Party win the 2028 presidential election?" matched it, so did every nomination and midterm question written the same way, and each one was labelled Sports before the Politics rule was ever tried. On the live feed just now, nine of the top hundred markets by volume use that phrasing: eight of them are elections and one is a game. The report groups by category and the screening slots are shared per category, so eight election markets were being counted as sport and the elections group looked emptier than the feed.
+
+**The change.** The year-win needle now requires what follows to be a competition: a lookahead drops it when the next words are election, presidential, midterm, primary, nomination, nominee, senate, house, congress, governor, mayor, referendum, ballot, seat, district or parliamentary, allowing one word in between for "Democratic nomination" and "general election". Politics also gains the adjective and the midterm itself, because the noun family it had (`democrats?`) covers neither "Democratic candidate" nor "the 2026 midterms", and those two were left with no rule at all.
+
+**Measured.** Suite 1,632 -> 1,633 checks, green. Two checks bite: the label table now carries one election and one competition written the same way, and a named check requires the ballot question to be Politics and the tennis question to stay Sports. With the bare needle put back both fail, naming Sports for both. On the live feed the same nine markets now read one Sports and eight Politics, where the old rule gave eight Sports.
+
+**Not claimed.** This is one phrasing, not the rule set. A politics question with no word from either list still lands in Other, and the Other share is still the number that says how stale the rules are.

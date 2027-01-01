@@ -1301,7 +1301,17 @@ CATEGORY_RULES = (
         r"\bwimbledon\b", r"\bcricket\b", r"\brugby\b", r"\bpga\b", r"\bgolf\b",
         r"\bstanley cup\b", r"\bworld series\b", r"\bmarch madness\b",
         r"\bboth teams to score\b", r"\bcorrect score\b", r"\bnfc\b", r"\bafc\b",
-        r"\bfc\b", r"\bcf\b", r"\bwin the \d{4}\b", r"\bwin on \d{4}-\d{2}-\d{2}\b",
+        r"\bfc\b", r"\bcf\b",
+        # "win the 2028" is a sports phrasing only when what follows is a
+        # competition. Bare, it also matched every election question written the
+        # same way - "Will the Republican Party win the 2028 presidential
+        # election?" - and Sports is checked before Politics, so the whole
+        # elections category was being filed as sport. The lookahead keeps the
+        # sports phrasing and drops the election one.
+        r"\bwin the \d{4}\b(?!\s+(?:\w+\s+)?(?:election|presidential|midterms?|primary|"
+        r"nomination|nominee|senate|house|congress|governor|mayor|mayoral|referendum|"
+        r"ballot|seat|district|parliamentary)\b)",
+        r"\bwin on \d{4}-\d{2}-\d{2}\b",
     )),
     ("Companies & Earnings", (
         r"\bearnings\b", r"\brevenue\b", r"\bipo\b", r"\bstock\b", r"\bshares?\b",
@@ -1345,6 +1355,11 @@ CATEGORY_RULES = (
         r"\bnominee\b", r"\bprimary\b", r"\bpolls?\b", r"\bvotes?\b", r"\bballot\b",
         r"\bimpeach\b", r"\bcabinet\b", r"\bmayor\b", r"\breferendum\b",
         r"\bshutdown\b", r"\bspeaker\b", r"\bsupreme court\b", r"\bdemocrats?\b",
+        # The adjective and the midterm itself, because the sport rule no longer
+        # takes "win the 2026 midterms" and the noun family above does not cover
+        # either word: "the Democratic candidate" and "the 2026 midterms" were
+        # left with no rule at all.
+        r"\bdemocratic\b", r"\bmidterms?\b",
         r"\brepublicans?\b", r"\bgop\b", r"\btrump\b", r"\bbiden\b", r"\bharris\b",
         r"\bdesantis\b", r"\bnewsom\b", r"\bconfirmation\b", r"\bsecretary of state\b",
         r"\bsworn in\b", r"\bmember-elect\b", r"\bresigns?\b", r"\bstep[s]? down\b",
@@ -27590,6 +27605,11 @@ def cmd_selftest():
          "Politics & Elections"),
         ("Any member-elect blocked from being sworn in?", "Politics & Elections"),
         ("Will San Francisco 49ers win the 2027 NFL NFC Championship?", "Sports"),
+        # The same "win the <year>" phrasing, one ballot and one competition.
+        ("Will the Republican Party win the 2028 presidential election?",
+         "Politics & Elections"),
+        ("Will the Democratic candidate win the 2026 midterms?", "Politics & Elections"),
+        ("Will Carlos Alcaraz win the 2027 Australian Open?", "Sports"),
         ("Crystal Palace FC vs. AFC Bournemouth: Both Teams to Score", "Sports"),
         ("Will RCD Espanyol de Barcelona win on 2027-01-02?", "Sports"),
         ("Will OpenAI have the best AI model at the end of December 2026?",
@@ -27604,6 +27624,14 @@ def cmd_selftest():
     check("a short token is not matched inside a longer word",
           market_category("Whether the effect takes hold") == "Other",
           market_category("Whether the effect takes hold"))
+    # Sports is checked before Politics, and its bare "win the 2028" needle
+    # matched every election question written the same way. The year-win phrasing
+    # has to keep working for a competition and stop at a ballot.
+    _ballot = market_category("Will the Republican Party win the 2028 presidential election?")
+    _court = market_category("Will Carlos Alcaraz win the 2027 Australian Open?")
+    check("a year-win election question is not sport",
+          _ballot == "Politics & Elections" and _court == "Sports",
+          str((_ballot, _court)))
     check("the labels are exactly the seven a reader sees",
           set(CATEGORY_NAMES) == {"Economy & Fed", "Crypto", "Sports",
                                   "Companies & Earnings", "Geopolitics",
