@@ -12479,8 +12479,8 @@ def cmd_scan():
               "rules_vague": 0, "deadline_mismatch": 0, "rules_unclear": 0,
               "book_error": 0, "no_article_text": 0, "no_view": 0,
               "bad_answer": 0, "low_confidence": 0, "model_unavailable": 0,
-              "estimates_disagree": 0, "no_edge_reason": 0, "low_confidence": 0,
-              "bad_answer": 0, "no_fill": 0, "edge_too_small": 0,
+              "estimates_disagree": 0, "no_edge_reason": 0,
+              "no_fill": 0, "edge_too_small": 0,
               "defeated_by_adversary": 0, "suggested": 0, "errors": 0,
               # Set here, not read in the renderer: the report is built by a
               # separate command, and only the pass itself knows how it started.
@@ -12653,6 +12653,24 @@ def cmd_scan():
     # the deep analysis at all: it was in the pool, so nothing was "added", and
     # the line read as if the feature had worked.
     _due_ids = set()
+    # The gate polls the whole feed, so this pass books windows over the whole
+    # feed too - on every pass, not only the ones that priced markets. Marking
+    # only the markets that passed the hard filters left every other due market
+    # due for ever, and the gate's exception then opened every hourly slot: on
+    # 2027-01-01 it found 1,150 markets due against 13 windows marked, and the
+    # 720-minute floor never held. Booking it inside the estimate branch brought
+    # the same failure back through the other door: when the provider was down,
+    # or the batch stage raised, or the batch came back empty, nothing was booked
+    # and the floor opened every slot again. The same list the gate polls: the
+    # markets a pass would look at, before dedupe.
+    _live_feed = live_feed_markets(raw_markets)
+    _due_feed = resolution_windows_due(state, _live_feed)
+    counts["resolution_marked"] = mark_resolution_windows(state, _live_feed)
+    counts["resolution_due"] = len(_due_feed)
+    _floor_note = floor_exception_note(len(_due_feed), _gap_minutes,
+                                       bool(counts.get("started_by_hand")))
+    if _floor_note:
+        run_notes.append(_floor_note)
     if estimate_rows_now:
         # The deep stage reads news and asks two independent estimates, and that
         # is what can earn a high tier. It should go to the markets with the
@@ -12666,25 +12684,10 @@ def cmd_scan():
         # not its expected value would have put it there: that is where a stale
         # price is most likely and the decision it drives is the nearest one.
         _due = resolution_windows_due(state, markets)
-        # The gate polls the whole feed, so this pass books windows over the whole
-        # feed too. Marking only the markets that passed the hard filters left
-        # every other due market due for ever, and the gate's exception then
-        # opened every hourly slot: on 2027-01-01 it found 1,150 markets due
-        # against 13 windows marked, and the 720-minute floor never held.
-        # The same list the gate polls: the markets a pass would look at, before
-        # dedupe. Booking anything narrower leaves the rest due for ever.
-        _live_feed = live_feed_markets(raw_markets)
-        _due_feed = resolution_windows_due(state, _live_feed)
-        counts["resolution_marked"] = mark_resolution_windows(state, _live_feed)
-        _floor_note = floor_exception_note(len(_due_feed), _gap_minutes,
-                                           bool(counts.get("started_by_hand")))
-        if _floor_note:
-            run_notes.append(_floor_note)
         if _due:
             _have = {m.get("condition_id") for m in pool}
             _extra = [m for m in _due if m.get("condition_id") not in _have]
             pool = _extra + pool
-            counts["resolution_due"] = len(_due)
             counts["resolution_added"] = len(_extra)
             _due_ids = {m.get("condition_id") for m in _due}
             log(f"resolution windows: {_count(len(_due), 'market')} due, "
@@ -13631,23 +13634,6 @@ def price_band(price):
     return "1.0"
 
 
-def resolved_outcome(raw):
-    """1 for YES, 0 for NO, None when the market has not settled."""
-    if not raw or not raw.get("closed"):
-        return None
-    try:
-        prices = [float(value) for value in json.loads(raw.get("outcomePrices") or "[]")]
-    except (TypeError, ValueError):
-        return None
-    if len(prices) != 2:
-        return None
-    if abs(prices[0] - 1.0) < 1e-9 and abs(prices[1]) < 1e-9:
-        return 1
-    if abs(prices[1] - 1.0) < 1e-9 and abs(prices[0]) < 1e-9:
-        return 0
-    return None
-
-
 def entry_point(points, at_ts):
     """The first price at or after `at_ts`, or the first point the path has."""
     points = list(points or [])
@@ -13741,8 +13727,10 @@ def history_rows(markets, fetch=None, lookback_days=7, limit=PATH_FETCH_LIMIT, r
     rows = []
     skipped = {"too_short": 0, "no_path": 0, "no_outcome": 0, "rule_skipped": 0}
     for raw in (markets or [])[:limit]:
-        outcome = resolved_outcome(raw)
-        if outcome is None:
+        # The same reader the ledger scores with: one answer for a closed market,
+        # so the replay cannot drop a market the record scored.
+        outcome, _resolved_source, _resolved_note = resolution_of(raw)
+        if outcome is None or outcome == "void":
             skipped["no_outcome"] += 1
             continue
         if not long_enough(raw, lookback_days):
@@ -15430,6 +15418,15 @@ def resolved_epoch(item):
     return None
 
 
+def _first_epoch(*values):
+    """The first value that is a timestamp. Not `or`: epoch 0 is a real stamp."""
+    for value in values:
+        stamp = _iso_epoch(value)
+        if stamp is not None:
+            return stamp
+    return None
+
+
 def attach_paths(state, items):
     """Resolved items joined to the stored price path for their market."""
     paths = state.get("price_paths") or {}
@@ -15446,10 +15443,8 @@ def attach_paths(state, items):
         # The decision time is when the suggestion was made, not when the path was
         # last refreshed: a path stored on a later run covers the hour after the
         # decision, and using the fetch time would move the fill to the wrong place.
-        row["decided_ts"] = (_iso_epoch(item.get("created_at"))
-                             or _iso_epoch(item.get("at"))
-                             or _iso_epoch(item.get("decided_ts"))
-                             or _iso_epoch(stored.get("fetched_at")))
+        row["decided_ts"] = _first_epoch(item.get("created_at"), item.get("at"),
+                                        item.get("decided_ts"), stored.get("fetched_at"))
         out.append(row)
     return out
 
@@ -19605,14 +19600,35 @@ def cmd_selftest():
           len(json.dumps(_many_runs, indent=2)) < 0.6 * len(json.dumps(_many_before, indent=2)),
           f"{len(json.dumps(_many_runs, indent=2))} vs {len(json.dumps(_many_before, indent=2))}")
 
-    # The history replay: the same exit question, asked of markets that finished.
+    # The history replay: the same exit question, asked of markets that finished,
+    # through the same reader the ledger scores with. Two readers disagreed by a
+    # hair - one wanted 1.0 exactly, the other took 0.99 - so a market that closed
+    # at 0.995 was scored by the record and dropped by the replay as no_outcome.
     check("a settled market's outcome is read from its prices",
-          resolved_outcome({"closed": True, "outcomePrices": '["1", "0"]'}) == 1
-          and resolved_outcome({"closed": True, "outcomePrices": '["0", "1"]'}) == 0,
-          str(resolved_outcome({"closed": True, "outcomePrices": '["1", "0"]'})))
+          resolution_of({"closed": True, "outcomePrices": '["1", "0"]'})[0] == 1
+          and resolution_of({"closed": True, "outcomePrices": '["0", "1"]'})[0] == 0,
+          str(resolution_of({"closed": True, "outcomePrices": '["1", "0"]'})))
     check("an unsettled or ambiguous market has no outcome",
-          resolved_outcome({"closed": False, "outcomePrices": '["1", "0"]'}) is None
-          and resolved_outcome({"closed": True, "outcomePrices": '["0.5", "0.5"]'}) is None)
+          resolution_of({"closed": False, "outcomePrices": '["1", "0"]'})[0] is None
+          and resolution_of({"closed": True, "outcomePrices": '["0.5", "0.5"]'})[0] == "void")
+    check("a market that closed at 0.995 is scored, not dropped as no outcome",
+          resolution_of({"closed": True, "outcomePrices": '["0.995", "0.005"]'})[0] == 1
+          and resolution_of({"closed": True, "outcomePrices": '["0.005", "0.995"]'})[0] == 0)
+    _drift_rows = history_rows(
+        [{"closed": True, "outcomePrices": '["0.995", "0.005"]',
+          "clobTokenIds": '["tok9"]', "startDate": "2026-12-01T00:00:00Z",
+          "endDate": "2026-12-20T00:00:00Z"}],
+        fetch=lambda token, interval=None, bucket_seconds=None: {
+            "reason": "ok", "interval": "max", "bucket_seconds": None,
+            "points": [[1000, 0.90], [2000, 0.92], [3000, 0.995]]},
+        lookback_days=7, limit=1, rule="coinflip")
+    check("the replay reads a 0.995 close the same way the record does",
+          history_rows.skipped.get("no_outcome") == 0, str(history_rows.skipped))
+    check("a decision stamped at epoch zero is a timestamp, not a gap",
+          _first_epoch(0, "2026-12-31T00:00:00+00:00") == 0.0
+          and _first_epoch(None, "2026-12-31T00:00:00+00:00") > 0
+          and _first_epoch(None, None) is None,
+          str((_first_epoch(0), _first_epoch(None, "2026-12-31T00:00:00+00:00"))))
     check("the entry is the first price at or after the moment asked for",
           entry_point([[100, 0.4], [200, 0.5], [300, 0.6]], 150) == [200, 0.5],
           str(entry_point([[100, 0.4], [200, 0.5], [300, 0.6]], 150)))

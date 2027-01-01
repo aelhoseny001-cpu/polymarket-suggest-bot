@@ -5542,3 +5542,23 @@ Two more faults came out of the same read, both mine:
 **Measured.** Suite 1,477 -> 1,480 checks, green. Three checks: every prompt in `GUARDED_PROMPTS` carries the guard; the blind path is the default one and both of its prompts carry it; and the guard does not put a price back into a blind message - `_assert_blind_messages` is run again after the guard is appended and must still pass, which it does because the guard names the market's own text and no price.
 
 **Not claimed.** This does not prove a model obeys the guard; it proves the paragraph is in the message the model is sent, which is the part the code can guarantee. The guard's wording is unchanged.
+
+## Round 219 - Resolution windows were only booked on passes that priced markets
+
+**The fault.** The block that marks a market's resolution window - and the floor note that explains a pass running inside the 720-minute gap - sat inside `if estimate_rows_now:`. Three real paths reach that point with no batch estimates: the provider was down at the last check, the batch stage raised, or the batch came back empty. On those passes nothing was marked, `resolution_windows_due` kept returning every market inside 48, 12 and 3 hours, and `slot_decision` kept opening every hourly slot with "resolution window: N markets within 48 hours" - the exact failure the block's own comment says it fixed. `floor_exception_note` could not explain it either, because it was called inside the same branch, and `counts["resolution_due"]` was never set, so a skipped pass reported none of it.
+
+**The change.** The four lines that book the feed's windows, set `resolution_marked`/`resolution_due` and build the floor note run on every pass that reaches that point. Only the pool extension - adding the due markets to the deep pool - stays inside the estimate branch, because that is the only part that needs a pool. Also in this pass: the `counts` literal in `cmd_scan` had `"low_confidence"` and `"bad_answer"` written twice each, silently collapsed; and `attach_paths` chose its decision time with `or`, which throws away a timestamp of epoch 0 - it now uses the same explicit "first value that is a timestamp" rule the replay path already documented.
+
+**Measured.** Suite 1,480 -> 1,483 checks, green. A new check pins the epoch-0 case: `_first_epoch(0, "...")` returns 0.0, not the later stamp. The window-booking change is proven by the code's shape rather than by a test - see below.
+
+**Not claimed.** There is no test that drives `cmd_scan` end to end, which is why this class of bug keeps surviving: the reviewer's F8 asks for exactly that harness and it is not in this round. What changed here is where four statements live, checked by reading the function, not by a run.
+
+## Round 220 - Two readers disagreed about what a settled market is
+
+**The fault.** `resolved_outcome` - the reader the history replay uses - wanted the outcome prices to be 1.0 and 0.0 to within 1e-9, and returned None otherwise. `resolution_of` - the reader every production record is scored with - accepts 0.99 and 0.01. A market that closed at 0.995/0.005 was scored by the ledger and dropped from the replay as `no_outcome`, and the replay is the only path that can answer the exit question today.
+
+**The change.** `history_rows` calls `resolution_of` and treats `None` and `"void"` as no outcome. `resolved_outcome` is deleted: one reader, one answer.
+
+**Measured.** Suite 1,483 checks, green. The two checks that tested `resolved_outcome` now test `resolution_of`, and two are new: a market that closed at 0.995 reads as YES and at 0.005 as NO, where the old reader said "no outcome" for both; and a replay over a 0.995 close counts no `no_outcome` skip.
+
+**Not claimed.** The replay's other skip counts are unchanged, so a market the replay cannot price still leaves for the reasons it did before.
