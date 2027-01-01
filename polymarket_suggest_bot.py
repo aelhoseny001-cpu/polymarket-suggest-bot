@@ -8572,6 +8572,37 @@ def _ar_structural(line):
                 continue
             rendered.append(AR_GATES.get(part, part))
         return "بوابات لسه ماشتغلتش: " + "؛ ".join(rendered)
+    # The resolved-drops section: its numbers change every run, so these lines
+    # have no exact-shape template and shipped in English inside the Arabic page.
+    match = re.match(r"^- Price paths with a hole in them: (\d+) of (\d+) "
+                     r"\(largest ([\d.]+)h\) - a stop could have fired inside one$", line)
+    if match:
+        return (f"- مسارات سعر فيها خرم: {match.group(1)} من {match.group(2)} "
+                f"(أكبرهم {match.group(3)} ساعة) - وقفة كان ممكن تحصل جواهم")
+    match = re.match(r"^Over (\d+) resolved drops that had a market price to compare "
+                     r"against: model Brier ([\d.]+), market Brier ([\d.]+)\. "
+                     r"The model was closer than the price in (\d+) of them\.$", line)
+    if match:
+        return (f"على {match.group(1)} صفوف محلولة كان ليها سعر سوق نقارن بيه: "
+                f"Brier البوت {match.group(2)}، Brier السوق {match.group(3)}. "
+                f"البوت كان أقرب من السعر في {match.group(4)} منهم.")
+    match = re.match(r"^(\d+) other resolved drops had no market price recorded, so they "
+                     r"are counted as a drop but not as a comparison\.$", line)
+    if match:
+        return (f"{match.group(1)} صفوف محلولة تانية مفيش ليهم سعر سوق مسجل، "
+                "فبيتحسبوا كخسارة مش كمقارنة.")
+    if line.strip() == ("The dropped candidates were not better than the market price, so on "
+                        "this evidence the gates were not throwing away an edge."):
+        return ("الصفوف اللي اتشالت مكانتش أحسن من سعر السوق، فالحجّة دي البوابات "
+                "مكانتش بترمي ميزة.")
+    match = re.match(r"^- (.+): (\d+) resolved drops, model closer than the price in "
+                     r"(\d+) of (\d+)\.$", line)
+    if match:
+        label = (AR_GATE_PHRASES.get(match.group(1).strip().lower())
+                 or AR_STAGE_PHRASES.get(match.group(1).strip().lower())
+                 or match.group(1))
+        return (f"- {label}: {match.group(2)} صفوف محلولة، البوت أقرب من السعر في "
+                f"{match.group(3)} من {match.group(4)}.")
     match = re.match(r"^- Santiment: cached from (\S+) (\S+) UTC "
                      r"\\?\(([^)]*)\\?\); no call made this run\\?\.$", line)
     if match:
@@ -15895,7 +15926,9 @@ def cmd_scan():
     # Set here, where the counts the report reads are finished, and not only on
     # the record saved at the end: the report is written before that, so the line
     # was absent from run 191's report while the state carried the numbers.
-    counts["dated_news_tally"] = dated_news_tally(analysed_rows)
+    counts["dated_news_tally"] = dated_news_tally(
+        [row for row in analysed_rows
+         if row.get("stop") not in {GATE_LABELS.get(code) for code in PRE_MODEL_DROPS}])
     counts["coverage_after"] = _coverage_text
 
     # The page and the list are written before anything is sent. The message
@@ -16050,7 +16083,9 @@ def cmd_scan():
         "scan_calls": budget.used - equity_calls,
         "equity_calls": equity_calls,
         "markets_analysed": analysed,
-        "dated_news_tally": dated_news_tally(analysed_rows),
+        "dated_news_tally": dated_news_tally(
+            [row for row in analysed_rows
+             if row.get("stop") not in {GATE_LABELS.get(code) for code in PRE_MODEL_DROPS}]),
         "tier_rows": tier_rows[:40],
         "budget_hit": budget_hit,
         "quota_hit": quota_hit,
@@ -21354,7 +21389,7 @@ def cmd_selftest():
     # printed no line. This pins the order in the source.
     _src_now = open(__file__, encoding="utf-8").read()
     check("the dated-news tally is set before the report is built",
-          _src_now.index('counts["dated_news_tally"] = dated_news_tally(analysed_rows)')
+          _src_now.index('counts["dated_news_tally"] = dated_news_tally(')
           < _src_now.index("report = build_latest_report("), "order")
     _dn_line = dated_news_line({"dated_news_tally": _dn})
     check("the report says how many deep rows had dated news and a dated reason",

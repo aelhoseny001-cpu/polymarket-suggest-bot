@@ -6887,3 +6887,11 @@ Two couplings this exposed and fixed. `framing_edges` read the primary framing's
 **The change.** `tier_row` carries `framing_edges`, `dated_news_at` and `has_dated_news`. The cached Santiment line is translated by rule, like the refreshed one, with the stray backslash the age group could swallow stripped. The open list's question goes through the same token helper the closest call uses.
 
 **Measured.** Suite 1,845 checks, green on a fresh clone (was 1,842). Three checks: a tier row keeps both framing edges and its dated-news flag, the cached line is Arabic with no stray backslash, and an open-list row names its market in Arabic. Rendering run 192's own report: 0 lines left in English.
+
+## Round 358 - Run 193 wrote six English lines into the Arabic report
+
+**What was wrong.** Run 193's resolved-drops section carried six lines whose numbers change every run, so none of them had an exact-shape template and all six shipped in English inside the Arabic report: the price paths with a hole, the Brier comparison over resolved drops, the drops with no price, the verdict sentence, and the two per-gate counts. The suite reads the committed report, so main would have gone red on the next check. Separately the dated-news line counted one row that never reached the model, because the tally read every analysed row and not only the ones the model was asked about.
+
+**The change.** All six lines are translated by rule, with the gate labels going through the same maps the rest of the page uses. The tally now counts only rows that reached the model, so its numbers add up to the analysed count the report prints above it.
+
+**Measured.** Suite 1,845 checks, green on a fresh clone carrying run 193's own report. Rendering that report: 0 lines left in English (was 6).
