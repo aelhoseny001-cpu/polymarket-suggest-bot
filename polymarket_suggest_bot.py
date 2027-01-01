@@ -7324,17 +7324,14 @@ def _lower_first(text):
 # an Arabic template. A line with no template is left as it came and counted, so
 # a gap shows up as a number here instead of as English hidden in the body.
 
-# The workflow commits `reports/latest.md` by name and the whole of
-# `reports/passes`, so the Arabic report lives at the one path under that
-# directory that is overwritten every pass rather than archived: it is the
-# Arabic twin of latest.md, and it is published by the step that already runs.
-# Moving it to reports/latest-ar.md is one line in the workflow, which this
-# token cannot write; the link below points at where it actually lands.
+# The Arabic twin of latest.md, written beside it and committed by the same step:
+# the workflow stages reports/latest.md and reports/latest-ar.md by name, so the
+# two cannot be published a run apart.
 AR_REPORT_PATH = os.environ.get("AR_REPORT_PATH") or os.path.join(
-    os.path.dirname(os.path.abspath(REPORT_PATH)), "passes", "latest-ar.md")
+    os.path.dirname(os.path.abspath(REPORT_PATH)), "latest-ar.md")
 REPORT_BASE_URL = "https://aelhoseny001-cpu.github.io/polymarket-suggest-bot/reports"
 REPORT_EN_URL = REPORT_BASE_URL + "/latest.md"
-REPORT_AR_URL = REPORT_BASE_URL + "/passes/latest-ar.md"
+REPORT_AR_URL = REPORT_BASE_URL + "/latest-ar.md"
 
 # The gate names, in the Arabic he already reads in markets-ar.csv and in the
 # message: the same words for the same gates, not a second vocabulary.
@@ -19101,10 +19098,21 @@ def cmd_selftest():
                         if "reports/passes" in line and ("rm -f" in line or "for p in" in line)]
             check("the archive cleanup can only delete the csv passes",
                   bool(_cleanup) and all("*.csv" in line for line in _cleanup), str(_cleanup))
-            check("the Arabic report is not a file the cleanup matches",
-                  os.path.basename(AR_REPORT_PATH).endswith(".md")
-                  and os.path.basename(os.path.dirname(AR_REPORT_PATH)) == "passes",
-                  AR_REPORT_PATH)
+            # The Arabic report is published by the workflow's commit step, and
+            # only for the paths that step names. The path is read out of the
+            # workflow rather than written here a second time, so the writer and
+            # the commit cannot drift apart without this failing.
+            _staged = set(re.findall(r"if \[ -s ([^\] ]+) \]; then git add \1; fi", _wf))
+            # The bot file sits at the repository root, so that is the base the
+            # workflow's paths are relative to.
+            _repo_root = os.path.dirname(os.path.abspath(__file__))
+            _ar_relative = os.path.relpath(os.path.abspath(AR_REPORT_PATH), _repo_root)
+            check("the workflow stages the file the Arabic report is written to",
+                  _ar_relative in _staged, f"{_ar_relative} not in {sorted(_staged)}")
+            check("the Arabic report sits beside the English one",
+                  os.path.dirname(_ar_relative) == os.path.dirname(
+                      os.path.relpath(os.path.abspath(REPORT_PATH), _repo_root)),
+                  _ar_relative)
 
         # Written by the same writer as the English one, and read back from disk.
         _ar_tmp_dir = tempfile.mkdtemp(prefix="arreports-")
