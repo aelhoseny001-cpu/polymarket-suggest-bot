@@ -694,6 +694,12 @@ FALLBACK_MODEL = os.environ.get("FALLBACK_MODEL", "gemini-3.5-flash-lite").strip
 # transport: no new code path, only a base URL, a key and a model name. They sit
 # between the primary and the lite key, because a stronger free model that
 # answers is worth more than a fast one that agrees with the price.
+# The room a free reasoning model needs before it stops thinking and starts
+# answering. 512 tokens is enough for the lite model and not for these: every
+# call came back HTTP 200 with an empty content field at 512.
+FREE_TIER_MIN_TOKENS = int(os.environ.get("FREE_TIER_MIN_TOKENS", "2048"))
+
+
 OPENROUTER_BASE_URL = os.environ.get(
     "OPENROUTER_BASE_URL", "https://openrouter.ai/api/v1").strip()
 OPENROUTER_API_KEY = os.environ.get("OPENROUTER_API_KEY", "").strip()
@@ -5265,9 +5271,15 @@ def model_refusal_note():
             "No forecast could be made.")
 
 
-def _provider(name, base_url, api_key, model, protocol):
+def _provider(name, base_url, api_key, model, protocol, min_tokens=0):
+    """One provider. min_tokens is the room its answers need, when 512 is not it.
+
+    A reasoning model spends its output budget thinking and returns an empty
+    content field when the budget runs out first: the free tiers answered HTTP
+    200 with "no usable text" on every call for exactly that reason.
+    """
     return {"name": name, "base_url": (base_url or "").rstrip("/"), "api_key": api_key,
-            "model": model, "protocol": protocol}
+            "model": model, "protocol": protocol, "min_tokens": int(min_tokens or 0)}
 
 
 def configured_providers():
@@ -5280,20 +5292,24 @@ def configured_providers():
     # outrank the primary, and none is used when its key is absent.
     if OPENROUTER_API_KEY:
         providers.append(_provider("openrouter", OPENROUTER_BASE_URL, OPENROUTER_API_KEY,
-                                   OPENROUTER_MODEL, "chat_completions"))
+                                   OPENROUTER_MODEL, "chat_completions",
+                                   min_tokens=FREE_TIER_MIN_TOKENS))
         if OPENROUTER_MODEL_2:
             providers.append(_provider("openrouter-2", OPENROUTER_BASE_URL,
                                        OPENROUTER_API_KEY, OPENROUTER_MODEL_2,
-                                       "chat_completions"))
+                                       "chat_completions",
+                                       min_tokens=FREE_TIER_MIN_TOKENS))
     if GROQ_API_KEY:
         providers.append(_provider("groq", GROQ_BASE_URL, GROQ_API_KEY,
-                                   GROQ_MODEL, "chat_completions"))
+                                   GROQ_MODEL, "chat_completions",
+                                   min_tokens=FREE_TIER_MIN_TOKENS))
         if GROQ_MODEL_2:
             # A second model on the same key: Groq's daily cap is per model, so
             # the pair is worth twice one of them, and both sit behind the
             # stronger free tier.
             providers.append(_provider("groq-2", GROQ_BASE_URL, GROQ_API_KEY,
-                                       GROQ_MODEL_2, "chat_completions"))
+                                       GROQ_MODEL_2, "chat_completions",
+                                       min_tokens=FREE_TIER_MIN_TOKENS))
     if FALLBACK_API_KEY:
         providers.append(_provider("fallback", FALLBACK_BASE_URL, FALLBACK_API_KEY,
                                    FALLBACK_MODEL, FALLBACK_PROTOCOL))
@@ -5370,6 +5386,31 @@ def _provider_error_detail(payload):
     return str(text or "")[:160].strip()
 
 
+def _empty_answer_detail(payload):
+    """Why a 200 carried no answer, in words a log line can use.
+
+    "no usable text" sent a whole run of free-tier calls to the fallback with
+    nothing to act on; the finish reason says whether the answer was cut off.
+    """
+    reason = ""
+    try:
+        choices = payload.get("choices") or []
+        if choices and isinstance(choices[0], dict):
+            reason = str(choices[0].get("finish_reason") or "").strip()
+            message = choices[0].get("message") or {}
+            if not reason and isinstance(message, dict) and message.get("reasoning_content"):
+                reason = "reasoning-only"
+    except Exception:
+        reason = ""
+    if reason == "length":
+        return "the answer was cut off at the token limit"
+    if reason == "reasoning-only":
+        return "the model answered with reasoning only"
+    if reason:
+        return f"the response had no usable text (finish_reason={reason})"
+    return "the response had no usable text"
+
+
 def _provider_request(provider, prompt, system, max_tokens=None, temperature=None):
     """One HTTP call to one provider. Returns (text, status, detail).
 
@@ -5378,7 +5419,8 @@ def _provider_request(provider, prompt, system, max_tokens=None, temperature=Non
     max_tokens lets a batch ask for the room its answer needs; every other caller
     keeps the single-answer ceiling.
     """
-    tokens = int(max_tokens or LLM_MAX_OUTPUT_TOKENS)
+    tokens = max(int(max_tokens or LLM_MAX_OUTPUT_TOKENS),
+                 int(provider.get("min_tokens") or 0))
     base = provider["base_url"]
     if not base.startswith("https://"):
         return None, 0, "base URL must use HTTPS"
@@ -5425,7 +5467,7 @@ def _provider_request(provider, prompt, system, max_tokens=None, temperature=Non
             return None, 200, "the response was not valid JSON"
         text = _chat_completion_text(payload)
         if not text:
-            return None, 200, "the response had no usable text"
+            return None, 200, _empty_answer_detail(payload)
         # The model that answered, which is not always the one that was asked for:
         # a retired name is routed to a newer model by the provider, and a report
         # that names the request instead of the answer hides that.
@@ -31298,6 +31340,63 @@ def cmd_selftest():
               f"{_pstat} {_pdet!r}")
     finally:
         requests.post = _real_post2
+
+    class _Captured:
+        status_code = 200
+        _body = {}
+
+        def json(self):
+            return {"model": "m", "choices": [{"message": {"content": "answer"}}]}
+
+        def close(self):
+            return None
+
+    def _capture(*a, **k):
+        _Captured._body = k.get("json") or {}
+        return _Captured()
+
+    _real_post3 = requests.post
+    try:
+        requests.post = _capture
+        _provider_request({"name": "openrouter", "base_url": "https://example.test/v1",
+                           "protocol": "chat_completions", "api_key": "k",
+                           "model": "m", "min_tokens": 2048}, "p", "s", max_tokens=100)
+        check("a provider with min_tokens gets at least that much room to answer",
+              int(_Captured._body.get("max_tokens") or 0) >= 2048,
+              f"max_tokens={_Captured._body.get('max_tokens')!r}")
+        _provider_request({"name": "fallback", "base_url": "https://example.test/v1",
+                           "protocol": "chat_completions", "api_key": "k",
+                           "model": "m"}, "p", "s", max_tokens=100)
+        check("a provider without min_tokens keeps the room the caller asked for",
+              int(_Captured._body.get("max_tokens") or 0) == 100,
+              f"max_tokens={_Captured._body.get('max_tokens')!r}")
+    finally:
+        requests.post = _real_post3
+    _saved_keys = (globals().get("OPENROUTER_API_KEY"), globals().get("GROQ_API_KEY"),
+                   globals().get("API_KEY"))
+    globals()["OPENROUTER_API_KEY"] = "or-test-key"
+    globals()["GROQ_API_KEY"] = "groq-test-key"
+    globals()["API_KEY"] = ""
+    try:
+        _free_tiers = {p["name"]: p for p in configured_providers()}
+    finally:
+        (globals()["OPENROUTER_API_KEY"], globals()["GROQ_API_KEY"],
+         globals()["API_KEY"]) = _saved_keys
+    check("a cut-off answer is reported as cut off, not as an empty response",
+          _empty_answer_detail({"choices": [{"finish_reason": "length",
+                                            "message": {"content": ""}}]})
+          == "the answer was cut off at the token limit",
+          _empty_answer_detail({"choices": [{"finish_reason": "length",
+                                            "message": {"content": ""}}]}))
+    check("a response with no choices still reads as no usable text",
+          _empty_answer_detail({}) == "the response had no usable text",
+          _empty_answer_detail({}))
+    check("every free tier asks for the room a reasoning model needs",
+          _free_tiers.get("openrouter", {}).get("min_tokens") == 2048 and
+          _free_tiers.get("openrouter-2", {}).get("min_tokens") == 2048 and
+          _free_tiers.get("groq", {}).get("min_tokens") == 2048 and
+          _free_tiers.get("groq-2", {}).get("min_tokens") == 2048,
+          str({n: _free_tiers.get(n, {}).get("min_tokens") for n in _free_tiers}))
     _items_partial = [{"condition_id": f"c{i}", "question": f"Q{i}?", "price": 0.5,
                        "days": 3.0, "move_1d": 0.0, "liquidity": 50000.0,
                        "best_bid": 0.49, "best_ask": 0.51} for i in range(60)]
