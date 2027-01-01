@@ -6083,7 +6083,12 @@ def _csv_row_values(row, lang):
         what = AR_CATEGORY.get(what) or AR_NO_TRANSLATION
         if row["resolves_ar"]:
             what += f"، بيتحسم {row['resolves_ar']}"
-        confidence = "عالية" if row["tier"] == TIER_HIGH else "متوسطة"
+        # Every tier the English file prints, translated by the one map that owns
+        # the words. A two-way test here read "high or not high" and printed a
+        # low-confidence row as "متوسطة" - the Arabic file calling a row medium
+        # that the English file beside it called low.
+        confidence = AR_TIER.get(str(row["tier"] or "").strip().lower(),
+                                 AR_NO_TRANSLATION)
         side = {"YES": "نعم", "NO": "لا"}.get(row["side"], row["side"])
         if row.get("moved_note") == "moved":
             points = row["moved"] * 100
@@ -21131,6 +21136,24 @@ def cmd_selftest():
           and "29 of 36 candidates" in _b_caption
           and "4 within 6 points" in _b_caption
           and "1 self-contradicting" in _b_caption, _b_caption)
+    # The Arabic file is read on its own, so a cell that says medium about a row
+    # the English file calls low is a wrong claim, not a translation gap.
+    _tier_row = {"tier": TIER_LOW, "market": "Will X happen?", "market_ar": "هل هيحصل X؟",
+                 "link": "https://example.invalid/m", "side": "YES", "price": 0.4,
+                 "probability": 0.5, "gap": 0.1, "moved_note": "first", "moved": None,
+                 "taken": ("gap", ""), "category": "Other", "reason": "a reason",
+                 "reason_ar": "سبب", "flip": "a fact", "flip_ar": "حقيقة",
+                 "volume": 100.0, "liquidity": 200.0, "market_id": "0x1",
+                 "resolves": "", "resolves_ar": "", "on_side": True}
+    _tier_en = _csv_row_values(_tier_row, "en")[0]
+    _tier_ar = _csv_row_values(_tier_row, "ar")[0]
+    check("the Arabic file names a low-confidence row as low, not as medium",
+          _tier_en == TIER_LOW and _tier_ar == AR_TIER[TIER_LOW]
+          and _tier_ar != AR_TIER[TIER_MEDIUM], str((_tier_en, _tier_ar)))
+    _tier_row_mid = dict(_tier_row, tier=TIER_MEDIUM)
+    check("a medium row still reads medium in both files",
+          _csv_row_values(_tier_row_mid, "ar")[0] == AR_TIER[TIER_MEDIUM],
+          _csv_row_values(_tier_row_mid, "ar")[0])
     check("the file's own note carries the same listed count as the caption",
           _csv_note({"high": 20, "medium": 9, "low": 2, "unpriced": 0,
                      "below_edge": 4, "contradictory": 1}, "en").startswith("29 candidates"),
