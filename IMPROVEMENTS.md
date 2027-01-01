@@ -5402,3 +5402,13 @@ Two more faults came out of the same read, both mine:
 **Measured.** Suite 1,414 -> 1,418 checks, green. Four new checks: an empty ledger still says no variant can be scored; an empty ledger no longer claims nothing in the record has resolved; a ledger beside one scored measurement names it ("scored 1 market"); and it still says the variants cannot be scored. On a build with the naming taken out, the check goes red with the sentence it produced.
 
 **Not claimed.** The ledger still replays only suggestions and dropped candidates. Whether a settled measurement should also feed a variant's trade count is a separate question and I did not change it here; the report no longer implies the two are the same record.
+
+## Round 206 - A broken news pipeline read as a quiet market
+
+**The fault, and the run that hid it.** On 2026-12-31 21:29 the news search failed for 29 of 29 markets the run screened, 0 reached the analysis, 0 picks. The report opened "**Nothing worth taking this run.** That is the normal case" and closed "Nothing worth taking today." Both sentences are claims about the markets, and that run had read nothing, so it did not find out whether anything was worth taking. The closest-call line and the gate counts told the truth further down, but the two lines a reader actually reads said the pipeline was fine. The same guard already existed for a model provider that never answered; a news side that never answered had none.
+
+**The change.** One rule, no percentage: when every market the run screened left because the news search failed, the top line says the news search failed for every market and that this is a broken run, not a quiet market, and the Result section says the same instead of "Nothing worth taking today". A partial failure still reads as a quiet day, because then the run did judge most of the market and the counts say the rest.
+
+**Measured.** Suite 1,418 -> 1,422 checks, green. Four new checks: the rule counts a total failure and not a partial one; the top line on a total failure names it and no longer carries "That is the normal case"; the Result section says "That is not a quiet market." and drops "Nothing worth taking today."; and a run with 4 failures out of 30 still reads as a quiet day. On a build with the branch removed, the first two go red with the exact sentence the broken run printed.
+
+**Not claimed.** This changes what the report says, not what the run does: a total news failure still means no market was read. The threshold is exact (every screened market) and not tuned; a run where most but not all news searches fail still reads as a quiet day, and only the gate counts carry that.

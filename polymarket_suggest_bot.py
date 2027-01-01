@@ -2321,6 +2321,21 @@ def summary_counts(counts):
             "picks_shown": int(counts.get("picks") or 0)}
 
 
+def news_failed_everywhere(counts):
+    """True when every market the run screened left because the news search failed.
+
+    On the 2026-12-31 21:29 run the news side failed on 29 of 29 candidates and
+    the report opened "Nothing worth taking this run. That is the normal case"
+    and closed "Nothing worth taking today". Nothing was read that run, so the
+    run did not find out whether anything was worth taking - the same reason the
+    model-refusal branch above exists. This is the sentence that let a broken
+    pipeline read as a quiet market for a whole pass.
+    """
+    screened = int((counts or {}).get("screened") or 0)
+    failed = int((counts or {}).get("news_fetch_failed") or 0)
+    return bool(screened and failed >= screened)
+
+
 def render_morning_summary(stats):
     """Five lines at the top, for someone who has ten seconds.
 
@@ -2343,6 +2358,12 @@ def render_morning_summary(stats):
                      "Nothing was evaluated with a model, so this is a broken run, "
                      "not a quiet market: the counts below say where everything "
                      "stopped.")
+    elif news_failed_everywhere(stats):
+        # "Nothing worth taking" is a claim about the markets. A run whose news
+        # search failed for every market read nothing, so it did not find out.
+        lines.append("**Nothing to take this run, and the news search failed for every "
+                     "market.** No article was read, so this is a broken run, not a "
+                     "quiet market: the counts below say where everything stopped.")
     else:
         lines.append("**Nothing worth taking this run.** That is the normal case, "
                      "and the counts below say where everything stopped.")
@@ -7856,6 +7877,10 @@ def build_latest_report(run_started, counts, quota_hit, suggestions, state,
     elif not api_key_missing and model_never_answered():
         lines += ["", "## Result", "", "Nothing to report: no market could be evaluated, "
                   "because the model provider did not answer. That is not a quiet market."]
+    elif not api_key_missing and news_failed_everywhere(counts):
+        lines += ["", "## Result", "", "Nothing to report: the news search failed for "
+                  "every market this run, so nothing was read and nothing was judged. "
+                  "That is not a quiet market."]
     elif not api_key_missing and counts.get("markets_found", 0) > 0:
         lines += ["", "## Result", "", "Nothing worth taking today."]
     if equity_section:
@@ -12697,6 +12722,8 @@ def cmd_scan():
                                       and model_unavailable()),
             "model_skipped": bool(skip_model_stage),
             "model_not_configured": not configured_providers(),
+            "screened": counts.get("screened", 0),
+            "news_fetch_failed": counts.get("news_fetch_failed", 0),
             "closest": closest,
         }),
         equity_section=equity_section, equity_stats=equity_stats,
@@ -18012,6 +18039,35 @@ def cmd_selftest():
           "Nothing worth taking today." in _quiet_result, _quiet_result[-600:])
     check("a genuine quiet day still lists where the markets went",
           "Where the others went:" in _quiet_result)
+
+    # A run whose news search failed for every market read nothing, so it did not
+    # find out whether anything was worth taking. On 2026-12-31 21:29 that run
+    # opened "Nothing worth taking this run. That is the normal case".
+    check("a total news failure counts as one",
+          news_failed_everywhere({"screened": 29, "news_fetch_failed": 29})
+          and not news_failed_everywhere({"screened": 30, "news_fetch_failed": 4})
+          and not news_failed_everywhere({"screened": 0, "news_fetch_failed": 0}))
+    _news_gone = render_morning_summary({"screened": 29, "news_fetch_failed": 29,
+                                         "markets_listed": 2090, "markets_found": 64})
+    check("a total news failure does not read as a quiet market",
+          "the news search failed for every market" in _news_gone.splitlines()[0]
+          and "That is the normal case" not in _news_gone, _news_gone)
+    _news_gone_report = build_latest_report(
+        now_utc(), {"markets_listed": 2090, "markets_found": 64, "screened": 29,
+                    "news_fetch_failed": 29}, False, [], {},
+        feed_health={"listed": 2090, "well_formed": 2089, "problems": []})
+    check("the result section does not call a total news failure a quiet day",
+          "That is not a quiet market." in _news_gone_report
+          and "Nothing worth taking today." not in _news_gone_report,
+          _news_gone_report[-600:])
+    _part_news = build_latest_report(
+        now_utc(), {"markets_listed": 2090, "markets_found": 64, "screened": 30,
+                    "news_fetch_failed": 4, "already_priced": 26}, False, [], {},
+        feed_health={"listed": 2090, "well_formed": 2089, "problems": []})
+    check("a partial news failure still reads as a quiet day",
+          "Nothing worth taking today." in _part_news
+          and "not a quiet market" not in _part_news, _part_news[-600:])
+
 
     # The ledger must not speak for the whole record. On 2026-12-31 22:31 the
     # report said "No market in the record has resolved yet" while the
