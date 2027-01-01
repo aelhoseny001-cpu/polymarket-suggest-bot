@@ -6773,3 +6773,11 @@ Two couplings this exposed and fixed. `framing_edges` read the primary framing's
 **The change.** Under the English switch the reason and the change of mind come from the English fields first, then the Arabic, then a plain "no reason recorded". The Arabic path is unchanged. The both-languages check now pins "Reason: No rain is forecast." against "السبب: مفيش مطر متوقع." on the same row.
 
 **Measured.** Suite 1,821 checks, green on a fresh clone. The rendered English message for run 189's five rows carries English reasons; the Arabic one carries Arabic.
+
+## Round 344 - Row alignment in both languages is asserted, not assumed
+
+**What was wrong.** The sample I sent the parent paired the two CSV files by row index. The Arabic file is two rows shorter, so from the first dropped row on, the English question and the Arabic question belonged to different markets, and the English message linked a Houthis question to a China market. The bot itself builds both messages from one row list, so the messages cannot drift; the pairing that broke was the one in my own sample, and nothing in the suite would have caught it.
+
+**The change.** Two checks over three rows rendered in both languages: each pick's link belongs to its own question, in the English message and in the Arabic one, and the two languages carry the same market in the same row. Both were proved to bite: reversing the English order makes both fail.
+
+**Measured.** Suite 1,823 checks, green on a fresh clone (was 1,821), and red with the mutation in place.

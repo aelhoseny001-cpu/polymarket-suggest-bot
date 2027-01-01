@@ -26963,6 +26963,43 @@ def cmd_selftest():
               and "Reason: No rain is forecast." in _both_en
               and "السبب: مفيش مطر متوقع." in _both_ar,
               _both_en + " --- " + _both_ar)
+        # Alignment, row by row: a pick's link belongs to its own question, and
+        # the two languages carry the same market in the same row. A sample built
+        # by pairing the two files by row index misaligned the moment the Arabic
+        # file dropped a row, so the pairing is asserted here, not assumed.
+        _pair_rows = [
+            {"market": f"Will market {i} happen?", "market_ar": f"هل السوق {i} يحصل؟",
+             "side": "YES", "price": 0.3, "probability": 0.45, "gap": 0.15,
+             "on_side": False, "tier": TIER_HIGH,
+             "link": f"https://polymarket.com/market/m{i}",
+             "reason": f"reason {i}", "reason_ar": f"سبب {i}",
+             "flip": f"flip {i}", "flip_ar": f"تغيير {i}",
+             "moved": 0.01, "moved_note": "moved"}
+            for i in (1, 2, 3)]
+
+        def _pick_blocks(text):
+            out, cur = [], None
+            for line in text.splitlines():
+                if re.match(r"^\d+\. ", line):
+                    cur = {"n": int(line.split(".")[0]), "lines": [line]}
+                    out.append(cur)
+                elif cur is not None:
+                    cur["lines"].append(line)
+            return out
+
+        _ben = _pick_blocks(top_five_message(_pair_rows, _qr_when, "cov", lang="en"))
+        _bar = _pick_blocks(top_five_message(_pair_rows, _qr_when, "cov", lang="ar"))
+        check("each pick's link belongs to its own question in both languages",
+              len(_ben) == 3 and len(_bar) == 3
+              and all(any(f"/m{b['n']}" in line for line in b["lines"]) for b in _ben)
+              and all(any(f"/m{b['n']}" in line for line in b["lines"]) for b in _bar),
+              str([b["lines"][-1] for b in _ben]))
+        check("the two languages carry the same market in the same row",
+              all(any(f"/m{b['n']}" in line for line in a["lines"])
+                  for a, b in zip(_ben, _bar))
+              and all(f"market {b['n']}" in b["lines"][0] for b in _ben)
+              and all(f"السوق {b['n']}" in b["lines"][0] for b in _bar),
+              str([b["lines"][0] for b in _ben] + [b["lines"][0] for b in _bar]))
         check("each language's message is complete on its own",
               "https://polymarket.com/market/will-it-rain" in _both_en
               and "https://polymarket.com/market/will-it-rain" in _both_ar
