@@ -10086,9 +10086,18 @@ def gate_breakdown(counts):
     return pairs
 
 
+NOT_GATE_LABELS = ("Model provider could not answer", "No model key configured")
+
+
 def gate_breakdown_total(counts):
-    """How many markets the run breakdown accounts for."""
-    return sum(int(value or 0) for _label, value in gate_breakdown(counts))
+    """How many markets the run breakdown accounts for.
+
+    The provider counters are not filters and the table does not print them, so
+    the total does not count them either. Three readers of one table had two
+    policies: the printed rows and the halves excluded them, the total did not.
+    """
+    return sum(int(value or 0) for label, value in gate_breakdown(counts)
+               if label not in NOT_GATE_LABELS)
 
 
 def gate_breakdown_halves(counts):
@@ -10243,7 +10252,7 @@ def build_latest_report(run_started, counts, quota_hit, suggestions, state,
     # whose provider refused showed a filter that removed a market when nothing
     # had judged it. They are counted, and named, apart from the filters.
     _not_gates = [(label, value) for label, value in gate_breakdown(counts)
-                  if label in ("Model provider could not answer", "No model key configured")
+                  if label in NOT_GATE_LABELS
                   and value]
     gate_lines = [f"- {label}: {value}" for label, value in gate_breakdown(counts)
                   if (label, value) not in _not_gates]
@@ -22419,10 +22428,21 @@ def cmd_selftest():
     # Every gate the bot can record has a line in the run breakdown. On
     # 2026-12-31 21:51 the spread gate removed a market and had no line: the
     # reasons summed to 27 for the 28 markets the run screened.
+    # The two provider counters are not gates: they have their own line under the
+    # table now, so they are not expected in the total.
     _gapless = [reason for reason in GATE_LABELS
                 if reason != "suggested"
                 and reason not in HISTORICAL_GATE_REASONS
+                and reason not in OPERATIONAL_COUNTERS
                 and gate_breakdown_total({reason: 1}) != 1]
+    # One table, three readers, two policies: the printed rows and the halves left
+    # the provider counters out, the total counted them.
+    check("the total counts the same rows the table prints",
+          gate_breakdown_total({"model_unavailable": 2, "wide_spread": 3}) == 3,
+          str(gate_breakdown_total({"model_unavailable": 2, "wide_spread": 3})))
+    check("a gate that fires is still counted by the total",
+          gate_breakdown_total({"wide_spread": 3, "no_news": 1}) == 4,
+          str(gate_breakdown_total({"wide_spread": 3, "no_news": 1})))
     check("every gate the bot can record has a line in the run breakdown",
           not _gapless, f"no line for {_gapless}")
     # The two sizing gates are gone from this run, so they are gone from the

@@ -6513,3 +6513,13 @@ Two couplings this exposed and fixed. `framing_edges` read the primary framing's
 **Measured.** Suite 1,783 -> 1,789 checks, green. A run with two provider refusals now prints the gate table without that row and "Not gates: model provider could not answer 2. Those markets were not judged, so they are not filters." Removing the exclusion brings the row back and fails the named check.
 
 **Not claimed.** That the table's rows now add up to the markets that passed the filters: on the last run they sum to 44 against 43 candidates and 77 filtered markets, and nothing yet explains the difference. That is the next question, and it is not answered here.
+
+## Round 316 - One table, three readers, two policies on what counts as a gate
+
+**The fault.** The run's gate table had three readers: the printed rows, the before-and-after halves, and the total. The rows and the halves left the two provider counters out because a refusal is not a filter; the total counted them. So the number the record keeps for "how many markets the breakdown accounts for" included two that the table it describes does not print.
+
+**The change.** One list of the two non-gate labels, used by the printed rows and by the total, so the three readers agree. The halves already used the same rule.
+
+**Measured.** Suite 1,789 -> 1,791 checks, green. A record with two provider refusals and three spread drops now totals 3, matching the rows printed, and a record of ordinary gates still totals their sum; the old total fails the first named check. The check that every gate has a line now exempts the two counters explicitly, since they have their own line under the table.
+
+**Not claimed.** That the table's rows add up to the markets that passed the filters: they do not, and the reason is still unknown. This round made the total agree with the rows, not with the pipeline.
