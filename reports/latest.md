@@ -1,23 +1,24 @@
 # Polymarket suggestions
 
-Updated: 2027-01-01 14:58 UTC
+Updated: 2027-01-01 15:51 UTC
 
 Paper only. No order was placed.
 
 **Nothing worth taking this run.** That is the normal case, and the counts below say where everything stopped.
-- Arithmetic mispricings: none, after checking 35 two-sided pairs and 81 multi-outcome sets.
-- Markets: 2,097 open markets listed, 84 passed the hard filters (39 distinct events after collapsing 45 duplicate markets of the same event), 35 reached the full analysis.
+- Arithmetic mispricings: none, after checking 23 two-sided pairs and 80 multi-outcome sets.
+- Markets: 2,069 open markets listed, 78 passed the hard filters (30 distinct events after collapsing 48 duplicate markets of the same event), 23 reached the full analysis.
 - Companies: 10 watched companies, 15 stories, unchanged since the last check.
-- Closest call: Will Chicago Bears win the 2026 NFC North? (stopped because the adversarial pass defeated the thesis).
+- Closest call: US x Cuba effective ceasefire continues through January 15, 2027? (stopped because the edge was too small after fees).
 
 ## What one run of delay costs
 
-The bot decides at one price and could only act at another: the record's median gap is 58.5 minutes over the last 23 intervals, but the floor skips any scheduled pass within 720 minutes of the last one, and a pass still runs inside it when a market crosses a resolution window, so the delay is priced at 60 minutes. Across 12 markets it looked at, and 3,336 hour-long windows in their price paths, the YES price moved a median of 0.0 points in an hour, and moved at least the 6 points it needs as a minimum edge in 0 of 3,336 (0.0%).
+The bot decides at one price and could only act at another: the record's median gap is 58.5 minutes over the last 23 intervals, but the floor skips any scheduled pass within 720 minutes of the last one, and a pass still runs inside it when a market crosses a resolution window, so the delay is priced at 60 minutes. Across 12 markets it looked at, and 3,324 hour-long windows in their price paths, the YES price moved a median of 0.0 points in an hour, and moved at least the 6 points it needs as a minimum edge in 33 of 3,324 (1.0%).
 
 That drift is not a loss - it moves both ways - but it is the error a replay pays when it fills a pass late instead of at the decision price, and the size of the mistake when the edge is thin. Where a path does not reach that far, the fill is the decision price and the trade is counted as unmeasurable.
 
-- Price paths stored: 12 (asked as interval=1d at 300s, merged run over run so each reaches back to the first fetch of that market: 23.9 to 30.6 hours of it here, kept at the 300s resolution they were fetched at)
+- Price paths stored: 12 (asked as interval=1d at 300s, merged run over run so each reaches back to the first fetch of that market: 23.9 to 72.9 hours of it here, kept at the 300s resolution they were fetched at)
 - Paths fetched this run: 12
+- Price paths with a hole in them: 1 of 12 (largest 18.3h) - a stop could have fired inside one
 
 A backtest cannot make the hit rate rise. It can say which rule would have done better on the data already in the record, and it can be overfitted to that data.
 
@@ -25,93 +26,91 @@ A backtest cannot make the hit rate rise. It can say which rule would have done 
 
 These need no view about the future. If a set of outcomes that must pay exactly $1 can be bought for less than $1 after fees, the profit is arithmetic. It is still paper only: nothing is bought here.
 
-None found this run. Checked 35 two-sided pairs and 81 multi-outcome sets, and priced 0 of them at the real asks.
+None found this run. Checked 23 two-sided pairs and 80 multi-outcome sets, and priced 0 of them at the real asks.
 
 ## This run
-- Started: 2027-01-01 14:44 UTC
-- Previous completed run: 2027-01-01 14:04 UTC (40 minutes before this one)
+- Started: 2027-01-01 15:42 UTC
+- Previous completed run: 2027-01-01 14:58 UTC (44 minutes before this one)
 - Telegram: sent.
-- Open markets listed: 2097
-- Markets passing the hard filters: 84
-- Market feed health: ok (2097 of 2097 markets well formed)
-- Duplicate markets of the same event: 45
-- Markets selected for the deep analysis: 56
-- Markets that reached the deep analysis: 35
-- Resolution windows: 20 markets within 48 hours of resolution; 9 of them reached the deep analysis (17 were added to the pool to get there)
-- Model calls spent: 127 (ceiling 890)
-- Markets the deep stage analysed: 34 (ceiling 110)
-- Dated news against a dated reason: 18 deep rows had dated news, 9 of them named a dated event; 17 had none, 0 of them named one anyway.
+- Open markets listed: 2069
+- Markets passing the hard filters: 78
+- Market feed health: ok (2069 of 2069 markets well formed)
+- Duplicate markets of the same event: 48
+- Markets selected for the deep analysis: 34
+- Markets that reached the deep analysis: 23
+- Resolution windows: 4 markets within 48 hours of resolution; 3 of them reached the deep analysis (4 were added to the pool to get there)
+- Model calls spent: 86 (ceiling 890)
+- Markets the deep stage analysed: 22 (ceiling 110)
+- Dated news against a dated reason: 17 deep rows had dated news, 2 of them named a dated event; 6 had none, 0 of them named one anyway.
 - Picks taken: 0
-- Measurement funnel: 16 sides priced, 16 inside the 15-85 band, 10 at the 6-point gap, 10 at the 6-point edge, 2 recorded
-- Distance from the price: the batch stage 20.1 points on average over 18 markets, the deep stage 10.8 over 18 markets of the 34 markets that reached it
-- Where the blind estimate sits, by category (batch stage, kept over runs): Sports 69 markets, 12.3 points on average; Geopolitics 18 markets, 21.5 points on average; Other 18 markets, 16.9 points on average; Crypto 11 markets, 22.2 points on average; Companies & Earnings 3 markets, 14.9 points on average
-- Estimate stability since the last pass: batch 721 markets, median 4.9 points (worst 83.1); deep 9 markets, median 1.4 points (worst 39.1)
-- Deep stage distance from the price: 10.7 points median over 18 markets with the price in the prompt; after the evidence audit 6.3 points, and 6% of them more than 25 points away. Measured on fallback-3, not the primary: the primary refused this pass, so this number is not comparable with one measured on it.
+- Measurement funnel: 17 sides priced, 17 inside the 15-85 band, 8 at the 6-point gap, 8 at the 6-point edge, 3 recorded
+- Distance from the price: the batch stage 17.8 points on average over 17 markets, the deep stage 9.8 over 17 markets of the 22 markets that reached it
+- Where the blind estimate sits, by category (batch stage, kept over runs): Sports 71 markets, 12.4 points on average; Geopolitics 19 markets, 21.3 points on average; Other 19 markets, 16.3 points on average; Crypto 13 markets, 24.3 points on average; Companies & Earnings 3 markets, 14.9 points on average
+- Estimate stability since the last pass: batch 646 markets, median 5.0 points (worst 73.9); deep 8 markets, median 1.0 points (worst 58.8)
+- Deep stage distance from the price: 10.7 points median over 17 markets with the price in the prompt; after the evidence audit 5.9 points, and 12% of them more than 25 points away. Measured on fallback-4, not the primary: the primary refused this pass, so this number is not comparable with one measured on it.
 - The audit moved the estimate much closer to the price than the model's own first number was: on this evidence the deep stage is ratifying the market rather than disagreeing with it, and a stage that ratifies the price cannot beat it.
-- Estimate bias, batch stage: 683 rows, mean distance 20.9 points before the correction and 18.1 after, 82% clearing the 6-point bar before and 85% after; the fitted correction is estimate = 0.142 + 0.555 x price. Measured on the same rows it was fitted on, so this says what the correction does to them, not what the next pass will do.
-- Estimate bias, deep stage: 186 rows, mean distance 14.7 points before the correction and 13.2 after, 62% clearing the 6-point bar before and 76% after; the fitted correction is estimate = 0.056 + 0.745 x price. Measured on the same rows it was fitted on, so this says what the correction does to them, not what the next pass will do.
+- Estimate bias, batch stage: 713 rows, mean distance 20.7 points before the correction and 18.0 after, 81% clearing the 6-point bar before and 84% after; the fitted correction is estimate = 0.139 + 0.564 x price. Measured on the same rows it was fitted on, so this says what the correction does to them, not what the next pass will do.
+- Estimate bias, deep stage: 201 rows, mean distance 14.4 points before the correction and 13.1 after, 61% clearing the 6-point bar before and 74% after; the fitted correction is estimate = 0.063 + 0.745 x price. Measured on the same rows it was fitted on, so this says what the correction does to them, not what the next pass will do.
 - Files attached: markets-en.csv, markets-ar.csv
 
 ## Calibration sample
 
 - Sampling rule: every market the deep stage answered and had a price for, plus up to the 100 batch-priced markets closest to settling, one row per market per pass. By construction the sample is weighted toward markets that settle soon, so these numbers describe near-dated markets better than the whole feed.
-- Stored now: 686 rows over 78 markets waiting to settle; 0 rows expired unscored since this record began (older than 7 days).
+- Stored now: 716 rows over 79 markets waiting to settle; 0 rows expired unscored since this record began (older than 7 days).
 - Scored: 2 markets, 3 rows.
 - Too few to read: 2 markets scored, 30 needed before a score means anything.
-- Deep prompt fingerprint: 123cee311a33
-- Model provider: fallback-3 (gemini-3.5-flash-lite), because the primary refused
-- Model keys today: fallback 253/450, fallback-2 252/450, fallback-3 253/450, fallback-4 250/450, fallback-5 246/450
+- Deep prompt fingerprint: 25b3ee7b59fc
+- Model provider: fallback-4 (gemini-3.5-flash-lite), because the primary refused
+- Model keys today: fallback 270/450, fallback-2 269/450, fallback-3 270/450, fallback-4 268/450, fallback-5 263/450
 
-Markets passing the filters, by category: Sports 14, Geopolitics 11, Crypto 7, Other 6, Companies & Earnings 1 (Other 6 of 39, 15%)
-Whole feed, by category: Other 754, Sports 552, Geopolitics 231, Crypto 189, Politics & Elections 180, Companies & Earnings 129, Economy & Fed 62 (Other 754 of 2097, 36%)
+Markets passing the filters, by category: Geopolitics 9, Sports 9, Crypto 7, Other 5 (Other 5 of 30, 17%)
+Whole feed, by category: Other 705, Sports 616, Geopolitics 220, Crypto 180, Politics & Elections 173, Companies & Earnings 117, Economy & Fed 58 (Other 705 of 2069, 34%)
 
 Where the others went:
 - Rules could not settle the question: 0
-- No usable news: 3
+- No usable news: 2
 - News search failed: 0
-- News already priced in: 18
+- News already priced in: 9
 - Spread too wide: 0
 - No order book: 0
 - Order book could not be read: 0
 - No article could be read: 1
-- Model had no view: 13
+- Model had no view: 5
 - Model answer unusable: 0
 - Model confidence too low: 0
+- Model provider could not answer: 0
 - No model key configured: 0
 - Stopped by the bot's own record: 0
 - Blind estimate with no dated reason: 2
-- Too far from the market to recommend: 1
+- Too far from the market to recommend: 0
 - The reason says the market has already resolved: 0
 - The estimate moved more than 25 points since the last pass: 0
-- The three samples spread past the bar, so the pick was dropped: 6
 - Two estimates disagreed: 0
-- The two framings did not both clear the bar on the same side: 2
+- The two framings did not both clear the bar on the same side: 6
 - Rules could not be read with confidence: 0
-- No reason the market was wrong: 2
-- Adversary defeated the thesis: 2
-- Edge too small after fees: 6
+- No reason the market was wrong: 0
+- Adversary defeated the thesis: 0
+- Edge too small after fees: 9
 - Book could not fill the stake: 0
 - Filling would slip past the limit: 0
 
-Not gates: model provider could not answer 3. Those markets were not judged, so they are not filters.
+49 of those markets passed the filters and were not ranked this pass: the pool is the top of the ranking, so the rows above do not add up to the filter count.
 
-46 of those markets passed the filters and were not ranked this pass: the pool is the top of the ranking, so the rows above do not add up to the filter count.
-
-The table counts every market the run judged. The file leaves out 8 markets whose estimate sat within 6 points of the price, so counting its rows will not match this table.
+The table counts every market the run judged. The file leaves out 7 markets whose estimate sat within 6 points of the price, so counting its rows will not match this table.
 
 Model answers this run came from the fallback provider (gemini-3.5-flash-lite). The primary was unavailable, so this is a different model from the one the prompts were written for.
 
 Run notes:
-- Santiment: cached from 2027\-01\-01 13:51 UTC \(1 hour old\); no call made this run\.
-- Batch estimates: 798 of 803 markets came back with a number in 33 batches \(largest 25, 304s of model time, 0 unanswered, 0 ids not asked for, 5 no view\)\.
-- This pass ran 40 minutes after the last one, inside the 720\-minute floor, because 20 markets in the feed had crossed a resolution window since that pass\. This pass booked them\.
-- 11 markets had a newest story older than the 6\-hour reaction window: the price move came too late to be a reaction to it, so the story was read as old rather than priced and the market went to the deep stage\.
+- Santiment: cached from 2027\-01\-01 13:51 UTC \(2 hours old\); no call made this run\.
+- Batch estimates: 715 of 723 markets came back with a number in 29 batches \(largest 25, 241s of model time, 0 unanswered, 0 ids not asked for, 8 no view\)\.
+- This pass ran 44 minutes after the last one, inside the 720\-minute floor, because 4 markets in the feed had crossed a resolution window since that pass\. This pass booked them\.
+- 10 markets had a newest story older than the 6\-hour reaction window: the price move came too late to be a reaction to it, so the story was read as old rather than priced and the market went to the deep stage\.
 - The batch prompt carried no price this run: every market the eligibility stage priced was priced blind, and the price was compared to the answer in code afterwards\.
 - The deep prompt carried the price this run: the stage that decides a pick was shown what the market thinks, and its number was compared to that price in code afterwards\.
 
 ## Closest call this run
 
-Will Chicago Bears win the 2026 NFC North? (Sports) stopped here: adversary defeated the thesis.
+US x Cuba effective ceasefire continues through January 15, 2027? (Geopolitics) stopped here: edge too small after fees.
 
 ## Markets that reached the high tier
 
@@ -119,19 +118,11 @@ Will Chicago Bears win the 2026 NFC North? (Sports) stopped here: adversary defe
 
 | Market | Side | Price | Bot | Gap | Edge after fees | If it wins | Stopped at |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| [Will FC Barcelona win on 2027\-01\-02?](https://polymarket.com/market/lal-esp-bar-2027-01-02-bar) | YES | 85% | 96% | +11 | +10.0 | +18% | Blind estimate with no dated reason |
-| [Will Chicago Bears win the 2026 NFC North?](https://polymarket.com/market/will-chicago-bears-win-the-2026-nfc-north) | NO | 30% | 38% | +8 | +6.7 | +233% | Adversary defeated the thesis |
-| [Will Brock Purdy win the 2026 NFL MVP?](https://polymarket.com/market/will-brock-purdy-win-the-2026-nfl-mvp) | YES | 63% | 64% | +1 | -0.2 | +60% | Edge too small after fees |
-| [US x Cuba effective ceasefire continues through January 15, 2027?](https://polymarket.com/market/us-x-cuba-effective-ceasefire-continues-through-january-15-2027) | NO | 23% | 82% | +59 | +59.1 | +335% | Too far from the market to recommend |
-| [Southampton FC vs\. Cardiff City FC: Both Teams to Score](https://polymarket.com/market/elc-sot-car-2027-01-01-btts) | YES | 73% | 81% | +8 | +6.7 | +37% | The three samples spread more than 10 points |
-
-## Held back: recorded, not recommended
-
-1 market cleared every other gate and stopped here: the bot's own estimate sat more than 25 points from the price, or its reason said the market has already resolved. Each one is in the measurement record and is scored when it settles. None of them is a suggestion.
-
-| Market | Side | Price | Bot | Distance | Held back because | The reason it gave |
-| --- | --- | --- | --- | --- | --- | --- |
-| [US x Cuba effective ceasefire continues through January 15, 2027?](https://polymarket.com/market/us-x-cuba-effective-ceasefire-continues-through-january-15-2027) | NO | 23% | 82% | 59 points | Too far from the market to recommend | The market is drastically mispricing YES at 78% despite the AP reporting that the US launched airstrikes on Cuba's naval shipyard and military facilities on Dec 28\. |
+| [US x Cuba effective ceasefire continues through January 15, 2027?](https://polymarket.com/market/us-x-cuba-effective-ceasefire-continues-through-january-15-2027) | YES | 74% | 77% | +3 | +2.7 | +35% | Edge too small after fees |
+| [Will AFC Bournemouth win on 2027\-01\-02?](https://polymarket.com/market/epl-bou-ast-2027-01-02-bou) | YES | 44% | 44% | +0 | -1.7 | +127% | Edge too small after fees |
+| [Will Brentford FC win on 2027\-01\-02?](https://polymarket.com/market/epl-bre-cry-2027-01-02-bre) | YES | 61% | 66% | +5 | +4.2 | +64% | Edge too small after fees |
+| [Will Chicago Bears win the 2026 NFC North?](https://polymarket.com/market/will-chicago-bears-win-the-2026-nfc-north) | NO | 30% | 37% | +7 | +6.4 | +233% | The two framings did not both clear the bar on the same side |
+| [Will San Francisco 49ers win the 2027 NFL NFC Championship?](https://polymarket.com/market/will-san-francisco-49ers-win-the-2027-nfl-nfc-championship-832) | YES | 45% | 46% | +1 | -1.1 | +122% | Edge too small after fees |
 
 ## Result
 
@@ -139,7 +130,7 @@ Nothing worth taking today.
 
 ## Companies and sectors
 
-(unchanged since 2027-01-01 13:00 UTC, 2 hours ago; the watch refreshes a few times a day, not every run. The NEW marks below are from that check.)
+(unchanged since 2027-01-01 13:00 UTC, 3 hours ago; the watch refreshes a few times a day, not every run. The NEW marks below are from that check.)
 
 Checked 2027-01-01 13:00 UTC. New since the last check is marked NEW.
 
@@ -200,21 +191,25 @@ Company watch: 10 companies, 15 stories, cached from the last check, 0 model cal
 
 | Variant | Assumptions | Trades | Hit rate | Brier | Average return | Status |
 | --- | --- | --- | --- | --- | --- | --- |
-| follow the price (baseline) | the market's own favourite | 0 | no trades | not scored | not scored | baseline |
+| follow the price (baseline) | the market's own favourite | 5 | 40.0% | 0.2919 | -35.0% | baseline |
 | v1-current: current rules | edge >= 0.06 | 0 | no trades | not scored | not scored | active |
 
 A variant graduates only by beating the active one on the same resolved markets, by at least 0.01 Brier points, with at least 20 trades on both sides. A variant that loses is retired and named here; nothing is dropped quietly.
 
-Cost of the record so far: 2744 model calls and 20019 seconds over 143 runs for 3 findings - 914.7 calls and 6673.0 seconds per finding.
+Cost of the record so far: 2830 model calls and 20532 seconds over 144 runs for 3 findings - 943.3 calls and 6844.0 seconds per finding.
 
 ## The ones that were dropped
 
-Dropped after a model probability: 120. Resolved since: 4.
+Dropped after a model probability: 120. Resolved since: 8.
 
+Over 5 resolved drops that had a market price to compare against: model Brier 0.3415, market Brier 0.2919. The model was closer than the price in 0 of them.
 
-- Book could not fill the stake: 1 resolved drop, no market price recorded, so no comparison.
-- Adversary defeated the thesis: 1 resolved drop, no market price recorded, so no comparison.
-- Edge too small after fees: 1 resolved drop, no market price recorded, so no comparison.
+3 other resolved drops had no market price recorded, so they are counted as a drop but not as a comparison.
+
+The dropped candidates were not better than the market price, so on this evidence the gates were not throwing away an edge.
+
+- Edge too small after fees: 5 resolved drops, model closer than the price in 0 of 4.
+- Adversary defeated the thesis: 2 resolved drops, model closer than the price in 0 of 1.
 - No reason given for the market being wrong: 1 resolved drop, no market price recorded, so no comparison.
 
 This is a small sample until it is not. It is here so the gates can be judged on outcomes instead of on how tidy they look.
@@ -223,7 +218,7 @@ This is a small sample until it is not. It is here so the gates can be judged on
 
 Every side the deep stage took that cleared the pick bar, recorded whatever else the run decided about it. This is how the edge gets measured, and none of it is a suggestion: his message and the page read the picks only. Each entry keeps the price it was taken at and the return that price paid, in percent of what the side cost.
 
-46 entries: 45 open, 1 settled. Right 1 of 1 (100%), Brier 0.0225 against the price's 0.0992, no settled return recorded.
+49 entries: 48 open, 1 settled. Right 1 of 1 (100%), Brier 0.0225 against the price's 0.0992, no settled return recorded.
 - 10 markets where the bot changed sides since it was recorded. Each is still one measurement: the entry is scored on the side it holds now, and the side and probability it held before are kept beside it.
 Every entry is one side taken and scored when it settles. Nothing here is a position and nothing is placed.
 
@@ -235,18 +230,18 @@ By category: Geopolitics 1/1 = 100%
 
 Removals over the last 48 runs:
 
-- News the market has already priced: 446
-- Model had no view: 234
+- News the market has already priced: 455
+- Model had no view: 239
 - The news search failed (rate limit or network): 99
-- Edge too small after fees: 58
+- Edge too small after fees: 67
 - No reason given for the market being wrong: 39
-- Blind estimate with no dated reason: 31
-- The two framings did not both clear the bar on the same side: 23
+- Blind estimate with no dated reason: 33
+- The two framings did not both clear the bar on the same side: 29
 - The three samples spread more than 10 points: 22
 - Adversary defeated the thesis: 18
-- No article could be read: 14
+- No article could be read: 15
+- No news found: 14
 - Too far from the market to recommend: 14
-- No news found: 12
 - Book could not fill the stake: 10
 - Question date contradicts the resolution date: 8
 - Spread too wide: 8
@@ -263,7 +258,7 @@ A gate that never fires is not necessarily a dead gate. It may be the reason a b
 ## Calibration so far
 
 POLYMARKET SUGGESTION BOT -- RECORD
-Generated: 2027-01-01 14:58 UTC
+Generated: 2027-01-01 15:51 UTC
 
 Picks made: 2
 Resolved: 0
