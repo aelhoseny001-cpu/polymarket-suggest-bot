@@ -6523,3 +6523,13 @@ Two couplings this exposed and fixed. `framing_edges` read the primary framing's
 **Measured.** Suite 1,789 -> 1,791 checks, green. A record with two provider refusals and three spread drops now totals 3, matching the rows printed, and a record of ordinary gates still totals their sum; the old total fails the first named check. The check that every gate has a line now exempts the two counters explicitly, since they have their own line under the table.
 
 **Not claimed.** That the table's rows add up to the markets that passed the filters: they do not, and the reason is still unknown. This round made the total agree with the rows, not with the pipeline.
+
+## Round 317 - Two leads measured and closed without a change
+
+**The first.** The fill-cost section's window count differed between the run (1,740 windows) and the same paths read back from the stored state (461). It looked like a counting defect. It is not: the run measures on the paths it has just fetched, at the resolution it fetched them, and the stored paths are thinned to about 96 points afterwards. Both numbers are right for their moment, and the report says which resolution it kept.
+
+**The second.** A row handed to the page writer with no "market" key raises KeyError inside the verdict map. The probe that found it built its own row shape; every row the run writes comes from candidate_rows, which always carries the market. Refuted as a live defect, and recorded so a later round does not fix a path nothing can reach.
+
+**Measured.** Suite 1,791 checks, green, unchanged: neither lead produced a change to the code.
+
+**Not claimed.** That either lead is impossible: a future caller could pass a row of the shape the probe built, and the page writer would raise. The guard is cheap, and it belongs with whoever adds that caller.
