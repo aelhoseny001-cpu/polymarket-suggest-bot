@@ -6343,3 +6343,13 @@ Two couplings this exposed and fixed. `framing_edges` read the primary framing's
 **Measured.** Suite 1,745 -> 1,749 checks, green. A report with one moved-rules entry and one clean one now prints "The same record without the 1 entry whose rules moved after the pick: 1 settled, right 1 of 1 (100%)" under the hit rate; a record where every entry moved prints no second number, because there is nothing left to stand beside it. Making the builder return nothing fails four named checks, two of them older than this round.
 
 **Not claimed.** That the second number is the truer one: it is the record with the least noise in it, and both numbers are printed so neither stands alone.
+
+## Round 299 - A count that is not a filter was printed as one more filter
+
+**The fault.** The gate table listed the picks a run made as one more bullet in the same list as the gates, so the live report showed "- Picks made: 3" between a gate that removed 7 markets and one that removed 2. A reader counting what the pipeline filters saw a filter that does not exist, and the number underneath it (the retired gates left out of the table) read as part of the same count.
+
+**The change.** The picks made are stated in their own sentence after the table, with the window they were made in, and the sentence carries its Arabic template so the Arabic report does not fall back to English.
+
+**Measured.** Suite 1,749 -> 1,752 checks, green. The section now prints "Picks made in the same 48 runs: 3." below the list instead of a bullet inside it; putting the bullet back fails three named checks, one of which renders the Arabic report and finds the line untranslated.
+
+**Not claimed.** That the gate counts themselves are right: this round moved one count out of a list it did not belong in, and said nothing about the others.

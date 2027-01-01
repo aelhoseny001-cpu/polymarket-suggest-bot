@@ -8978,6 +8978,10 @@ AR_SENTENCES = {
         '- نفس السجل من غير ال{0} قيد اللي قواعده اتغيرت بعد الاختيار: {1} محلول، صح {2} من {3} ({4}%).',
     '- {n} removals by gates this build no longer has are left out of this table: they are history, not filters.':
         '- {0} استبعاد ببوابات النسخة دي ماعندهاش خلاص مش موجودين في الجدول ده: دول تاريخ، مش فلاتر.',
+    # The picks made are not a gate: the count sits outside the table now, and it
+    # has to be Arabic there too.
+    'Picks made in the same {n} runs: {n}.':
+        'اختيارات اتعملت في نفس ال{0} تشغيل: {1}.',
     # The measurement record's count lines, singular. The templates were written
     # for the plural and the report prints "1 entry" and "1 market" whenever the
     # record holds one, so those three lines came out in English inside the
@@ -16833,11 +16837,14 @@ def render_gate_history(state, runs=GATE_HISTORY_RUNS):
             lines.append(f"- {GATE_LABELS[key]}: {count}")
     else:
         lines.append("- Nothing was removed, which would be odd. Check the log.")
-    if totals.get("suggested"):
-        lines.append(f"- Picks made: {totals['suggested']}")
     if retired_counts:
         lines.append(f"- {retired_counts} removals by gates this build no longer "
                      "has are left out of this table: they are history, not filters.")
+    # The picks made are not a filter. Printed as one more bullet in this list the
+    # count read as a gate that removed that many markets - the live report showed
+    # "- Picks made: 3" between a gate that removed 7 and one that removed 2.
+    if totals.get("suggested"):
+        lines += ["", f"Picks made in the same {window} runs: {totals['suggested']}."]
     operational = operational_totals(state, runs)
     if any(operational.values()):
         named = ", ".join(f"{GATE_LABELS[key].lower()} {count}"
@@ -24220,6 +24227,17 @@ def cmd_selftest():
     text = render_gate_history(fake_state)
     check("the busiest gate is listed first",
           text.index("already priced") < text.index("No news found"))
+    # The picks made were one more bullet in the gate list, so the live report
+    # showed "- Picks made: 3" sitting between a gate that removed 7 and one that
+    # removed 2 - a filter that does not exist.
+    check("the picks made are not printed as a gate",
+          "- Picks made" not in text, text[:900])
+    check("the picks made are stated outside the gate list",
+          "Picks made in the same 3 runs: 2." in text, text[-400:])
+    _gate_ar, _gate_left = render_arabic_report(text)
+    check("the picks line is Arabic in the Arabic report",
+          _gate_left == [] and "اختيارات اتعملت في نفس ال3 تشغيل: 2." in _gate_ar,
+          str(_gate_left)[:200])
     check("quiet gates are named", "have not fired yet" in text)
     # The three sizing gates are history: nothing in the code can fire them any
     # more, so listing them as gates that "have not fired yet" tells the reader
