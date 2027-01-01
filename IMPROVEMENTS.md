@@ -6855,3 +6855,11 @@ Two couplings this exposed and fixed. `framing_edges` read the primary framing's
 **The change.** `framing_edges` is now kept on the deep record and on the analysed row: each framing's own edge after the fee, under `primary` and `adversarial`. The row the state stores, the file and the page all carry it, so the next run's six rows can be read back with the numbers that stopped them.
 
 **Measured.** Suite 1,838 checks, green on a fresh clone (was 1,837). The check builds a row stopped by the framings and asserts both edges survive onto it. Nothing about the gate itself changed: the bar has not moved, and this commit only makes the evidence for moving it exist.
+
+## Round 354 - Dated news and a dated reason were being read as the same fact
+
+**What was wrong.** The blind-path question - should a market with no dated reason be kept out of the deep stage - could not be answered, because the record kept the verdict ("blind estimate with no dated reason") and neither half of it: no row said whether the market had a dated story when the deep stage was asked.
+
+**The change.** Every deep row now carries `dated_news_at` and `has_dated_news`, taken from the timestamp the run already computes before the deep call. A tally counts the four cells - dated news and a dated reason, dated news and no dated reason, no news and a dated reason, neither - and the report prints them on one line, in both languages.
+
+**Measured.** Suite 1,841 checks, green on a fresh clone (was 1,838). Three checks: the tally separates the four cells, the report line states them, and the line renders in Arabic with nothing left in English. No skip rule was added: the number has to exist for a run first.

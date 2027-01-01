@@ -7540,6 +7540,36 @@ def pick_row(suggestion):
     }
 
 
+def dated_news_tally(rows):
+    """The 2x2 the blind-path question needs: dated news against a dated reason.
+
+    Two different facts were being read as one. A market with a dated story can
+    still come back with a reason that names no event, and a market with no story
+    can still name one. Counting the four cells is what lets the skip rule be
+    decided on the record instead of on an argument.
+    """
+    tally = {"news_yes": 0, "news_yes_dated": 0, "news_no": 0, "news_no_dated": 0}
+    for row in rows or []:
+        dated_reason = bool(DATE_PATTERN.search(str(row.get("why") or "")))
+        if row.get("has_dated_news"):
+            tally["news_yes"] += 1
+            tally["news_yes_dated"] += 1 if dated_reason else 0
+        else:
+            tally["news_no"] += 1
+            tally["news_no_dated"] += 1 if dated_reason else 0
+    return tally
+
+
+def dated_news_line(counts):
+    """The report line for that 2x2, or "" when the run has no deep rows."""
+    tally = counts.get("dated_news_tally") or {}
+    if not tally or not (tally.get("news_yes") or tally.get("news_no")):
+        return ""
+    return (f"- Dated news against a dated reason: {tally['news_yes']} deep rows had "
+            f"dated news, {tally['news_yes_dated']} of them named a dated event; "
+            f"{tally['news_no']} had none, {tally['news_no_dated']} of them named one anyway.")
+
+
 def analysed_row(market, reason, suggestion=None, deep=None):
     """The row the message, the page and the file read for one judged market.
 
@@ -7588,6 +7618,8 @@ def analysed_row(market, reason, suggestion=None, deep=None):
         "net_edge": _float_or_zero(suggestion.get("net_edge")
                                   if suggestion else deep.get("edge")),
         "framing_edges": (deep.get("framing_edges") or {}),
+        "dated_news_at": (deep.get("newest_news_ts") or None),
+        "has_dated_news": bool(deep.get("newest_news_ts")),
         "why": (suggestion.get("why_price_is_wrong") or suggestion.get("reason")
                 or deep.get("why_price_is_wrong") or ""),
         "confidence": str(suggestion.get("confidence") or "").strip().lower(),
@@ -9399,6 +9431,11 @@ AR_SENTENCES = {
         '- نوافذ حل: {0} سوق جوه {1} ساعة من الحل؛ {2} منهم وصلوا للتحليل العميق',
     '- Model calls spent: {n} (ceiling {n})':
         '- نداءات موديل اتصرفت: {0} (الحد {1})',
+    '- Dated news against a dated reason: {n} deep rows had dated news, {n} of them '
+    'named a dated event; {n} had none, {n} of them named one anyway.':
+        '- خبر بتاريخ مقابل سبب بتاريخ: {0} سطر في المرحلة العميقة كان ليهم خبر '
+        'بتاريخ، و{1} منهم ذكروا حدث بتاريخ؛ و{2} مكانش ليهم خبر، و{3} منهم ذكروا '
+        'حدث بتاريخ برضه.',
     '- Markets the deep stage analysed: {n} (ceiling {n})':
         '- أسواق حللتها المرحلة العميقة: {0} (الحد {1})',
     # The wording these three lines carried before the deep stage was named
@@ -10429,6 +10466,7 @@ def build_latest_report(run_started, counts, quota_hit, suggestions, state,
         # rows the message listed are what cleared the display bar on the numbers
         # it shows. On 2026-12-29 one line read "Picks: 2" on a run that took
         # none, next to a result section that said nothing was worth taking.
+        *([dated_news_line(counts)] if dated_news_line(counts) else []),
         picks_taken_line(counts),
         *([paper_funnel_line(counts)] if paper_funnel_line(counts) else []),
         *([stage_distance_line(counts)] if stage_distance_line(counts) else []),
@@ -11101,6 +11139,10 @@ def run_estimates(context, budget):
         # Each framing's own edge after the fee, so a row stopped by the two of
         # them can be read back with the numbers that stopped it.
         "framing_edges": {},
+        # Whether this market had a dated story at all when the deep stage was
+        # asked, kept so the record can say whether "no dated news" predicts
+        # "no dated reason" instead of that being argued from memory.
+        "newest_news_ts": context.get("newest_news_ts"),
         "confidence": confidence,
         "base_rate": first.get("base_rate") or second.get("base_rate") or "",
         "why_price_is_wrong": (first.get("why_price_is_wrong")
@@ -15976,6 +16018,7 @@ def cmd_scan():
         "scan_calls": budget.used - equity_calls,
         "equity_calls": equity_calls,
         "markets_analysed": analysed,
+        "dated_news_tally": dated_news_tally(analysed_rows),
         "tier_rows": tier_rows[:40],
         "budget_hit": budget_hit,
         "quota_hit": quota_hit,
@@ -21265,6 +21308,22 @@ def cmd_selftest():
     check("a row stopped by the framings keeps both framing edges",
           _fr_row.get("framing_edges") == {"primary": 0.08, "adversarial": 0.02},
           str(_fr_row.get("framing_edges")))
+    # The 2x2 the blind-path decision needs, counted from rows rather than argued.
+    _dn = dated_news_tally([
+        {"has_dated_news": True, "why": "On 3 January the vote passed."},
+        {"has_dated_news": True, "why": "The price is too low."},
+        {"has_dated_news": False, "why": "On 4 January the deal closed."},
+        {"has_dated_news": False, "why": "Traders are wrong."}])
+    check("the dated-news tally counts the four cells apart",
+          _dn == {"news_yes": 2, "news_yes_dated": 1,
+                  "news_no": 2, "news_no_dated": 1}, str(_dn))
+    _dn_line = dated_news_line({"dated_news_tally": _dn})
+    check("the report says how many deep rows had dated news and a dated reason",
+          "2 deep rows had dated news" in _dn_line and "1 of them named a dated event" in _dn_line,
+          _dn_line)
+    _dn_ar, _dn_left = render_arabic_report(_dn_line + "\n")
+    check("the dated-news line is Arabic in the Arabic report",
+          not _dn_left and "خبر بتاريخ" in _dn_ar, _dn_ar)
     remember_question_ar("Will A | B happen?", "هل أ | ب يحصل؟")
     _pipe_row = "| [Will A \\| B happen?](https://x) | YES | 10% |"
     _pipe_out = _ar_table_row(_pipe_row)
