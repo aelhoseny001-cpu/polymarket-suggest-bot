@@ -245,6 +245,26 @@ PROVIDER_RECHECK_BACKOFF = (30, 120, 360)  # then two hours, then six, while it 
 BATCH_CALL_CEILING = 120
 MODEL_CALLS_PER_RUN = (BATCH_CALL_CEILING
                        + MAX_FULL_ANALYSIS_PER_RUN * MAX_MODEL_CALLS_PER_CANDIDATE)
+# What the deep stage needs before the batch stage may spend anything. Measured on
+# the runs that finished: 60 to 62 markets reached the deep stage at about three
+# calls each (176 and 181 calls for the whole run). The batch stage cannot be left
+# with nothing either - a shortlist only exists because the batch stage priced the
+# feed - so the floor under it is a run's worth of batches.
+DEEP_STAGE_NEED_CALLS = 200
+BATCH_CALL_FLOOR = 40
+
+
+def deep_stage_reserve(total=None):
+    """The calls held back for the deep stage while the batch stage spends.
+
+    On 2027-01-01 the batch stage spent the last of the day on batches and the deep
+    stage - the only stage that can produce a pick - had no model to ask: run 200
+    priced 48 markets and then lost every deep market. The reserve is the deep
+    stage's first claim on the run's ceiling, never so large that the batch stage
+    is left unable to price the feed.
+    """
+    total = MODEL_CALLS_PER_RUN if total is None else int(total)
+    return max(0, min(DEEP_STAGE_NEED_CALLS, total - BATCH_CALL_FLOOR))
 
 # Every open market gets a probability, so the estimates come in batches: one
 # call carries many markets and the answer is matched back by an id the prompt
@@ -11283,9 +11303,14 @@ class ModelBudget:
     """
 
     def __init__(self, total=MODEL_CALLS_PER_RUN,
-                 per_candidate=MAX_MODEL_CALLS_PER_CANDIDATE):
+                 per_candidate=MAX_MODEL_CALLS_PER_CANDIDATE, reserve=0):
         self.total = total
         self.per_candidate = per_candidate
+        # Calls the stage running now may not touch: the deep stage's share is
+        # held while the batch stage spends, and released when the deep stage
+        # starts. A reserve is a floor under another stage, never a raise of the
+        # run's ceiling.
+        self.reserve = max(0, int(reserve or 0))
         self.used = 0
         self.candidate_calls = 0
 
@@ -11293,10 +11318,11 @@ class ModelBudget:
         self.candidate_calls = 0
 
     def remaining(self):
-        return max(0, self.total - self.used)
+        return max(0, self.total - self.reserve - self.used)
 
     def spend(self):
-        if self.used >= self.total or self.candidate_calls >= self.per_candidate:
+        if (self.used >= self.total - self.reserve
+                or self.candidate_calls >= self.per_candidate):
             raise BudgetExhausted()
         self.used += 1
         self.candidate_calls += 1
@@ -15618,6 +15644,10 @@ def cmd_scan():
     if not skip_model_stage:
         try:
             _batch_items = batch_visible(raw_markets)
+            # The deep stage's calls are held back before the first batch is paid
+            # for. A run that spends its ceiling on batches leaves the stage that
+            # produces a pick with nothing to ask.
+            budget.reserve = deep_stage_reserve(budget.total)
             estimates, batch_stats = estimate_all_markets(_batch_items, budget)
             # The record's bias against the price, removed from every number the
             # batch stage returned. The raw one is kept beside it: the fit reads
@@ -15911,7 +15941,9 @@ def cmd_scan():
         counts["record_stopped"] = counts.get("record_stopped", 0) + len(shortlist)
         shortlist = []
 
-    # Stage two: the expensive path, on the few that earned it.
+    # Stage two: the expensive path, on the few that earned it. The calls the
+    # batch stage could not touch are this stage's, so the reserve comes off here.
+    budget.reserve = 0
     tier_rows = []
     sent = 0
     analysed = 0
@@ -26665,6 +26697,62 @@ def cmd_selftest():
           MODEL_CALLS_PER_RUN == (BATCH_CALL_CEILING
                                   + MAX_FULL_ANALYSIS_PER_RUN * MAX_MODEL_CALLS_PER_CANDIDATE),
           f"{MODEL_CALLS_PER_RUN} / {BATCH_CALL_CEILING}")
+
+    # Run 200: the batch stage spent the day's last calls on batches, and the deep
+    # stage - the only stage that produces a pick - had no model to ask. The deep
+    # stage now has a first claim on the run's ceiling, and the batch stage can
+    # never be left unable to price the feed.
+    check("the deep stage's calls are held back from the batch stage",
+          deep_stage_reserve(MODEL_CALLS_PER_RUN) == DEEP_STAGE_NEED_CALLS
+          and deep_stage_reserve(DEEP_STAGE_NEED_CALLS + BATCH_CALL_FLOOR)
+          == DEEP_STAGE_NEED_CALLS
+          and deep_stage_reserve(BATCH_CALL_FLOOR + 10) == 10
+          and deep_stage_reserve(BATCH_CALL_FLOOR) == 0,
+          f"{deep_stage_reserve(MODEL_CALLS_PER_RUN)} / "
+          f"{deep_stage_reserve(BATCH_CALL_FLOOR + 10)} / {deep_stage_reserve(BATCH_CALL_FLOOR)}")
+    _reserve_budget = ModelBudget(total=10, per_candidate=10, reserve=4)
+    _spent = 0
+    try:
+        while True:
+            _reserve_budget.spend()
+            _spent += 1
+    except BudgetExhausted:
+        pass
+    check("a reserve is calls the stage running now cannot spend",
+          _spent == 6 and _reserve_budget.remaining() == 0 and _reserve_budget.used == 6,
+          f"spent {_spent}, used {_reserve_budget.used}, left {_reserve_budget.remaining()}")
+    _reserve_budget.reserve = 0
+    check("releasing the reserve hands those calls to the next stage",
+          _reserve_budget.remaining() == 4, str(_reserve_budget.remaining()))
+    _batch_items_r = [{"condition_id": f"r{i}", "question": f"R{i}?", "price": 0.5,
+                       "days": 5.0, "move_1d": 0.0, "liquidity": 50000.0}
+                      for i in range(100)]
+    _real_ask_r = globals()["ask_model"]
+    _real_providers_r = globals()["configured_providers"]
+    try:
+        globals()["configured_providers"] = lambda: [{"name": "primary", "model": "m",
+                                                      "base_url": "u", "api_key": "k",
+                                                      "protocol": "chat_completions"}]
+        def _ask_reserve(prompt, **kw):
+            # The real ask_model charges the budget before the call; the spy has
+            # to charge it too, or the ceiling is never reached.
+            if kw.get("budget") is not None:
+                kw["budget"].spend()
+            return json.dumps([{"id": i, "p": 0.5, "why": "w"}
+                               for i in sorted(set(re.findall(r"m\d{4}", prompt)))])
+        globals()["ask_model"] = _ask_reserve
+        _rb = ModelBudget(total=6, per_candidate=7, reserve=4)
+        _rest, _rstats = estimate_all_markets(_batch_items_r, _rb, batch_size=25)
+        check("the batch stage stops at the reserve instead of spending it",
+              _rb.used == 2 and _rstats[-1]["error"] == "run budget spent"
+              and _rb.remaining() == 0 and len(_rest) == 50,
+              f"used {_rb.used}, {len(_rest)} priced, {_rstats[-1]['error']!r}")
+        _rb.reserve = 0
+        check("the deep stage then has its calls",
+              _rb.remaining() == 4, str(_rb.remaining()))
+    finally:
+        globals()["ask_model"] = _real_ask_r
+        globals()["configured_providers"] = _real_providers_r
 
     # Santiment: one measured data source, fetched once a day, cached in the record.
     check("a crypto question names its asset",
