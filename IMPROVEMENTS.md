@@ -6053,3 +6053,73 @@ Two couplings this exposed and fixed. `framing_edges` read the primary framing's
 **Measured.** Suite 1,709 -> 1,711 checks, green. "Will X happen by 31 March 2027?" now yields 31 March, and a link whose slug names March 30 is refused with "the link names a different date from the question" while the March 31 link passes. "it may take 3 months" still yields no date.
 
 **Not claimed.** That every wrong link is caught: a link whose slug carries no month name gives the gate nothing to compare, which the function says in its own comment rather than inventing a date.
+
+## Round 270 - A timestamp that was not a time took the whole report with it
+
+**The fault.** The "the price has moved only since ..." line reads the move's own timestamp off the feed. It went through `float()` and `datetime.fromtimestamp()` with no guard: a word there raises ValueError, and a number too large to be a time raises OverflowError. Either one kills the run before the page is written, and a bot that dies before writing leaves nothing to read at all - the shape the file's own `_int_or_zero` warns about.
+
+**The change.** The conversion is guarded, and a timestamp that is not a time reads "time unknown", which is what the function already said for a missing one.
+
+**Measured.** Suite 1,711 -> 1,712 checks, green. `_short_utc("not-a-number")`, `_short_utc(1e300)` and `_short_utc(None)` all return "time unknown"; a real timestamp still formats.
+
+**Not claimed.** That the feed will send a bad timestamp. This is the failure that costs the whole page when it does.
+
+## Round 271 - A settlement with no date took the record section with it
+
+**The fault.** The equity curve sorts settlements by their date with `row.get("at") or 0`, which puts an int beside date strings. Python 3 refuses to compare them: a record written by an older build, or one entry missing its date, raised TypeError and took the record section with it.
+
+**The change.** The sort key is a string either way, so a missing date sorts first instead of raising.
+
+**Measured.** Suite 1,712 -> 1,713 checks, green. A three-row record with one undated settlement returns n = 3, final +25.0%, worst dip 5.0 points; with the old key it raises.
+
+**Not claimed.** That an undated settlement is scored correctly: it is counted at its own return, and the section says nothing about when it happened.
+
+## Round 272 - The bias line presented an in-sample improvement as if it were a forecast
+
+**The fault.** "Estimate bias, batch stage: 464 rows, mean distance 23.7 points before the correction and 19.4 after, 89% clearing the bar before and 91% after" - every number measured on the same rows the correction was fitted on. The function's docstring said so; the page did not, and a reader saw an improvement with nothing telling him the correction had already seen those rows. That is the one claim the record cannot support.
+
+**The change.** Both lines end with the sentence that says it: measured on the same rows it was fitted on, so it says what the correction does to them, not what the next pass will do. The Arabic templates carry it too, and the old shape keeps its template so the page committed by the last run still renders in Arabic.
+
+**Measured.** Suite 1,713 -> 1,714 checks, green. Both lines in the run block carry the sentence, the committed page still renders with no English leftovers, and the new shape renders in Arabic.
+
+**Not claimed.** That the correction does not help: the fitted numbers say it does on these rows. What the page could not say before is what those rows are.
+
+## Round 273 - The Arabic page promised a repair nothing performs
+
+**The fault.** When the Arabic page still carried English lines it ended with "دي بتتصلّح في الدورة اللي بعدها" - these are fixed in the next cycle. Nothing in the bot fixes them: a line with no template stays English until somebody writes the template, which is why the count exists. The page promised a repair it cannot make, in the language its reader trusts.
+
+**The change.** The sentence says what is true: they are left as they are and counted, and they are not removed without being said.
+
+**Measured.** Suite 1,714 -> 1,715 checks, green. A page with one untranslated line still reports "سطور لسه بالإنجليزي في التقرير ده: 1." and the promise is gone.
+
+**Not claimed.** That the count falls on its own. Six lines on the 08:10 pass needed templates written by hand; they were written in Round 269's cycle and the page now renders with none.
+
+## Round 274 - The Arabic message carried the English record line
+
+**The fault.** Every message the bot sends to the chat is Arabic except the one sentence that qualifies a pick's credibility: `top_five_message` was handed `record_line(state)`, which is English. A reader got "Settled so far: 0 - this edge has never been settled, so it is unmeasured, not a track record." under an Arabic header. The one line that says a pick is not validated was the one line he had to translate.
+
+**The change.** `record_line_ar` and `paper_record_line_ar` write the same two numbers in Arabic - settled, right, open, and the measurement record's own count - and the chat gets those. The English report keeps its own line unchanged.
+
+**Measured.** Suite 1,715 -> 1,717 checks, green. An empty record renders "اتحسم لحد دلوقتي: 0 - الميزة دي عمرها ما اتحسمت، فمقاسة مش سجل." with no Latin words, a settled record renders "اتحسم 1 من 1 اختيار، صح 1 (100%)", and the English line still starts "Settled so far: 0".
+
+**Not claimed.** That the two lines are word-for-word translations: they carry the same facts in the idiom of each language.
+
+## Round 275 - The Arabic message's own fallback record line was English
+
+**The fault.** The same function's default, used when a caller passes no record line, was still `RECORD_UNMEASURED` - the English sentence. A caller that forgot the argument would put English under the Arabic header again, and the argument is optional.
+
+**The change.** The fallback is the Arabic sentence.
+
+**Measured.** Suite 1,717 -> 1,718 checks, green. The message built with no record line carries "اتحسم لحد دلوقتي: 0" and neither "Settled so far" nor "has never been settled".
+
+**Not claimed.** That a caller can no longer pass English: it can, and the caller that does is the one place to fix.
+
+## Round 276 - The notice that nothing was priced arrived in English
+
+**The fault.** A pass that priced nothing sends a short notice instead of the market list, and that notice was entirely English while every other message in the same chat is Arabic. It is also the message a reader most needs to understand: it says the pass has no numbers at all. And when the model had answered, the notice still supplied "no usable answer from the model" as the reason whenever the run gave none - the one claim its own docstring says it must never make.
+
+**The change.** The notice is Arabic, the reason is the run's own words quoted after a colon (a translated provider error would be an invented one), and when the model answered and no reason was recorded the notice now stops after the fact instead of inventing a cause.
+
+**Measured.** Suite 1,718 checks, green. The notice reads "بوليماركت 08:00 UTC - مفيش حاجة اتسعّرت", states the answer count, keeps the provider's own reason, and says the list was not sent; the 225-answered case says "رد على 225 سوق" and carries no "no usable answer"; the kept-some case says "خد 12 رقم".
+
+**Not claimed.** That the reason clause is Arabic: it is the run's own diagnostic text, quoted.
