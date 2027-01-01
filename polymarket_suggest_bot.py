@@ -7553,7 +7553,10 @@ def top_five_message(rows, when, coverage="", notes=None, detail_files=None,
         # The record the picks stand on, under the header where the row path puts
         # it. The early return for this message used to drop it on every run that
         # had a pick, which is every run where it matters most.
-        lines.append(record_text or RECORD_UNMEASURED)
+        # The fallback is the Arabic sentence too: this message is the Arabic
+        # one, and a caller that passes no record line used to get the English
+        # "this edge has never been settled" under an Arabic header.
+        lines.append(record_text or RECORD_UNMEASURED_AR)
     if not rows:
         lines.append("مفيش حاجة تستاهل النهاردة.")
     shown = rows
@@ -28702,6 +28705,20 @@ def cmd_selftest():
         {"status": "resolved", "pick": True, "won": True, "return_pct": 120.0},
         {"status": "open", "pick": True, "side": "NO"}]}
     _rec_two = record_line_ar(_rec_state)
+    # The same message with no record line passed: its fallback was English.
+    _bare_row = {"tier": "medium", "market": "Will X happen?", "market_id": "0x1",
+                 "link": "https://polymarket.com/market/x", "price": 0.44,
+                 "probability": 0.30, "gap": -0.14, "side": "NO", "on_side": False,
+                 "taken": ("taken", ""), "category": "Other", "reason": "why",
+                 "flip": "fact", "volume": 1.0, "liquidity": 2.0, "moved": 0.02,
+                 "moved_note": "moved", "market_ar": "هل X؟", "reason_ar": "سبب",
+                 "flip_ar": "حقيقة", "resolves": "1 Feb 2027", "resolves_ar": ""}
+    _chat_bare = top_five_message([_bare_row], datetime(2027, 1, 1, 8, 0), "coverage",
+                                  notes=[], detail_files=[])
+    check("the Arabic message's fallback record line is Arabic too",
+          "اتحسم لحد دلوقتي: 0" in _chat_bare
+          and "Settled so far" not in _chat_bare
+          and "has never been settled" not in _chat_bare, _chat_bare[:200])
     check("the Arabic message carries an Arabic record line",
           _rec_ar.startswith("اتحسم لحد دلوقتي: 0")
           and not re.findall(r"[A-Za-z]{2,}", _rec_ar)
