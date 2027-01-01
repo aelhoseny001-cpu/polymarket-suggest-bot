@@ -17247,7 +17247,15 @@ def record_run_verdict(state):
 
 
 def calibration_report(state):
-    items = state.get("suggestions", [])
+    # A stored suggestion is not a pick. The record counts what the bot actually
+    # took, through the same test the record line and the ledger use; without it
+    # the report could say "Picks made: 12" over a scorecard built from 3.
+    # An entry written before the side and the ask were stored cannot be tested
+    # against the bar, so it stays: dropping it would silently shrink the record.
+    # One that carries both is counted only if it was a pick.
+    items = [s for s in (state.get("suggestions") or [])
+             if _record_pick(s) or not str(s.get("side") or "").strip()
+             or s.get("best_ask") is None]
     resolved = [s for s in items if s.get("status") == "resolved"]
     open_items = [s for s in items if s.get("status") == "open"]
     unresolved = [s for s in items if s.get("status") == "unresolved"]
@@ -28755,6 +28763,19 @@ def cmd_selftest():
     check("a pick's side line states the price its payoff is computed from",
           "- **Side:** NO at 0.440" in _cost_block and "at 0.459" not in _cost_block,
           _cost_block[:300])
+
+    # "Picks made" counted every stored suggestion, so it could read 12 over a
+    # scorecard built from 3.
+    _cal_items = [dict(_ar_pick, status="open", condition_id="0xc%d" % i,
+                       created_at="2026-12-30T00:00:00+00:00") for i in range(3)]
+    _cal_items += [{"status": "open", "question": "never a pick", "side": "yes",
+                    "best_ask": 0.50, "side_probability": 0.52,
+                    "market_price_yes": 0.50, "created_at": "2026-12-30T00:00:00+00:00",
+                    "condition_id": "0xn%d" % i} for i in range(9)]
+    _cal_text = calibration_report({"suggestions": _cal_items})
+    check("the record counts picks, not stored suggestions",
+          "Picks made: 3" in _cal_text and "Still open: 3" in _cal_text,
+          _cal_text[:400])
 
     # One number, one word: the message count, the ledger and the report.
     _agree_rows = [{"condition_id": "p1", "question": "P1?", "estimate": {"p": 0.7, "why": "w"},
