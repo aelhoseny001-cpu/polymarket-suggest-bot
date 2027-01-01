@@ -3219,6 +3219,11 @@ def resolve_publisher_url(link):
         return None
     if "google." in parsed.netloc or "gstatic." in parsed.netloc:
         return None
+    # A handshake that worked is the evidence that this runner is not blocked:
+    # the count is of refusals in a row, and nothing reset it, so three refusals
+    # spread across a whole run added up to a block and silenced the article
+    # reader for the rest of it while the handshake was working fine.
+    _REDIRECT_FAILURES[0] = 0
     return url
 
 
@@ -19765,6 +19770,42 @@ def cmd_selftest():
             globals()["_PINNED_TRANSPORT"] = _save_transport
             globals()["NEWS_RETRY_SLEEP_SECONDS"] = _save_retry
             _NEWS_CLEAN_STREAK[0], _NEWS_429_STREAK[0], _NEWS_FAILURES[0] = _save_counters
+
+        def _drive_redirect():
+            """One redirect handshake that answers on the first try."""
+            class _OkPost:
+                HTTPError = real_requests.HTTPError
+                RequestException = real_requests.RequestException
+
+                def post(self, *a, **k):
+                    return _OnceResp(200, b"ok")
+
+            _saved = (globals()["http_get_capped"], globals()["requests"],
+                      globals()["read_capped_response"], globals()["_throttle_news"])
+            try:
+                globals()["http_get_capped"] = lambda *a, **k: (
+                    b'<html data-n-a-sg="SIG" data-n-a-ts="123"></html>')
+                globals()["requests"] = _OkPost()
+                globals()["read_capped_response"] = lambda resp, limit: (
+                    b'{"url":"https://example.org/story"}')
+                globals()["_throttle_news"] = lambda: None
+                return resolve_publisher_url("https://news.google.com/articles/ABC123")
+            finally:
+                (globals()["http_get_capped"], globals()["requests"],
+                 globals()["read_capped_response"], globals()["_throttle_news"]) = _saved
+
+        # Three refusals in a row block the article reader; three spread across a
+        # run do not, because a handshake that worked says the runner is not
+        # blocked. Nothing reset the count, so the second kind became the first.
+        _save_redir = _REDIRECT_FAILURES[0]
+        try:
+            _REDIRECT_FAILURES[0] = REDIRECT_BLOCK_AFTER - 1
+            _resolved = _drive_redirect()
+            check("a redirect handshake that worked clears the refusal count",
+                  _resolved == "https://example.org/story" and _REDIRECT_FAILURES[0] == 0,
+                  f"{_resolved}, {_REDIRECT_FAILURES[0]}")
+        finally:
+            _REDIRECT_FAILURES[0] = _save_redir
 
         check("a Google query is cut down to what the fallback can use",
               _gdelt_query('"Amazon" (shares OR earnings OR "AMZN")') == "Amazon AMZN",

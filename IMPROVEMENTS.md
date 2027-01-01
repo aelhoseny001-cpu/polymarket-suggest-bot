@@ -5752,3 +5752,13 @@ Two more faults came out of the same read, both mine:
 **Measured.** Suite 1,634 -> 1,635 checks, green. The new check runs one search whose first attempt answers 429 and whose second answers a real feed, starting from the fast pace, and requires the streak to come back under the speed-up threshold. Proven: with the reset taken out it fails with `1 items, streak 6`.
 
 **Not claimed.** The six-second wait before the retry is unchanged, and a refusal still costs that search its evidence for the run.
+
+## Round 240 - Three refusals spread over a run silenced the article reader
+
+**The fault.** The article reader counts Google's refusals of the redirect handshake and gives up for the run after three. The comment says it gives up when Google refuses "a few times in a row" - but nothing ever reset the count on success, only at the start of a run. Three refusals at any point in a run, each one followed by a handshake that worked perfectly, added up to a block: from then on every article went to the model as a headline only, and the report said the article reader was blocked when it was not.
+
+**The change.** A handshake that resolves a publisher URL clears the count, which is what "in a row" has to mean.
+
+**Measured.** Suite 1,635 -> 1,636 checks, green. The new check drives one handshake that answers first time, starting from one refusal short of the block, and requires the count back at zero with the publisher URL returned. Proven: with the reset taken out it fails with `https://example.org/story, 2`.
+
+**Not claimed.** A run where Google really is refusing three times in a row still gives up for that run, which is the behaviour the counter exists for.
