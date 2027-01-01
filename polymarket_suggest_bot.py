@@ -8643,6 +8643,58 @@ def _ar_category_list(text, prefix_ar):
 
 def _ar_structural(line):
     """The lines whose shape depends on data, translated by rule."""
+    # Run 199 wrote three lines the exact-shape map could not hold, and all three
+    # shipped in English inside the Arabic page: a stability line whose deep stage
+    # covered one market ("deep 1 market" is not "deep {n} markets"), a provider
+    # note whose reason was "refused every call" rather than "was unavailable",
+    # and a batch line with the failure sentence the map's key does not carry.
+    match = re.match(r"^- Estimate stability since the last pass: (.+)$", line)
+    if match and "market," in match.group(1):
+        parts = []
+        for part in match.group(1).split("; "):
+            m = re.match(r"^(batch|deep) (\d+) markets?, median ([\d.]+) points "
+                         r"\(worst ([\d.]+)\)$", part)
+            if not m:
+                parts = []
+                break
+            label = "الدفعة" if m.group(1) == "batch" else "العميق"
+            parts.append(f"{label} {m.group(2)} سوق، الوسيط {m.group(3)} نقطة "
+                         f"(الأسوأ {m.group(4)})")
+        if parts:
+            return "- ثبات التقدير من آخر تشغيل: " + "؛ ".join(parts)
+    match = re.match(r"^Model answers this run came from the fallback provider "
+                     r"\((.+?)\)\. The primary (.+?), so this is a different model "
+                     r"from the one the prompts were written for\.$", line)
+    if match:
+        phrase = {"refused every call": "رفض كل النداءات",
+                  "was unavailable": "مكانش متاح",
+                  "were unavailable": "مكانش متاح",
+                  "could not be reached": "معرفناش نوصل له"}.get(match.group(2))
+        if phrase:
+            return (f"إجابات الموديل التشغيل ده جت من المزوّد البديل ({match.group(1)}). "
+                    f"الأساسي {phrase}، فده موديل مختلف عن اللي البرومبتات اتكتبت له.")
+    # The failure sentence is appended to a line the map already holds, so the
+    # suffix is split off, the base translated by the map, and the count of
+    # failed batches put in Arabic after it. The escapes in the page are dropped
+    # before matching and the map's own key is unescaped to compare: matching
+    # them against each other with regexes was where this went wrong twice.
+    _plain_line = line.replace("\\", "")
+    match = re.match(r"^(- Batch estimates: .+?)\. Batches that failed: (\d+) "
+                     r"\((.+)\)\.$", _plain_line)
+    if match:
+        shape_plain, tokens = _report_shape(match.group(1) + ".")
+        template = next((value for key, value in AR_SENTENCES.items()
+                         if key.replace("\\", "") == shape_plain), None)
+        if template is not None:
+            try:
+                base = template.format(*tokens)
+            except (IndexError, KeyError):
+                return None
+            # The count keeps its digit: the parity check compares the Arabic
+            # page's numbers with the English page's, in order, and a spelled-out
+            # "دفعتين" would drop the 2 the English line carries.
+            return _arabic_page_plain(
+                f"{base} وفشلت دفعات: {int(match.group(2))} («{match.group(3)}»).")
     # Three lines whose English text changes with the run's own numbers, so an
     # exact-shape template goes stale the moment a hash or a gate list changes:
     # the 07:07 pass on 2027-01-01 left all three in English inside the Arabic
@@ -8708,6 +8760,14 @@ def _ar_structural(line):
                         "this evidence the gates were not throwing away an edge."):
         return ("الصفوف اللي اتشالت مكانتش أحسن من سعر السوق، فالحجّة دي البوابات "
                 "مكانتش بترمي ميزة.")
+    if line.strip() == ("The dropped candidates were, on average, better forecast than "
+                        "the market price. That is a reason to look at which gate is "
+                        "being too strict, not a reason to remove a gate on its own."):
+        # The other half of the same measurement: when the drops were better
+        # forecast than the price, the page says which way to look. Only the
+        # "not better" half had Arabic, so this one shipped in English.
+        return ("الصفوف اللي اتشالت كانت في المتوسط متوقعة أحسن من سعر السوق. ده سبب "
+                "إننا نبص على أنهي بوابة متشددة زيادة، مش سبب نشيل بوابة لوحدها.")
     match = re.match(r"^- (.+): (\d+) resolved drops?, model closer than the price in "
                      r"(\d+) of (\d+)\.$", line)
     if match:
@@ -23008,6 +23068,26 @@ def cmd_selftest():
         check("the Arabic report is Arabic",
               len(ARABIC_WORD.findall(_arabic_report)) > 200,
               str(len(ARABIC_WORD.findall(_arabic_report))))
+        # Run 199's three shapes, pinned: a deep stage over one market, a provider
+        # note whose reason was "refused every call" rather than "was unavailable",
+        # and a batch line carrying the failure sentence the map's key lacks.
+        _shapes_en = ("- Estimate stability since the last pass: batch 145 markets, "
+                      "median 5.2 points (worst 77.6); deep 1 market, median 13.3 "
+                      "points (worst 13.3)\n"
+                      "Model answers this run came from the fallback provider "
+                      "(gemini-3.5-flash-lite). The primary refused every call, so this "
+                      "is a different model from the one the prompts were written for.\n"
+                      "- Batch estimates: 157 of 225 markets came back with a number in "
+                      "9 batches \\(largest 25, 702s of model time, 50 unanswered, "
+                      "0 ids not asked for, 18 no view\\). Batches that failed: 2 "
+                      "\\(the answer was cut off before the array closed\\).")
+        _shapes_ar, _shapes_left = render_arabic_report(_shapes_en)
+        check("the three lines run 199 wrote in English are translated",
+              not _shapes_left and not arabic_latin_words(_shapes_ar),
+              str(_shapes_left or arabic_latin_words(_shapes_ar)))
+        check("a failed batch keeps its reason on the Arabic page, in quotes",
+              "«the answer was cut off before the array closed»" in _shapes_ar,
+              _shapes_ar[-200:])
         # The company watch's Arabic summaries: one per company, and loud when
         # the model did not answer in Arabic.
         # Only the companies section has companies in it. The weekly recap opens
