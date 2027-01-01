@@ -252,7 +252,9 @@ MODEL_CALLS_PER_RUN = (BATCH_CALL_CEILING
 # that table so the size can be lowered on evidence instead of by feel.
 BATCH_SIZE = int(os.environ.get("BATCH_SIZE", "25"))
 BATCH_MIN_SIZE = 10
-BATCH_MAX_SIZE = 60
+# BATCH_MAX_SIZE is set below, after the answer-token budget it has to fit: a
+# batch larger than that budget cannot be answered in one reply, and the cut
+# reply reads as a dead provider.
 # One retry per batch, and no more: a transient failure costs one call instead of
 # the whole feed, and a provider that is genuinely down still stops the stage
 # after the second attempt.
@@ -566,6 +568,17 @@ BATCH_OUTPUT_TOKENS_BASE = 320
 # question in Arabic, the fact that would flip it and that fact in Arabic.
 BATCH_OUTPUT_TOKENS_PER_MARKET = 190
 BATCH_OUTPUT_TOKENS_CAP = 8192
+# The largest batch whose answer fits that budget. It used to be a flat 60, which
+# needs 11,720 tokens: a 60-market batch could not be answered inside 8,192, the
+# reply was cut mid-array, the parser saw no closing bracket and the stage read it
+# as a dead provider. Derived from the three numbers it depends on, so the setting
+# a reader can change cannot be one the budget cannot answer.
+BATCH_MAX_SIZE = max(
+    BATCH_MIN_SIZE,
+    (BATCH_OUTPUT_TOKENS_CAP - BATCH_OUTPUT_TOKENS_BASE) // BATCH_OUTPUT_TOKENS_PER_MARKET)
+# The flat 60 this replaced, kept as the ceiling the derivation must not exceed:
+# a batch of 60 needs 11,720 tokens against the 8,192 the provider will answer.
+BATCH_SIZE_MAX_HINT = 60
 # Every other read in this file has a byte ceiling. The provider stream is the
 # one read that a server can keep writing to for as long as it holds the
 # connection, so it gets a character ceiling of its own: an answer is a few
@@ -28868,6 +28881,14 @@ def cmd_selftest():
           and _spk_one["speaks_to_question"] is True
           and _spk_one["probability_yes"] == _spk_str["probability_yes"],
           str(_spk_one)[:160])
+    # A batch bigger than the answer budget cannot be answered in one reply, and
+    # the cut reply reads as a dead provider: 2,091 markets went unanswered that
+    # way once. The largest batch a run can ask for has to fit the budget.
+    check("the largest batch a run can ask for fits the answer budget",
+          BATCH_OUTPUT_TOKENS_BASE + BATCH_MAX_SIZE * BATCH_OUTPUT_TOKENS_PER_MARKET
+          <= BATCH_OUTPUT_TOKENS_CAP
+          and BATCH_MIN_SIZE <= BATCH_MAX_SIZE <= BATCH_SIZE_MAX_HINT,
+          str((BATCH_MAX_SIZE, BATCH_OUTPUT_TOKENS_CAP)))
 
     # A timestamp with no offset used to come back naive, and every caller
     # subtracts it from now_utc(): TypeError, and the run died on the market.

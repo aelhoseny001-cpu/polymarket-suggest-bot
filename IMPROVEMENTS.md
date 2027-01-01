@@ -5692,3 +5692,13 @@ Two more faults came out of the same read, both mine:
 **Measured.** Suite 1,605 -> 1,606 checks, green. The new check reads the "have not fired yet" line out of a two-run gate history and fails if it names the minimum order, the bankroll or the stake sizing.
 
 **Not claimed.** The gates still fire in the historical counts where they really fired before the removal; only the "waiting to fire" list changes.
+
+## Round 234 - The largest batch a setting allowed could not be answered
+
+**The fault.** `BATCH_SIZE` is the one number a reader can raise to spend fewer model calls, and it was clamped to `BATCH_MAX_SIZE = 60`. The answer budget is a separate hard number: `BATCH_OUTPUT_TOKENS_BASE + markets * BATCH_OUTPUT_TOKENS_PER_MARKET`, capped at 8,192 tokens. A 60-market batch needs 11,720, so at that setting every batch reply is cut mid-array, the parser finds no closing bracket, and the stage reads it as a dead provider and stops - the exact failure the token comment above it describes, when 2,091 markets went unanswered by one truncated reply. The two numbers sat forty lines apart and nothing made them agree.
+
+**The change.** `BATCH_MAX_SIZE` is now derived from the three numbers it depends on - `(8,192 - 320) // 190` = 41 - instead of typed as 60, so the setting cannot be one the budget cannot answer. The old value stays as `BATCH_SIZE_MAX_HINT` so a check can name it.
+
+**Measured.** Suite 1,629 -> 1,630 checks, green. The new check requires the largest batch a run can ask for to fit the answer budget. Proven: with the flat 60 put back it fails with `(60, 8192)`.
+
+**Not claimed.** The default batch of 25 is unaffected, and the per-market token estimate is still an estimate: a market that runs long can still overrun a 41-market batch, which the dead-provider retry handles as before.
