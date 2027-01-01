@@ -7587,6 +7587,7 @@ def analysed_row(market, reason, suggestion=None, deep=None):
         "price": price,
         "net_edge": _float_or_zero(suggestion.get("net_edge")
                                   if suggestion else deep.get("edge")),
+        "framing_edges": (deep.get("framing_edges") or {}),
         "why": (suggestion.get("why_price_is_wrong") or suggestion.get("reason")
                 or deep.get("why_price_is_wrong") or ""),
         "confidence": str(suggestion.get("confidence") or "").strip().lower(),
@@ -11097,6 +11098,9 @@ def run_estimates(context, budget):
         "spread": spread,
         "tolerance": ESTIMATE_TOLERANCE,
         "combined": combined,
+        # Each framing's own edge after the fee, so a row stopped by the two of
+        # them can be read back with the numbers that stopped it.
+        "framing_edges": {},
         "confidence": confidence,
         "base_rate": first.get("base_rate") or second.get("base_rate") or "",
         "why_price_is_wrong": (first.get("why_price_is_wrong")
@@ -11538,6 +11542,11 @@ def full_analysis(context, budget):
     # cost. One framing clearing the bar while the other sits under it is one
     # model with two opinions, and that is not a pick.
     _framings = framing_edges(estimates, best["side"], evaluation["effective_cost"])
+    # Both edges are kept, not only the verdict. Without them the record can say
+    # "the two framings did not both clear the bar" and nothing else, so nobody
+    # can tell a disagreement on the side from one framing simply being weaker.
+    estimates["framing_edges"] = dict(_framings["edges"])
+    context["deep_framings"] = dict(_framings["edges"])
     if _framings["short"]:
         log("  framings disagree on the side: "
             + ", ".join(f"{name} {edge:+.3f}" if edge is not None else f"{name} none"
@@ -21246,6 +21255,16 @@ def cmd_selftest():
           "shares": 10.0}], {})
     check("an event slug is escaped before it becomes a heading",
           "evil\\]" in _arb_set and "](https://evil.example)" not in _arb_set, _arb_set)
+    # A row stopped by the two framings keeps both edges, so the record can show
+    # whether they disagreed on the side or one of them was simply weaker.
+    _fr_row = analysed_row({"condition_id": "c9", "question": "Will X happen?",
+                            "market_yes_price": 0.5, "event_slug": "x"},
+                           "framings_disagree",
+                           deep={"framing_edges": {"primary": 0.08,
+                                                   "adversarial": 0.02}})
+    check("a row stopped by the framings keeps both framing edges",
+          _fr_row.get("framing_edges") == {"primary": 0.08, "adversarial": 0.02},
+          str(_fr_row.get("framing_edges")))
     remember_question_ar("Will A | B happen?", "هل أ | ب يحصل؟")
     _pipe_row = "| [Will A \\| B happen?](https://x) | YES | 10% |"
     _pipe_out = _ar_table_row(_pipe_row)

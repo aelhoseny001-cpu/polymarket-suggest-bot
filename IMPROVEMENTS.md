@@ -6847,3 +6847,11 @@ Two couplings this exposed and fixed. `framing_edges` read the primary framing's
 **The change.** Every line of the Arabic page now has its escapes removed except the two brackets, which are what turn text into a link: a date reads as a date, and an escaped bracket still cannot open a link. The closest-call and the two "stopped here" templates ask the question cache for the token's Arabic before they print it.
 
 **Measured.** Suite 1,837 checks, green on a fresh clone (was 1,835). Rendering run 190's own English report: 0 backslashes left, 0 English lines left, and the closest call reads "أقرب حالة: هل هيفوز وست هام في ١ يناير ٢٠٢٧؟". Two new checks pin it: an escaped date reads as a date, and the closest call names the market in Arabic. Removing either change fails its check.
+
+## Round 353 - The record could say the framings disagreed, and nothing more
+
+**What was wrong.** Six of run 190's fourteen best rows were stopped by "the two framings did not both clear the bar on the same side", and the record kept the verdict and not the numbers: no per-framing edge was stored, so nobody could tell a disagreement on the side from one framing being weaker than the other. The bar could not be judged without guessing.
+
+**The change.** `framing_edges` is now kept on the deep record and on the analysed row: each framing's own edge after the fee, under `primary` and `adversarial`. The row the state stores, the file and the page all carry it, so the next run's six rows can be read back with the numbers that stopped them.
+
+**Measured.** Suite 1,838 checks, green on a fresh clone (was 1,837). The check builds a row stopped by the framings and asserts both edges survive onto it. Nothing about the gate itself changed: the bar has not moved, and this commit only makes the evidence for moving it exist.
