@@ -12647,20 +12647,39 @@ def ledger_tally(state):
 
 
 def tally_line(state):
-    """One line per tier, only when there is something to say."""
+    """One line per tier, only when there is something to say.
+
+    An excluded pick is counted beside the tier it belonged to. The line used to
+    state the exclusions once at the end, which left the reader unable to tell
+    which tier lost them - and a tier whose every settled pick was excluded
+    dropped out of the line entirely, reading as if that tier had never been
+    picked. Each tier now carries both numbers: what it scored, and what was
+    taken out of it.
+    """
     tally = ledger_tally(state)
-    if not tally:
+    excluded_by_tier = {}
+    for entry in (state.get("ledger") or []):
+        if entry.get("status") != "excluded":
+            continue
+        tier = str(entry.get("tier") or "unknown")
+        excluded_by_tier[tier] = excluded_by_tier.get(tier, 0) + 1
+    if not tally and not excluded_by_tier:
         return ""
     order = {"high": 0, "medium": 1, "low": 2}
     parts = []
-    for tier in sorted(tally, key=lambda name: (order.get(name, 9), name)):
-        slot = tally[tier]
-        parts.append(f"{tier.upper()} {slot['right']}/{slot['count']} = "
-                     f"{100.0 * slot['hit_rate']:.0f}%")
-    excluded = len([entry for entry in (state.get("ledger") or [])
-                    if entry.get("status") == "excluded"])
-    tail = f" ({excluded} excluded from the tally)" if excluded else ""
-    return "By tier: " + ", ".join(parts) + tail
+    for tier in sorted(set(tally) | set(excluded_by_tier),
+                       key=lambda name: (order.get(name, 9), name)):
+        slot = tally.get(tier)
+        if slot:
+            text = (f"{tier.upper()} {slot['right']}/{slot['count']} = "
+                    f"{100.0 * slot['hit_rate']:.0f}%")
+        else:
+            text = f"{tier.upper()} nothing settled"
+        left = excluded_by_tier.get(tier, 0)
+        if left:
+            text += f" ({left} excluded)"
+        parts.append(text)
+    return "By tier: " + ", ".join(parts)
 
 
 def ledger_summary(state, window=LEDGER_WINDOW):
@@ -30476,6 +30495,23 @@ def cmd_selftest():
           "HIGH 1/1 = 100%" in tally_line(_sc_state)
           and "MEDIUM 0/1 = 0%" in tally_line(_sc_state)
           and "1 excluded" in tally_line(_sc_state), tally_line(_sc_state))
+    # The exclusion has to sit beside the tier it belongs to, and a tier whose
+    # every settled pick was excluded must not drop out of the line: dropping it
+    # reads as a tier that was never picked.
+    _only_excluded = {"ledger": [
+        {"condition_id": "a", "status": "scored", "won": True, "tier": "high"},
+        {"condition_id": "b", "status": "excluded", "tier": "low"},
+        {"condition_id": "c", "status": "excluded", "tier": "low"}]}
+    _only_line = tally_line(_only_excluded)
+    check("a tier whose picks were all excluded still appears",
+          "LOW" in _only_line, _only_line)
+    check("the excluded count sits beside its own tier, not once at the end",
+          "LOW nothing settled (2 excluded)" in _only_line
+          and "HIGH 1/1 = 100%" in _only_line, _only_line)
+    check("a tier with nothing excluded carries no exclusion note",
+          "(0 excluded)" not in _only_line, _only_line)
+    check("a record with no settled and no excluded picks says nothing",
+          tally_line({"ledger": []}) == "" and tally_line({}) == "", "")
 
     # One bad reply must not cost the pass every market: one retry, then stop.
     _real_ask_rt = globals()["ask_model"]

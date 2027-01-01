@@ -6323,3 +6323,13 @@ Two couplings this exposed and fixed. `framing_edges` read the primary framing's
 **Measured.** Suite 1,740 -> 1,741 checks, green. 0.996 prints ">99%", 0.005 prints "<1%", 0.44 still prints "44%", and a missing price still prints nothing.
 
 **Not claimed.** That a 99.6% market is untradable: the band already excludes it; this is the cell staying honest about what the feed said.
+
+## Round 297 - The per-tier line lost the exclusions and could drop a whole tier
+
+**The fault.** The chat line that cuts the record by tier stated the excluded picks once at the end - "(1 excluded from the tally)" - without saying which tier they came from, so a tier reading "HIGH 3/3 = 100%" could be the tier whose two failures were taken out of it. Worse, a tier whose every settled pick was excluded disappeared from the line completely, which reads as a tier that was never picked rather than one the record could not score.
+
+**The change.** Each tier carries both numbers: what it scored and what was excluded from it, and a tier with nothing settled still appears and says so.
+
+**Measured.** Suite 1,741 -> 1,745 checks, green. The line now reads "By tier: HIGH 1/1 = 100%, LOW nothing settled (2 excluded)" for a record whose only LOW picks were void; before the change the same record printed "By tier: HIGH 1/1 = 100%" with no mention of LOW at all. Reverting the per-tier note fails two named checks.
+
+**Not claimed.** That an exclusion is always justified: the reason is on the entry, and this line only says how many there were and where.
