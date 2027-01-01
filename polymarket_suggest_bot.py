@@ -7799,6 +7799,12 @@ def _ar_structural(line):
                or AR_GATE_PHRASES.get(match.group(3).strip().lower(), match.group(3)))
         return (f"{match.group(1)} ({category}) وقفت هنا: {why}. "
                 "ده أبعد ما وصل له أي سوق في التشغيل ده.")
+    match = re.match(r"^(.+) \((.+)\) stopped here: (.+)\.$", line)
+    if match:
+        category = AR_CATEGORY.get(match.group(2), match.group(2))
+        why = (AR_STAGE_PHRASES.get(match.group(3).strip().lower())
+               or AR_GATE_PHRASES.get(match.group(3).strip().lower(), match.group(3)))
+        return f"{match.group(1)} ({category}) وقفت هنا: {why}."
     match = re.match(r"^  (\d{4}-\d{2}-\d{2})  (YES|NO) (.+)$", line)
     if match:
         return f"  {match.group(1)}  {match.group(2)} {match.group(3)}"
@@ -9022,8 +9028,7 @@ def build_latest_report(run_started, counts, quota_hit, suggestions, state,
                   "",
                   f"{_markdown_escape(closest.get('question', ''))} "
                   f"({_markdown_escape(closest.get('category') or 'Other')}) "
-                  f"stopped here: {_markdown_escape(_lower_first(closest_label))}. "
-                  "That is the furthest any market got this run."]
+                  f"stopped here: {_markdown_escape(_lower_first(closest_label))}."]
     tier_section = render_tier_rows(tier_rows)
     if tier_section:
         lines += ["", tier_section.rstrip()]
@@ -9203,23 +9208,43 @@ CONFIDENCE_RANK = {"low": 0, "medium": 1, "high": 2}
 PRE_MODEL_DROPS = {"no_article_text", "model_not_configured"}
 
 
-# How far a candidate got before it stopped. Used only to show the closest
-# call of the run, so a quiet day can be told apart from a broken one.
-STAGE_RANK = {
-    "rules_too_short": 1, "rules_vague": 1, "deadline_mismatch": 1,
-    "no_news": 2, "news_fetch_failed": 2,
-    "already_priced": 3,
-    "no_book": 4, "wide_spread": 4, "book_error": 4,
-    "no_article_text": 5,
-    "bad_answer": 6, "no_view": 6, "low_confidence": 6, "model_unavailable": 6,
-    "model_not_configured": 6,
-    "estimates_disagree": 7,
-    "rules_unclear": 8,
-    "no_edge_reason": 9,
-    "no_fill": 10, "edge_too_small": 10,
-    "defeated_by_adversary": 11,
-    "suggested": 12,
+# How far a candidate got before it stopped, one entry per gate the bot can
+# record. Used only to show the closest call of the run, so a quiet day can be
+# told apart from a broken one.
+#
+# The stages are written once, as the reasons that belong to each, and the rank
+# is derived from them. On 2027-01-01 this was a hand-kept map that had fallen
+# thirteen gates behind: every one of them ranked 0, so a market stopped at stake
+# sizing or at the distance ceiling sat below a market that stopped for "no
+# reason given", and the report named the wrong market as the closest call while
+# four others in the same report had got further. A gate added without a stage
+# now fails a check instead of ranking zero.
+STAGE_REASONS = {
+    1: ("rules_too_short", "rules_vague", "deadline_mismatch"),
+    2: ("no_news", "news_fetch_failed"),
+    3: ("already_priced",),
+    4: ("no_book", "wide_spread", "book_error"),
+    5: ("no_article_text",),
+    6: ("bad_answer", "no_view", "low_confidence", "model_unavailable",
+        "model_not_configured"),
+    7: ("estimates_disagree",),
+    8: ("rules_unclear",),
+    # The model answered and the answer did not hold up: no dated reason, or the
+    # samples and the framings did not agree with themselves.
+    9: ("no_edge_reason", "blind_reason_generic", "high_variance",
+        "repeats_disagree", "framings_disagree", "unstable_estimate"),
+    # A side was taken and the pick did not survive the book, the fees, or the
+    # distance ceiling. The sizing gates are here for the records written before
+    # the money came out; this build cannot fire them.
+    10: ("no_fill", "no_fill_book", "no_fill_slippage", "no_fill_stake",
+         "no_fill_bankroll", "no_fill_min_order", "edge_too_small",
+         "too_far_from_market", "market_already_settled"),
+    11: ("defeated_by_adversary", "record_stopped"),
+    12: ("suggested",),
 }
+
+STAGE_RANK = {reason: stage for stage, reasons in STAGE_REASONS.items()
+              for reason in reasons}
 
 STAGE_LABELS = {
     1: "the rules could not settle the question",
@@ -9252,6 +9277,19 @@ REASON_STAGE_LABELS = {
     # are all this one reason and none of them the model's opinion.
     "model_unavailable": "the model provider could not answer",
     "record_stopped": "the bot's own record stopped it",
+    "blind_reason_generic": "the reason it gave was not dated",
+    "high_variance": "the three samples spread more than 10 points",
+    "repeats_disagree": "the three samples spread past the bar",
+    "framings_disagree": "the two framings did not agree on a side",
+    "unstable_estimate": "the estimate moved more than 25 points since the last pass",
+    "too_far_from_market": "it sat too far from the price to recommend",
+    "market_already_settled": "its own reason said the market has already resolved",
+    "no_fill": "the book could not fill it",
+    "no_fill_book": "the book could not fill the paper stake",
+    "no_fill_slippage": "filling the stake would slip past the limit",
+    "no_fill_stake": "the edge was too thin to size a stake",
+    "no_fill_bankroll": "there was no bankroll left for it",
+    "no_fill_min_order": "the stake was under the market's minimum order",
 }
 
 
@@ -9265,6 +9303,23 @@ def stage_label(closest):
 
 def stage_of(reason):
     return STAGE_RANK.get(reason, 0)
+
+
+def note_closest(closest, reason, market):
+    """The market that got furthest this run, by stage: the closest call.
+
+    One comparison in one place. It is written twice in the scan - once for a
+    market the free checks turned away and once for one the deep stage stopped -
+    and the rank it reads had fallen thirteen gates behind, so on 2027-01-01 the
+    line named a market stopped for having no reason while four markets in the
+    same report had cleared that gate and stopped at sizing.
+    """
+    if stage_of(reason) > stage_of((closest or {}).get("reason")):
+        return {"reason": reason,
+                "question": (market or {}).get("question", ""),
+                "category": (market or {}).get("category", "Other"),
+                "stage": stage_of(reason)}
+    return closest or {}
 
 
 class BudgetExhausted(Exception):
@@ -13141,10 +13196,7 @@ def cmd_scan():
                 reason, _detail, _newest = reason
                 record_recency_drop(state, market, _detail, _newest)
             counts[reason] = counts.get(reason, 0) + 1
-            if stage_of(reason) > stage_of(closest.get("reason")):
-                closest = {"reason": reason, "question": market["question"],
-                           "category": market.get("category", "Other"),
-                           "stage": stage_of(reason)}
+            closest = note_closest(closest, reason, market)
             log(f"  -> {reason}")
             continue
         counts["screened"] += 1
@@ -13408,10 +13460,7 @@ def cmd_scan():
             estimates[_cid] = merge_deep_estimate(estimates.get(_cid), _deep,
                                                   context["market"])
             deep_merged += 1
-        if stage_of(reason) > stage_of(closest.get("reason")):
-            closest = {"reason": reason, "question": context["market"]["question"],
-                       "category": context["market"].get("category", "Other"),
-                       "stage": stage_of(reason)}
+        closest = note_closest(closest, reason, context["market"])
         record_coverage(sweep, context["market"].get("condition_id"),
                         "suggested" if suggestion else reason)
         if reason not in PRE_MODEL_DROPS:
@@ -21642,6 +21691,39 @@ def cmd_selftest():
     check("an unknown reason ranks at zero", stage_of("something_new") == 0)
     check("every ranked stage has a label",
           all(rank in STAGE_LABELS for rank in set(STAGE_RANK.values())))
+    # Thirteen gates the bot records had no stage on 2027-01-01: they ranked
+    # zero, so a market stopped at sizing sat below one stopped for having no
+    # reason, and the report named the wrong closest call.
+    _stageless = sorted(reason for reason in GATE_LABELS if reason not in STAGE_RANK)
+    check("every gate the bot can record has a stage", not _stageless,
+          f"no stage for {_stageless}")
+    check("a market stopped at sizing got further than one with no reason given",
+          stage_of("no_fill_min_order") > stage_of("no_edge_reason")
+          and stage_of("no_fill_book") > stage_of("no_edge_reason")
+          and stage_of("too_far_from_market") > stage_of("no_edge_reason"),
+          str([stage_of(r) for r in ("no_fill_min_order", "no_fill_book",
+                                     "too_far_from_market", "no_edge_reason")]))
+    # The 2027-01-01 run, in one fixture: a market with no reason for the price
+    # being wrong against four that cleared that gate and stopped at sizing.
+    _cc = {}
+    for _reason in ("no_edge_reason", "no_fill_min_order"):
+        _cc = note_closest(_cc, _reason, {"question": "Q " + _reason,
+                                          "category": "Sports"})
+    check("the closest call is the market that got furthest, not the last one seen",
+          _cc.get("reason") == "no_fill_min_order" and _cc.get("stage") == 10,
+          str(_cc))
+    check("a market that got less far does not replace the closest call",
+          note_closest(_cc, "no_news", {"question": "Q"}) is _cc, str(_cc))
+    # The section says what stopped it, and no longer claims anything about the
+    # rest of the run: the claim was hard-coded and wrong on four markets.
+    _cc_far = note_closest({}, "too_far_from_market",
+                           {"question": "Will X happen?", "category": "Sports"})
+    _cc_report = build_latest_report(
+        now_utc(), {"markets_listed": 2097, "markets_found": 68, "candidates": 33},
+        False, [], {}, closest=_cc_far)
+    check("the closest-call section names the gate and makes no claim about the rest",
+          "stopped here: too far from the market to recommend" in _cc_report
+          and "furthest any market got" not in _cc_report, _cc_report[-600:])
 
     # Calibration: evidence now, a curve only when there is enough of it.
     def _resolved(pairs):
