@@ -6123,3 +6123,103 @@ Two couplings this exposed and fixed. `framing_edges` read the primary framing's
 **Measured.** Suite 1,718 checks, green. The notice reads "بوليماركت 08:00 UTC - مفيش حاجة اتسعّرت", states the answer count, keeps the provider's own reason, and says the list was not sent; the 225-answered case says "رد على 225 سوق" and carries no "no usable answer"; the kept-some case says "خد 12 رقم".
 
 **Not claimed.** That the reason clause is Arabic: it is the run's own diagnostic text, quoted.
+
+## Round 277 - A missing number in a pick's gate list raised instead of saying so
+
+**The fault.** The pick block lists the two independent estimates, their spread and the tolerance. Each was printed with `.get(key, 0)` and a format spec: the default covers a key that is absent, not a key that is present with None. A second framing that never came back, or a spread that could not be computed, therefore raised TypeError while the page was being written - and printing 0.00 instead would have claimed a second estimate of zero, which is a different wrong answer.
+
+**The change.** A number that is missing reads "not recorded"; a number that is there is printed.
+
+**Measured.** Suite 1,719 -> 1,720 checks, green. A suggestion with first 0.55, second None, spread None and tolerance 0.08 renders "0.55 and not recorded, spread not recorded (limit 0.08)" where it used to raise.
+
+**Not claimed.** That a missing second framing is fine: the pick bar already refuses one, and this line is what shows why.
+
+## Round 278 - A tier the summary did not know vanished from the counts
+
+**The fault.** The tier line is the run's own total: "791 markets: 0 high, 577 medium, 211 low, 3 unanswered". It counted the four tiers it knows and dropped any other into nothing, while the total still counted it - so a reader adding the line up got fewer markets than the run said it judged.
+
+**The change.** A tier the line does not know is counted in its own words, and the four counts plus that one now add up to the total.
+
+**Measured.** Suite 1,720 -> 1,721 checks, green. A run of two markets, one high and one with an unknown tier, now reads "2 markets: 1 high, 0 medium, 0 low, 0 unanswered, 1 market with no tier recorded".
+
+**Not claimed.** That an unknown tier should happen: this is the line staying true when it does.
+
+## Round 279 - A movement with no number was called a first sighting
+
+**The fault.** The movement column answers one question: how far did this number move since the last pass. A row marked as having moved but carrying no number fell through to "first sighting" in both languages - "this market has never been priced before" - which is a different fact and a false one when the row says it moved.
+
+**The change.** A row that says it moved and carries no number reads "no earlier number to compare" in English and the same in Arabic.
+
+**Measured.** Suite 1,721 -> 1,722 checks, green. `moved_note="moved"` with `moved=None` renders "no earlier number to compare" and "مفيش رقم قديم نقارن بيه"; a row with no movement fields still reads "first sighting".
+
+**Not claimed.** That the column can tell you the size of a move it was not given.
+
+## Round 280 - The recency sentence stated its moves as fractions beside lines that say points
+
+**The fault.** The pick block says "the price has not moved 0.04 in the window, and has moved only +0.012 since the story" while every other number on the page is in points. A drift of 0.012 read as a twelfth of a point; the reader had to know which unit each sentence used.
+
+**The change.** Both sentences state points: "has not moved 4 points in the window" and "moved only +1.2 points since the story".
+
+**Measured.** Suite 1,722 -> 1,723 checks, green. The line now reads exactly that, and no bare fraction appears in it.
+
+**Not claimed.** That the 4-point bar is the right bar: it is a constant with its own reasoning, and this change is about the unit it is printed in.
+
+## Round 281 - The pick's positioning line carried a dollar amount
+
+**The fault.** The line about who is on the other side of a pick printed the largest trade as "1,000 shares at 0.440 ($440.00)". He asked for every dollar amount to go from anything near a pick - the bankroll, the stake, the sizing, the minimum - and this was a dollar figure on the pick block itself. It also raised KeyError on a trade that carried no notional.
+
+**The change.** The line states shares and the price they paid, and nothing in money.
+
+**Measured.** Suite 1,723 -> 1,724 checks, green. A trade of 1,000 shares at 0.440 now renders "1,000 shares at 0.440" with no "$" and no notional; a trade with no notional renders instead of raising.
+
+**Not claimed.** That the measured market data elsewhere is money-free: the Santiment block carries a measured figure and the arbitrage section carries the $1 payout, both of which he has seen and neither of which is his money.
+
+## Round 282 - The pick block was the one surface without the movement field
+
+**The fault.** He asked for ten fields on every pick, one of them the movement since the last pass. The chat had it, both files had it, and the page's pick block did not: it printed the price, the estimate, the edge, the confidence, the payoff, the reason, what would change the mind and the link, and nothing about movement.
+
+**The change.** The report builder computes the same comparison the file makes - this pass's number against the number the last pass showed - and the block prints it as "+1.2 points", "unchanged", "no earlier number to compare" or "first sighting".
+
+**Measured.** Suite 1,724 -> 1,725 checks, green. A pick that moved 0.012 renders "- **Moved since the last pass:** +1.2 points"; a market not in the last pass renders "first sighting".
+
+**Not claimed.** That the two surfaces can never differ: both read the same last-pass record, which is the only shared source there is.
+
+## Round 283 - Every pick stated how it settles twice
+
+**The fault.** The pick block prints "- **Settles by:** ..." as one of its fields and the gates list under it printed "- How it settles: ..." with the same sentence word for word. One finding appeared twice, and a reader counting lines counted it twice.
+
+**The change.** The gates list no longer repeats it.
+
+**Measured.** Suite 1,725 -> 1,726 checks, green. A pick's block states its resolution sentence exactly once and carries no "How it settles" line.
+
+**Not claimed.** That the sentence was wrong: it was right, and it was already a field.
+
+## Round 284 - The pick block gave the edge twice, in two units
+
+**The fault.** "- **Edge after fees:** +0.080 (+8.0 points)" is one number printed twice in two units, and the first has no unit at all. On a page where every other gap is in points, the reader has to work out that 0.080 is a probability and that it is the same fact as the 8.0 beside it.
+
+**The change.** The edge is stated once, in points.
+
+**Measured.** Suite 1,726 -> 1,727 checks, green. The line reads "**Edge after fees:** +8.0 points" and the fraction is gone.
+
+**Not claimed.** That the edge is large: this is the unit it is printed in.
+
+## Round 285 - The pick block gave the bot's number as a fraction beside a percent price
+
+**The fault.** "- **Bot P(YES):** 0.55" sat on the same line as a price in percent, and the chat and both files print the same number as "bot 55%". Two surfaces describing one number two ways is the confusion the files were built to end.
+
+**The change.** The block states it in percent.
+
+**Measured.** Suite 1,727 -> 1,728 checks, green. The line reads "**Bot P(YES):** 55%".
+
+**Not claimed.** That the underlying number changed: it is the same estimate.
+
+## Round 286 - The pick block gave the price as a fraction too
+
+**The fault.** "- **Side:** YES at 0.440" was the last fraction in a block that otherwise speaks in percent and points, and the price is printed as "44%" in both files and in the chat.
+
+**The change.** The side line states the price in percent, through the same helper the files use. The check that pins which price the payoff is computed from - the best ask, never the probe vwap - now pins the same fact in the new unit.
+
+**Measured.** Suite 1,728 -> 1,729 checks, green. The line reads "**Side:** NO at 44%", and a pick whose vwap is 0.459 still shows 44% rather than 46%.
+
+**Not claimed.** That the page and the chat now read identically: the chat's row is a single line by design and the page is a block of fields.
