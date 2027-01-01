@@ -9546,7 +9546,21 @@ def _short_utc(ts):
         return "time unknown"
 
 
-def format_suggestion_markdown(suggestion, heading="###"):
+def _movement_short(row):
+    """The movement, short enough to sit after a label that already names it."""
+    note = str(row.get("moved_note") or "")
+    moved = row.get("moved")
+    if note == "moved":
+        if isinstance(moved, (int, float)):
+            points = float(moved) * 100
+            return "unchanged" if abs(points) < 0.5 else f"{points:+.1f} points"
+        return "no earlier number to compare"
+    if note == "unknown":
+        return "no earlier number to compare"
+    return "first sighting"
+
+
+def format_suggestion_markdown(suggestion, heading="###", movement=None):
     lines = [
         f"{heading} {_markdown_escape(suggestion.get('question', 'Untitled market'))}",
         "",
@@ -9560,6 +9574,10 @@ def format_suggestion_markdown(suggestion, heading="###"):
         f"- **Edge after fees:** {suggestion['net_edge']:+.3f} "
         f"({suggestion['net_edge'] * 100:+.1f} points)",
         f"- **Confidence:** {_markdown_escape(suggestion['confidence'])}",
+        # The movement since the last pass: one of the fields he asked every pick
+        # to carry, and the one this block did not have. The chat has it, the file
+        # has it, the page did not.
+        f"- **Moved since the last pass:** {_markdown_escape(_movement_short(movement or {}))}",
         "- **If it wins:** "
         + (f"{suggestion['return_pct']:+.0f}% on what it costs"
            if isinstance(suggestion.get("return_pct"), (int, float))
@@ -9730,7 +9748,7 @@ def schedule_lines(state, run_started):
     return [line]
 
 
-def suggestion_section_lines(suggestions, record_text=None):
+def suggestion_section_lines(suggestions, record_text=None, movements=None):
     """The Suggestions section: one heading per category, richest category first.
 
     Split out of build_latest_report so the report reads as sections. The lines
@@ -9752,7 +9770,9 @@ def suggestion_section_lines(suggestions, record_text=None):
                            key=lambda name: -max(s["net_edge"] for s in grouped[name])):
         lines += [f"### {_markdown_escape(category)}", ""]
         for suggestion in grouped[category]:
-            lines.append(format_suggestion_markdown(suggestion, heading="####"))
+            lines.append(format_suggestion_markdown(
+                suggestion, heading="####",
+                movement=(movements or {}).get(suggestion.get("condition_id"))))
     return lines
 
 
@@ -10035,7 +10055,22 @@ def build_latest_report(run_started, counts, quota_hit, suggestions, state,
     if far_section:
         lines += ["", far_section.rstrip()]
     if suggestions:
-        lines += suggestion_section_lines(suggestions, record_text=record_line(state))
+        # What the file showed him last pass, so the page can say how far each
+        # pick's number moved: the same comparison the chat and the file make.
+        _last_pass = state.get("last_pass") if isinstance(state.get("last_pass"), dict) else {}
+        _movements = {}
+        for _s in suggestions or []:
+            _cid = _s.get("condition_id")
+            _now = _s.get("model_probability_yes")
+            if _cid not in _last_pass:
+                _movements[_cid] = {"moved_note": "first"}
+            elif isinstance(_last_pass.get(_cid), (int, float)) and isinstance(_now, (int, float)):
+                _movements[_cid] = {"moved_note": "moved",
+                                    "moved": float(_now) - float(_last_pass[_cid])}
+            else:
+                _movements[_cid] = {"moved_note": "unknown"}
+        lines += suggestion_section_lines(suggestions, record_text=record_line(state),
+                                          movements=_movements)
     elif counts.get("screening_skipped") and not counts.get("screened", 0):
         lines += ["", "## Result", "", "Nothing to report: this run screened no market, "
                   "because the model provider was unavailable at the last check. The "
@@ -29980,6 +30015,20 @@ def cmd_selftest():
     _whale_line = _positioning_line({"positioning": {"biggest_trade": {
         "side": "BUY", "outcome": "Yes", "size": 1000, "price": 0.44,
         "notional_usd": 440.0}}})
+    # The movement since the last pass is one of the ten fields he asked every
+    # pick to carry, and the page's pick block was the surface without it.
+    _mv_sug = {"condition_id": "0x1", "question": "Will X happen?", "side": "yes",
+               "best_ask": 0.44, "vwap": 0.45, "model_probability_yes": 0.55,
+               "net_edge": 0.08, "confidence": "medium", "return_pct": 127.0,
+               "change_mind": "a fact", "reason": "a reason", "end_date": "2027-02-01",
+               "sources": [], "used_sources": []}
+    _mv_block = format_suggestion_markdown(
+        _mv_sug, movement={"moved_note": "moved", "moved": 0.012})
+    check("the pick block says how far the number moved since the last pass",
+          ("**Moved since the last pass:** " + _markdown_escape("+1.2 points")) in _mv_block
+          and "**Moved since the last pass:** first sighting" in
+          format_suggestion_markdown(_mv_sug, movement={"moved_note": "first"}),
+          [line for line in _mv_block.splitlines() if "Moved" in line])
     check("the positioning line names shares, never a dollar amount",
           "1,000 shares at 0.440" in _whale_line and "$" not in _whale_line
           and "440.00" not in _whale_line, _whale_line)
