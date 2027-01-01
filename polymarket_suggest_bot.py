@@ -6859,20 +6859,26 @@ def nothing_priced_message(when, reason, log_url="", answered=0, kept=0):
     the model" was printed on a pass where the model answered 225 markets and the
     stage failed afterwards, which is the one thing this message must never do.
     """
-    clause = (reason or "no usable answer from the model").strip().rstrip(".")
-    lines = [f"POLYMARKET {when.strftime('%H:%M')} UTC - nothing was priced"]
+    # Arabic, like every other message this bot sends to the chat. The notice that
+    # nothing was priced is the one a reader most needs to understand, and it
+    # arrived in English. The reason stays the run's own words - a provider error
+    # or a stage's - because a translated error is an invented one; and when the
+    # model did answer, the notice no longer supplies "no usable answer" as the
+    # reason, which was the one thing this function must never say.
+    clause = (reason or "").strip().rstrip(".")
+    tail = f": {clause}." if clause else "."
+    lines = [f"بوليماركت {when.strftime('%H:%M')} UTC - مفيش حاجة اتسعّرت"]
     if answered and not kept:
-        lines.append(f"The model answered {_count(answered, 'market')}, but the pass "
-                     f"kept none of them: {clause}.")
+        lines.append(f"الموديل رد على {answered} سوق، والتشغيل ماخدش ولا واحد منهم"
+                     + tail)
     elif answered:
-        lines.append(f"The model answered {_count(answered, 'market')} and the pass "
-                     f"kept {_count(kept, 'number')}, but none of them could be "
-                     f"priced: {clause}.")
+        lines.append(f"الموديل رد على {answered} سوق والتشغيل خد {kept} رقم، "
+                     "بس ولا واحد منهم اتسعّر" + tail)
     else:
-        lines.append(f"No market got a number this pass: {clause}.")
-    lines.append("The market list was not sent, because it would be prices without verdicts.")
+        lines.append("مفيش سوق جاله رقم في التشغيل ده" + tail)
+    lines.append("قائمة السوق مابعتتش، عشان تبقى أسعار من غير حكم.")
     if log_url:
-        lines.append(f"log: {log_url}")
+        lines.append(f"لوج: {log_url}")
     return "\n".join(lines)
 
 
@@ -29965,19 +29971,19 @@ def cmd_selftest():
           delivery_kind({}) == "notice" and delivery_kind({"c": {"p": 0.5}}) == "results",
           f"{delivery_kind({})} / {delivery_kind({'c': {'p': 0.5}})}")
     check("the notice says nothing was priced, why, and where the log is",
-          "nothing was priced" in _notice and "no JSON array" in _notice
-          and "runs/1" in _notice and "not sent" in _notice, _notice)
+          "مفيش حاجة اتسعّرت" in _notice and "no JSON array" in _notice
+          and "runs/1" in _notice and "مابعتتش" in _notice, _notice)
     _notice_answered = nothing_priced_message(
         _qr_when, "the provider raised AttributeError", "https://x/1",
         answered=225, kept=0)
     check("a notice never says the model gave no answer when it answered 225",
-          "answered 225 markets" in _notice_answered
+          "رد على 225 سوق" in _notice_answered
           and "no usable answer" not in _notice_answered
-          and "kept none of them" in _notice_answered, _notice_answered)
+          and "ماخدش ولا واحد منهم" in _notice_answered, _notice_answered)
     _notice_kept = nothing_priced_message(
         _qr_when, "the stage failed", "https://x/1", answered=225, kept=12)
     check("a notice that kept some of them says how many",
-          "kept 12 numbers" in _notice_kept, _notice_kept)
+          "خد 12 رقم" in _notice_kept, _notice_kept)
     _src_notice = open(os.path.abspath(__file__), "r", encoding="utf-8").read()
     _notice_branch = _src_notice.find('if delivery_kind(estimates) == "notice":')
     _csv_send = _src_notice.find('send_telegram_document(counts["markets_csv"]')
