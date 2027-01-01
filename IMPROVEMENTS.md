@@ -6243,3 +6243,23 @@ Two couplings this exposed and fixed. `framing_edges` read the primary framing's
 **Measured.** Suite 1,730 -> 1,732 checks, green. A page built with a real pick - Arabic question, reason, flip, recency and resolution - now renders with 0 English leftovers, where the same page carried five before this block of work.
 
 **Not claimed.** That every Arabic page is now clean: a page whose run had no Arabic question for a market still prints the English one, which is what the leftovers line counts.
+
+## Round 289 - A price printed as 0% or 100%, which is certainty the market did not offer
+
+**The fault.** Every price and estimate in both files and in the chat goes through one formatter, and it rounded to the nearest whole percent. A price of 0.005 printed "0%" and one of 0.996 printed "100%": the first says a side is free, the second says it is certain, and neither is what the market said. The guard only covered values under 0.005, so 0.005 itself fell through to the rounding.
+
+**The change.** The formatter rounds first and then refuses the two ends: anything that rounds to zero prints "<1%" and anything that rounds to a hundred prints ">99%".
+
+**Measured.** Suite 1,732 -> 1,733 checks, green. 0.005 now prints "<1%", 0.006 prints "1%", 0.996 prints ">99%" and 0.44 still prints "44%".
+
+**Not claimed.** That prices at the two ends are tradable: the pick band already excludes them; this is the files staying honest about what the feed gave.
+
+## Round 290 - The gate that compares the two files never compared the movement column
+
+**The fault.** Both files print how far the estimate moved since the last pass, in their own language and units. The pair gate compared the pick, the price, the estimate and the difference, and not the movement: two files that disagreed about how far the number moved would both have passed a gate built to catch exactly that.
+
+**The change.** The movement column is compared like the other three numbers, through the same number reader that already handles "points" and "نقطة".
+
+**Measured.** Suite 1,733 -> 1,735 checks, green. A matching pair passes with no failures; the same pair with the Arabic movement changed to +9.9 points is refused with "0x1 movement: '+1.2 points' vs '+9.9 نقطة'".
+
+**Not claimed.** That the movement is measured the same way twice: it is one number written in two languages, which is why the comparison is a comparison of numbers.
