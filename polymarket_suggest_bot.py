@@ -7519,10 +7519,12 @@ def _ar_movement(row):
     the first time the market has been priced."""
     note = str(row.get("moved_note") or "")
     moved = row.get("moved")
-    if note == "moved" and isinstance(moved, (int, float)):
-        points = float(moved) * 100
-        return ("مستقر من آخر تشغيل" if abs(points) < 0.5
-                else f"اتحرك {points:+.1f} نقطة من آخر تشغيل")
+    if note == "moved":
+        if isinstance(moved, (int, float)):
+            points = float(moved) * 100
+            return ("مستقر من آخر تشغيل" if abs(points) < 0.5
+                    else f"اتحرك {points:+.1f} نقطة من آخر تشغيل")
+        return "مفيش رقم قديم نقارن بيه"
     if note == "unknown":
         return "مفيش رقم قديم نقارن بيه"
     return "أول مرة"
@@ -7789,10 +7791,15 @@ def _movement_text(row):
     """
     note = str(row.get("moved_note") or "")
     moved = row.get("moved")
-    if note == "moved" and isinstance(moved, (int, float)):
-        points = float(moved) * 100
-        return ("unchanged since the last pass" if abs(points) < 0.5
-                else f"moved {points:+.1f} points since the last pass")
+    if note == "moved":
+        if isinstance(moved, (int, float)):
+            points = float(moved) * 100
+            return ("unchanged since the last pass" if abs(points) < 0.5
+                    else f"moved {points:+.1f} points since the last pass")
+        # A row that says it moved and carries no number is not a first sighting:
+        # "never priced before" is a different fact, and the one thing a movement
+        # column must not do is answer a different question from the one it asks.
+        return "no earlier number to compare"
     if note == "unknown":
         return "no earlier number to compare"
     return "first sighting"
@@ -29955,6 +29962,13 @@ def cmd_selftest():
     # The four counts have to add up to the total: a tier the line does not know
     # used to vanish from the parts while the total still counted it.
     _odd_tiers = tier_summary([{"tier": TIER_HIGH}, {"tier": "weird"}])
+    # A row that says it moved and carries no number is not a first sighting.
+    check("a movement with no number is not called a first sighting",
+          _movement_text({"moved_note": "moved", "moved": None})
+          == "no earlier number to compare"
+          and _ar_movement({"moved_note": "moved", "moved": None})
+          == "مفيش رقم قديم نقارن بيه"
+          and _movement_text({}) == "first sighting", "")
     check("a tier the summary does not know is counted, not dropped",
           _odd_tiers.startswith("2 markets: 1 high")
           and "1 market with no tier recorded" in _odd_tiers, _odd_tiers)
