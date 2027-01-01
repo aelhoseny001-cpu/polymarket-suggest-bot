@@ -7550,6 +7550,7 @@ def render_arabic_report(english):
     """
     out, leftovers = [], []
     in_companies = False
+    current_ticker = ""
     for line in (english or "").splitlines():
         if not line.strip():
             out.append(line)
@@ -7558,12 +7559,40 @@ def render_arabic_report(english):
             in_companies = True
             out.append(AR_SENTENCES.get(line, line))
             out.append("")
-            out.append("(عناوين الأخبار أسماء نشرتها الصحف، والملخصات كاتبها مراقب "
-                       "الأخبار بالإنجليزي، فسايبينها زي ما هي. الأرقام والمجالات "
-                       "والعناوين بالعربي.)")
+            out.append("(الملخصات اللي تحت مكتوبة بالعربي من الموديل اللي قرا الأخبار، "
+                       "ونفس السطر بالإنجليزي في التقرير الإنجليزي. عناوين الأخبار "
+                       "سايبينها زي ما الصحف نشرتها، مش مترجمة.)")
             continue
         elif line.startswith("## ") and in_companies:
             in_companies = False
+        if in_companies:
+            # A ticker heading is a name and the headline under it is the
+            # publisher's own words, so both stay as they came. The summary is the
+            # model's own Arabic line from the same answer the English section was
+            # built from; when that line is missing the page names the company
+            # instead of quietly printing the English one.
+            match = re.match(r"^\*\*([A-Za-z0-9.\-]+)\*\* (.*)$", line)
+            if match:
+                current_ticker = match.group(1).strip().upper()
+                out.append(line)
+                continue
+            match = re.match(r"^- What it means: (.*?)( \(.*\))?$", line)
+            if match:
+                from_what = match.group(2) or ""
+                from_what = re.sub(
+                    r"\(from ((?:story [0-9]+)(?:, story [0-9]+)*)\)",
+                    lambda m: "(من خبر " + m.group(1).replace("story ", "").replace(", ", "، ") + ")",
+                    from_what).replace("(no story cited)", "(مفيش خبر مذكور)")
+                arabic_line = _EQUITY_AR.get(current_ticker or "")
+                if arabic_line:
+                    out.append(f"- يعني إيه: {_markdown_escape(arabic_line)}{from_what}")
+                else:
+                    _AR_MISSING[0] += 1
+                    log(f"no Arabic summary for {current_ticker or 'a company'}: "
+                        "the Arabic report says so instead of printing English")
+                    out.append(f"- يعني إيه: (مفيش ملخص عربي للشركة دي: "
+                               f"{current_ticker or '؟'}){from_what}")
+                continue
         if line.lstrip().startswith("|"):
             out.append(_ar_table_row(line))
             continue
@@ -7594,11 +7623,8 @@ def render_arabic_report(english):
                 out.append(line)
             continue
         if in_companies:
-            # The ticker headings, the publisher's own headlines and the news
-            # watcher's English summary are not prose this report wrote: a ticker
-            # is a name, a headline is the publisher's words, and the summary is
-            # the model's English line. They stay as they came, and the section
-            # says so in Arabic rather than pretending they were translated.
+            # The publisher's headlines are other people's words, so they stay as
+            # they came; everything else in the section is translated above.
             out.append(line)
             continue
         leftovers.append(line)
@@ -7625,9 +7651,47 @@ AR_ALLOWED_LATIN = frozenset({
 })
 
 
+# The company watch's Arabic lines, by ticker, for the report that follows the
+# English one. Filled from the same answer the English section is built from, so
+# the two reports describe the same check.
+_EQUITY_AR = {}
+_AR_MISSING = [0]
+
+
+def equity_arabic_lines(notes):
+    """Remember the Arabic line of every company the digest answered."""
+    _EQUITY_AR.clear()
+    for ticker, note in (notes or {}).items():
+        if isinstance(note, dict):
+            line = str(note.get("line_ar") or "").strip()
+            if line:
+                _EQUITY_AR[str(ticker).strip().upper()] = line
+    return dict(_EQUITY_AR)
+
+
 def report_numbers(text):
     """Every number a report prints, in order."""
     return REPORT_NUMBER.findall(text or "")
+
+
+def report_numbers_without_companies(text):
+    """The report's numbers, with the company watch's prose left out.
+
+    That section's summary is a sentence the model wrote in each language, and a
+    number inside it ("Gen 3", "a record $14.5 billion") belongs to the sentence,
+    not to the report's accounting. The check that every company carries an
+    Arabic summary is separate, and it is the one that guards that section.
+    """
+    kept, in_companies = [], False
+    for line in (text or "").splitlines():
+        if line.startswith("## Companies and sectors") or line.startswith("## الشركات والقطاعات"):
+            in_companies = True
+            continue
+        if in_companies and line.startswith("## "):
+            in_companies = False
+        if not in_companies:
+            kept.append(line)
+    return REPORT_NUMBER.findall("\n".join(kept))
 
 
 def arabic_latin_words(text):
@@ -16150,13 +16214,17 @@ Rules:
 3. If the stories about a company say nothing that matters to the business, say
    "nothing material" for it. That is a normal answer.
 4. One line per company, 25 words or fewer. No preamble, no summary at the end.
+5. Write that same line twice: once in English ("line") and once in Arabic
+   ("line_ar"), in the Arabic he reads. The Arabic line must say exactly the same
+   thing as the English one - same facts, same numbers, nothing added - and it
+   must be Arabic prose, not the English sentence in Arabic letters.
 
 Return exactly this JSON, no markdown, no extra keys:
-{"notes": {"TICKER": {"line": "one line", "sources": [1, 2]}, ...}}
+{"notes": {"TICKER": {"line": "one line", "line_ar": "نفس السطر بالعربي", "sources": [1, 2]}, ...}}
 
 "sources" holds the numbers of the stories that line rests on. If the stories
 say nothing that matters to the business, write "nothing material" and leave
-"sources" empty."""
+"sources" empty; write the Arabic for it in "line_ar" the same way."""
 
 
 # Every prompt below is handed text the bot did not write: resolution rules from
@@ -16668,7 +16736,8 @@ def parse_digest(text, tickers):
             # The old shape: a line with no story behind it. Kept, and marked as
             # uncited, so an older answer is not thrown away or passed off as
             # sourced.
-            out[ticker] = {"line": value.strip()[:240], "sources": [], "cited": False}
+            out[ticker] = {"line": value.strip()[:240], "line_ar": "",
+                           "sources": [], "cited": False}
             continue
         if isinstance(value, dict):
             line = str(value.get("line") or value.get("text") or "").strip()
@@ -16680,7 +16749,13 @@ def parse_digest(text, tickers):
                     sources.append(int(source))
                 except (TypeError, ValueError):  # silence-ok: a source index that is not an integer is not an index
                     continue
-            out[ticker] = {"line": line[:240], "sources": sources, "cited": bool(sources)}
+            # The Arabic line is kept as the model wrote it. It is not derived
+            # from the English one here: a translation this bot wrote would be its
+            # own words about a company, and the point of asking twice is that the
+            # model that read the reporting says it in both languages.
+            out[ticker] = {"line": line[:240],
+                           "line_ar": str(value.get("line_ar") or "").strip()[:300],
+                           "sources": sources, "cited": bool(sources)}
     return out
 
 
@@ -16707,9 +16782,9 @@ def build_digest_prompt(items, watchlist):
             lines.append(f"  {index}. [{stamp}] {story.get('title', '')} "
                          f"({story.get('publisher', '')}){excerpt}")
         lines.append("")
-    lines.append('Return the JSON with one line per ticker, and say which numbered '
-                 'story or stories that line rests on. A line with no story behind '
-                 'it is recorded as uncited.')
+    lines.append('Return the JSON with one line per ticker in English and the same '
+                 'line in Arabic, and say which numbered story or stories that line '
+                 'rests on. A line with no story behind it is recorded as uncited.')
     return "\n".join(lines)
 
 
@@ -16853,6 +16928,9 @@ def run_equities(state, budget, fetch_stories=None, ask=None):
     last_run = parse_iso(equities.get("last_run"))
     if (last_run and equities.get("last_section")
             and (now - last_run).total_seconds() < EQUITY_MIN_INTERVAL_HOURS * 3600):
+        # The cached section is the same check, so the Arabic report needs that
+        # check's Arabic lines rather than an empty map.
+        equity_arabic_lines(equities.get("last_notes") or {})
         return (cached_equity_section(equities["last_section"], last_run, now),
                 {"cached": True, "companies": len(EQUITY_WATCHLIST),
                  "stories": equities.get("last_story_count", 0),
@@ -16927,6 +17005,7 @@ def run_equities(state, budget, fetch_stories=None, ask=None):
             log(f"equity digest failed: {exc.__class__.__name__}")
 
     generated = now.strftime("%Y-%m-%d %H:%M UTC")
+    equity_arabic_lines(notes)
     section = render_equity_section(items, notes, generated,
                                     first_check=first_check,
                                     digest_skipped=not API_KEY)
@@ -18973,9 +19052,11 @@ def cmd_selftest():
     if _english_report.strip():
         _arabic_report, _ar_left = render_arabic_report(_english_report)
         check("the Arabic report carries every number the English one does",
-              report_numbers(_english_report) == report_numbers(_arabic_report),
-              str([(a, b) for a, b in zip(report_numbers(_english_report),
-                                           report_numbers(_arabic_report)) if a != b][:5]))
+              report_numbers_without_companies(_english_report)
+              == report_numbers_without_companies(_arabic_report),
+              str([(a, b) for a, b in zip(report_numbers_without_companies(_english_report),
+                                           report_numbers_without_companies(_arabic_report))
+                   if a != b][:5]))
         check("every line of the English report has an Arabic template",
               not _ar_left, str(_ar_left[:3]))
         check("the Arabic report has no English prose in it",
@@ -18983,6 +19064,48 @@ def cmd_selftest():
         check("the Arabic report is Arabic",
               len(ARABIC_WORD.findall(_arabic_report)) > 200,
               str(len(ARABIC_WORD.findall(_arabic_report))))
+        # The company watch's Arabic summaries: one per company, and loud when
+        # the model did not answer in Arabic.
+        _companies = sorted(set(re.findall(r"^\*\*([A-Za-z0-9.\-]+)\*\* ",
+                                          _english_report, re.M)))
+        equity_arabic_lines({ticker: {"line": "English line",
+                                      "line_ar": "سطر عربي للشركة دي",
+                                      "sources": [1]} for ticker in _companies})
+        _ar_with, _ = render_arabic_report(_english_report)
+        _summaries = [line for line in re.findall(
+            r"^- يعني إيه: (.*?)(?: \((?:من خبر|مفيش خبر)[^)]*\))?$", _ar_with, re.M)
+            if "مفيش ملخص عربي" not in line]
+        check("every company the English section carries has an Arabic summary",
+              len(_summaries) == len(_companies) and all(ARABIC_WORD.search(s) for s in _summaries),
+              str((len(_summaries), len(_companies))))
+        check("an Arabic summary is Arabic, not the English sentence",
+              all(not re.search(r"[A-Za-z]{4,}", s) for s in _summaries), str(_summaries[:2]))
+        _AR_MISSING[0] = 0
+        equity_arabic_lines({})
+        _ar_missing, _ = render_arabic_report(_english_report)
+        check("a missing Arabic summary fails loudly instead of printing English",
+              _AR_MISSING[0] == len(_companies)
+              and "مفيش ملخص عربي للشركة دي" in _ar_missing
+              and "Tesla demonstrated" not in _ar_missing, str(_AR_MISSING[0]))
+        equity_arabic_lines({})
+
+        # The archive cleanup must not be able to reach the Arabic report: it
+        # lives under reports/passes because that is what the workflow commits,
+        # and the rule that trims that directory has to leave it alone.
+        _wf_path = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                ".github", "workflows", "scan.yml")
+        if os.path.exists(_wf_path):
+            with open(_wf_path, encoding="utf-8") as fh:
+                _wf = fh.read()
+            _cleanup = [line.strip() for line in _wf.splitlines()
+                        if "reports/passes" in line and ("rm -f" in line or "for p in" in line)]
+            check("the archive cleanup can only delete the csv passes",
+                  bool(_cleanup) and all("*.csv" in line for line in _cleanup), str(_cleanup))
+            check("the Arabic report is not a file the cleanup matches",
+                  os.path.basename(AR_REPORT_PATH).endswith(".md")
+                  and os.path.basename(os.path.dirname(AR_REPORT_PATH)) == "passes",
+                  AR_REPORT_PATH)
+
         # Written by the same writer as the English one, and read back from disk.
         _ar_tmp_dir = tempfile.mkdtemp(prefix="arreports-")
         _saved_paths = (globals().get("REPORT_PATH"), globals().get("AR_REPORT_PATH"))
@@ -18992,7 +19115,8 @@ def cmd_selftest():
         with open(globals()["AR_REPORT_PATH"], "r", encoding="utf-8") as fh:
             _written_ar = fh.read()
         check("the same writer writes both reports",
-              report_numbers(_written_ar) == report_numbers(_english_report),
+              report_numbers_without_companies(_written_ar)
+              == report_numbers_without_companies(_english_report),
               str(len(_written_ar)))
         globals()["REPORT_PATH"], globals()["AR_REPORT_PATH"] = _saved_paths
 
