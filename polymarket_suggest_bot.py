@@ -6576,6 +6576,10 @@ def send_telegram_document(path, caption=""):
                 data={"chat_id": chat_id, "caption": caption[:1000]},
                 files={"document": (os.path.basename(path), handle, "text/csv")},
                 timeout=60,
+                # The bot token is in this URL's path. A redirect would carry it
+                # to whatever host the Location names, and requests follows one
+                # by default; a 3xx is reported as a failed send instead.
+                allow_redirects=False,
             )
     except (requests.RequestException, OSError) as exc:
         log(f"telegram file send failed: {exc.__class__.__name__}")
@@ -7667,6 +7671,9 @@ def send_telegram(text, dry_run=None):
                 json={"chat_id": chat_id, "text": _telegram_text(text),
                       "disable_web_page_preview": True},
                 timeout=30,
+                # The token is in the URL path: following a redirect would hand
+                # it to another host. A 3xx is a failed send, not a hop.
+                allow_redirects=False,
             )
         except requests.RequestException as exc:
             reason = exc.__class__.__name__
@@ -27671,6 +27678,47 @@ def cmd_selftest():
           and not re.search(r"send_telegram\(chunk\s*,\s*dry_run", _src), "")
     check("the workflow sends the results and the CSV with DRY_RUN off",
           _wf_text.count('DRY_RUN: "false"') >= 2, str(_wf_text.count('DRY_RUN: "false"')))
+    # Both Telegram calls put the bot token in the URL path. requests follows a
+    # redirect by default, so a 3xx from Telegram - or from anything in the path
+    # - would send the token to whatever host the Location named.
+    _real_tg_post = requests.post
+    _real_tg_dry = globals()["DRY_RUN"]
+    _real_tg_token = os.environ.get("TELEGRAM_BOT_TOKEN")
+    _real_tg_chat = os.environ.get("TELEGRAM_CHAT_ID")
+    _tg_posts = []
+
+    class _TgOk:
+        status_code = 200
+
+        def json(self):
+            return {"ok": True}
+
+    def _tg_capture(url, **kwargs):
+        _tg_posts.append((url, kwargs.get("allow_redirects")))
+        return _TgOk()
+
+    _tg_file = os.path.join(tempfile.mkdtemp(prefix="tg-doc-"), "markets-en.csv")
+    with open(_tg_file, "w", encoding="utf-8") as _fh:
+        _fh.write("a,b\n1,2\n")
+    try:
+        globals()["DRY_RUN"] = False
+        os.environ["TELEGRAM_BOT_TOKEN"] = "123:selftest"
+        os.environ["TELEGRAM_CHAT_ID"] = "42"
+        requests.post = _tg_capture
+        _tg_msg = send_telegram("hello", dry_run=False)
+        _tg_doc = send_telegram_document(_tg_file, "caption")
+    finally:
+        requests.post = _real_tg_post
+        globals()["DRY_RUN"] = _real_tg_dry
+        for _k, _v in (("TELEGRAM_BOT_TOKEN", _real_tg_token),
+                       ("TELEGRAM_CHAT_ID", _real_tg_chat)):
+            if _v is None:
+                os.environ.pop(_k, None)
+            else:
+                os.environ[_k] = _v
+    check("neither Telegram send follows a redirect that would carry the token",
+          len(_tg_posts) == 2 and all(flag is False for _url, flag in _tg_posts)
+          and _tg_msg is True and _tg_doc is True, str(_tg_posts))
 
     # 2026-12-30 01:12 UTC: the send raised ReadTimeout, the run finished green, and
     # the report read exactly like a run that had messaged him. The send retries once
