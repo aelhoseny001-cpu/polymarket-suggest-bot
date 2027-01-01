@@ -6894,7 +6894,7 @@ def render_tier_rows(rows):
                         else "-")
         side_text = row.get("side") or "no side"
         lines.append(
-            f"| [{_table_cell(row.get('question') or '')}]({row.get('link') or ''}) "
+            f"| {_markdown_link(row.get('question') or '', row.get('link'))} "
             f"| {side_text} | {price_text} | {bot_text} | {gap_text} "
             f"| {edge_text} | {if_wins_text} | {_table_cell(row.get('stop') or '')} |")
     return "\n".join(lines)
@@ -6926,13 +6926,13 @@ def render_far_rows(rows):
         gap = row.get("gap")
         edge = row.get("edge")
         lines.append(
-            f"| [{_table_cell(row.get('question') or '')}]({row.get('link') or ''}) "
+            f"| {_markdown_link(row.get('question') or '', row.get('link'))} "
             f"| {row.get('side') or 'no side'} "
             f"| {f'{price * 100:.0f}%' if price is not None else 'not priced'} "
             f"| {f'{probability * 100:.0f}%' if probability is not None else 'no view'} "
             f"| {f'{abs(gap) * 100:.0f} points' if gap is not None else '-'} "
             f"| {_table_cell(row.get('stop') or '')} "
-            f"| {_table_cell(row.get('why') or 'no reason given')} |")
+            f"| {_markdown_cell(row.get('why') or 'no reason given')} |")
     return "\n".join(lines)
 
 
@@ -7638,6 +7638,29 @@ def _safe_markdown_url(value):
     if parsed.scheme.lower() not in ("http", "https") or not parsed.netloc:
         return None
     return quote(raw, safe=":/?&=#%@+~")
+
+
+def _markdown_cell(value):
+    """Outside text as a markdown table cell: one line, and no live markdown.
+
+    A market question is a stranger's text. _table_cell kept it inside its cell
+    but left "[" and "]" alone, so a question carrying "](" closed the cell's own
+    link and opened one of its own - in a report a reader trusts, pointing
+    wherever the question's author chose.
+    """
+    return _markdown_escape(" ".join(str(value or "").split()))
+
+
+def _markdown_link(label, url):
+    """A table link built from outside text: escaped label, checked URL.
+
+    The label is escaped so it cannot end the link early, and the URL is held to
+    the http/https allow-list. A URL that fails the check is dropped rather than
+    rendered: the row keeps the market's name and loses the link.
+    """
+    text = _markdown_cell(label)
+    safe = _safe_markdown_url(url)
+    return f"[{text}]({safe})" if safe else text
 
 
 def _lower_first(text):
@@ -26411,6 +26434,27 @@ def cmd_selftest():
     check("a pick held back for its reason is listed with that reason quoted",
           GATE_LABELS["market_already_settled"] in _settled_section
           and "already resolved" in _settled_section, _settled_section)
+    # Both tables put a stranger's text where a link goes, so both are checked
+    # against a question that tries to end the link and open its own. The count
+    # of "](" is the test: one per row is the link the code built, two is a
+    # second one the question built.
+    _forged = "Will A win? [click](https://evil.test/x)"
+    _forged_tier = render_tier_rows([dict(_high_row, question=_forged)])
+    check("a market question cannot forge a link in the high-tier table",
+          _forged_tier.count("](") == 1 and "\\[click\\]" in _forged_tier,
+          _forged_tier)
+    _forged_far = render_far_rows([dict(_far_row, question=_forged)])
+    check("a market question cannot forge a link in the held-back table",
+          _forged_far.count("](") == 1, _forged_far)
+    _bad_link = dict(_high_row, link="javascript:alert(1)")
+    _bad_section = render_tier_rows([_bad_link])
+    check("a link that is not http(s) is dropped, and the market keeps its name",
+          "](" not in _bad_section and "javascript:" not in _bad_section
+          and "Next Grok Model" in _bad_section, _bad_section)
+    _why_section = render_far_rows([dict(_far_row,
+                                         why="see [the rules](https://evil.test/z)")])
+    check("the model's own reason cannot forge a link in the held-back table",
+          _why_section.count("](") == 1, _why_section)
 
     # A deep tier was decided on the rules and the news; the batch-stage dead
     # heuristic must not turn it back into "unanswered" in the same run's summary.
