@@ -9461,8 +9461,13 @@ def format_suggestion_markdown(suggestion, heading="###"):
             lines.append(f"[The Metaculus question]({link})")
     lines.append("")
     lines.extend(_gates_block(suggestion))
-    slug = quote(str(suggestion.get("event_slug") or ""), safe="-._")
-    lines += ["", f"[Market page](https://polymarket.com/event/{slug})", ""]
+    # The block used to end with a link built from the event's slug. An event
+    # holds every sibling of a dated question, so that link opened whichever
+    # sibling the feed listed first - the exact mistake market_link exists to
+    # avoid - and with no event slug it printed "https://polymarket.com/event/",
+    # which opens nothing. The pick block now carries the market's own page
+    # above, from market_link, and nothing else.
+    lines.append("")
     return "\n".join(lines)
 
 
@@ -24693,6 +24698,17 @@ def cmd_selftest():
         {k: v for k, v in _link_sug.items() if k != "link"}))
     check("a pick with no exact link says so in Arabic, not in English",
           "مفيش رابط دقيق من المصدر" in _no_link_ar, _no_link_ar[-160:])
+    # The block used to end with a link built from the event's slug. An event
+    # holds every sibling of a dated question, so it opened whichever sibling the
+    # feed listed first, and with no event slug it printed a bare "/event/".
+    _event_block = format_suggestion_markdown(dict(_link_sug, event_slug="a-dated-event"))
+    check("the pick block links the market, never the event that holds it",
+          "/event/a-dated-event" not in _event_block
+          and "polymarket.com/market/will-x-happen-2027-02-01" in _event_block,
+          _event_block[-200:])
+    check("a pick with no link carries no dead event URL",
+          "polymarket.com/event/" not in format_suggestion_markdown(
+              {k: v for k, v in _link_sug.items() if k != "link"}), "")
 
     suggestion, reason, _c, _b = _run([0.55, 0.53], {"defeats_thesis": True, "reason": "rules say otherwise"})
     check("a defeated thesis is dropped",
