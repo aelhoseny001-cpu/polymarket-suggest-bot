@@ -173,6 +173,14 @@ def upload_file(key, path):
     upload_url = (data.get("upload_url") or "").strip()
     if not file_id or not upload_url:
         raise ManusError("file.upload returned no file id or upload url")
+    # The upload address comes back inside the API's own response, so it is not
+    # ours to trust with a scheme. urllib opens file://, ftp:// and plain http
+    # just as happily as https, and this request carries the file's bytes. A
+    # presigned URL is allowed to live on another host, so the host is not
+    # checked here; the scheme is.
+    parsed_upload = urllib.parse.urlsplit(upload_url)
+    if parsed_upload.scheme != "https" or not parsed_upload.hostname:
+        raise ManusError("file.upload returned an upload url that is not https")
     request = urllib.request.Request(upload_url, data=payload, method="PUT")
     try:
         with urllib.request.urlopen(request, timeout=300) as response:
