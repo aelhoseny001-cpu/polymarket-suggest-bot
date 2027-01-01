@@ -13672,6 +13672,29 @@ def paper_funnel_line(counts):
                if counts.get("paper_errors") else ""))
 
 
+def record_without_changed(changed, kept):
+    """The second number: the same record without the entries whose rules moved.
+
+    One builder for the page and the public report. The page carried both
+    numbers and the report carried one, so the same record read two ways
+    depending on which file a reader opened.
+    """
+    if not changed or not kept:
+        return ""
+    briers = [float(e["brier"]) for e in kept if isinstance(e.get("brier"), (int, float))]
+    market_briers = [float(e["market_brier"]) for e in kept
+                     if isinstance(e.get("market_brier"), (int, float))]
+    wins = sum(1 for e in kept if e.get("won"))
+    line = (f"- The same record without the {_count(len(changed), 'entry', 'entries')} "
+            f"whose rules moved after the pick: {len(kept)} settled, right {wins} of "
+            f"{len(kept)} ({round(100 * wins / len(kept))}%)")
+    if briers:
+        line += f", Brier {sum(briers) / len(briers):.4f}"
+        if market_briers:
+            line += f" against the price's {sum(market_briers) / len(market_briers):.4f}"
+    return line + "."
+
+
 def paper_record_section(state):
     """The measurement record as a report section, cut by tier and by category."""
     state["paper_record"] = merge_open_duplicates(state.get("paper_record") or [])
@@ -13718,19 +13741,9 @@ def paper_record_section(state):
                 if e.get("status") == "scored" and e.get("rules_changed")]
     _kept = [e for e in record
              if e.get("status") == "scored" and not e.get("rules_changed")]
-    if _changed and _kept:
-        _kb = [float(e["brier"]) for e in _kept if isinstance(e.get("brier"), (int, float))]
-        _km = [float(e["market_brier"]) for e in _kept
-               if isinstance(e.get("market_brier"), (int, float))]
-        _kw = sum(1 for e in _kept if e.get("won"))
-        _line = (f"- The same record without the {_count(len(_changed), 'entry', 'entries')} "
-                 f"whose rules moved after the pick: {len(_kept)} settled, right {_kw} of "
-                 f"{len(_kept)} ({round(100 * _kw / len(_kept))}%)")
-        if _kb:
-            _line += f", Brier {sum(_kb) / len(_kb):.4f}"
-            if _km:
-                _line += f" against the price's {sum(_km) / len(_km):.4f}"
-        lines.append(_line + ".")
+    _line = record_without_changed(_changed, _kept)
+    if _line:
+        lines.append(_line)
     flipped = [e for e in record if int(e.get("flips") or 0)]
     if flipped:
         # A market the bot changed its mind about is one measurement, not two, and
@@ -18455,6 +18468,12 @@ def calibration_report(state):
             "",
             f"Mean Brier score: {brier:.4f}   (lower is better; 0.25 = always saying 50%)",
             f"Hit rate: {wins}/{len(resolved)} = {100.0 * wins / len(resolved):.0f}%",
+            # The same second number the page carries. A report that states one
+            # number lets a record whose rules moved after the pick read however
+            # it happens to fall; beside the number without those entries it says
+            # what the forecast actually did.
+            *([_kept_line] if (_kept_line := record_without_changed(
+                changed, [s for s in resolved if not s.get("rules_changed")])) else []),
             # The scorecard the message carries, so the public report is not a
             # weaker record than the chat: whether HIGH beats MEDIUM is the whole
             # question the tiers exist to answer.
@@ -23112,6 +23131,22 @@ def cmd_selftest():
     check("no flag is invented when the rules did not move",
           "Rules changed after the forecast" not in calibration_report(
               {"suggestions": [plain_rules], "runs": [], "shadow": []}))
+    # The public report carried one number where the page carried two, so the
+    # same record read differently depending on which file a reader opened. The
+    # second number now comes from the page's own builder.
+    check("the public report carries the record without the moved-rules entries",
+          "The same record without the 1 entry whose rules moved after the pick: "
+          "1 settled, right" in moved_record, moved_record[:900])
+    check("the second number states the hit rate it stands on",
+          "1 settled, right 1 of 1 (100%)" in moved_record, moved_record[:900])
+    _all_moved = {"suggestions": [dict(changed_rules), dict(changed_rules, id="0xsecond")],
+                  "runs": [], "shadow": []}
+    check("a record where every entry moved has no second number",
+          "The same record without" not in calibration_report(_all_moved),
+          calibration_report(_all_moved)[:600])
+    check("the builder refuses a record with nothing left beside it",
+          record_without_changed([{"won": True}], []) == ""
+          and record_without_changed([], [{"won": True}]) == "", "")
 
     def _dupes(offset, size):
         return [{"id": "same", "conditionId": "0xsame"}] * size if offset < 200 else []

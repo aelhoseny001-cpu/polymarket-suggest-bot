@@ -6333,3 +6333,13 @@ Two couplings this exposed and fixed. `framing_edges` read the primary framing's
 **Measured.** Suite 1,741 -> 1,745 checks, green. The line now reads "By tier: HIGH 1/1 = 100%, LOW nothing settled (2 excluded)" for a record whose only LOW picks were void; before the change the same record printed "By tier: HIGH 1/1 = 100%" with no mention of LOW at all. Reverting the per-tier note fails two named checks.
 
 **Not claimed.** That an exclusion is always justified: the reason is on the entry, and this line only says how many there were and where.
+
+## Round 298 - The public report stated one number where the page stated two
+
+**The fault.** The standing rule for the score is two numbers, the record as it stands and the same record without the entries whose rules moved after the pick. The page carried both; the public report carried the first and a paragraph saying how many moved, so the same record read one way in reports/latest.md and another in markets.html - and the report is the file a reader can actually check.
+
+**The change.** One builder for the second number, used by both files, so they cannot drift apart again. The report prints it directly under its hit rate.
+
+**Measured.** Suite 1,745 -> 1,749 checks, green. A report with one moved-rules entry and one clean one now prints "The same record without the 1 entry whose rules moved after the pick: 1 settled, right 1 of 1 (100%)" under the hit rate; a record where every entry moved prints no second number, because there is nothing left to stand beside it. Making the builder return nothing fails four named checks, two of them older than this round.
+
+**Not claimed.** That the second number is the truer one: it is the record with the least noise in it, and both numbers are printed so neither stands alone.
