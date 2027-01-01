@@ -374,12 +374,10 @@ this list cannot quietly go out of date.
 | `MIN_PRICE` | `0.05` | Below this the upside is a few cents. |
 | `MAX_PRICE` | `0.95` | Above this the downside is a few cents. |
 | `MAX_SPREAD` | `0.04` | Best ask minus best bid, in probability points. |
-| `MAX_SLIPPAGE` | `0.02` | How far the fill can move against the stake. |
+| `MAX_SLIPPAGE` | `0.02` | How far the fill can move against the book probe size. |
 | `MIN_EDGE` | `0.06` | Gap after fees before anything is sent. |
 | `MIN_MODEL_CONFIDENCE` | `low` | Raise to `medium` to hear less. |
 | `DEFAULT_FEE_RATE` | `0.05` | Fallback taker rate when a market publishes none. |
-| `PAPER_STAKE_USD` | `20.0` | Hard cap per pick (paper only). |
-| `KELLY_FRACTION` | `0.25` | Quarter Kelly, then capped. |
 | `RESUGGEST_COOLDOWN_DAYS` | `14` | Don't re-send the same market for two weeks. |
 | `MARKET_DEDUPE_SIMILARITY` | `0.65` | Question overlap that means "the same event". |
 | `RESOLUTION_RULE_MIN_CHARS` | `60` | Shorter rules than this cannot settle a question. |
@@ -395,7 +393,7 @@ this list cannot quietly go out of date.
 | `SINCE_NEWS_MOVE` | `0.03` | Price drift since a story that means it is already priced. |
 | `ARB_MIN_GAP` | `0.02` | Gap per $1 set, after fees, before an arbitrage is reported. |
 | `ARB_REFERENCE_STAKE_USD` | `100.0` | Each leg of an arbitrage is priced by walking the book for this much. |
-| `ARB_MIN_FILL_SHARE` | `0.995` | How much of that stake the book must fill before a leg counts as priced. |
+| `ARB_MIN_FILL_SHARE` | `0.995` | How much of that probe size the book must fill before a leg counts as priced. |
 | `ARB_MIN_SET_SUM` | `0.5` | A set costing less than this is an incomplete outcome list, not a gap. |
 | `SHADOW_MAX` | `120` | Dropped candidates kept for later scoring. |
 | `RELIABILITY_MIN_RESOLVED` | `10` | Resolved suggestions before the reliability table is shown. |

@@ -287,12 +287,6 @@ LEDGER_KEPT = 400
 # would grow into minutes of the run's budget as the ledger fills.
 LEDGER_SCORED_PER_RUN = 40
 LEDGER_WINDOW = 100
-# The measurement record. A side the deep stage took, recorded at a fixed
-# notional whatever his bankroll could do with it: the edge can only be measured
-# on markets that settle, and at a $20 bankroll almost nothing can be placed, so
-# a record built only from placed picks would never start. Nothing here is ever
-# shown as a pick.
-PAPER_NOTIONAL_USD = 5.0
 # The state file is committed every pass, so the record is kept to a size that
 # still holds a fortnight of entries: about five a pass, six passes a day.
 PAPER_KEPT = 250
@@ -449,22 +443,22 @@ RUN_INTERVAL_MAX_MINUTES = 1440
 PATH_RULES = ({"kind": "stop", "factor": 0.5},      # sell at half of what was paid
               {"kind": "target", "factor": 1.5})    # sell at one and a half times
 
-PAPER_BANKROLL_USD = 100.0
-# He gave his bankroll on 2026-12-30: $10 to $20 is all the money he is putting
-# at risk, not a stake per pick. Every amount here is a share of that total: each
-# pick is sized by Kelly on the bankroll, the amounts recommended in one message
-# are added up in priority order and never sum past the cap, and a row that
-# would take the total over it is not proposed at all.
-BANKROLL_MAX = 20.0             # the cap: the recommended amounts sum to no more
-PAPER_STAKE_USD = BANKROLL_MAX  # the notional a replay or a benchmark risks
-KELLY_FRACTION = 0.25           # quarter Kelly, then capped above
+# There is no money in this bot. Nothing is sized, nothing is staked and nothing
+# is tracked in dollars: a pick is a side and a price, and what gets measured is
+# how often that side was right, what the price paid when it was, in percent, and
+# the Brier score against the price's own.
+#
+# One check still needs a size, because "can the book fill this" is a question
+# about an order and not about a probability. This is that size. It is not a
+# bankroll and not a stake: no side is dropped for being smaller than it, nothing
+# is bought with it, and it is never shown to a reader.
+BOOK_PROBE_USD = 20.0
 # The bot publishes its record every run. A system that reports its record and
-# never acts on it is not evaluating itself, so the resolved record scales the
-# paper stake down and, when the evidence is clear, stops the run. It never
-# scales the stake up: the cap above is already the ceiling, and raising it on a
-# small sample would be the one change that makes a bad record look better.
-RECORD_STAKE_MIN_RESOLVED = 8   # below this the record is noise, not evidence
-_RECORD_STAKE_FACTOR = [1.0]
+# never acts on it is not evaluating itself, so a record that is against the bot
+# on both counts stops the run before it spends a model call. It can only stop a
+# run: with no money in the bot there is no stake to scale, and a bad record
+# cannot be made to look better by betting differently.
+RECORD_MIN_RESOLVED = 8         # below this the record is noise, not evidence
 
 # News.
 NEWS_LOOKBACK = "14d"           # Google News "when:" operator
@@ -1804,13 +1798,14 @@ def best_prices(book):
     return (bids[0][0] if bids else None), (asks[0][0] if asks else None)
 
 
-def simulate_buy(asks, stake_usd):
-    """Walk the ask ladder with a fixed paper stake.
+def simulate_buy(asks, size_usd):
+    """Walk the ask ladder for a fixed size.
 
-    Returns shares, money spent, volume-weighted price, and how much of the
-    stake the book could not fill. This is what "the price" really costs.
+    Returns shares, money spent, volume-weighted price, and how much of the size
+    the book could not fill. This is what "the price" really costs: the best ask
+    is a price for one share, not a price for an order.
     """
-    remaining = float(stake_usd)
+    remaining = float(size_usd)
     shares = 0.0
     spent = 0.0
     for price, size in asks:
@@ -1845,9 +1840,9 @@ def taker_fee_per_share(price, fee_rate):
     return max(0.0, float(fee_rate)) * p * (1.0 - p)
 
 
-def evaluate_side(probability, asks, fee_rate, stake_usd):
+def evaluate_side(probability, asks, fee_rate, size_usd):
     """Cost, fee and net edge for buying one side at the real book prices."""
-    fill = simulate_buy(asks, stake_usd)
+    fill = simulate_buy(asks, size_usd)
     if not fill or fill["unfilled_usd"] > 0.01 or not fill["shares"]:
         return None
     best_ask = asks[0][0] if asks else None
@@ -1864,31 +1859,40 @@ def evaluate_side(probability, asks, fee_rate, stake_usd):
         "vwap": fill["vwap"],
         "slippage": (fill["vwap"] - best_ask) if best_ask is not None else None,
         "shares": fill["shares"],
-        "stake_usd": round(fill["spent"], 2),
-        "fee_usd": round(fee_total, 4),
         "fee_per_share": fee_per_share,
         "effective_cost": effective_cost,
         "net_edge": probability - effective_cost,
     }
 
 
-def kelly_stake(probability, effective_cost, fee_per_share, bankroll=None):
-    """A share of the bankroll by Kelly, scaled down.
+def win_return_pct(price, fee_per_share=0.0):
+    """What this side pays if it wins, in percent of what it costs.
 
-    For a binary contract bought at cost c that pays 1, the full-Kelly fraction
-    is (p - c) / (1 - c). We use a quarter of it, of the money he is actually
-    risking: with a $20 bankroll a fifteen-point edge at even money is about
-    $1.50, which is the point of sizing on the bankroll instead of on a notional
-    stake per row.
+    (1 - price) / price: a side bought at 44c pays 127% when it settles at $1.
+    The price is the whole cost of the position, so there is no stake in this
+    number and no bankroll behind it. A caller that has the fee takes it off,
+    which is what the measurement does; the pick line quotes the price alone.
     """
-    c = min(max(effective_cost + fee_per_share, 0.0), 0.999)
-    if c <= 0:
-        return 0.0
-    full = (probability - c) / (1.0 - c)
-    if full <= 0:
-        return 0.0
-    total = PAPER_BANKROLL_USD if bankroll is None else bankroll
-    return round(min(KELLY_FRACTION * full * total, total), 2)
+    try:
+        price = float(price)
+        fee = float(fee_per_share or 0.0)
+    except (TypeError, ValueError):
+        return None
+    if not 0.0 < price < 1.0:
+        return None
+    return round((1.0 - price - fee) / price * 100.0, 1)
+
+
+def settled_return_pct(won, price, fee_per_share=0.0):
+    """What a settled pick returned, in percent of what it cost.
+
+    A loss costs the whole position: the side settled at 0 and what was paid for
+    it is gone, so the return is -100%. A win pays $1 for a position bought at
+    `price`, less the fee per share, against the same price.
+    """
+    if not won:
+        return -100.0
+    return win_return_pct(price, fee_per_share)
 
 
 # ---------------------------------------------------------------------------
@@ -6630,12 +6634,13 @@ def write_markets_page(markets, analysed_rows, coverage, when, provider_name="",
         verdict = ""
         if judged:
             if judged.get("suggested"):
-                # "PICK" alone leaves him to work out the side and the amount,
-                # which is the same fault the message had.
+                # "PICK" alone leaves him to work out the side, which is the same
+                # fault the message had. What the price pays comes with it.
                 _side = str(judged.get("side") or "").upper()
-                _stake = judged.get("stake")
+                _returns = judged.get("return_pct")
                 verdict = ("PICK " + _side
-                           + (f" ${_float_or_zero(_stake):.2f}" if _stake else "")).strip()
+                           + (f" {_returns:+.0f}% if it wins"
+                              if isinstance(_returns, (int, float)) else "")).strip()
             else:
                 verdict = GATE_LABELS.get(judged.get("reason"), judged.get("reason") or "")
         link = _page_link(market_link(market))
@@ -6786,10 +6791,8 @@ def tier_row(market, deep, reason, suggestion=None, context=None):
             gap = None
     if suggestion:
         edge = suggestion.get("net_edge")
-        kelly = suggestion.get("kelly_stake_usd")
     else:
         edge = context.get("deep_edge")
-        kelly = context.get("deep_kelly")
     return {
         "condition_id": market.get("condition_id"),
         "question": market.get("question"),
@@ -6800,7 +6803,10 @@ def tier_row(market, deep, reason, suggestion=None, context=None):
         "probability": probability,
         "gap": gap,
         "edge": edge,
-        "kelly": kelly,
+        # What the side pays if it wins, in percent: the same number the pick
+        # line carries, so the two surfaces cannot describe one side two ways.
+        "return_pct": (suggestion.get("return_pct") if suggestion
+                       else win_return_pct(price)),
         "why": " ".join(str(deep.get("why_price_is_wrong") or "").split())[:240],
         "why_ar": " ".join(str(deep.get("why_price_is_wrong_ar") or "").split())[:400],
         "flip": " ".join(str(deep.get("flip") or "").split())[:240],
@@ -6819,24 +6825,26 @@ def render_tier_rows(rows):
     lines = ["## Markets that reached the high tier", "",
              f"{_count(len(high), 'market')} reached it this run. Every one is listed, "
              "including the ones that did not become a pick, with the gate that stopped it.", "",
-             "| Market | Side | Price | Bot | Gap | Edge after fees | Kelly | Stopped at |",
+             "| Market | Side | Price | Bot | Gap | Edge after fees | If it wins "
+             "| Stopped at |",
              "| --- | --- | --- | --- | --- | --- | --- | --- |"]
     for row in high:
         price = row.get("price")
         probability = row.get("probability")
         gap = row.get("gap")
         edge = row.get("edge")
-        kelly = row.get("kelly")
+        if_wins = row.get("return_pct")
         price_text = f"{price * 100:.0f}%" if price is not None else "not priced"
         bot_text = f"{probability * 100:.0f}%" if probability is not None else "no view"
         gap_text = f"{gap * 100:+.0f}" if gap is not None else "-"
         edge_text = f"{edge * 100:+.1f}" if edge is not None else "-"
-        kelly_text = f"${kelly:.2f}" if kelly is not None else "-"
+        if_wins_text = (f"{if_wins:+.0f}%" if isinstance(if_wins, (int, float))
+                        else "-")
         side_text = row.get("side") or "no side"
         lines.append(
             f"| [{_table_cell(row.get('question') or '')}]({row.get('link') or ''}) "
             f"| {side_text} | {price_text} | {bot_text} | {gap_text} "
-            f"| {edge_text} | {kelly_text} | {_table_cell(row.get('stop') or '')} |")
+            f"| {edge_text} | {if_wins_text} | {_table_cell(row.get('stop') or '')} |")
     return "\n".join(lines)
 
 
@@ -6874,18 +6882,6 @@ def render_far_rows(rows):
             f"| {_table_cell(row.get('stop') or '')} "
             f"| {_table_cell(row.get('why') or 'no reason given')} |")
     return "\n".join(lines)
-
-
-def share_bankroll(remaining, wanted):
-    """How much of the bankroll this pick is proposed at, or 0 if it does not fit.
-
-    The amounts recommended in one message come out of one cap, so they are
-    handed out in priority order and each one takes what is left. Under a dollar
-    is not a position: the pick is not proposed at all, and the reason it is
-    missing is `no_fill_stake`, not a silent rounding up to a dollar.
-    """
-    amount = round(min(_float_or_zero(wanted), max(_float_or_zero(remaining), 0.0)), 2)
-    return amount if amount >= 1.0 else 0.0
 
 
 RECORD_UNMEASURED = ("Settled so far: 0 - this edge has never been settled, so it is "
@@ -6941,9 +6937,14 @@ def record_line(state):
                 + (f" {_count(open_count, 'pick')} still open." if open_count else "")
                 + paper_record_line(state))
     won = sum(1 for s in resolved if s.get("won"))
-    pnl = round(sum(_float_or_zero(s.get("pnl_usd")) for s in resolved), 2)
+    returns = [s.get("return_pct") for s in resolved
+               if isinstance(s.get("return_pct"), (int, float))
+               and not isinstance(s.get("return_pct"), bool)]
+    average = round(sum(returns) / len(returns), 1) if returns else None
     return (f"Settled so far: {len(resolved)} of {len(picks)} picks, {won} right "
-            f"({round(100 * won / len(resolved))}%), ${pnl:+.2f} on paper."
+            f"({round(100 * won / len(resolved))}%), "
+            + (f"average return {average:+.1f}% a pick."
+               if average is not None else "no settled return recorded for them.")
             + (f" {_count(open_count, 'pick')} still open." if open_count else "")
             + paper_record_line(state))
 
@@ -6951,29 +6952,20 @@ def record_line(state):
 def paper_record_line(state):
     """The measurement record, as the second number on the record line.
 
-    Two numbers, two meanings: what the model's own record is, and how much of it
-    his bankroll could have acted on. Empty until there is something to say, so a
-    message from before the record existed reads exactly as it did.
+    Two numbers, two meanings: what the model's own record is, and what the
+    record of every side it took says, whether or not that side became a pick.
+    Empty until there is something to say, so a message from before the record
+    existed reads exactly as it did. No money in either: the record is a hit
+    rate, a return in percent and a Brier score.
     """
     state["paper_record"] = merge_open_duplicates(state.get("paper_record") or [])
     summary = paper_record_summary(state)
     if not summary["entries"]:
         return ""
-    line = (f" The measurement record: {_count(summary['entries'], 'side')} at "
-            f"${PAPER_NOTIONAL_USD:g} each, {summary['scored']} settled"
+    line = (f" The measurement record: {_count(summary['entries'], 'side')}, "
+            f"{summary['scored']} settled"
             + (f", {summary['won']} right" if summary["scored"] else ""))
-    return (line + f"; {summary['placeable']} of them fitted the "
-            f"${BANKROLL_MAX:g} bankroll.")
-
-
-def bankroll_note(rows):
-    """The total the message recommends, against the bankroll it comes from."""
-    total = round(sum(_float_or_zero(row.get("stake")) for row in rows
-                      if row.get("stake") is not None), 2)
-    if not rows or total <= 0:
-        return ""
-    return (f"Recommended: ${total:.2f} of the ${BANKROLL_MAX:g} bankroll, "
-            f"in the order above.")
+    return line + "."
 
 
 def pick_row(suggestion):
@@ -7007,10 +6999,20 @@ def pick_row(suggestion):
         "price": price,
         "model_probability": probability,
         "gap": float(probability) - float(price),
-        "stake": suggestion.get("stake_usd"),
-        "stake_wanted": suggestion.get("kelly_stake_usd"),
         "why": why,
         "tier": tier,
+        "confidence": str(suggestion.get("confidence") or "").strip().lower(),
+        # The fact that would change the estimate, and how far the estimate moved
+        # since the pass before this one. Both are carried on the row because the
+        # row is what the message and the page print, and neither is derivable
+        # from the price.
+        "change_mind": suggestion.get("change_mind") or "",
+        "moved": suggestion.get("moved"),
+        "moved_note": suggestion.get("moved_note") or "first",
+        "return_pct": (suggestion.get("return_pct")
+                       if isinstance(suggestion.get("return_pct"), (int, float))
+                       else win_return_pct(price)),
+        "rank_score": _float_or_zero(suggestion.get("rank_score")),
         # The estimate shape the ledger writes from, filled from the same numbers.
         "estimate": {"p": probability, "why": why, "tier": tier},
         "market": {"condition_id": suggestion.get("condition_id"), "question": question,
@@ -7048,11 +7050,8 @@ def analysed_row(market, reason, suggestion=None, deep=None):
         "market": market,
         "reason": reason,
         "suggested": bool(suggestion),
-        # The side the deep stage took, and the amount the bankroll funds: the
-        # message leads with the first and prints the second.
+        # The side the deep stage took. The message leads with it.
         "side": str(suggestion.get("side") or "").upper(),
-        "stake": suggestion.get("stake_usd"),
-        "stake_wanted": suggestion.get("kelly_stake_usd"),
         "model_probability": probability,
         "rank_score": _float_or_zero(market.get("rank_score")),
         "tier": (suggestion.get("tier") or deep.get("tier") or ""),
@@ -7060,6 +7059,13 @@ def analysed_row(market, reason, suggestion=None, deep=None):
         "price": price,
         "why": (suggestion.get("why_price_is_wrong") or suggestion.get("reason")
                 or deep.get("why_price_is_wrong") or ""),
+        "confidence": str(suggestion.get("confidence") or "").strip().lower(),
+        "change_mind": suggestion.get("change_mind") or deep.get("flip") or "",
+        "moved": suggestion.get("moved"),
+        "moved_note": suggestion.get("moved_note") or "first",
+        "return_pct": (suggestion.get("return_pct")
+                       if isinstance(suggestion.get("return_pct"), (int, float))
+                       else win_return_pct(price)),
     }
 
 
@@ -7101,7 +7107,7 @@ def top_five_message(rows, when, coverage="", notes=None, detail_files=None):
 def hourly_message(rows, coverage, when, provider_name="", budget_stopped=False,
                    budget_note="",
                    estimate_lines=None, tier_line="", batch_note="",
-                   page_failed=False, bankroll_note_text="", record_text=None,
+                   page_failed=False, record_text=None,
                    top=None, file_notes=None, detail_files=None) -> str:
     """The one message a run sends: the markets it judged, best first.
 
@@ -7176,50 +7182,49 @@ def hourly_message(rows, coverage, when, provider_name="", budget_stopped=False,
             if _candidate and _candidate not in GATE_LABELS and _candidate != "suggested":
                 reason = _candidate
         link = market_link(market) or str(row.get("link") or "")
-        # The side leads: what to do first, then the market, then the numbers
-        # behind it.
-        parts = [f"{index}. {side}"]
+        # A pick is an instruction, so the instruction leads: the side to take and
+        # the question. Everything else it stands on follows, one fact per line,
+        # in the order he asked for: the price, the bot's number, the difference,
+        # the confidence, what it pays if it wins, how far it moved, the reason,
+        # the fact that would change it, and where it lives.
+        block = [f"{index}. TAKE {side} - {_short_market_name(question)}"]
+        numbers = []
         if price is not None:
-            parts.append(f"@ {_float_or_zero(price) * 100:.0f}%")
-        parts.append(_short_market_name(question))
+            numbers.append(f"price {_float_or_zero(price) * 100:.0f}%")
         if probability is not None:
-            parts.append(f"bot {_float_or_zero(probability) * 100:.0f}%")
+            numbers.append(f"bot {_float_or_zero(probability) * 100:.0f}%")
         if gap is not None:
-            # The size of the claim, in words next to the number: a row that says
-            # +34 without saying what that means is a number he has to decode.
-            parts.append(f"gap {_float_or_zero(gap) * 100:+.0f} "
-                         f"(model {abs(_float_or_zero(gap)) * 100:.0f} pts from the market)")
-        stake = row.get("stake")
-        if stake is not None:
-            money = f"${_float_or_zero(stake):.2f}"
-            wanted = row.get("stake_wanted")
-            if wanted is not None and _float_or_zero(wanted) > _float_or_zero(stake) + 0.005:
-                # The bankroll could not fund this pick at its Kelly size, and
-                # the row says the size it is actually proposed at.
-                money += f" of ${_float_or_zero(wanted):.2f}"
-            parts.append(money)
-        if tier:
-            parts.append(tier)
+            numbers.append(f"{_float_or_zero(gap) * 100:+.0f} points")
+        # The model's own confidence, or the tier it earned when the answer did
+        # not carry one: the same three words, and the reader needs one of them.
+        confidence = str(row.get("confidence") or row.get("tier") or "").strip().lower()
+        if confidence:
+            numbers.append(f"confidence {confidence}")
+        if numbers:
+            block.append("   " + " | ".join(numbers))
+        paid = []
+        if_wins = row.get("return_pct")
+        if isinstance(if_wins, (int, float)):
+            paid.append(f"if it wins: {if_wins:+.0f}%")
+        paid.append(_movement_text(row))
+        block.append("   " + " | ".join(paid))
         # A row with no argument says so in the row. A blank reads as "no need
         # to explain", and that is the opposite of what it means.
         short_reason = _short_reason(reason)
-        parts.append(short_reason or ("the reason is on the page" if reason
-                                      else "no reason given"))
+        block.append("   why: " + (short_reason or ("the reason is on the page" if reason
+                                                    else "no reason given")))
+        change = _short_reason(row.get("change_mind"))
+        block.append("   would change the mind: "
+                     + (change or "not recorded"))
         if link:
-            parts.append(link)
-        row_lines.append(" | ".join(parts))
+            block.append("   " + link)
+        row_lines.append("\n".join(block))
         shown_rows.append(row)
     # The tail is what makes the message usable, so it is reserved before the
     # rows are laid out and it is never the part that gets cut.
     tail = []
     if coverage:
         tail.append(coverage)
-    # The total is added up from the rows this message prints, not from the list
-    # it was handed: a row that was filtered out of the message must not be
-    # counted in the money it recommends.
-    _total_note = bankroll_note(shown_rows)
-    if _total_note:
-        tail.append(_total_note + (" " + bankroll_note_text.strip() if bankroll_note_text else ""))
     if page_failed:
         # A link to a page this run could not rebuild points at the previous run
         # without saying so. Say it.
@@ -7246,6 +7251,24 @@ _DANGLING_WORDS = frozenset({"the", "a", "an", "of", "in", "on", "at", "to", "an
 
 _CLAUSE_SPLIT = re.compile(r"(?<=[.;:!?])\s+|,\s+|\s+-\s+|\s+(?:because|but|while|after|"
                            r"since|which|though|although|so)\s+")
+
+
+def _movement_text(row):
+    """How far this market's estimate moved since the last pass, or that this is
+    the first time it has been priced.
+
+    A market the previous pass never priced is a first sighting, and only that: a
+    move of zero and a market nobody looked at are different facts.
+    """
+    note = str(row.get("moved_note") or "")
+    moved = row.get("moved")
+    if note == "moved" and isinstance(moved, (int, float)):
+        points = float(moved) * 100
+        return ("unchanged since the last pass" if abs(points) < 0.5
+                else f"moved {points:+.1f} points since the last pass")
+    if note == "unknown":
+        return "no earlier number to compare"
+    return "first sighting"
 
 
 def _short_market_name(text, limit=44):
@@ -8046,14 +8069,29 @@ AR_SENTENCES = {
         'دي عينة صغيرة لحد ما تبقى مش صغيرة. موجودة هنا علشان البوابات تتحكم على النتايج مش على شكلها المرتب.',
     '## The measurement record':
         '## سجل القياس',
+    'Every side the deep stage took that cleared the pick bar, recorded whatever else the run decided about it. This is how the edge gets measured, and none of it is a suggestion: his message and the page read the picks only. Each entry keeps the price it was taken at and the return that price paid, in percent of what the side cost.':
+        'كل جهة خدتها المرحلة العميقة وعدّت حد الاختيار، متسجلة مهما كان التشغيل قرر عنها. كده الميزة بتتقاس، ومفيش حاجة هنا اختيار: رسالته والصفحة بيقروا الاختيارات بس. كل قيد محتفظ بالسعر اللي اتاخد عليه وبالربح اللي السعر ده دفع، بنسبة من اللي الجهة كلفته.',
+    # The wording this section carried before the money came out. Reports already
+    # in the record, and the one in the repository until the next run rewrites
+    # it, still have to read as Arabic.
     'Every side the deep stage took that cleared the pick bar, recorded at ${n} a market whether or not his bankroll could size it. This is how the edge gets measured before anything can be placed, and none of it is a suggestion: his message and the page read the picks only.':
         'كل جهة خدتها المرحلة العميقة وعدّت حد الاختيار، متسجلة بـ ${0} للسوق سواء رأس ماله يقدر يحددها أو لأ. كده الميزة بتتقاس قبل أي تنفيذ، ومفيش حاجة هنا اختيار: رسالته والصفحة بيقروا الاختيارات بس.',
+    "{n} entry: {n} open, {n} settled. Right {n} of {n} ({n}%), Brier {n} against the price's {n}, average return +{n}% a side.":
+        '{0} قيد: {1} مفتوح، {2} محلول. صح {3} من {4} ({5}%)، Brier {6} مقابل سعر بـ {7}، ومتوسط الربح +{8}% للجهة.',
+    "{n} entries: {n} open, {n} settled. Right {n} of {n} ({n}%), Brier {n} against the price's {n}, average return +{n}% a side.":
+        '{0} قيد: {1} مفتوح، {2} محلول. صح {3} من {4} ({5}%)، Brier {6} مقابل سعر بـ {7}، ومتوسط الربح +{8}% للجهة.',
     "{n} entries: {n} open, {n} settled. Right {n} of {n} ({n}%), Brier {n} against the price's {n}, paper P&L $+{n} at ${n} a market.":
         '{0} قيد: {1} مفتوح، {2} محلول. صح {3} من {4} ({5}%)، Brier {6} مقابل سعر بـ {7}، ورق P&L $+{8} على ${9} للسوق.',
     '- {n} markets where the bot changed sides since it was recorded. Each is still one measurement: the entry is scored on the side it holds now, and the side and probability it held before are kept beside it.':
         '- {0} سوق البوت غيّر جهتهم من ساعة ما اتسجلوا. كل واحد لسه قياس واحد: القيد بيتحسب على الجهة اللي هو عليها دلوقتي، والجهة والاحتمال اللي كان عليه محفوظين جنبها.',
+    'Every entry is one side taken and scored when it settles. Nothing here is a position and nothing is placed.':
+        'كل قيد جهة واحدة اتاخدت وبتتحسب لما تحل. مفيش حاجة هنا مركز ومفيش حاجة بتتحط.',
     'Of those entries, {n} could have been placed at the ${n} bankroll ({n} still open); the rest are measurement only.':
         'من القيود دي، {0} كانوا ينفعوا يتحطوا على رأس مال ${1} ({2} لسه مفتوحين)؛ الباقي قياس بس.',
+    'Best first. A pick is a side and a price, not a position: nothing here is sized, staked or added up.':
+        'الأحسن الأول. الاختيار جهة وسعر، مش مركز: مفيش حاجة هنا متحددة الحجم ولا مركونة ولا بتتجمع.',
+    '- **If it wins:** +{n}% on what it costs':
+        '- **لو كسب:** +{0}% على اللي بيكلفه',
     '## Which gates do the work':
         '## البوابات اللي بتشتغل',
     'Removals over the last {n} runs:':
@@ -8086,6 +8124,14 @@ AR_SENTENCES = {
         '### ستيك الورق: الحجم الأساسي',
     '{n} resolved suggestions so far, which is too few to size the paper stake on. It stays at the base until {n} have resolved.':
         '{0} اقتراح محلول لحد دلوقتي، وده قليل إننا نحدد عليه ستيك الورق. بيفضل على الأساسي لحد ما {1} يحلوا.',
+    '### The bot\'s own record: still running':
+        '### سجل البوت نفسه: شغال',
+    '### The bot\'s own record: stopped':
+        '### سجل البوت نفسه: وقف',
+    '{n} resolved suggestion so far, which is too few to judge the record on. It is read from {n}.':
+        '{0} اقتراح محلول لحد دلوقتي، وده قليل إننا نحكم على السجل بيه. بيتقري من {1}.',
+    '{n} resolved suggestions so far, which is too few to judge the record on. It is read from {n}.':
+        '{0} اقتراح محلول لحد دلوقتي، وده قليل إننا نحكم على السجل بيه. بيتقري من {1}.',
     '### Calibration':
         '### المعايرة',
     "The model's numbers are raw: no correction is applied until {n} suggestions have resolved and there are {n}.":
@@ -8355,12 +8401,12 @@ def format_suggestion_markdown(suggestion, heading="###"):
         f"- **Edge after fees:** {suggestion['net_edge']:+.3f} "
         f"({suggestion['net_edge'] * 100:+.1f} points)",
         f"- **Confidence:** {_markdown_escape(suggestion['confidence'])}",
-        f"- **Paper stake:** ${suggestion['stake_usd']:.2f} of the "
-        f"${BANKROLL_MAX:g} bankroll"
-        + (f" (Kelly sized it at ${suggestion['kelly_stake_usd']:.2f})"
-           if suggestion.get("kelly_stake_usd")
-           and float(suggestion["kelly_stake_usd"]) > float(suggestion["stake_usd"]) + 0.005
-           else ""),
+        "- **If it wins:** "
+        + (f"{suggestion['return_pct']:+.0f}% on what it costs"
+           if isinstance(suggestion.get("return_pct"), (int, float))
+           else "not priced"),
+        f"- **What would change the mind:** "
+        f"{_markdown_escape(suggestion.get('change_mind') or 'not recorded')}",
         f"- **Resolves:** {_markdown_escape(str(suggestion['end_date'])[:10])}",
         f"- **Settles by:** {_markdown_escape(_resolution_line(suggestion))}",
         f"- **Why:** {_markdown_escape(suggestion.get('reason', 'no reason given'))}",
@@ -8524,12 +8570,10 @@ def suggestion_section_lines(suggestions, record_text=None):
     are the same, and format_suggestion_markdown still does the writing.
     """
     lines = ["", "## Picks", ""]
-    _total = round(sum(_float_or_zero(item.get("stake_usd")) for item in suggestions), 2)
     if suggestions:
         lines += [record_text or RECORD_UNMEASURED, ""]
-        lines += [f"Recommended: ${_total:.2f} of the ${BANKROLL_MAX:g} bankroll, "
-                  "in the order below. The amounts are shares of one bankroll, so "
-                  "they are not to be added to each other twice.", ""]
+        lines += ["Best first. A pick is a side and a price, not a position: "
+                  "nothing here is sized, staked or added up.", ""]
     grouped = {}
     for suggestion in suggestions:
         grouped.setdefault(suggestion.get("category") or "Other", []).append(suggestion)
@@ -8743,7 +8787,7 @@ def build_latest_report(run_started, counts, quota_hit, suggestions, state,
     if counts.get("record_stopped"):
         # The reason a run made no suggestion belongs next to the run, not only
         # in the record section at the bottom.
-        lines += ["", "No model call was spent this run: " + record_stake_factor(state)[2]]
+        lines += ["", "No model call was spent this run: " + record_run_verdict(state)[2]]
     provider_note = model_provider_note()
     if provider_note:
         lines += ["", provider_note]
@@ -8824,19 +8868,6 @@ def market_url(market):
     return f"https://polymarket.com/event/{quote(str(market['event_slug']), safe='-._')}"
 
 
-def _money(value, signed=False):
-    """Money the way a person writes it: the sign goes before the dollar sign.
-
-    "$-55.00" is what f"${value:+.2f}" produces, and it reads like a typo.
-    """
-    try:
-        amount = float(value or 0.0)
-    except (TypeError, ValueError):
-        amount = 0.0
-    sign = "-" if amount < 0 else ("+" if signed and amount > 0 else "")
-    return f"{sign}${abs(amount):.2f}"
-
-
 def _count(n, singular, plural=None):
     """A count with the right word after it. "1 run(s)" is a program talking."""
     try:
@@ -8863,6 +8894,14 @@ def _pct(value):
         return f"{float(value):.1f}%"
     except (TypeError, ValueError):
         return "no trades"
+
+
+def _signed_pct(value):
+    """A return in percent with its sign, or an honest absence."""
+    try:
+        return f"{float(value):+.1f}%"
+    except (TypeError, ValueError):
+        return "not scored"
 
 
 def _num(value, places=4):
@@ -8900,7 +8939,7 @@ def _gates_line(model):
     return "Gates: " + (", ".join(parts) if parts else "not recorded")
 
 
-def format_suggestion(market, side, evaluation, model, sources, stake, side_probability=None):
+def format_suggestion(market, side, evaluation, model, sources, side_probability=None):
     shown = sources[:3]
     lines = [
         "POLYMARKET - PAPER SUGGESTION (no money, no order)",
@@ -8912,7 +8951,8 @@ def format_suggestion(market, side, evaluation, model, sources, stake, side_prob
         + (f"   P(this side): {side_probability:.2f}" if side_probability is not None else ""),
         f"Edge after fees: {evaluation['net_edge']:+.3f} "
         f"({evaluation['net_edge'] * 100:+.1f} points)",
-        f"Confidence: {model['confidence']}   Paper stake: ${stake:.2f}",
+        f"Confidence: {model['confidence']}   "
+        f"If it wins: {win_return_pct(evaluation['best_ask']):+.0f}% on what it costs",
         f"Resolves: {market['end_date'][:10]}, in {_days(market.get('days_to_resolution'))}",
         "",
         f"Why: {model['reason'] or 'no reason given'}",
@@ -9485,15 +9525,19 @@ def _positioning_line(suggestion):
 
 
 def build_side_options(p_yes, context, market):
-    """Price both sides at the size the bankroll allows; return the ones that fit.
+    """Price both sides at the book probe size and return the ones it can fill.
 
-    Each side is priced at the whole bankroll first - the largest it could ever be,
-    and the vwap there is the worst case - then sized by Kelly on the bankroll.
+    Nothing is sized here and nothing is allocated: a side either has a price at
+    the probe size or the book could not fill an order on it, and that is the
+    whole test. The side, its probability and its best ask are fixed here, before
+    anything else in the run decides whether the pick is shown, so what a pick
+    says it would take and at what price cannot move with the rest of the run.
+
     Every gate records its own name on the side that hit it, and the side that got
-    furthest is returned with its price, edge and Kelly size whether or not it
-    became an option: without that, a row stopped at the sizing gates reads "no
-    side" with an empty edge, which cannot tell "never looked" from "looked and
-    too small".
+    furthest is returned with its price and edge whether or not it became an
+    option: without that, a row stopped at the book reads "no side" with an empty
+    edge, which cannot tell "never looked" from "looked and the book would not
+    fill it".
     """
     options = []
     best_attempt = None
@@ -9502,53 +9546,33 @@ def build_side_options(p_yes, context, market):
         ("no", 1.0 - p_yes, context["no_book"], book_levels(context["no_book"], "asks")),
     ):
         stop = ""
-        kelly = 0.0
-        probe = evaluate_side(probability, asks, market["fee_rate"], BANKROLL_MAX)
+        probe = evaluate_side(probability, asks, market["fee_rate"], BOOK_PROBE_USD)
         if not probe:
             stop = "no_fill_book"
-        else:
-            kelly = kelly_stake(probability, probe["vwap"], probe["fee_per_share"],
-                                bankroll=BANKROLL_MAX)
-            if _RECORD_STAKE_FACTOR[0] < 1.0:
-                kelly = round(kelly * _RECORD_STAKE_FACTOR[0], 2)
-            if kelly < 1.0:
-                # Under a dollar is not a position, it is noise.
-                stop = "no_fill_stake"
-        if probe:
-            attempt = {"side": side, "probability": probability,
-                       "best_ask": probe["best_ask"], "vwap": probe["vwap"],
-                       "fee_per_share": probe["fee_per_share"],
-                       "net_edge": probe["net_edge"], "kelly": round(kelly, 2),
-                       "stop": stop}
-            if best_attempt is None or attempt["net_edge"] > best_attempt["net_edge"]:
-                best_attempt = attempt
+        elif probe["slippage"] is not None and probe["slippage"] > MAX_SLIPPAGE:
+            # The book can fill the probe size, but not at the price it shows.
+            # That is a fact about the side worth knowing, and it is the same
+            # question as the one above, asked about the price instead of the
+            # size. The size is the probe, never a stake.
+            stop = "no_fill_slippage"
+        # Recorded whether or not the book could fill the probe size: a row that
+        # says "no side" with no price cannot tell "never looked" from "looked
+        # and the book would not fill it", and the price is there to be read
+        # either way.
+        attempt = {"side": side, "probability": probability,
+                   "best_ask": (probe or {}).get("best_ask", asks[0][0] if asks else None),
+                   "vwap": (probe or {}).get("vwap"),
+                   "fee_per_share": (probe or {}).get("fee_per_share"),
+                   "net_edge": (probe or {}).get("net_edge"),
+                   "stop": stop}
+        if (best_attempt is None
+                or _float_or_zero(attempt["net_edge"])
+                > _float_or_zero(best_attempt["net_edge"])):
+            best_attempt = attempt
         if stop:
             continue
-        stake = round(min(kelly, BANKROLL_MAX), 2)
-        final = evaluate_side(probability, asks, market["fee_rate"], stake)
-        if not final:
-            # The reason is this side's, and only this side's: written onto the
-            # other side's attempt it reported a book failure on a side whose book
-            # was fine, which is the same defect the slippage branch below already
-            # guards against.
-            if best_attempt.get("side") == side:
-                best_attempt["stop"] = best_attempt.get("stop") or "no_fill_book"
-            continue
-        if final["slippage"] is not None and final["slippage"] > MAX_SLIPPAGE:
-            if best_attempt.get("side") == side:
-                best_attempt["stop"] = "no_fill_slippage"
-            continue
-        # The exchange will not take an order under its own minimum, so a stake
-        # below it is not a pick: it is a number that cannot be placed.
-        min_shares = _float_or_zero(market.get("min_order_shares")) or MIN_ORDER_SHARES
-        min_usd = round(min_shares * _float_or_zero(final["best_ask"]), 2)
-        if stake < min_usd:
-            if best_attempt.get("side") == side:
-                best_attempt["stop"] = "no_fill_min_order"
-            continue
         options.append({"side": side, "probability": probability,
-                        "evaluation": final, "stake": stake,
-                        "kelly_stake": round(kelly, 2)})
+                        "evaluation": probe})
     # The reason the message prints is the one that stopped the side that got
     # furthest, not the first side that failed: on 2026-12-30 the 49ers NO side
     # was stopped by the exchange minimum and the row blamed a thin edge.
@@ -9647,7 +9671,6 @@ def full_analysis(context, budget):
             context["deep_ask"] = _attempt["best_ask"]
             context["deep_probability"] = _attempt["probability"]
             context["deep_edge"] = _attempt["net_edge"]
-            context["deep_kelly"] = _attempt["kelly"]
             context["deep_fee"] = _attempt.get("fee_per_share")
         return None, _fill_reason or "no_fill"
     best = max(options, key=lambda option: option["evaluation"]["net_edge"])
@@ -9658,7 +9681,6 @@ def full_analysis(context, budget):
     context["deep_ask"] = best["evaluation"]["best_ask"]
     context["deep_probability"] = best["probability"]
     context["deep_edge"] = best["evaluation"]["net_edge"]
-    context["deep_kelly"] = best.get("kelly_stake")
     context["deep_fee"] = best["evaluation"]["fee_per_share"]
     if best["evaluation"]["net_edge"] < MIN_EDGE:
         log(f"  best edge {best['evaluation']['net_edge']:+.3f} is under {MIN_EDGE:.2f}")
@@ -9726,12 +9748,13 @@ def full_analysis(context, budget):
         # all: the row builder looked for a key the suggestion never had.
         "tier": estimates.get("tier") or "",
         "net_edge": round(evaluation["net_edge"], 4),
-        "stake_usd": evaluation["stake_usd"],
-        # What Kelly wanted before the bankroll was shared out, kept so a row
-        # reduced by the cap can say so instead of looking like a smaller view.
-        "kelly_stake_usd": best.get("kelly_stake"),
-        "shares": round(evaluation["shares"], 3),
-        "fee_usd": evaluation["fee_usd"],
+        # What this side pays if it wins, in percent of what it costs. Not money
+        # of his: the price is the whole cost of the position, and this is what
+        # that price returns when the side settles at $1.
+        "return_pct": win_return_pct(evaluation["best_ask"]),
+        # The fact that would change this number, in the model's own words: the
+        # same line the file carries as "what would change my mind".
+        "change_mind": estimates.get("flip") or "",
         "news_query": context["query"],
         "sources": [
             {"title": item["title"], "publisher": item["publisher"],
@@ -9775,7 +9798,6 @@ def full_analysis(context, budget):
         "status": "open",
         "outcome_yes": None,
         "brier": None,
-        "pnl_usd": None,
         "resolved_at": None,
         # Only for markets that became suggestions: two extra reads on a market
         # that passed every gate, and none on the ones that did not.
@@ -10084,9 +10106,6 @@ def reset_run_globals(state):
         _PROVIDER_DOWN_SINCE[0] = _outage_start(state.get("runs") or [])
     _CALIBRATION[0] = state.get("calibration") or None
     _SANTIMENT[0] = state.get("santiment") or {}
-    # A stake factor left over from an earlier run in the same process would
-    # size this run's suggestions on a record it never read.
-    _RECORD_STAKE_FACTOR[0] = 1.0
     for key in _OTHER_CROWD_FAILURES:
         _OTHER_CROWD_FAILURES[key] = 0
     _MODEL_FAIL_STREAK[0] = 0
@@ -11078,7 +11097,6 @@ def paper_terms(context, suggestion):
         question = suggestion.get("question")
         condition_id = suggestion.get("condition_id")
         price_yes = suggestion.get("market_price_yes")
-        placeable = True
     else:
         side = context.get("deep_side")
         side_price = context.get("deep_ask")
@@ -11091,7 +11109,6 @@ def paper_terms(context, suggestion):
         question = market.get("question")
         condition_id = market.get("condition_id")
         price_yes = market.get("market_yes_price")
-        placeable = False
     if str(side or "").lower() not in ("yes", "no"):
         return None
     try:
@@ -11112,8 +11129,6 @@ def paper_terms(context, suggestion):
         "price": round(float(price_yes), 4),
         "edge": round(net_edge, 4),
         "fee_per_share": round(float(fee), 5) if isinstance(fee, (int, float)) else None,
-        "notional_usd": PAPER_NOTIONAL_USD,
-        "placeable": bool(placeable),
         "kind": "measurement",
         # The three numbers the bar reads, kept on the entry so the funnel and
         # the record cannot disagree about what cleared.
@@ -11152,9 +11167,8 @@ def paper_candidate(context, suggestion):
 
     The bar is the one the message uses, not a new one: a side, a price inside the
     15-85 band, a gap of at least PICK_MIN_GAP between the side's probability and
-    the price it would pay, and an edge after fees of at least MIN_EDGE. What the
-    bankroll and the exchange minimum would do with it is recorded separately, on
-    the entry, and never decides whether the edge gets measured.
+    the price it would pay, and an edge after fees of at least MIN_EDGE. Nothing
+    else decides whether the edge gets measured: there is no size to fit.
     """
     terms = paper_terms(context, suggestion)
     return terms if "edge" in paper_funnel(terms) else None
@@ -11199,7 +11213,6 @@ def record_paper_entry(state, context, suggestion, reason, when=None):
                     "edge", "net_edge", "price", "tier", "fee_per_share"):
             if key in entry:
                 existing[key] = entry[key]
-        existing["placeable"] = bool(suggestion) or bool(existing.get("placeable"))
         existing["stop"] = GATE_LABELS.get(reason, reason) if reason else "Became a pick"
         existing["at"] = when.isoformat()
         state["paper_record"] = record
@@ -11207,7 +11220,6 @@ def record_paper_entry(state, context, suggestion, reason, when=None):
     entry["at"] = when.isoformat()
     entry["status"] = "open"
     entry["stop"] = GATE_LABELS.get(reason, reason) if reason else "Became a pick"
-    entry["placeable"] = bool(suggestion) or entry["placeable"]
     record.append(entry)
     if len(record) > PAPER_KEPT:
         open_rows = [item for item in record if item.get("status") == "open"]
@@ -11257,15 +11269,12 @@ def score_paper_record(state):
         entry["brier"] = round((estimate - outcome) ** 2, 5)
         entry["market_brier"] = round((price - outcome) ** 2, 5)
         side_price = _float_or_zero(entry.get("side_price"))
-        notional = _float_or_zero(entry.get("notional_usd")) or PAPER_NOTIONAL_USD
-        if side_price > 0:
-            shares = notional / side_price
-            side_outcome = outcome if entry.get("side") == "yes" else 1 - outcome
-            fee = _float_or_zero(entry.get("fee_per_share"))
-            entry["pnl_usd"] = round(shares * (side_outcome - side_price) - shares * fee, 2)
-            entry["shares"] = round(shares, 3)
-        else:
-            entry["pnl_usd"] = None
+        side_outcome = outcome if entry.get("side") == "yes" else 1 - outcome
+        entry["side_outcome"] = side_outcome
+        # What the side returned, in percent of what it cost: the whole position
+        # on a loss, the price's own payoff on a win with the fee taken off.
+        entry["return_pct"] = settled_return_pct(bool(side_outcome == 1), side_price,
+                                                 entry.get("fee_per_share"))
         scored += 1
         time.sleep(0.3)
     if excluded:
@@ -11301,7 +11310,7 @@ def merge_open_duplicates(record):
             first["probability_before"] = first.get("side_probability")
         for key in ("side", "side_price", "side_probability", "side_gap", "estimate",
                     "edge", "net_edge", "price", "tier", "fee_per_share", "stop",
-                    "placeable", "at"):
+                    "at"):
             if key in entry:
                 first[key] = entry[key]
     return kept
@@ -11317,7 +11326,8 @@ def paper_record_summary(state):
     brier = [entry.get("brier") for entry in scored if isinstance(entry.get("brier"), (int, float))]
     market_brier = [entry.get("market_brier") for entry in scored
                     if isinstance(entry.get("market_brier"), (int, float))]
-    pnl = sum(_float_or_zero(entry.get("pnl_usd")) for entry in scored)
+    returns = [entry.get("return_pct") for entry in scored
+               if isinstance(entry.get("return_pct"), (int, float))]
     return {
         "entries": len(record),
         "open": open_count,
@@ -11327,10 +11337,9 @@ def paper_record_summary(state):
         "hit_rate": round(won / len(scored), 4) if scored else None,
         "brier": round(sum(brier) / len(brier), 4) if brier else None,
         "market_brier": round(sum(market_brier) / len(market_brier), 4) if market_brier else None,
-        "pnl_usd": round(pnl, 2),
-        "placeable": len([entry for entry in record if entry.get("placeable")]),
-        "placeable_open": len([entry for entry in record
-                               if entry.get("status") == "open" and entry.get("placeable")]),
+        # The average return of a settled side, in percent of what it cost. A
+        # loss is -100%, so this is the number a person means by "what it paid".
+        "avg_return_pct": round(sum(returns) / len(returns), 1) if returns else None,
     }
 
 
@@ -11443,21 +11452,6 @@ def record_estimate_prev(state, estimates, when=None):
         kept = dict(_ordered[-ESTIMATE_PREV_KEPT:])
     state["estimate_prev"] = kept
     return len(kept)
-
-
-def bankroll_after(remaining, amount, accepted):
-    """What is left of the bankroll after one candidate.
-
-    A pick that did not survive its gates holds nothing: the reservation used to
-    be taken before the blind, distance, dead-reason, instability and repeat
-    gates, so a pick they then rejected kept its share and the next candidate was
-    told there was less money than there was. Reserving at the end is also the
-    release: nothing is ever held for a pick that falls, so there is nothing to
-    hand back.
-    """
-    if not accepted or not amount:
-        return remaining
-    return round(float(remaining) - float(amount), 2)
 
 
 def record_estimate_stability(state, estimates, when=None, previous=None):
@@ -11831,10 +11825,11 @@ def paper_record_section(state):
     record = [entry for entry in (state.get("paper_record") or []) if isinstance(entry, dict)]
     lines = ["## The measurement record",
              "",
-             "Every side the deep stage took that cleared the pick bar, recorded at "
-             f"${PAPER_NOTIONAL_USD:g} a market whether or not his bankroll could size it. "
-             "This is how the edge gets measured before anything can be placed, and none "
-             "of it is a suggestion: his message and the page read the picks only.",
+             "Every side the deep stage took that cleared the pick bar, recorded whatever "
+             "else the run decided about it. This is how the edge gets measured, and none "
+             "of it is a suggestion: his message and the page read the picks only. Each "
+             "entry keeps the price it was taken at and the return that price paid, in "
+             "percent of what the side cost.",
              ""]
     line = (f"{_count(summary['entries'], 'entry', 'entries')}: "
             f"{summary['open']} open, {summary['scored']} settled"
@@ -11843,8 +11838,10 @@ def paper_record_section(state):
         line += (f". Right {summary['won']} of {summary['scored']} "
                  f"({round(100 * summary['won'] / summary['scored'])}%), "
                  f"Brier {summary['brier']:.4f} against the price's "
-                 f"{summary['market_brier']:.4f}, paper P&L "
-                 f"${summary['pnl_usd']:+.2f} at ${PAPER_NOTIONAL_USD:g} a market")
+                 f"{summary['market_brier']:.4f}, "
+                 + (f"average return {summary['avg_return_pct']:+.1f}% a side"
+                    if summary.get("avg_return_pct") is not None
+                    else "no settled return recorded"))
     lines.append(line + ".")
     flipped = [e for e in record if int(e.get("flips") or 0)]
     if flipped:
@@ -11854,26 +11851,28 @@ def paper_record_section(state):
                      "it was recorded. Each is still one measurement: the entry is scored on "
                      "the side it holds now, and the side and probability it held before are "
                      "kept beside it.")
-    lines.append(f"Of those entries, {summary['placeable']} could have been placed at "
-                 f"the ${BANKROLL_MAX:g} bankroll ({summary['placeable_open']} still open); "
-                 "the rest are measurement only.")
+    lines.append("Every entry is one side taken and scored when it settles. Nothing "
+                 "here is a position and nothing is placed.")
     for label, key in (("tier", "tier"), ("category", "category")):
         groups = {}
         for entry in record:
             if entry.get("status") != "scored":
                 continue
             name = str(entry.get(key) or "unknown")
-            slot = groups.setdefault(name, {"count": 0, "right": 0, "pnl": 0.0})
+            slot = groups.setdefault(name, {"count": 0, "right": 0, "returns": []})
             slot["count"] += 1
             slot["right"] += 1 if entry.get("won") else 0
-            slot["pnl"] += _float_or_zero(entry.get("pnl_usd"))
+            if isinstance(entry.get("return_pct"), (int, float)):
+                slot["returns"].append(float(entry["return_pct"]))
         if not groups:
             continue
         parts = []
         for name in sorted(groups, key=lambda item: (-groups[item]["count"], item)):
             slot = groups[name]
-            parts.append(f"{_markdown_escape(name)} {slot['right']}/{slot['count']} "
-                         f"(${slot['pnl']:+.2f})")
+            _avg = (round(sum(slot["returns"]) / len(slot["returns"]), 1)
+                    if slot["returns"] else None)
+            parts.append(f"{_markdown_escape(name)} {slot['right']}/{slot['count']}"
+                         + (f" ({_avg:+.1f}% a side)" if _avg is not None else ""))
         lines.append("")
         lines.append(f"By {label}: " + ", ".join(parts))
     return "\n".join(lines)
@@ -13027,18 +13026,16 @@ def cmd_scan():
         f"(budget {MODEL_CALLS_PER_RUN} calls, at most "
         f"{MAX_FULL_ANALYSIS_PER_RUN} markets reach the model)")
 
-    # The record decides the stake before any model call is paid for. A run that
-    # the bot's own results have stopped must not spend the ceiling finding out
-    # the same thing again.
-    stake_factor, stake_code, stake_note = record_stake_factor(state)
-    _RECORD_STAKE_FACTOR[0] = stake_factor
-    log(f"record stake: x{stake_factor:g} ({stake_code}) - {stake_note}")
-    if stake_factor <= 0:
+    # The record is read before any model call is paid for. A run that the bot's
+    # own results have stopped must not spend the ceiling finding out the same
+    # thing again.
+    allow, record_code, record_note = record_run_verdict(state)
+    log(f"record: {record_code} - {record_note}")
+    if not allow:
         counts["record_stopped"] = counts.get("record_stopped", 0) + len(shortlist)
         shortlist = []
 
     # Stage two: the expensive path, on the few that earned it.
-    remaining = BANKROLL_MAX
     tier_rows = []
     sent = 0
     analysed = 0
@@ -13066,42 +13063,20 @@ def cmd_scan():
             counts["errors"] += 1
             log(f"error on '{context['market']['question'][:50]}': {exc.__class__.__name__}")
             continue
-        amount = 0.0
         if suggestion:
-            # He gave the bankroll, not a stake: the amounts this run recommends
-            # are shares of one cap and cannot sum past it. Allocated here, in
-            # the order the deep stage judged the markets, so that order is the
-            # priority; and the fill is checked at the share actually proposed
-            # rather than at a size the book was never asked for.
-            wanted = _float_or_zero(suggestion.get("stake_usd"))
-            amount = share_bankroll(remaining, wanted)
-            if amount < 1.0:
-                # Not "the edge was too thin": the edge was fine and the money
-                # was already committed. Its own name, or the gate table blames
-                # the wrong thing.
-                counts["bankroll_short"] = counts.get("bankroll_short", 0) + 1
-                suggestion, reason = None, "no_fill_bankroll"
-            else:
-                _side_book = context.get("yes_book" if suggestion["side"] == "yes"
-                                         else "no_book")
-                sized = evaluate_side(suggestion["side_probability"],
-                                      book_levels(_side_book, "asks"),
-                                      context["market"]["fee_rate"], amount)
-                if not sized:
-                    counts["bankroll_short"] = counts.get("bankroll_short", 0) + 1
-                    suggestion, reason = None, "no_fill_book"
-                else:
-                    suggestion.update({
-                        "stake_usd": amount,
-                        "stake_wanted_usd": round(wanted, 2),
-                        "best_ask": round(sized["best_ask"], 4),
-                        "vwap": round(sized["vwap"], 4),
-                        "fee_per_share": round(sized["fee_per_share"], 5),
-                        "effective_cost": round(sized["effective_cost"], 5),
-                        "net_edge": round(sized["net_edge"], 4),
-                        "shares": round(sized["shares"], 3),
-                        "fee_usd": round(sized["fee_usd"], 4),
-                    })
+            # How far this market's estimate moved since the pass before this one.
+            # The number compared against is the one that pass stored for this
+            # market id: a key that is absent is a first sighting, and only that.
+            _seen = _prev_estimates.get(suggestion.get("condition_id") or "")
+            suggestion["moved_note"] = "first"
+            if isinstance(_seen, dict):
+                suggestion["moved_note"] = "unknown"
+                _before = _seen.get("p")
+                _now = suggestion.get("model_probability_yes")
+                if (isinstance(_before, (int, float)) and not isinstance(_before, bool)
+                        and isinstance(_now, (int, float))):
+                    suggestion["moved"] = float(_now) - float(_before)
+                    suggestion["moved_note"] = "moved"
         if suggestion and price_blind():
             _blind_why = blind_pick_reason(suggestion)
             if _blind_why:
@@ -13159,15 +13134,11 @@ def cmd_scan():
                     f"{_variance['usable']} of {_variance['calls']} at "
                     f"temperature {VARIANCE_TEMPERATURE} "
                     f"(prompt {_variance['prompt_hash']})")
-        # Reserved here, after the last gate. Every gate above can still drop
-        # the pick, and one that drops it must not keep its share of the cap.
-        remaining = bankroll_after(remaining, amount, bool(suggestion))
         counts[reason] = counts.get(reason, 0) + 1
-        # The measurement entry, written whether or not the bankroll or the
-        # exchange minimum would let him place it: the edge can only be measured
-        # on markets that settle, and at this bankroll almost nothing can. It
-        # cannot cost the pass: a record that stops a run is worse than a gap in
-        # the record.
+        # The measurement entry, written for every side the deep stage took: the
+        # edge can only be measured on markets that settle, and what the run
+        # decides to show has never been the thing being measured. It cannot cost
+        # the pass: a record that stops a run is worse than a gap in the record.
         try:
             _terms = paper_terms(context, _record_suggestion)
             _funnel = counts.setdefault("paper_funnel", {})
@@ -13264,25 +13235,8 @@ def cmd_scan():
         sent += 1
         counts["suggested"] = sent
         log(f"  -> SUGGESTION {suggestion['side'].upper()} edge {suggestion['net_edge']:+.3f}")
-        telegram_text = format_suggestion(
-            {"question": suggestion["question"], "event_slug": suggestion["event_slug"],
-             "category": suggestion.get("category", "Other"),
-             "end_date": suggestion["end_date"], "days_to_resolution": suggestion["days_to_resolution"]},
-            suggestion["side"],
-            {"vwap": suggestion["vwap"], "best_ask": suggestion["best_ask"],
-             "fee_per_share": suggestion["fee_per_share"], "net_edge": suggestion["net_edge"]},
-            {"probability_yes": suggestion["model_probability_yes"],
-             "confidence": suggestion["confidence"], "reason": suggestion["reason"],
-             "used_sources": suggestion["used_sources"],
-             "estimates": suggestion.get("estimates"),
-             "adversary_verdict": (suggestion.get("adversary") or {}).get("verdict"),
-             "articles_read": (suggestion.get("evidence_stats") or {}).get("articles_parsed")},
-            _selected_sources(suggestion, limit=3),
-            suggestion["stake_usd"],
-            suggestion["side_probability"],
-        )
-        # The message is sent once at the end of the run, carrying the best
-        # three markets, so a suggestion is not a second message on top of it.
+        # The message is sent once at the end of the run, carrying the picks, so
+        # a suggestion is not a second message on top of it.
         analysed_rows.append(analysed_row(context["market"], "suggested",
                                           suggestion=suggestion, deep=_deep))
 
@@ -13631,14 +13585,8 @@ def cmd_scan():
             # The rows are the picks: every one carries the side the deep stage
             # took, so the message and the picks cannot disagree.
             _message_rows = list(_shown)
-            _short = int(counts.get("bankroll_short", 0) or 0)
-            _ranked = len(_message_rows) + _short
-            _total_note = ""
-            if _short:
-                _total_note = (f"{_short} of {_ranked} ranked pick(s) did not fit the "
-                               "bankroll and are not proposed.")
             line = hourly_message(_message_rows, _coverage_text, run_started, provider_name,
-                                  bankroll_note_text=_total_note, record_text=record_line(state),
+                                  record_text=record_line(state),
                                   budget_stopped=bool(counts.get("budget_stopped")),
                                   budget_note=counts.get("budget_stopped_note") or "",
                                   estimate_lines=(estimate_message_lines(estimate_rows_now,
@@ -13850,10 +13798,14 @@ def entry_point(points, at_ts):
     return points[0]
 
 
-def score_path_rows(rows, rules=HISTORY_REPLAY_RULES, stake=PAPER_STAKE_USD):
-    """Hold-to-settlement against a stop and a target, on paths that already ended."""
-    hold = {"trades": 0, "wins": 0, "pnl_usd": 0.0}
-    rule_stats = [{"rule": dict(rule), "trades": 0, "wins": 0, "pnl_usd": 0.0,
+def score_path_rows(rows, rules=HISTORY_REPLAY_RULES):
+    """Hold-to-settlement against a stop and a target, on paths that already ended.
+
+    Every trade holds one unit and every number here is that unit's return in
+    percent: the summaries average it per trade, and the curve adds it up.
+    """
+    hold = {"trades": 0, "wins": 0, "return_pct": 0.0}
+    rule_stats = [{"rule": dict(rule), "trades": 0, "wins": 0, "return_pct": 0.0,
                    "exits": 0, "uncertain": 0} for rule in rules]
     bands = {}
     settlements = []
@@ -13867,16 +13819,17 @@ def score_path_rows(rows, rules=HISTORY_REPLAY_RULES, stake=PAPER_STAKE_USD):
         if outcome not in (0, 1) or not 0.0 < float(cost) < 1.0:
             continue
         won = (outcome == 1) if side == "yes" else (outcome == 0)
-        pnl = _settle_pnl(float(cost), stake, won)
+        ret = settled_return_pct(won, float(cost))
         hold["trades"] += 1
         hold["wins"] += 1 if won else 0
-        hold["pnl_usd"] += pnl
-        settlements.append({"at": row.get("resolved_ts") or points[-1][0], "pnl_usd": pnl})
+        hold["return_pct"] += ret
+        settlements.append({"at": row.get("resolved_ts") or points[-1][0],
+                            "return_pct": ret})
         band = bands.setdefault(price_band(row.get("yes_price", row.get("entry_price"))),
-                                {"trades": 0, "wins": 0, "pnl_usd": 0.0})
+                                {"trades": 0, "wins": 0, "return_pct": 0.0})
         band["trades"] += 1
         band["wins"] += 1 if won else 0
-        band["pnl_usd"] += pnl
+        band["return_pct"] += ret
         after = [point for point in points if point[0] >= row["entry_ts"]]
         range_row = dict(path_extremes(after) or {})
         range_row["gaps"] = row.get("gaps")
@@ -13889,21 +13842,27 @@ def score_path_rows(rows, rules=HISTORY_REPLAY_RULES, stake=PAPER_STAKE_USD):
                 stats["uncertain"] += 1
             if exit_hit.get("hit"):
                 stats["exits"] += 1
-                stats["pnl_usd"] += stake * (exit_hit["price"] / float(cost) - 1.0)
+                stats["return_pct"] += (exit_hit["price"] / float(cost) - 1.0) * 100.0
                 stats["wins"] += 1 if exit_hit["price"] > float(cost) else 0
             else:
-                stats["pnl_usd"] += pnl
+                stats["return_pct"] += ret
                 stats["wins"] += 1 if won else 0
     hold["hit_rate"] = (round(100.0 * hold["wins"] / hold["trades"], 1)
                         if hold["trades"] else None)
-    hold["pnl_usd"] = round(hold["pnl_usd"], 2)
+    hold["avg_return_pct"] = (round(hold["return_pct"] / hold["trades"], 1)
+                              if hold["trades"] else None)
+    hold.pop("return_pct", None)
     for stats in rule_stats:
         stats["hit_rate"] = (round(100.0 * stats["wins"] / stats["trades"], 1)
                              if stats["trades"] else None)
-        stats["pnl_usd"] = round(stats["pnl_usd"], 2)
+        stats["avg_return_pct"] = (round(stats["return_pct"] / stats["trades"], 1)
+                                   if stats["trades"] else None)
+        stats.pop("return_pct", None)
     for band in bands.values():
         band["hit_rate"] = round(100.0 * band["wins"] / band["trades"], 1) if band["trades"] else None
-        band["pnl_usd"] = round(band["pnl_usd"], 2)
+        band["avg_return_pct"] = (round(band["return_pct"] / band["trades"], 1)
+                                  if band["trades"] else None)
+        band.pop("return_pct", None)
     ordered = {label: bands[label] for label in
                [f"{low:.1f}-{high:.1f}" for low, high in PRICE_BANDS] + ["1.0"]
                if label in bands}
@@ -13988,38 +13947,31 @@ def render_history_replay(result, markets=0, lookback_days=7, skipped=None, rule
         f"price then: {ENTRY_RULES.get(rule, ENTRY_RULES['cheap'])}.",
         "",
         f"- Hold to settlement: {hold['wins']} of {hold['trades']} won "
-        f"({hold['hit_rate']}%), paper PnL {hold['pnl_usd']:+.2f} on "
-        f"{PAPER_STAKE_USD:g} a trade",
+        f"({hold['hit_rate']}%), average return {hold['avg_return_pct']:+.1f}% a trade",
     ]
     for stats in result.get("rules") or []:
         label = ("stop at half what was paid" if stats["rule"].get("kind") == "stop"
                  else "target at one and a half times")
         lines.append(f"- {label}: {stats['exits']} exited early, "
                      f"{stats['wins']} of {stats['trades']} won ({stats['hit_rate']}%), "
-                     f"paper PnL {stats['pnl_usd']:+.2f}")
+                     f"average return {stats['avg_return_pct']:+.1f}% a trade")
     bands = result.get("bands") or {}
     if len(bands) > 1:
         lines += ["", "By the price the side was bought at:", ""]
         for label, band in bands.items():
             lines.append(f"- {label}: {band['wins']} of {band['trades']} won "
-                         f"({band['hit_rate']}%), paper PnL {band['pnl_usd']:+.2f}")
+                         f"({band['hit_rate']}%), average return "
+                         f"{band['avg_return_pct']:+.1f}% a trade")
     uncertain = sum(stats["uncertain"] for stats in result.get("rules") or [])
     if uncertain:
         lines += ["", f"{uncertain} exit(s) could not be judged exactly: the path was "
                       "too coarse to see the level being touched."]
     equity = result.get("equity") or {}
     if equity.get("n"):
-        dip = equity["max_drawdown_usd"]
-        if dip >= equity["start_usd"]:
-            # A percentage of the bankroll past 100% is not a percentage of anything:
-            # say what it means instead of printing a number that cannot be one.
-            lines += ["", f"Worst peak-to-trough dip on flat stakes: {dip:.2f}, more "
-                          f"than the {equity['start_usd']:.0f} paper bankroll - this "
-                          "rule would have been wiped out before the sample ended."]
-        else:
-            lines += ["", f"Worst peak-to-trough dip on flat stakes: {dip:.2f} of the "
-                          f"{equity['start_usd']:.0f} paper bankroll "
-                          f"({equity['max_drawdown_pct']}%)."]
+        lines += ["", f"Worst peak-to-trough dip on flat positions of one unit: "
+                      f"{equity['max_drawdown_points']} percentage points of the "
+                      f"running return, which ended at {equity['final_pct']:+.1f}% "
+                      f"over {_count(equity['n'], 'settlement')}."]
     if skipped:
         parts = []
         if skipped.get("too_short"):
@@ -14395,8 +14347,8 @@ RESOLVED_KEEP_FIELDS = (
     "id", "created_at", "condition_id", "question", "category", "side", "event_slug",
     "end_date", "market_price_yes", "model_probability_yes", "side_probability",
     "best_ask", "pick",
-    "confidence", "net_edge", "stake_usd", "fee_usd", "status", "outcome_yes",
-    "brier", "market_brier", "pnl_usd", "won", "resolved_at", "dropped_by",
+    "confidence", "net_edge", "fee_per_share", "return_pct", "status", "outcome_yes",
+    "brier", "market_brier", "won", "resolved_at", "dropped_by",
     "lookup_failures", "last_lookup_error", "last_lookup_at",
     "unresolved_reason", "rules_fingerprint", "rules_changed",
 )
@@ -14546,16 +14498,12 @@ def cmd_resolve():
                 if side not in ("yes", "no"):
                     raise ValueError("side is not yes or no")
                 won = (outcome_yes == 1) if side == "yes" else (outcome_yes == 0)
-                shares = item.get("shares")
-                stake = item.get("stake_usd")
+                price = item.get("best_ask")
                 probability = item.get("model_probability_yes")
-                if not isinstance(shares, (int, float)) or isinstance(shares, bool):
-                    raise ValueError("shares is not a number")
-                if not isinstance(stake, (int, float)) or isinstance(stake, bool):
-                    raise ValueError("stake_usd is not a number")
+                if not isinstance(price, (int, float)) or isinstance(price, bool):
+                    raise ValueError("best_ask is not a number")
                 if not isinstance(probability, (int, float)) or isinstance(probability, bool):
                     raise ValueError("model_probability_yes is not a number")
-                payout = float(shares) if won else 0.0
                 item["status"] = "resolved"
                 item["outcome_yes"] = outcome_yes
                 item["brier"] = round((float(probability) - outcome_yes) ** 2, 5)
@@ -14566,8 +14514,11 @@ def cmd_resolve():
                 market_price = item.get("market_price_yes")
                 if isinstance(market_price, (int, float)):
                     item["market_brier"] = round((float(market_price) - outcome_yes) ** 2, 5)
-                item["pnl_usd"] = round(payout - float(stake)
-                                        - _float_or_zero(item.get("fee_usd")), 3)
+                # What the pick returned, in percent of what it cost: the whole
+                # position on a loss, the price's own payoff on a win with the
+                # fee taken off, because a measurement has to net it.
+                item["return_pct"] = settled_return_pct(won, price,
+                                                        item.get("fee_per_share"))
                 item["won"] = bool(won)
                 item["resolved_at"] = now_utc().isoformat()
                 prune_resolved(item)
@@ -15073,10 +15024,14 @@ def _variant_takes(variant, probability, price, confidence, curve):
     return None, p
 
 
-def replay_variant(variant, items, curve=None, stake=PAPER_STAKE_USD):
-    """Score a variant against resolved markets. No model, no network, no money."""
+def replay_variant(variant, items, curve=None):
+    """Score a variant against resolved markets. No model, no network, no money.
+
+    Each trade holds one unit, so its result is a return in percent of what that
+    unit cost: the whole unit on a loss, the price's own payoff on a win.
+    """
     trades = wins = 0
-    pnl = 0.0
+    returned = 0.0
     briers = []
     for item in items or []:
         probability = item.get("model_probability_yes")
@@ -15096,18 +15051,18 @@ def replay_variant(variant, items, curve=None, stake=PAPER_STAKE_USD):
         won = (outcome == 1) if side == "yes" else (outcome == 0)
         trades += 1
         wins += 1 if won else 0
-        pnl += (stake / cost - stake) if won else -stake
+        returned += settled_return_pct(won, cost)
         briers.append((used - outcome) ** 2)
     return {"trades": trades, "wins": wins,
             "hit_rate": round(100.0 * wins / trades, 1) if trades else None,
             "brier": round(sum(briers) / len(briers), 4) if briers else None,
-            "pnl_usd": round(pnl, 2)}
+            "avg_return_pct": round(returned / trades, 1) if trades else None}
 
 
-def price_follower(items, stake=PAPER_STAKE_USD):
+def price_follower(items):
     """The baseline every variant has to beat: do what the price says, always."""
     trades = wins = 0
-    pnl = 0.0
+    returned = 0.0
     briers = []
     for item in items or []:
         price = item.get("market_price_yes")
@@ -15121,12 +15076,12 @@ def price_follower(items, stake=PAPER_STAKE_USD):
         won = (outcome == 1) if side == "yes" else (outcome == 0)
         trades += 1
         wins += 1 if won else 0
-        pnl += (stake / cost - stake) if won else -stake
+        returned += settled_return_pct(won, cost)
         briers.append((float(price) - outcome) ** 2)
     return {"trades": trades, "wins": wins,
             "hit_rate": round(100.0 * wins / trades, 1) if trades else None,
             "brier": round(sum(briers) / len(briers), 4) if briers else None,
-            "pnl_usd": round(pnl, 2)}
+            "avg_return_pct": round(returned / trades, 1) if trades else None}
 
 
 def resolved_for_replay(state):
@@ -15531,12 +15486,8 @@ def path_exit(points, side, entry_price, rule):
     return {"hit": False}
 
 
-def _settle_pnl(cost, stake, won):
-    return (stake / cost - stake) if won else -stake
-
-
 def replay_with_paths(items, rules=None, variant=None, delay=FILL_DELAY_SECONDS,
-                      stake=PAPER_STAKE_USD, curve=None):
+                      curve=None):
     """Score hold-to-settlement and path exits, filling one run late.
 
     The fill is the price on the stored path at decision + delay, not the price the
@@ -15546,8 +15497,8 @@ def replay_with_paths(items, rules=None, variant=None, delay=FILL_DELAY_SECONDS,
     """
     variant = variant or {"min_edge": MIN_EDGE, "min_confidence": "low"}
     rules = rules or []
-    hold = {"trades": 0, "wins": 0, "pnl_usd": 0.0, "briers": []}
-    rule_stats = [{"rule": dict(rule), "trades": 0, "wins": 0, "pnl_usd": 0.0,
+    hold = {"trades": 0, "wins": 0, "return_pct": 0.0, "briers": []}
+    rule_stats = [{"rule": dict(rule), "trades": 0, "wins": 0, "return_pct": 0.0,
                    "exits": 0, "uncertain": 0} for rule in rules]
     late = {"measured": 0, "missing": 0}
     settlements = []
@@ -15581,13 +15532,13 @@ def replay_with_paths(items, rules=None, variant=None, delay=FILL_DELAY_SECONDS,
         if not 0.0 < cost < 1.0:
             continue
         won = (outcome == 1) if side == "yes" else (outcome == 0)
-        pnl = _settle_pnl(cost, stake, won)
+        ret = settled_return_pct(won, cost)
         hold["trades"] += 1
         hold["wins"] += 1 if won else 0
-        hold["pnl_usd"] += pnl
+        hold["return_pct"] += ret
         hold["briers"].append((used - outcome) ** 2)
         settlements.append({"at": resolved_epoch(item) or decided_ts or 0,
-                            "pnl_usd": pnl})
+                            "return_pct": ret})
         # The path after the fill is what a stop or a target would have seen.
         after = [[ts, p] for ts, p in points
                  if decided_ts is not None and ts >= decided_ts]
@@ -15606,10 +15557,10 @@ def replay_with_paths(items, rules=None, variant=None, delay=FILL_DELAY_SECONDS,
                 stats["uncertain"] += 1
             if exit_hit.get("hit"):
                 stats["exits"] += 1
-                stats["pnl_usd"] += stake * (exit_hit["price"] / cost - 1.0)
+                stats["return_pct"] += (exit_hit["price"] / cost - 1.0) * 100.0
                 stats["wins"] += 1 if exit_hit["price"] > cost else 0
             else:
-                stats["pnl_usd"] += pnl
+                stats["return_pct"] += ret
                 stats["wins"] += 1 if won else 0
     def _rate(stats):
         return round(100.0 * stats["wins"] / stats["trades"], 1) if stats["trades"] else None
@@ -15617,36 +15568,39 @@ def replay_with_paths(items, rules=None, variant=None, delay=FILL_DELAY_SECONDS,
     hold["brier"] = (round(sum(hold["briers"]) / len(hold["briers"]), 4)
                      if hold["briers"] else None)
     hold.pop("briers", None)
-    hold["pnl_usd"] = round(hold["pnl_usd"], 2)
+    hold["avg_return_pct"] = (round(hold["return_pct"] / hold["trades"], 1)
+                              if hold["trades"] else None)
+    hold.pop("return_pct", None)
     for stats in rule_stats:
         stats["hit_rate"] = _rate(stats)
-        stats["pnl_usd"] = round(stats["pnl_usd"], 2)
+        stats["avg_return_pct"] = (round(stats["return_pct"] / stats["trades"], 1)
+                                   if stats["trades"] else None)
+        stats.pop("return_pct", None)
     return {"hold": hold, "rules": rule_stats, "late_fills": late,
             "equity": equity_curve(settlements)}
 
 
-def equity_curve(settlements, start=PAPER_BANKROLL_USD):
-    """Cumulative paper PnL in resolution order, and the worst peak-to-trough dip."""
+def equity_curve(settlements):
+    """Cumulative return in resolution order, and the worst peak-to-trough dip.
+
+    There is no starting balance to plot against, so the curve starts at zero and
+    adds each settlement's own return in percent. The dip is how far the running
+    total fell from its own peak, in percentage points.
+    """
     rows = [row for row in settlements or []
-            if isinstance(row.get("pnl_usd"), (int, float))]
+            if isinstance(row.get("return_pct"), (int, float))]
     rows.sort(key=lambda row: row.get("at") or 0)
-    equity = float(start)
-    peak = equity
+    total = 0.0
+    peak = 0.0
     worst = 0.0
-    worst_pct = 0.0
     points = []
     for row in rows:
-        equity += float(row["pnl_usd"])
-        peak = max(peak, equity)
-        dip = peak - equity
-        if dip > worst:
-            worst = dip
-            worst_pct = (100.0 * dip / peak) if peak > 0 else 0.0
-        points.append([row.get("at"), round(equity, 2)])
-    return {"points": points, "final_usd": round(equity, 2),
-            "max_drawdown_usd": round(worst, 2),
-            "max_drawdown_pct": round(worst_pct, 1), "n": len(points),
-            "start_usd": round(float(start), 2)}
+        total += float(row["return_pct"])
+        peak = max(peak, total)
+        worst = max(worst, peak - total)
+        points.append([row.get("at"), round(total, 2)])
+    return {"points": points, "final_pct": round(total, 1),
+            "max_drawdown_points": round(worst, 1), "n": len(points)}
 
 
 def split_by_resolution(items, share=0.5):
@@ -16118,13 +16072,14 @@ def render_experiments(state):
         variants = state.get("variants") or []
     if not items:
         lines += [experiments_empty_line(state), ""]
-    rows = ["| Variant | Assumptions | Trades | Hit rate | Brier | Paper P&L | Status |",
+    rows = ["| Variant | Assumptions | Trades | Hit rate | Brier | Average return "
+            "| Status |",
             "| --- | --- | --- | --- | --- | --- | --- |"]
     baseline = price_follower(items) if items else {"trades": 0, "hit_rate": None,
-                                                    "brier": None, "pnl_usd": 0.0}
+                                                    "brier": None, "avg_return_pct": None}
     rows.append(f"| follow the price (baseline) | the market's own favourite | "
                 f"{baseline['trades']} | {_pct(baseline['hit_rate'])} | "
-                f"{_num(baseline['brier'])} | {_money(baseline['pnl_usd'], signed=True)} | "
+                f"{_num(baseline['brier'])} | {_signed_pct(baseline['avg_return_pct'])} | "
                 "baseline |")
     for variant in variants:
         result = variant.get("last_result") or {}
@@ -16133,7 +16088,7 @@ def render_experiments(state):
                     f"{_table_cell(variant_assumptions_text(variant.get('assumptions') or {}))} | "
                     f"{result.get('trades', 0)} | {_pct(result.get('hit_rate'))} | "
                     f"{_num(result.get('brier'))} | "
-                    f"{_money(result.get('pnl_usd') or 0.0, signed=True)} | "
+                    f"{_signed_pct(result.get('avg_return_pct'))} | "
                     f"{variant.get('status')} |")
     lines += rows
     retired = [v for v in variants if v.get("status") == "retired"]
@@ -16203,8 +16158,9 @@ def weekly_recap(state, start, now, settled, made, still_open):
                     "settled yet, so there is nothing to score.")
         return ("**Recap.** Nothing was suggested this week and nothing settled, so "
                 "the record did not move.")
-    pnl = sum(item.get("pnl_usd") or 0.0 for item in settled)
-    staked = sum(item.get("stake_usd") or 0.0 for item in settled)
+    returns = [item.get("return_pct") for item in settled
+               if isinstance(item.get("return_pct"), (int, float))]
+    average = round(sum(returns) / len(returns), 1) if returns else None
     wins = sum(1 for item in settled if item.get("won"))
     if made:
         opener = f"{_count(len(made), 'suggestion')} this week"
@@ -16213,14 +16169,15 @@ def weekly_recap(state, start, now, settled, made, still_open):
         # "0 suggestions this week, 9 settled" reads like a contradiction.
         opener = "nothing new suggested this week"
     line = (f"**Recap.** {opener}, {_count(len(settled), 'settled', 'settled')}: "
-            f"{_money(pnl, signed=True)} on {_money(staked)} staked, hit rate "
-            f"{100.0 * wins / len(settled):.0f}%.")
+            + (f"average return {average:+.1f}% a pick, " if average is not None
+               else "no settled return recorded, ")
+            + f"hit rate {100.0 * wins / len(settled):.0f}%.")
     if len(settled) > 1:
-        best = max(settled, key=lambda i: i.get("pnl_usd") or 0.0)
-        worst = min(settled, key=lambda i: i.get("pnl_usd") or 0.0)
-        line += (f" Best {_money(best.get('pnl_usd') or 0.0, signed=True)} "
+        best = max(settled, key=lambda i: i.get("return_pct") or 0.0)
+        worst = min(settled, key=lambda i: i.get("return_pct") or 0.0)
+        line += (f" Best {_signed_pct(best.get('return_pct'))} "
                  f"({_short_question(best)}); worst "
-                 f"{_money(worst.get('pnl_usd') or 0.0, signed=True)} "
+                 f"{_signed_pct(worst.get('return_pct'))} "
                  f"({_short_question(worst)}).")
     return line
 
@@ -16347,25 +16304,29 @@ def calibration_readiness(state):
     }
 
 
-def record_stake_factor(state):
-    """What the bot's own resolved record says the paper stake should be.
+def record_run_verdict(state):
+    """What the bot's own resolved record says about this run.
 
-    Returns (factor, code, sentence). Only resolved suggestions count, and only
+    Returns (allow, code, sentence). Only resolved suggestions count, and only
     once there are enough of them for a number to mean anything. Two separate
-    signs of a losing bot are needed to stop it outright: paper money lost and a
-    Brier score worse than the market's own. One of them alone only halves the
-    stake, because either can be noise.
+    signs of a losing bot are needed to stop it outright: settled picks that came
+    back negative on average, and a Brier score worse than the market's own. One
+    of them alone only says so, because either can be noise.
+
+    There is no stake to scale. With no money in the bot, a bad record can stop a
+    run, and that is the only thing it can do.
     """
     resolved = [s for s in (state.get("suggestions") or [])
                 if s.get("status") == "resolved"]
     n = len(resolved)
-    if n < RECORD_STAKE_MIN_RESOLVED:
-        return (1.0, "record_small",
-                f"{_count(n, 'resolved suggestion')} so far, which is too few to size "
-                f"the paper stake on. It stays at the base until "
-                f"{RECORD_STAKE_MIN_RESOLVED} have resolved.")
-    staked = sum(s.get("stake_usd") or 0.0 for s in resolved)
-    pnl = sum(s.get("pnl_usd") or 0.0 for s in resolved)
+    if n < RECORD_MIN_RESOLVED:
+        return (True, "record_small",
+                f"{_count(n, 'resolved suggestion')} so far, which is too few to judge "
+                f"the record on. It is read from {RECORD_MIN_RESOLVED}.")
+    returns = [s.get("return_pct") for s in resolved
+               if isinstance(s.get("return_pct"), (int, float))
+               and not isinstance(s.get("return_pct"), bool)]
+    average = round(sum(returns) / len(returns), 1) if returns else None
     scored = [s for s in resolved
               if isinstance(s.get("brier"), (int, float))
               and isinstance(s.get("market_brier"), (int, float))]
@@ -16374,22 +16335,23 @@ def record_stake_factor(state):
         model_brier = sum(s["brier"] for s in scored) / len(scored)
         market_brier = sum(s["market_brier"] for s in scored) / len(scored)
         behind = model_brier - market_brier
-    losing = pnl < 0
+    losing = average is not None and average < 0
     worse = behind is not None and behind > 0.005
-    record = (f"{_count(n, 'resolved suggestion')}: {_money(pnl, signed=True)} on "
-              f"{_money(staked)} staked")
+    record = (f"{_count(n, 'resolved suggestion')}: "
+              + (f"average return {average:+.1f}% on the settled ones"
+                 if average is not None else "no settled return recorded yet"))
     if behind is not None:
         record += (f", {abs(behind):.4f} Brier points "
                    + ("worse than" if behind > 0 else "better than") + " the price")
     if losing and worse:
-        return (0.0, "record_stopped",
+        return (False, "record_stopped",
                 f"The bot's own record stopped this run. {record}. Both signs are "
                 "against it, so no suggestion is made until the record improves.")
     if losing or worse:
-        return (0.5, "record_cautious",
-                f"Paper stake halved: {record}. One of the two signs is against the "
-                "bot, which may be noise, so it keeps working at half size.")
-    return (1.0, "record_ok", f"Paper stake at the base size. {record}.")
+        return (True, "record_cautious",
+                f"One of the two signs is against the bot: {record}. Either can be "
+                "noise, so it keeps working.")
+    return (True, "record_ok", f"The record is not against the bot. {record}.")
 
 
 def calibration_report(state):
@@ -16418,8 +16380,9 @@ def calibration_report(state):
                       "were made against are not the rules that settled them."]
         brier = sum(s["brier"] for s in resolved) / len(resolved)
         wins = sum(1 for s in resolved if s.get("won"))
-        pnl = sum(s.get("pnl_usd") or 0.0 for s in resolved)
-        staked = sum(s["stake_usd"] for s in resolved)
+        returns = [s.get("return_pct") for s in resolved
+                   if isinstance(s.get("return_pct"), (int, float))]
+        average = round(sum(returns) / len(returns), 1) if returns else None
         market_scored = [s for s in resolved if isinstance(s.get("market_brier"), (int, float))]
         lines += [
             "",
@@ -16429,8 +16392,9 @@ def calibration_report(state):
             # weaker record than the chat: whether HIGH beats MEDIUM is the whole
             # question the tiers exist to answer.
             *([tally_line(state)] if tally_line(state) else []),
-            f"Paper P&L: {_money(pnl, signed=True)} on {_money(staked)} staked "
-            f"({100.0 * pnl / staked if staked else 0:+.1f}%)",
+            "Average return on settled picks: "
+            + (f"{average:+.1f}% a pick, in percent of what each one cost"
+               if average is not None else "not recorded for these entries"),
             "",
         ]
         if market_scored:
@@ -16477,9 +16441,9 @@ def calibration_report(state):
         lines += ["", _no_score, "That is not evidence either way. Come back after a "
                   "few weeks."]
 
-    _factor, _code, _note = record_stake_factor(state)
-    _stake_word = {0.0: "stopped", 0.5: "half size"}.get(_factor, "base size")
-    lines += ["", f"### Paper stake: {_stake_word}", "", _note]
+    _allow, _code, _note = record_run_verdict(state)
+    _record_word = "stopped" if not _allow else "still running"
+    lines += ["", f"### The bot's own record: {_record_word}", "", _note]
     lines += ["", "### Calibration", "", calibration_line(state)]
     readiness = calibration_readiness(state)
     if readiness["table_ready"]:
@@ -17421,16 +17385,27 @@ def cmd_selftest():
     check("buy walks the ladder", fill and abs(fill["spent"] - 20.0) < 1e-6)
     check("vwap is above best ask when size is real", fill["vwap"] > 0.30)
     thin = simulate_buy([(0.30, 10.0)], 20.0)
-    check("unfilled stake is reported", thin["unfilled_usd"] > 0)
+    check("unfilled size is reported", thin["unfilled_usd"] > 0)
 
     # Edge and sizing
     ev = evaluate_side(0.45, asks, 0.05, 20.0)
     check("effective cost includes the fee", ev["effective_cost"] > ev["vwap"])
     check("edge is probability minus cost", abs(ev["net_edge"] - (0.45 - ev["effective_cost"])) < 1e-9)
     check("no edge when the model agrees with the price", evaluate_side(0.30, asks, 0.05, 20.0)["net_edge"] < 0.01)
-    check("kelly on his bankroll never exceeds it",
-          kelly_stake(0.95, 0.30, 0.0, bankroll=BANKROLL_MAX) <= BANKROLL_MAX
-          and kelly_stake(0.95, 0.30, 0.0) <= PAPER_BANKROLL_USD)
+    # Nothing is sized any more. What a side pays if it wins is a property of its
+    # price alone, and it is the number every surface quotes.
+    check("the return if it wins is (1 - price) / price",
+          win_return_pct(0.44) == 127.3 and win_return_pct(0.25) == 300.0,
+          f"{win_return_pct(0.44)} {win_return_pct(0.25)}")
+    check("a price with no room to run has no return to quote",
+          win_return_pct(1.0) is None and win_return_pct(0.0) is None
+          and win_return_pct(None) is None)
+    check("the fee comes off the win return when the caller has it",
+          win_return_pct(0.44, 0.01) < win_return_pct(0.44),
+          f"{win_return_pct(0.44, 0.01)} vs {win_return_pct(0.44)}")
+    check("a settled loss costs the whole position",
+          settled_return_pct(False, 0.44) == -100.0
+          and settled_return_pct(True, 0.44) == win_return_pct(0.44))
 
     # Market parsing
     raw = {
@@ -17745,7 +17720,7 @@ def cmd_selftest():
     scored_week_state = {
         "suggestions": [
             {"created_at": now_utc().isoformat(), "status": "resolved", "brier": 0.10,
-             "market_brier": 0.20, "won": True, "stake_usd": 20.0, "pnl_usd": 5.0,
+             "market_brier": 0.20, "won": True, "return_pct": 25.0,
              "model_probability_yes": 0.7, "confidence": "medium"} for _ in range(6)],
         "runs": [], "shadow": [],
     }
@@ -17763,7 +17738,7 @@ def cmd_selftest():
         "suggestions": [{"created_at": (now_utc() - timedelta(days=9)).isoformat(),
                          "resolved_at": (now_utc() - timedelta(hours=3)).isoformat(),
                          "status": "resolved", "brier": 0.2, "market_brier": 0.25,
-                         "won": True, "stake_usd": 20.0, "pnl_usd": 4.0,
+                         "won": True, "return_pct": 20.0,
                          "model_probability_yes": 0.6, "confidence": "medium"}],
         "runs": [], "shadow": [], "benchmark": []}
     _settled_week = weekly_summary(_settled_state)
@@ -17774,15 +17749,15 @@ def cmd_selftest():
     # The recap card: one line at the top of the weekly read that answers what a
     # person opens the page to ask.
     _recap = weekly_recap(None, now_utc(), now_utc(),
-                          [{"won": True, "pnl_usd": 5.0, "stake_usd": 20.0,
+                          [{"won": True, "return_pct": 25.0,
                             "question": "Did the thing happen?"},
-                           {"won": False, "pnl_usd": -20.0, "stake_usd": 20.0,
+                           {"won": False, "return_pct": -100.0,
                             "question": "Did the other thing happen?"}],
                           [], [])
-    check("the recap states the paper result and the hit rate",
-          "-$15.00" in _recap and "50%" in _recap, _recap)
+    check("the recap states the average return and the hit rate",
+          "-37.5% a pick" in _recap and "50%" in _recap, _recap)
     check("the recap names the best and the worst",
-          "Best +$5.00" in _recap and "worst -$20.00" in _recap, _recap)
+          "Best +25.0%" in _recap and "worst -100.0%" in _recap, _recap)
     check("the recap says settled, not settleds", "settleds" not in _recap, _recap)
     check("the recap explains a settlement with no new suggestions",
           "nothing new suggested this week" in _recap, _recap)
@@ -17849,18 +17824,18 @@ def cmd_selftest():
     _rec_head = "\n".join(_recovered_report.splitlines()[:10])
     check("a recovered record says so at the top of the report",
           "could not be read" in _rec_head and "state.json.corrupt" in _rec_head, _rec_head)
-    check("money puts the sign before the dollar sign", _money(-55.0, signed=True) == "-$55.00",
-          _money(-55.0, signed=True))
-    check("a plain amount has no plus", _money(180.0) == "$180.00", _money(180.0))
+    # A losing record is a negative return, and it is written as one. There is
+    # no dollar figure left anywhere in this report to write it as.
     _loss_state = {"suggestions": [{"created_at": now_utc().isoformat(), "status": "resolved",
                                     "brier": 0.3, "market_brier": 0.2, "won": False,
-                                    "stake_usd": 20.0, "pnl_usd": -20.0,
+                                    "return_pct": -100.0,
                                     "model_probability_yes": 0.6, "confidence": "low"}],
                    "runs": [], "shadow": [], "benchmark": []}
-    check("a losing record is written as -$20.00, not $-20.00",
-          "-$20.00" in calibration_report(_loss_state)
-          and "$-" not in calibration_report(_loss_state),
-          [ln for ln in calibration_report(_loss_state).splitlines() if "P&L" in ln])
+    _loss_report = calibration_report(_loss_state)
+    check("a losing record reads as a negative return in percent",
+          "Average return on settled picks: -100.0%" in _loss_report
+          and "$" not in _loss_report,
+          [ln for ln in _loss_report.splitlines() if "return" in ln])
     # A page cut at the download cap is not the whole article, and the run has to
     # say so. Before this, a 900 KB page was trimmed mid-body and still reported as
     # "article read", so a sentence that fell past the cut read as a fact the piece
@@ -18081,14 +18056,14 @@ def cmd_selftest():
                   "resolved_ts": 9000,
                   "path": [[0, 0.40], [1800, 0.40], [3600, 0.46], [5400, 0.50]]}]
     _late = replay_with_paths(_resolved)
-    _hold_pnl = round(PAPER_STAKE_USD / 0.46 - PAPER_STAKE_USD, 2)
+    _hold_ret = win_return_pct(0.46)
     check("a trade is filled one run late, at the path price",
-          _late["hold"]["pnl_usd"] == _hold_pnl and _late["late_fills"]["measured"] == 1,
-          str(_late["hold"]))
+          _late["hold"]["avg_return_pct"] == _hold_ret
+          and _late["late_fills"]["measured"] == 1, str(_late["hold"]))
     _at_decision = replay_with_paths(_resolved, delay=0)
     check("the same trade at the decision price makes more",
-          _at_decision["hold"]["pnl_usd"] > _late["hold"]["pnl_usd"],
-          f"{_at_decision['hold']['pnl_usd']} vs {_late['hold']['pnl_usd']}")
+          _at_decision["hold"]["avg_return_pct"] > _late["hold"]["avg_return_pct"],
+          f"{_at_decision['hold']['avg_return_pct']} vs {_late['hold']['avg_return_pct']}")
     _no_path = replay_with_paths([{**_resolved[0], "path": []}])
     check("a trade with no path says it could not measure the fill",
           _no_path["late_fills"]["missing"] == 1, str(_no_path["late_fills"]))
@@ -18145,8 +18120,9 @@ def cmd_selftest():
           str(_range_stopped["rules"][0]))
     check("a stop that fired is scored as an exit, not as the settlement",
           _stopped["rules"][0]["exits"] == 1
-          and _stopped["rules"][0]["pnl_usd"] > _stopped["hold"]["pnl_usd"],
-          f"stop {_stopped['rules'][0]['pnl_usd']} vs hold {_stopped['hold']['pnl_usd']}")
+          and _stopped["rules"][0]["avg_return_pct"] > _stopped["hold"]["avg_return_pct"],
+          f"stop {_stopped['rules'][0]['avg_return_pct']} vs "
+          f"hold {_stopped['hold']['avg_return_pct']}")
 
     check("a relative stop is measured against what was paid",
           path_exit([[0, 0.40], [600, 0.18]], "yes", 0.40,
@@ -18182,13 +18158,15 @@ def cmd_selftest():
     check("the ledger says nothing is out of sample when the record is too small",
           _pr.get("out_of_sample") is None, str(_pr.get("out_of_sample")))
 
-    _curve = equity_curve([{"at": 1, "pnl_usd": 10.0}, {"at": 2, "pnl_usd": -30.0},
-                           {"at": 3, "pnl_usd": 5.0}], start=100.0)
-    check("the equity curve ends where the trades took it",
-          _curve["final_usd"] == 85.0, str(_curve["final_usd"]))
-    check("the drawdown is the worst peak-to-trough dip",
-          _curve["max_drawdown_usd"] == 30.0 and _curve["max_drawdown_pct"] == 27.3,
-          f"{_curve['max_drawdown_usd']} / {_curve['max_drawdown_pct']}")
+    _curve = equity_curve([{"at": 1, "return_pct": 10.0}, {"at": 2, "return_pct": -30.0},
+                           {"at": 3, "return_pct": 5.0}])
+    check("the return curve ends where the trades took it",
+          _curve["final_pct"] == -15.0, str(_curve["final_pct"]))
+    check("the worst dip is the drop from the peak, in points",
+          _curve["max_drawdown_points"] == 30.0, str(_curve["max_drawdown_points"]))
+    check("a curve that only goes up has no dip",
+          equity_curve([{"at": 1, "return_pct": 10.0}, {"at": 2, "return_pct": 5.0}
+                        ])["max_drawdown_points"] == 0.0)
 
     def _resolved_on(day):
         return {"resolved_at": f"2026-12-{day:02d}T00:00:00+00:00"}
@@ -19607,11 +19585,11 @@ def cmd_selftest():
             "conditionId": cid, "closed": True, "outcomePrices": '["1", "0"]'}
         _res_state = {"version": 1, "runs": [], "suggestions": [
             {"status": "open", "question": "a record with no market id"},
-            {"status": "open", "condition_id": "0xgood", "side": "yes", "shares": 10.0,
-             "stake_usd": 5.0, "model_probability_yes": 0.8, "market_price_yes": 0.5,
+            {"status": "open", "condition_id": "0xgood", "side": "yes", "best_ask": 0.5,
+             "model_probability_yes": 0.8, "market_price_yes": 0.5,
              "end_date": (now_utc() + timedelta(days=3)).isoformat()},
             {"status": "open", "condition_id": "0xbad", "side": "yes",
-             "stake_usd": 5.0, "model_probability_yes": 0.8},
+             "model_probability_yes": 0.8},
         ]}
         with open(STATE_PATH, "w", encoding="utf-8") as fh:
             json.dump(_res_state, fh)
@@ -19627,7 +19605,7 @@ def cmd_selftest():
               ["unresolved_reason"], str(_res_items.get("a record with no market id")))
         check("a record missing a number is marked unresolved, with the field named",
               _res_items["0xbad"]["status"] == "unresolved"
-              and "shares" in _res_items["0xbad"]["unresolved_reason"],
+              and "best_ask" in _res_items["0xbad"]["unresolved_reason"],
               str(_res_items.get("0xbad")))
         check("the sound record behind them is still scored",
               _res_items["0xgood"]["status"] == "resolved"
@@ -20006,36 +19984,38 @@ def cmd_selftest():
     finally:
         globals()["simulate_buy"] = _real_simulate
 
-    # The record sizes the paper stake, and can stop the run. A system that
-    # publishes its record and never acts on it is not evaluating itself.
-    def _record(n, pnl_each, brier, market_brier):
+    # The record can stop a run, and that is all it can do: with no money in the
+    # bot there is no stake to scale, and a bad record cannot be made to look
+    # better by betting differently.
+    def _record(n, ret_each, brier, market_brier):
         return {"suggestions": [
-            {"status": "resolved", "stake_usd": 20.0, "pnl_usd": pnl_each,
-             "brier": brier, "market_brier": market_brier, "won": pnl_each > 0}
+            {"status": "resolved", "return_pct": ret_each,
+             "brier": brier, "market_brier": market_brier, "won": ret_each > 0}
             for _ in range(n)]}
 
-    _f, _c, _why = record_stake_factor({"suggestions": []})
-    check("a record with nothing resolved keeps the stake at the base",
-          _f == 1.0 and _c == "record_small", f"{_f} {_c}")
-    check("the stake note says how many are needed",
-          str(RECORD_STAKE_MIN_RESOLVED) in _why, _why)
-    _f, _c, _why = record_stake_factor(_record(RECORD_STAKE_MIN_RESOLVED - 1, -2.0, 0.30, 0.20))
-    check("a losing record too small to mean anything does not halve the stake",
-          _f == 1.0, f"{_f} {_c}")
-    _f, _c, _why = record_stake_factor(_record(RECORD_STAKE_MIN_RESOLVED, 1.0, 0.15, 0.20))
-    check("a winning record leaves the stake alone", _f == 1.0 and _c == "record_ok",
+    _f, _c, _why = record_run_verdict({"suggestions": []})
+    check("a record with nothing resolved lets the run go on",
+          _f is True and _c == "record_small", f"{_f} {_c}")
+    check("the record note says how many are needed",
+          str(RECORD_MIN_RESOLVED) in _why, _why)
+    _f, _c, _why = record_run_verdict(_record(RECORD_MIN_RESOLVED - 1, -100.0, 0.30, 0.20))
+    check("a losing record too small to mean anything does not stop the run",
+          _f is True, f"{_f} {_c}")
+    _f, _c, _why = record_run_verdict(_record(RECORD_MIN_RESOLVED, 40.0, 0.15, 0.20))
+    check("a winning record lets the run go on", _f is True and _c == "record_ok",
           f"{_f} {_c} {_why}")
-    _f, _c, _why = record_stake_factor(_record(RECORD_STAKE_MIN_RESOLVED, -1.0, 0.15, 0.20))
-    check("losing money with a better Brier only halves the stake",
-          _f == 0.5 and _c == "record_cautious", f"{_f} {_c}")
-    _f, _c, _why = record_stake_factor(_record(RECORD_STAKE_MIN_RESOLVED, 1.0, 0.30, 0.20))
-    check("a worse Brier with money made only halves the stake",
-          _f == 0.5 and _c == "record_cautious", f"{_f} {_c}")
-    _f, _c, _why = record_stake_factor(_record(RECORD_STAKE_MIN_RESOLVED, -1.0, 0.30, 0.20))
-    check("losing money and scoring worse than the price stops the run",
-          _f == 0.0 and _c == "record_stopped", f"{_f} {_c}")
+    _f, _c, _why = record_run_verdict(_record(RECORD_MIN_RESOLVED, -100.0, 0.15, 0.20))
+    check("a losing record with a better Brier only says so",
+          _f is True and _c == "record_cautious", f"{_f} {_c}")
+    _f, _c, _why = record_run_verdict(_record(RECORD_MIN_RESOLVED, 40.0, 0.30, 0.20))
+    check("a worse Brier on a winning record only says so",
+          _f is True and _c == "record_cautious", f"{_f} {_c}")
+    _f, _c, _why = record_run_verdict(_record(RECORD_MIN_RESOLVED, -100.0, 0.30, 0.20))
+    check("a losing record that also scores worse than the price stops the run",
+          _f is False and _c == "record_stopped", f"{_f} {_c}")
     check("the stop explains itself with both numbers",
-          "Brier points worse than the price" in _why and "staked" in _why, _why)
+          "Brier points worse than the price" in _why
+          and "average return" in _why, _why)
     check("a stopped record is named as a gate",
           GATE_LABELS.get("record_stopped") == "The bot's own record stopped it")
 
@@ -20190,15 +20170,18 @@ def cmd_selftest():
          "points": [[0, 0.30], [1000, 0.40], [2000, 0.50]], "resolved_ts": 2000},
     ]
     _scored = score_path_rows(_history)
+    # One unit a trade, so the three settle at +150%, -100% and -100%: an average
+    # of -16.7% a trade. There is no notional in it to turn that into dollars.
     check("the history replay scores holding to settlement",
           _scored["hold"]["trades"] == 3 and _scored["hold"]["wins"] == 1
-          and _scored["hold"]["pnl_usd"] == -10.0, str(_scored["hold"]))
+          and _scored["hold"]["avg_return_pct"] == -16.7, str(_scored["hold"]))
     _stop_rule = _scored["rules"][0]
     check("a stop that fired is scored at the level, not at the bottom",
-          _stop_rule["exits"] == 1 and _stop_rule["pnl_usd"] == 0.0, str(_stop_rule))
+          _stop_rule["exits"] == 1 and _stop_rule["avg_return_pct"] == 0.0,
+          str(_stop_rule))
     _target_rule = _scored["rules"][1]
     check("a target that fired is scored at the level, not at the top",
-          _target_rule["exits"] == 1 and _target_rule["pnl_usd"] == 20.0,
+          _target_rule["exits"] == 1 and _target_rule["avg_return_pct"] == 33.3,
           str(_target_rule))
     _hit = exit_from_extremes({"low": 0.05, "low_at": 1, "high": 0.60, "high_at": 2},
                               "yes", 0.40, {"kind": "stop", "factor": 0.5})
@@ -21488,9 +21471,12 @@ def cmd_selftest():
         "yes", {"vwap": 0.44, "best_ask": 0.44, "fee_per_share": 0.0123, "net_edge": 0.168},
         {"probability_yes": 0.62, "confidence": "medium", "reason": "r", "used_sources": [1],
          "estimates": {"spread": 0.0}, "adversary_verdict": "survived", "articles_read": 1},
-        [], 7.65, 0.62)
+        [], 0.62)
     check("the message states the edge in points as well as probability",
           "(+16.8 points)" in _edge_text, _edge_text)
+    check("the message states the return if it wins, and no stake",
+          "If it wins: +127%" in _edge_text and "stake" not in _edge_text.lower(),
+          _edge_text)
     check("the message states the resolution in whole days",
           "in 36 days" in _edge_text, _edge_text)
 
@@ -22199,19 +22185,14 @@ def cmd_selftest():
                  "unparsed": []})
 
     def _run(estimates, adversary, why="the market is asleep", price_yes=0.55,
-             budget=None, bankroll=100.0):
-        # Run at a $100 bankroll unless the check is about the size: at $20 a
-        # Kelly stake on a six-point edge is under the exchange minimum order,
-        # so every suggestion-path check would be measuring the minimum instead
-        # of what it is named for. The minimum and the $20 bankroll are checked
-        # on their own, below.
+             budget=None):
+        # Nothing is sized any more, so there is no bankroll to set here: a side
+        # is taken or it is not, and the book probe decides whether it has a price.
         fake_ask, state = _stub(estimates, adversary, why)
         real_key_run = globals()["API_KEY"]
-        real_bankroll = globals()["BANKROLL_MAX"]
         globals()["API_KEY"] = "test-key"   # a configured provider, stubbed below
         globals()["ask_model"] = fake_ask
         globals()["gather_evidence"] = _stub_gather
-        globals()["BANKROLL_MAX"] = bankroll
         try:
             budget = budget or ModelBudget()
             budget.start_candidate()
@@ -22221,7 +22202,6 @@ def cmd_selftest():
             globals()["API_KEY"] = real_key_run
             globals()["ask_model"] = real_ask
             globals()["gather_evidence"] = real_gather
-            globals()["BANKROLL_MAX"] = real_bankroll
 
     # No key is not a bad answer. The market stops before any article is read,
     # because there is nothing to ask at the end of that reading.
@@ -22343,31 +22323,19 @@ def cmd_selftest():
           len(suggestion.get("rules_fingerprint") or "") == 16,
           str(suggestion.get("rules_fingerprint")))
 
-    # The record's factor reaches the stake the suggestion actually carries,
-    # and it can only ever make it smaller.
+    # A suggestion carries a side, a price and what that price pays, and no
+    # amount of any kind: there is no bankroll for a record to scale.
     _base_suggestion, _base_reason, _c, _b = _run(
         [0.55, 0.53], {"defeats_thesis": False, "reason": "no objection"})
-    try:
-        _RECORD_STAKE_FACTOR[0] = 0.5
-        _half_suggestion, _half_reason, _c, _b = _run(
-            [0.55, 0.53], {"defeats_thesis": False, "reason": "no objection"})
-    finally:
-        _RECORD_STAKE_FACTOR[0] = 1.0
-    # At a $20 bankroll a halved record halves the Kelly size, and half of a
-    # dollar-sized pick is under the floor, so the row is dropped rather than
-    # rounded up. Both outcomes are the honest one; what must not happen is a
-    # pick proposed at the un-halved size.
-    check("a halved record halves the Kelly size, or drops the pick under the floor",
-          (_half_suggestion is None
-           and _base_suggestion["kelly_stake_usd"] / 2 < 1.0)
-          or (_half_suggestion
-              and abs(_half_suggestion["kelly_stake_usd"]
-                      - _base_suggestion["kelly_stake_usd"] / 2) < 0.02),
-          f"{(_base_suggestion or {}).get('kelly_stake_usd')} vs "
-          f"{(_half_suggestion or {}).get('kelly_stake_usd')}")
-    check("a single pick is never proposed at more than the bankroll",
-          _base_suggestion and 0 < _base_suggestion["stake_usd"] <= BANKROLL_MAX,
-          str((_base_suggestion or {}).get("stake_usd")))
+    check("a suggestion carries no stake, no Kelly size and no P&L",
+          _base_suggestion is not None
+          and not any(key in _base_suggestion for key in
+                      ("stake_usd", "kelly_stake_usd", "pnl_usd", "shares", "fee_usd")),
+          str(sorted(_base_suggestion or {}))[:200])
+    check("a suggestion carries the return its price pays if it wins",
+          _base_suggestion is not None
+          and _base_suggestion.get("return_pct") == win_return_pct(_base_suggestion["best_ask"]),
+          str((_base_suggestion or {}).get("return_pct")))
 
     suggestion, reason, calls, _b = _run([0.70, 0.45], {"defeats_thesis": False, "reason": "x"})
     check("wide disagreement produces no suggestion",
@@ -22548,17 +22516,14 @@ def cmd_selftest():
                                "resolution_note": "a note about the rules",
                                "used_sources": [1]})
         real_key_risk = globals()["API_KEY"]
-        real_bankroll_risk = globals()["BANKROLL_MAX"]
         globals()["API_KEY"] = "test-key"   # a configured provider, stubbed below
         globals()["ask_model"] = fake
         globals()["gather_evidence"] = _stub_gather
-        globals()["BANKROLL_MAX"] = 100.0   # so the exchange minimum is not the subject
         try:
             _budget = ModelBudget()
             _budget.start_candidate()
             return full_analysis(_test_context(), _budget)
         finally:
-            globals()["BANKROLL_MAX"] = real_bankroll_risk
             globals()["API_KEY"] = real_key_risk
             globals()["ask_model"] = real_ask
             globals()["gather_evidence"] = real_gather
@@ -23001,48 +22966,40 @@ def cmd_selftest():
                   "side": "yes", "side_probability": 0.71, "best_ask": 0.62,
                   "market_price_yes": 0.62, "tier": "high", "event_slug": "will-the-fed-cut",
                   "slug": "will-the-fed-cut",
-                  "stake_usd": 12.4, "kelly_stake_usd": 12.4,
+                  "return_pct": 61.3, "change_mind": "a member says a cut is coming",
                   "reason": "the January meeting has no cut priced and two members said so; more"}),
         pick_row({"condition_id": "0xbtc", "question": "Will Bitcoin reach $52,500?",
                   "side": "no", "side_probability": 0.70, "best_ask": 0.64,
                   "market_price_yes": 0.36, "tier": "medium", "event_slug": "will-bitcoin-reach",
-                  "stake_usd": 3.1, "kelly_stake_usd": 7.4,
+                  "return_pct": 56.3, "change_mind": "an ETF approval lands early",
                   "reason": "the halving is priced and the flow is one-sided"}),
         {"market": {"question": "Fourth, must not appear", "market_yes_price": 0.5},
          "reason": "no view", "model_probability": None, "price": 0.5, "gap": None},
     ]
     _hm = hourly_message(_hm_rows, "12 of 58 markets covered today, 40 of 450 model calls used",
-                         _qr_when, "fallback gemini-3.5-flash-lite",
-                         bankroll_note_text=bankroll_note(_hm_rows))
+                         _qr_when, "fallback gemini-3.5-flash-lite")
     check("every row of the message leads with its side",
-          "\n1. YES " in _hm and "\n2. NO " in _hm, _hm)
+          "\n1. TAKE YES " in _hm and "\n2. TAKE NO " in _hm, _hm)
     check("a row with no side is not shown",
           "Fourth, must not appear" not in _hm, _hm)
-    check("a row carries the side, the price of that side, the bot's number, the gap, "
-          "the amount and the link",
-          "@ 62%" in _hm and "bot 71%" in _hm and "gap +9" in _hm and "$12.40" in _hm
+    check("a row carries the side, the price of that side, the bot's number, the gap "
+          "and the link",
+          "price 62%" in _hm and "bot 71%" in _hm and "+9 points" in _hm
           and "https://polymarket.com/market/will-the-fed-cut" in _hm, _hm)
+    check("a row carries the confidence, the return, the movement, the reason and "
+          "what would change the mind",
+          "confidence high" in _hm and "if it wins: +61%" in _hm
+          and "first sighting" in _hm
+          and "why: the January meeting has no cut priced" in _hm
+          and "would change the mind: a member says a cut is coming." in _hm, _hm)
+    check("no row carries a dollar amount",
+          "$12.40" not in _hm and "$3.10" not in _hm and " of $" not in _hm, _hm)
     check("a NO row prices the side it names, not the YES side",
-          "@ 64%" in _hm and "bot 70%" in _hm and "gap +6" in _hm, _hm)
-    check("an amount cut by the bankroll says the size it was cut from",
-          "$3.10 of $7.40" in _hm, _hm)
-    _rem, _allocated = BANKROLL_MAX, []
-    for _want in (15.0, 15.0, 9.0, 9.0):
-        _amount = share_bankroll(_rem, _want)
-        _allocated.append(_amount)
-        _rem = round(_rem - _amount, 2)
-    check("the amounts handed out never sum past the cap",
-          abs(sum(_allocated) - BANKROLL_MAX) < 0.005 and _rem == 0.0,
-          f"{_allocated}, {_rem} left")
-    check("one pick can never be proposed at more than the whole bankroll",
-          share_bankroll(BANKROLL_MAX, 500.0) == BANKROLL_MAX,
-          str(share_bankroll(BANKROLL_MAX, 500.0)))
-    check("a pick sized under a dollar is not proposed at all",
-          share_bankroll(BANKROLL_MAX, 0.55) == 0.0, str(share_bankroll(BANKROLL_MAX, 0.55)))
-    check("the total is the sum of the row amounts",
-          bankroll_note([{"stake": 4.88}, {"stake": 15.12}]) ==
-          "Recommended: $20.00 of the $20 bankroll, in the order above.",
-          bankroll_note([{"stake": 4.88}, {"stake": 15.12}]))
+          "price 64%" in _hm and "bot 70%" in _hm and "+6 points" in _hm, _hm)
+    # There is no allocation left to check: nothing is shared out, so no pick can
+    # be held back for what is left of anything, and no amount is ever cut.
+    check("a row is never cut down to what is left of anything",
+          "of $" not in _hm and "left" not in _hm.split("POLYMARKET")[-1][:400], _hm)
     check("a market name is cut at a word boundary, never mid-word",
           _short_market_name("Will Washington Commanders win the 2026 NFC East?")
           == "Will Washington Commanders win the 2026 NFC\u2026"
@@ -23068,8 +23025,8 @@ def cmd_selftest():
                            "event_slug": "q"}, "side": "YES", "price": 0.4,
                 "model_probability": 0.5, "gap": 0.1, "reason": "y" * 200}],
               "cov", _qr_when, ""), "")
-    check("the message states the total it recommends",
-          "Recommended: $15.50 of the $20 bankroll" in _hm, _hm)
+    check("the message states no total, because there is nothing to total",
+          "Recommended:" not in _hm and "bankroll" not in _hm, _hm)
     # A count with no names answers nothing: the run said "3 high" and could not
     # name one. The row is written whether or not the market became a pick.
     _high_row = tier_row(
@@ -23104,41 +23061,55 @@ def cmd_selftest():
           and "Mid?" not in _tier_section, _tier_section)
     check("a run with no high market prints no high-tier section",
           render_tier_rows([_med_row]) == "" and render_tier_rows([]) == "", "")
-    # The exchange refuses an order under the market's own minimum, so a stake
-    # under it is not a pick however good the edge is. 5 shares at 40 cents is
-    # $2.00, and a $20 bankroll sizes a six-point edge well under that.
+    # The exchange's own minimum order is not a gate any more: with nothing sized
+    # there is no order to be under it, so a side with a price at the probe size
+    # is a side.
     _min_ctx = {"yes_book": {"asks": [{"price": "0.40", "size": "5000"}]},
                 "no_book": {"asks": [{"price": "0.60", "size": "5000"}]}}
     _min_opts, _min_why, _min_attempt = build_side_options(
         0.62, _min_ctx, {"fee_rate": 0.0, "min_order_shares": 5.0})
-    check("a stake under the market's minimum order is not a pick",
-          not _min_opts and _min_why == "no_fill_min_order",
+    check("a market's own minimum order no longer drops a side",
+          len(_min_opts) == 2 and _min_why == "" and _min_attempt["stop"] == "",
           f"{_min_opts}, {_min_why}")
-    # The 49ers on 2026-12-30: YES had no edge at all, NO cleared the dollar
-    # floor at $1.07 and was stopped by the $2.70 exchange minimum. The row
-    # blamed a thin edge, which is the wrong side's reason.
-    _49ers_ctx = {"yes_book": {"asks": [{"price": "0.47", "size": "4000"}]},
-                  "no_book": {"asks": [{"price": "0.54", "size": "4000"}]}}
+    check("nothing the book options return carries a size",
+          all(set(option) == {"side", "probability", "evaluation"}
+              for option in _min_opts)
+          and not any("stake" in key or "kelly" in key
+                      for option in _min_opts for key in option), str(_min_opts))
+    # The 49ers on 2026-12-30: YES had no edge at all and NO carried the opinion.
+    # Both books are too thin to fill the probe size here, so no side is priced,
+    # and the numbers kept are the ones from the side that got furthest.
+    _49ers_ctx = {"yes_book": {"asks": [{"price": "0.47", "size": "5"}]},
+                  "no_book": {"asks": [{"price": "0.54", "size": "8"}]}}
     _49_opts, _49_why, _49_attempt = build_side_options(
         0.35, _49ers_ctx, {"fee_rate": 0.05, "min_order_shares": 5.0})
-    check("the reason is the one that stopped the side that got furthest",
-          not _49_opts and _49_why == "no_fill_min_order"
-          and _49_attempt["side"] == "no" and _49_attempt["kelly"] >= 1.0,
+    check("a book too thin for the probe size is named as such, and keeps its price",
+          not _49_opts and _49_why == "no_fill_book"
+          and _49_attempt["best_ask"] in (0.47, 0.54),
           f"{_49_why}, {_49_attempt}")
-    check("the side that was stopped still carries its price, edge and Kelly",
-          _49_attempt["best_ask"] == 0.54 and abs(_49_attempt["net_edge"] - 0.0976) < 0.001
-          and abs(_49_attempt["kelly"] - 1.09) < 0.02, str(_49_attempt))
+    check("a stopped side carries no size",
+          "kelly" not in _49_attempt and "stake" not in _49_attempt,
+          str(_49_attempt))
+    _half_ctx = {"yes_book": {"asks": [{"price": "0.47", "size": "5"}]},
+                 "no_book": {"asks": [{"price": "0.54", "size": "4000"}]}}
+    _half_opts, _half_why, _half_attempt = build_side_options(
+        0.35, _half_ctx, {"fee_rate": 0.05})
+    check("the side the book can fill is priced, and the thin one is not",
+          [option["side"] for option in _half_opts] == ["no"]
+          and _half_why == ""
+          and abs(_half_attempt["net_edge"] - 0.0976) < 0.001,
+          f"{_half_opts}, {_half_why}")
     _49_row = tier_row({"condition_id": "0x49", "question": "Will the 49ers win the NFC?",
                         "market_yes_price": 0.465, "event_slug": "nfc"},
                        {"tier": TIER_HIGH, "combined": 0.35}, _49_why, None,
                        {"deep_side": _49_attempt["side"], "deep_ask": _49_attempt["best_ask"],
                         "deep_probability": _49_attempt["probability"],
-                        "deep_edge": _49_attempt["net_edge"],
-                        "deep_kelly": _49_attempt["kelly"]})
+                        "deep_edge": _49_attempt["net_edge"]})
     check("a stopped high row names the side and the numbers, not no side",
-          _49_row["side"] == "NO" and _49_row["price"] == 0.54
-          and _49_row["edge"] is not None and _49_row["kelly"] is not None
-          and GATE_LABELS["no_fill_min_order"] in render_tier_rows([_49_row]), str(_49_row))
+          _49_row["side"] == _49_attempt["side"].upper()
+          and _49_row["price"] == _49_attempt["best_ask"]
+          and _49_row["return_pct"] == win_return_pct(_49_attempt["best_ask"])
+          and GATE_LABELS["no_fill_book"] in render_tier_rows([_49_row]), str(_49_row))
     _big_opts, _big_why, _big_attempt = build_side_options(
         0.62, {"yes_book": {"asks": [{"price": "0.40", "size": "500000"}]},
                "no_book": {"asks": [{"price": "0.60", "size": "500000"}]}},
@@ -23178,13 +23149,20 @@ def cmd_selftest():
     check("a pick dropped because the bankroll was spent has its own name",
           "no_fill_bankroll" in GATE_LABELS
           and GATE_LABELS["no_fill_bankroll"] != GATE_LABELS["no_fill_stake"], "")
-    check("the picks section states the total it recommends",
-          "Recommended: $4.50 of the $20 bankroll" in "\n".join(
-              suggestion_section_lines([{"category": "Other", "side": "yes",
-                                         "stake_usd": 4.5, "vwap": 0.25,
-                                         "model_probability_yes": 0.35, "net_edge": 0.08,
-                                         "confidence": "medium", "end_date": "2027-01-31",
-                                         "question": "Will X happen?", "reason": "r"}])), "")
+    _picks_section = "\n".join(
+        suggestion_section_lines([{"category": "Other", "side": "yes",
+                                   "vwap": 0.25, "return_pct": 300.0,
+                                   "model_probability_yes": 0.35, "net_edge": 0.08,
+                                   "confidence": "medium", "end_date": "2027-01-31",
+                                   "question": "Will X happen?", "reason": "r"}]))
+    check("the picks section says the order and that none is sized",
+          "Best first." in _picks_section
+          and "nothing here is sized, staked or" in _picks_section, _picks_section)
+    check("the picks section carries no dollar figure",
+          "$" not in _picks_section and "bankroll" not in _picks_section, _picks_section)
+    check("the picks section carries the return and what would change the mind",
+          "**If it wins:** +300% on what it costs" in _picks_section
+          and "**What would change the mind:**" in _picks_section, _picks_section)
     # Written into a temp directory: this function writes markets.html, and a
     # check that ran it in the repo would overwrite the real page.
     import tempfile as _tf_p, os as _os_p
@@ -23196,13 +23174,15 @@ def cmd_selftest():
             [{"condition_id": "0xp", "question": "Will X happen?", "market_yes_price": 0.4,
               "rank_score": 0.9, "event_slug": "will-x"}],
             [{"market": {"condition_id": "0xp"}, "suggested": True,
-              "reason": "suggested", "side": "NO", "stake": 4.5}],
+              "reason": "suggested", "side": "NO", "return_pct": 150.0}],
             {}, _qr_when, "")
         _page_pick = open("markets.html", encoding="utf-8").read()
     finally:
         _os_p.chdir(_cwd_p)
     check("the page says which side a pick takes, not just PICK",
-          "PICK NO $4.50" in _page_pick, _page_pick[:400])
+          "PICK NO +150% if it wins" in _page_pick, _page_pick[:400])
+    check("the page carries no dollar amount against a pick",
+          "PICK NO $" not in _page_pick, _page_pick[:400])
     # The record the pick stands on, where he reads the pick.
     check("a message with a pick says the edge has never been settled",
           "Settled so far: 0" in _hm and "unmeasured, not a track record" in _hm, _hm)
@@ -23211,14 +23191,17 @@ def cmd_selftest():
     _pick_fields = {"side": "yes", "market_price_yes": 0.30, "side_probability": 0.40,
                     "best_ask": 0.31}
     _settled_state = {"suggestions": [
-        {"status": "resolved", "won": True, "pnl_usd": 4.0, **_pick_fields},
-        {"status": "resolved", "won": False, "pnl_usd": -3.0, **_pick_fields},
-        {"status": "resolved", "won": True, "pnl_usd": 2.5, **_pick_fields},
+        {"status": "resolved", "won": True, "return_pct": 12.9, **_pick_fields},
+        {"status": "resolved", "won": False, "return_pct": -100.0, **_pick_fields},
+        {"status": "resolved", "won": True, "return_pct": 8.1, **_pick_fields},
         {"status": "open", **_pick_fields}]}
-    check("a settled record prints its real count and result",
+    check("a settled record prints its real count, hit rate and average return",
           record_line(_settled_state) ==
-          "Settled so far: 3 of 4 picks, 2 right (67%), $+3.50 on paper. 1 pick still open.",
+          "Settled so far: 3 of 4 picks, 2 right (67%), average return -26.3% a pick. "
+          "1 pick still open.",
           record_line(_settled_state))
+    check("the record line carries no dollar figure",
+          "$" not in record_line(_settled_state), record_line(_settled_state))
     # The record line counts the picks he would be shown today, not every
     # suggestion ever written: one of the two open ones on 2026-12-30 was a
     # 10.6% market outside the band.
@@ -23230,13 +23213,13 @@ def cmd_selftest():
     check("an open suggestion outside the band is not counted as a pick",
           record_line(_mixed_open).endswith("1 pick still open."), record_line(_mixed_open))
     _mixed_resolved = {"suggestions": [
-        {"status": "resolved", "won": True, "pnl_usd": 4.0, "side": "yes",
+        {"status": "resolved", "won": True, "return_pct": 25.0, "side": "yes",
          "market_price_yes": 0.21, "side_probability": 0.38, "best_ask": 0.221},
-        {"status": "resolved", "won": True, "pnl_usd": 9.0, "side": "yes",
+        {"status": "resolved", "won": True, "return_pct": 45.0, "side": "yes",
          "market_price_yes": 0.106, "side_probability": 0.95, "best_ask": 0.112}]}
     check("a resolved suggestion that was never a pick is not in the hit rate",
           record_line(_mixed_resolved) ==
-          "Settled so far: 1 of 1 picks, 1 right (100%), $+4.00 on paper.",
+          "Settled so far: 1 of 1 picks, 1 right (100%), average return +25.0% a pick.",
           record_line(_mixed_resolved))
     check("an empty record says zero and calls it unmeasured",
           record_line({}) == RECORD_UNMEASURED
@@ -23247,7 +23230,7 @@ def cmd_selftest():
     check("the report's picks section carries the record line",
           RECORD_UNMEASURED in "\n".join(
               suggestion_section_lines([{"category": "Other", "side": "yes",
-                                         "stake_usd": 4.5, "vwap": 0.25,
+                                         "vwap": 0.25, "return_pct": 300.0,
                                          "model_probability_yes": 0.35, "net_edge": 0.08,
                                          "confidence": "medium", "end_date": "2027-01-31",
                                          "question": "Will X happen?", "reason": "r"}])), "")
@@ -23265,7 +23248,8 @@ def cmd_selftest():
     _cuba_row = analysed_row(
         _cuba_market, "suggested",
         suggestion={"model_probability_yes": 0.35, "market_price_yes": 0.25,
-                    "side": "yes", "best_ask": 0.25, "stake_usd": 4.5,
+                    "side": "yes", "best_ask": 0.25, "return_pct": 300.0,
+                    "confidence": "high", "change_mind": "a carrier sails",
                     "tier": "high",
                     "why_price_is_wrong": "The reporting shows two carriers turning back; more",
                     "reason": "The reporting shows two carriers turning back"})
@@ -23274,12 +23258,16 @@ def cmd_selftest():
     # The record line sits above the rows now, so the row is the line that
     # starts with "1. " rather than the second line of the message.
     _cuba_line = next(line for line in _cuba_msg.splitlines() if line.startswith("1. "))
-    check("a row the run builds renders the gap, the tier, the reason and the link",
-          _cuba_line.startswith("1. YES ") and "@ 25%" in _cuba_line
-          and "bot 35%" in _cuba_line and "gap +10" in _cuba_line and "$4.50" in _cuba_line
-          and "HIGH" in _cuba_line and "The reporting shows two carriers" in _cuba_line
-          and "polymarket.com/market/will-the-us-invade-cuba-in-2026" in _cuba_line,
-          _cuba_line)
+    check("a row the run builds renders the gap, the confidence, the reason and the link",
+          _cuba_line.startswith("1. TAKE YES ")
+          and "price 25%" in _cuba_msg and "bot 35%" in _cuba_msg
+          and "+10 points" in _cuba_msg and "confidence high" in _cuba_msg
+          and "if it wins: +300%" in _cuba_msg
+          and "The reporting shows two carriers" in _cuba_msg
+          and "would change the mind: a carrier sails." in _cuba_msg
+          and "polymarket.com/market/will-the-us-invade-cuba-in-2026" in _cuba_msg
+          and "$" not in _cuba_msg,
+          _cuba_msg)
     # Built from a suggestion the deep stage actually produced, not from a dict
     # with the right keys: the tier lives on the suggestion now, and a fixture
     # that supplied it by hand hid the fact that production did not.
@@ -23290,12 +23278,12 @@ def cmd_selftest():
           str((_real_sugg or {}).get("tier")))
     _real_row = analysed_row(_test_context(0.55)["market"], "suggested",
                              suggestion=_real_sugg or {}, deep={})
-    _real_line = next(line for line in hourly_message(
-        [_real_row], "cov", _qr_when, "fallback-5 gemini-3.5-flash-lite").splitlines()
-        if line.startswith("1. "))
-    check("the line rendered for a real suggestion carries the tier",
-          any(tier in _real_line for tier in ("HIGH", "MEDIUM", "LOW"))
-          and "gap " in _real_line and "https://polymarket.com/" in _real_line,
+    _real_msg = hourly_message(
+        [_real_row], "cov", _qr_when, "fallback-5 gemini-3.5-flash-lite")
+    _real_line = next(line for line in _real_msg.splitlines() if line.startswith("1. "))
+    check("the line rendered for a real suggestion carries the confidence",
+          any(tier in _real_msg.lower() for tier in ("high", "medium", "low"))
+          and "points" in _real_msg and "https://polymarket.com/" in _real_msg,
           _real_line)
     # And the message row for a market that never passed the filters: the batch
     # stage prices all 2,078, the filtered list holds a fraction of them.
@@ -23331,7 +23319,7 @@ def cmd_selftest():
           "No price at all" not in _mix_msg and "Zero price" not in _mix_msg
           and "A real book" in _mix_msg, _mix_msg)
     check("no row ever prints a price of zero or a gap measured from it",
-          "price 0%" not in _mix_msg and "gap +72" not in _mix_msg, _mix_msg)
+          "price 0%" not in _mix_msg and "+72 points" not in _mix_msg, _mix_msg)
     check("a row with no usable price cannot be a pick",
           not pick_qualifies({"tier": TIER_HIGH, "gap": 0.30, "spread": 0.02,
                               "liquidity": 90000.0, "price": None})
@@ -23373,16 +23361,17 @@ def cmd_selftest():
 
     check("a row with no reason says so instead of leaving it blank",
           "no reason given" in _bare_msg, _bare_msg)
-    _reasons = []
-    for _line in _hm.splitlines():
-        if _line[:2] not in ("1.", "2."):
-            continue
-        _parts = _line.split(" | ")
-        # The reason is the last column before the link.
-        _reasons.append(_parts[-2] if _parts[-1].startswith("http") else _parts[-1])
+    _reasons = [_line[len("   why: "):] for _line in _hm.splitlines()
+                if _line.startswith("   why: ")]
     check("every reason the message prints is a finished sentence",
           _reasons and all(_reason.rstrip().endswith(".") for _reason in _reasons),
           str(_reasons))
+    _changes = [_line[len("   would change the mind: "):] for _line in _hm.splitlines()
+                if _line.startswith("   would change the mind: ")]
+    check("every row says what would change the mind, in a finished sentence",
+          len(_changes) == 2
+          and all(_change.rstrip().endswith(".") for _change in _changes),
+          str(_changes))
     check("the hourly message always says how far the sweep got",
           "12 of 58 markets covered today" in _hm, _hm)
     check("a run that judged nothing says so instead of sending a bare header",
@@ -25037,16 +25026,12 @@ def cmd_selftest():
     _expected_call = "slot_decision(state, " + "live_feed_markets(_feed))"
     check("the gate polls the same universe the pass books",
           _expected_call in _slot_code, "")
-    check("a pick's stake is taken out of the bankroll only after every gate",
-          _scan_code.count("remaining = bankroll_after(") == 1
-          and _scan_code.index("remaining = bankroll_after(")
-          > _scan_code.index("estimate_variance(")
-          and "remaining = round(remaining - amount, 2)" not in _scan_code, "")
-    check("a pick rejected at a late gate leaves the bankroll unchanged, one that passes reserves once",
-          bankroll_after(100.0, 5.0, False) == 100.0
-          and bankroll_after(100.0, 5.0, True) == 95.0
-          and bankroll_after(100.0, 0.0, True) == 100.0
-          and bankroll_after(20.0, 20.0, True) == 0.0, "")
+    # Nothing is allocated any more, so nothing can be reserved, shared out or
+    # held back: the run has no running total to keep.
+    check("the scan keeps no running total of anything",
+          "remaining = " not in _scan_code
+          and "share_bankroll(" not in _scan_code
+          and "bankroll_after(" not in _scan_code, "")
 
     check("the budgets are prepared before any batch is paid for",
           _scan_body.index("prepare_key_budgets(") < _scan_body.index("estimate_all_markets("),
@@ -25289,8 +25274,8 @@ def cmd_selftest():
     _stopped = paper_candidate(_stopped_ctx, None)
     check("a stopped side that clears the bar is recorded as a measurement",
           _stopped and _stopped["side"] == "no" and _stopped["side_price"] == 0.54
-          and _stopped["notional_usd"] == PAPER_NOTIONAL_USD
-          and _stopped["placeable"] is False and _stopped["kind"] == "measurement",
+          and _stopped["kind"] == "measurement"
+          and "notional_usd" not in _stopped and "placeable" not in _stopped,
           str(_stopped))
     check("an edge under the bar is not measured",
           paper_candidate({**_stopped_ctx, "deep_edge": 0.03}, None) is None, "")
@@ -25308,9 +25293,9 @@ def cmd_selftest():
                         "category": "Crypto", "question": "Will Y?",
                         "condition_id": "0xpick", "market_price_yes": 0.50}
     _pick_entry = paper_candidate(_pick_ctx, _pick_suggestion)
-    check("a pick is measured too, and marked as one his bankroll could have placed",
-          _pick_entry and _pick_entry["placeable"] is True
-          and _pick_entry["side"] == "yes", str(_pick_entry))
+    check("a pick is measured too, on the side it took",
+          _pick_entry and _pick_entry["side"] == "yes"
+          and "placeable" not in _pick_entry, str(_pick_entry))
     _paper_state = {"suggestions": [], "ledger": []}
     _added = record_paper_entry(_paper_state, _stopped_ctx, None, "no_fill_min_order")
     _again = record_paper_entry(_paper_state, _stopped_ctx, None, "no_fill_min_order")
@@ -25337,15 +25322,17 @@ def cmd_selftest():
               and _scored_entry["brier"] == round((0.35 - 0) ** 2, 5)
               and _scored_entry["market_brier"] == round((0.46 - 0) ** 2, 5),
               str(_scored_entry))
-        # $5 at the 0.54 ask is 9.259 shares; NO pays 1.00, so 9.259 * 0.46 less
-        # 9.259 * 0.0124 a share in fees = 4.14.
-        check("its paper P&L is the side bought at its ask, fees off",
-              abs(_scored_entry["pnl_usd"] - 4.14) < 0.02, str(_scored_entry.get("pnl_usd")))
+        # NO bought at 0.54 pays 1.00, so (1 - 0.54 - 0.0124) / 0.54 = 82.9% on
+        # what the side cost. No notional in it: the return is the price's own.
+        check("its return is what the side paid, in percent of what it cost",
+              abs(_scored_entry["return_pct"] - 82.9) < 0.1,
+              str(_scored_entry.get("return_pct")))
         _summary = paper_record_summary(_score_state)
         check("the measurement record totals what it scored",
               _summary["entries"] == 1 and _summary["scored"] == 1
               and _summary["won"] == 1 and _summary["hit_rate"] == 1.0
-              and _summary["placeable"] == 0, str(_summary))
+              and abs(_summary["avg_return_pct"] - 82.9) < 0.1
+              and "pnl_usd" not in _summary, str(_summary))
         _section = paper_record_section(_score_state)
         check("the report says the measurement record is not a suggestion",
               "none of it is a suggestion" in _section
@@ -25421,8 +25408,8 @@ def cmd_selftest():
     _line_state = {"suggestions": [], "paper_record": [_stopped, {**_pick_entry, "at": "x"}]}
     _line = record_line(_line_state)
     check("the record line carries the measurement number beside the pick number",
-          "The measurement record: 2 sides at $5 each" in _line
-          and "0 of them fitted" not in _line and "1 of them fitted" in _line, _line)
+          "The measurement record: 2 sides, 0 settled." in _line
+          and "$" not in _line and "bankroll" not in _line, _line)
     check("no measurement record means no second number",
           "measurement record" not in record_line({"suggestions": []}),
           record_line({"suggestions": []}))
@@ -25689,7 +25676,7 @@ def cmd_selftest():
           "gap": -0.12, "tier": "HIGH", "why": "a story", "market": {"question": "Will X happen?"}}],
         "", datetime(2026, 12, 30, 9, 0, tzinfo=timezone.utc))
     check("the message states the distance in plain words next to the gap",
-          "model 12 pts from the market" in _distance_line, _distance_line[:400])
+          "-12 points" in _distance_line, _distance_line[:400])
     # The funnel, so a pass that writes nothing can say which step stopped it.
     check("the funnel counts each stage a side reached",
           paper_funnel(None) == ()
@@ -26052,21 +26039,15 @@ def cmd_selftest():
     _real_ask_fr = globals()["ask_model"]
     _real_gather_fr = globals()["gather_evidence"]
     _real_key_fr = globals()["API_KEY"]
-    _real_bankroll_fr = globals()["BANKROLL_MAX"]
     try:
         globals()["ask_model"] = _ask_framings
         globals()["gather_evidence"] = _stub_gather
         globals()["API_KEY"] = "test-key"
-        # A $100 cap, like the other suggestion-path checks: at $20 the Kelly
-        # stake on a real edge lands under the exchange minimum and the check
-        # measures the minimum instead of the framings.
-        globals()["BANKROLL_MAX"] = 100.0
         _fr_sugg, _fr_reason = full_analysis(_test_context(0.40), ModelBudget())
     finally:
         globals()["ask_model"] = _real_ask_fr
         globals()["gather_evidence"] = _real_gather_fr
         globals()["API_KEY"] = _real_key_fr
-        globals()["BANKROLL_MAX"] = _real_bankroll_fr
     check("a pick is taken only when both framings clear the bar on the same side",
           _fr_sugg is None and _fr_reason == "framings_disagree"
           and GATE_LABELS["framings_disagree"] and "framings_disagree" in SIDE_TAKEN_GATES,
