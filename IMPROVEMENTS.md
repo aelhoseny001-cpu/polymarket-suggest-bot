@@ -5983,3 +5983,53 @@ Two couplings this exposed and fixed. `framing_edges` read the primary framing's
 **Measured.** Suite 1,694 -> 1,696 checks, green. The committed English page, rendered through the new writer, goes from 28 lines carrying a markdown backslash to 0, with leftovers still 0 and the batch-estimate line still Arabic. A second check requires "a \| b" to keep its escape. Removing the new rule puts the 28 lines back and fails the first check.
 
 **Not claimed.** That every backslash is gone from the Arabic page: a literal backslash inside a quoted headline is the publisher's own character and is left where it is.
+
+## Round 263 - A key the provider rejected yesterday was reported as rejected today
+
+**The fault.** The record keeps the day a key was rejected on, and `prepare_key_budgets` reads it so a key rejected yesterday is offered again today. The stop note did not read it: it counted every key that had ever been rejected. On the first run of a new day, a run with a dead key said "Every configured model key was rejected by the provider today (2 of 2), so this run asked nothing" when no key had been asked yet that day, and it said that instead of the line describing what actually happened. The reader was sent to look at a key problem that had expired.
+
+**The change.** `_rejected_today` reads the rejection's own day, and the stop note counts only keys rejected on the run's own day. A record written before the day was kept has no `rejected_day` and is read as today, so an older record still says what it meant.
+
+**Measured.** Suite 1,696 -> 1,697 checks, green. A record whose only key was rejected on 2027-01-01, read on 2027-01-02, now produces "No model provider was available to this run (0 of 1 key(s) rejected today, 449 call(s) still in the day)" instead of the rejected-today line. With the old count put back the check fails on that same record.
+
+**Not claimed.** That a rejection is permanent: the key is still offered again the next day, which is what the budget code already did.
+
+## Round 264 - The Arabic market file called a low-confidence row medium
+
+**The fault.** The two market files print the same rows in two languages, and the confidence cell was written by a two-way test: high, or else medium. The English file printed the row's own tier, so a low-confidence row appeared as "low" in `markets-en.csv` and "متوسطة" (medium) in `markets-ar.csv` - the Arabic file, the one he reads, claiming a confidence the English file beside it denied. An unanswered row was called medium the same way.
+
+**The change.** The cell is translated by `AR_TIER`, the map that already owns those three words, and a tier it does not know prints the "no translation" marker instead of a confident guess.
+
+**Measured.** Suite 1,697 -> 1,699 checks, green. A low-tier row now reads "واطية" in the Arabic file and "low" in the English one; a medium row still reads "متوسطة". With the two-way test put back, the check fails with ('low', 'متوسطة').
+
+**Not claimed.** That the two files carry identical words: they carry the same facts in two languages, and the check pins the tier cells to one map.
+
+## Round 265 - Each stage's distance from the price was divided by a count that included markets it never priced
+
+**The fault.** The run block's distance line divided both stages' points by one count: the markets that had a deep number and a price. A market with no batch number was counted in that denominator anyway, so the batch average was pulled toward zero by markets the batch stage never priced. And the line said "over 9 markets that reached it" on a pass whose own report said 17 reached the deep stage: the 9 was the markets with a number on both sides, and a reader had no way to tell that from a contradiction.
+
+**The change.** The batch and deep points each carry their own count, and the line names both: the batch average says how many markets it covers, and the deep average says how many of the markets that reached the stage it was measured on. The Arabic template is updated with the new shape, and the old shape keeps its template so the page committed by the last run still renders in Arabic until the next run replaces it.
+
+**Measured.** Suite 1,699 -> 1,701 checks, green. With one batch-priced market of three, the batch distance reads 40.0 points over 1 market where it used to read 13.3 over 3; the deep line reads "over 9 markets of the 17 markets that reached it". Both checks fail with the shared denominator put back.
+
+**Not claimed.** That the two numbers are comparable across passes: they are measured on different markets, which is why the line now says which.
+
+## Round 266 - The report's pick block had no link to the market
+
+**The fault.** He asked for ten fields on every pick, one of them the market's link. The message and both files carried it; the report's pick block did not. A reader of the page had the sources and no way back to the market itself.
+
+**The change.** The suggestion carries its market's own page from `market_link`, and the pick block prints it. The Arabic page translates the label and keeps the URL untouched, and a pick the feed gave no exact link for says so in Arabic rather than printing an English sentence.
+
+**Measured.** Suite 1,701 -> 1,704 checks, green. A pick with a link renders "- **Market:** https://polymarket.com/market/will-x-happen-2027-02-01" and the Arabic page renders "- **السوق:** " with the same URL and no leftover; a pick with no link renders the Arabic "مفيش رابط دقيق من المصدر".
+
+**Not claimed.** That every pick has an exact link: the feed sometimes gives no slug and no member matching the question's date, and that case says so.
+
+## Round 267 - The pick block's only market link was the event's page, which opens a sibling
+
+**The fault.** The block ended with a link built from the event's slug. `market_link`'s own docstring records what that does: an event holds every sibling of a dated question, so `/event/<slug>` opened whichever sibling the feed listed first - a January 31 question linked to its June 30 sibling - and with no event slug it printed "https://polymarket.com/event/", which opens nothing.
+
+**The change.** The event-slug line is gone. The block carries the market's own page from `market_link`, and when there is no exact link it says so in words instead of pointing at a plausible sibling.
+
+**Measured.** Suite 1,704 -> 1,706 checks, green. A pick carrying an event slug and a market slug now renders the market link and no "/event/a-dated-event"; a pick with no link renders no "polymarket.com/event/" at all.
+
+**Not claimed.** That the event page is useless: it is the right place to read the whole event, and the report's arithmetic section still links sets by their event slug, where the set is the thing being described.
