@@ -612,6 +612,16 @@ PRICE_HISTORY_BUCKET = 3600     # one point per hour: ticks, not noise
 SIGNIFICANT_MOVE = 0.04         # a 4-point step between hours is a re-pricing
 SINCE_NEWS_MOVE = 0.03          # the price moving this much since a story means it is priced
 RECENCY_SLACK_HOURS = 2.0       # a story this close behind a move is still priced in
+# How late a move can come and still be read as a reaction to the story. The
+# screen's claim is "the market moved after this story broke, so the story is in
+# the price". With a one-day price window and a news feed that is often half a day
+# old, the market's last move is almost always later than the story, and on
+# 2027-01-01 290 of 338 recency drops were that comparison - with a median gap of
+# 8 hours between the story and the move. A move eight hours after a story is not
+# a reaction to it; it is the market doing something else. Inside this window the
+# comparison stands, outside it the story is simply old and the market is judged
+# on its merits by the deep stage, which reads the news itself.
+RECENCY_REACTION_HOURS = 6.0
 # Prediction-market SEO articles are not news. They crowd out real reporting.
 NEWS_DOMAIN_BLOCKLIST = (
     "cryptoslate.com", "quiverquant.com", "mlq.ai", "polymarket.com",
@@ -2136,7 +2146,17 @@ def evaluate_recency(state, newest_news_ts, slack_hours=RECENCY_SLACK_HOURS):
 
     move = state.get("last_move")
     if move and newest_news_ts <= move["ts"] + slack_hours * 3600.0:
+        late = (float(move.get("ts") or 0.0) - newest_news_ts) / 3600.0
+        if late > RECENCY_REACTION_HOURS:
+            # The move came too long after the story to be a reaction to it. The
+            # story is old, not priced: the market moved for its own reasons and
+            # the drift check below is the one that can still say it was absorbed.
+            return {"passes": True, "gate": "story_stale", "move": move,
+                    "hours_after": round(late, 1),
+                    "detail": f"the market's last move came {round(late, 1)} hours after "
+                              "the story, too late to be a reaction to it"}
         return {"passes": False, "gate": "older_than_last_move", "move": move,
+                "hours_after": round(late, 1),
                 "detail": "the market moved after this story broke"}
 
     before = price_at(history, newest_news_ts)
@@ -7341,7 +7361,19 @@ def analysed_row(market, reason, suggestion=None, deep=None):
                if combined is not None and price is not None else None)
     return {
         "market": market,
+        # The id at the top level as well as inside the market: the file matches
+        # its rows to the deep stage's rows by this key, and a row without it was
+        # never matched - which is how 17 analysed markets came to be described as
+        # ones the deep stage never reached.
+        "condition_id": market.get("condition_id"),
         "reason": reason,
+        # The gate that stopped it, as the label the reader sees, and whether it
+        # became a pick. Without these the file could not tell a market the deep
+        # stage judged and refused from one it never reached: on 2027-01-01 the
+        # file said "the deep stage did not reach it" on 22 of 28 rows while the
+        # report said 17 were analysed.
+        "stop": (GATE_LABELS.get(reason, reason) if reason and reason != "suggested" else ""),
+        "became_pick": bool(suggestion),
         "suggested": bool(suggestion),
         # The side the deep stage took. The message leads with it.
         "side": str(suggestion.get("side") or "").upper(),
@@ -8843,6 +8875,8 @@ AR_SENTENCES = {
     # because a pass can report one market.
     "- The audit moved the estimate much closer to the price than the model's own first number was: on this evidence the deep stage is ratifying the market rather than disagreeing with it, and a stage that ratifies the price cannot beat it.":
         'المراجعة قرّبت التقدير من السعر أوي أكتر من أول رقم طلعه الموديل نفسه: بالأدلة دي المرحلة العميقة بتصادق على السوق مش بتختلف معاه، ومرحلة بتصادق على السعر مش هتقدر تغلبه\\.',
+    '{n} markets had a newest story older than the {n}-hour reaction window: the price move came too late to be a reaction to it, so the story was read as old rather than priced and the market went to the deep stage.':
+        '{0} سوق أحدث خبر فيهم أقدم من نافذة {1} ساعة اللي بنقرا فيها التفاعل: حركة السعر جت متأخرة أوي عشان تكون رد فعل على الخبر، فالخبر اتقرا كخبر قديم مش كخبر اتسعّر، والسوق راح للمرحلة العميقة.',
     '- Estimate bias, batch stage: {n} rows, mean distance {n} points before the correction and {n} after, {n}% clearing the {n}-point bar before and {n}% after; the fitted correction is estimate = {n} + {n} x price.':
         '- انحياز التقدير، مرحلة الدفعة: {0} صف، متوسط البعد {1} نقطة قبل التصحيح و{2} بعده، و{3}% عدّوا حد {4} نقطة قبل و{5}% بعده؛ التصحيح المظبوط من السجل هو التقدير = {6} + {7} × السعر.',
     '- Estimate bias, deep stage: {n} rows, mean distance {n} points before the correction and {n} after, {n}% clearing the {n}-point bar before and {n}% after; the fitted correction is estimate = {n} + {n} x price.':
@@ -14066,6 +14100,7 @@ def cmd_scan():
     counts = {"markets_found": 0, "candidates": 0, "screened": 0, "shortlisted": 0,
               "no_news": 0, "news_fetch_failed": 0,
               "already_priced": 0, "no_book": 0, "wide_spread": 0,
+              "story_stale": 0,
               "duplicate_markets_dropped": 0, "rules_too_short": 0,
               "rules_vague": 0, "deadline_mismatch": 0, "rules_unclear": 0,
               "book_error": 0, "no_article_text": 0, "no_view": 0,
@@ -14386,6 +14421,8 @@ def cmd_scan():
             closest = note_closest(closest, reason, market)
             log(f"  -> {reason}")
             continue
+        if (context.get("recency") or {}).get("gate") == "story_stale":
+            counts["story_stale"] = counts.get("story_stale", 0) + 1
         counts["screened"] += 1
         shortlist.append(context)
 
@@ -14419,6 +14456,14 @@ def cmd_scan():
 
     shortlist.sort(key=lambda item: item["score"], reverse=True)
     counts["shortlisted"] = len(shortlist)
+    if counts.get("story_stale"):
+        run_notes.append(
+            f"{_count(counts['story_stale'], 'market')} had a newest story older than "
+            f"the {round(RECENCY_REACTION_HOURS)}-hour reaction window: the price move "
+            "came too late to be a reaction to it, so the story was read as old rather "
+            "than priced and the market went to the deep stage.")
+        log(f"{counts['story_stale']} markets passed on a stale story rather than "
+            "being dropped as already priced")
     # What the price did in the hour before this run, on the markets it looked at.
     # A run that skipped the model stage has no shortlist, so the pool it would
     # have screened is what "looked at" means on that run.
@@ -19189,6 +19234,53 @@ def cmd_selftest():
           evaluate_recency(moved_before, 3600.0 + 600)["passes"] is False)
     check("unreadable history fails open and says so",
           evaluate_recency({"status": "unavailable"}, 0.0)["gate"] == "unavailable")
+    # A move hours after the story is not a reaction to it. On 2027-01-01 the feed
+    # was half a day old and the price window one day, so "the market moved after
+    # this story broke" was true of almost every market: 290 of 338 recency drops,
+    # median gap 8 hours.
+    _reaction = {"status": "ok", "history": [{"ts": 0.0, "price": 0.44},
+                                             {"ts": 3600.0, "price": 0.50},
+                                             {"ts": 7200.0, "price": 0.50}],
+                 "last_move": {"ts": 3600.0, "delta": 0.06}}
+    _soon = evaluate_recency(_reaction, 3600.0 - 3 * 3600.0)
+    _late = evaluate_recency(_reaction, 3600.0 - 9 * 3600.0)
+    check("a move three hours after the story is a reaction to it",
+          _soon["passes"] is False and _soon["gate"] == "older_than_last_move",
+          str(_soon))
+    check("a move nine hours after the story is not, and the market is judged",
+          _late["passes"] is True and _late["gate"] == "story_stale"
+          and _late.get("hours_after") == 9.0, str(_late))
+    check("the stale-story pass says why in words a reader can act on",
+          "too late to be a reaction" in _late["detail"], _late["detail"])
+
+    # The file and the report have to agree about how many markets the deep stage
+    # judged: on 2027-01-01 the file said "the deep stage did not reach it" on 22
+    # of 28 rows while the report said 17 were analysed.
+    _csv_markets = [{"condition_id": f"0x{m}", "question": f"Q{m}?", "market_yes_price": 0.5,
+                     "category": "Other", "liquidity_usd": 90000.0,
+                     "volume_24h_usd": 12000.0} for m in ("a", "b", "c")]
+    _csv_estimates = {f"0x{m}": {"tier": TIER_MEDIUM, "p": 0.60, "why": "a dated event"}
+                      for m in ("a", "b", "c")}
+    _csv_deep = [analysed_row(_csv_markets[0], "no_view"),
+                 analysed_row(_csv_markets[1], "suggested",
+                              suggestion={"side": "yes", "model_probability_yes": 0.60,
+                                          "market_price_yes": 0.5, "net_edge": 0.08,
+                                          "tier": TIER_MEDIUM})]
+    _csv_rows, _csv_stats = candidate_rows(_csv_markets, _csv_estimates, _csv_deep)
+    _csv_codes = {row["market_id"]: row["taken"] for row in _csv_rows}
+    check("a market the deep stage judged says the gate that stopped it",
+          _csv_codes.get("0xa", ("",))[0] == "gate"
+          and GATE_LABELS["no_view"].lower() in _taken_text(_csv_codes["0xa"]).lower(),
+          str(_csv_codes.get("0xa")))
+    check("a market the deep stage took says taken",
+          _csv_codes.get("0xb") == ("taken", ""), str(_csv_codes.get("0xb")))
+    check("only a market that never reached the deep stage says so",
+          _csv_codes.get("0xc") == ("deep_miss", "")
+          and sum(1 for code in _csv_codes.values() if code[0] == "deep_miss") == 1,
+          str(_csv_codes))
+    check("the file's rows the deep stage judged are the rows the report counts",
+          sum(1 for code in _csv_codes.values() if code[0] != "deep_miss")
+          == len(_csv_deep), str(_csv_codes))
 
     check("markdown escapes formatting characters", "\\*" in _markdown_escape("x*y"))
     check("markdown link rejects non-web schemes", _safe_markdown_url("javascript:alert(1)") is None)
