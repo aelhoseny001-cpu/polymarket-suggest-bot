@@ -13,19 +13,28 @@ on:
 permissions:
   contents: read
 
+env:
+  # The installer is a shell script fetched over the network and run on a runner
+  # that holds the model key. The hash below is the script as published on
+  # 2027-01-01, and the version pins the release it installs, so a changed
+  # installer fails this step loudly instead of running whatever arrived.
+  # Updating either value is a deliberate change, made with the new hash in hand.
+  STRIX_INSTALLER_SHA256: "229c30a3c5f6038c9a0c190b12741cf411b47e6cf6dedc4ecdee70302b3f16b0"
+  STRIX_VERSION: "1.8.1"
+
 jobs:
   strix:
     runs-on: ubuntu-latest
     timeout-minutes: 120
     steps:
       - name: Check out the repo
-        uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Install Strix
         run: |
-          curl -sSL https://strix.ai/install | bash
+          curl -sSL -o "$RUNNER_TEMP/strix-install.sh" https://strix.ai/install
+          printf '%s  %s\n' "$STRIX_INSTALLER_SHA256" "$RUNNER_TEMP/strix-install.sh" | sha256sum -c -
+          VERSION="$STRIX_VERSION" bash "$RUNNER_TEMP/strix-install.sh"
           echo "$HOME/.strix/bin" >> "$GITHUB_PATH"
 
       - name: Confirm the sandbox runtime exists on the runner
@@ -37,10 +46,18 @@ jobs:
           LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
           GEMINI_API_KEY: ${{ secrets.LLM_API_KEY }}
           STRIX_TELEMETRY: "0"
+          # A dispatch input is text a person typed into a form. It reaches the
+          # shell as a quoted variable, never spliced into the script, and it
+          # has to be one of the three modes this workflow offers.
+          SCAN_MODE: ${{ inputs.scan_mode }}
         run: |
+          case "$SCAN_MODE" in
+            quick|standard|deep) ;;
+            *) echo "unknown scan mode: $SCAN_MODE"; exit 1 ;;
+          esac
           strix -n \
             --target . \
-            --scan-mode "${{ inputs.scan_mode }}" \
+            --scan-mode "$SCAN_MODE" \
             --scope-mode full \
             --max-turns 200 \
             --fail-on critical
@@ -52,7 +69,7 @@ jobs:
 
       - name: Upload the run report
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: strix-run
           path: strix_runs/
