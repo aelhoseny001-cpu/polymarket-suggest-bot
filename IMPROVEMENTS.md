@@ -5902,7 +5902,7 @@ Two more faults came out of the same read, both mine:
 
 **Not claimed.** That the model will abstain where it should. It is now allowed to; the count is what says whether it does.
 
-## Round 249 - The deep stage was asked blind, so it spent four calls re-deriving the price
+## Round 255 - The deep stage was asked blind, so it spent four calls re-deriving the price
 
 **The fault.** `PRICE_BLIND` defaulted on and hid the price from every prompt, the deep stage included. The deep stage reads the reporting and returns a number, and with no price in front of it that number is its own reconstruction of what the market already knows: across the 114 deep rows stored on 2027-01-01 it sat 18.8 points from the price on average (median 14.6), 27.2% of them more than 25 points away, and the fitted relation to the price had a slope of 0.74 - the number was already mostly the price, reached the long way, at four calls a market. The pick audit's word for it was ratifying the market.
 
@@ -5914,7 +5914,7 @@ Two couplings this exposed and fixed. `framing_edges` read the primary framing's
 
 **Not claimed.** That showing the price makes the deep estimate better. It makes it cheaper to reach and honest about what it is starting from. If the distance collapses to nothing the stage has no edge over the price, and the line will say so.
 
-## Round 250 - The estimate sat ten points below the market, and that was an average of two different faults
+## Round 256 - The estimate sat ten points below the market, and that was an average of two different faults
 
 **The fault.** Across the 431 batch rows stored on 2027-01-01 the estimate sat 10.2 points below the price on average, 23.5 points away in absolute terms, and 36.7% of the rows more than 25 points away. The single signed number reads like a constant offset and is not one. By price: +12.0 points under 0.20, +8.8 at 0.20-0.35, -12.0 at 0.35-0.50, -24.0 at 0.50-0.65, -24.1 at 0.65-0.80, -13.8 above 0.80. The estimate is compressed toward the model's own centre - fitted estimate = 0.181 + 0.455 x price, R2 0.15 - and a flat correction leaves that structure in place: +10 on every row gives a signed bias of -0.4, still 36.7% of rows beyond 25 points and a mean distance of 21.2 against 23.5.
 
@@ -5924,7 +5924,7 @@ Two couplings this exposed and fixed. `framing_edges` read the primary framing's
 
 **Not claimed.** That this makes the estimate good. The 6-point bar now admits 91% of the batch rows (89% before) and 76% of the deep rows (81% before): the correction removes a bias, and the estimate is still noise-dominated, so the bar filters almost nothing. Making it selective is a calibration question the record has to answer, not an arithmetic one. The curve is fitted in-sample on today's rows; a future record with different prompts will refit it, and a pass with fewer than 40 rows applies nothing.
 
-## Round 251 - A pick whose own reason said the market had resolved was scored as a maximum-Brier loss
+## Round 257 - A pick whose own reason said the market had resolved was scored as a maximum-Brier loss
 
 **The fault.** The ledger's only scored entry on 2027-01-01 was "Exact Score: Everton FC 1 - 2 Manchester City FC?", recorded as a pick with a 90.5-point gap and a why reading "Market already resolved or past time." - a match that had already been played - and then scored: Brier 1.0 against the market's 0.009. Reading the record for the same fault found a second entry, still open: "US x Cuba effective ceasefire continues through January 15, 2027?", estimate 0.955 against a 0.31 price, why "Traders are misinterpreting or mis-trading a market that has already resolved". The run loop held such a pick back from the message, but the measurement record kept it: `_record_suggestion` was captured before that gate, so the entry went into the paper record anyway.
 
@@ -5934,7 +5934,7 @@ Two couplings this exposed and fixed. `framing_edges` read the primary framing's
 
 **Not claimed.** That the model will stop saying a market has resolved when it has. This makes the record refuse it, not the model.
 
-## Round 252 - The news screen dropped half the candidates on a feed that was half a day old, and the file blamed the deep stage
+## Round 258 - The news screen dropped half the candidates on a feed that was half a day old, and the file blamed the deep stage
 
 **The fault.** Two faults on the same path. The recency screen's claim is "the market moved after this story broke, so the story is in the price", and with a one-day price window and a news feed whose stories were a median 11.4 hours old, that was true of almost everything: 290 of 338 recency drops were that comparison, with a median 8 hours between the story and the market's move. On the last pass it dropped 16 of 33 candidates, so 17 reached the deep stage. And the file: `analysed_row` carried neither the market id the file matches its rows by nor the gate that stopped them, so every analysed market fell through to "not taken - the deep stage did not reach it this run" - 22 of 28 rows said that while the report said 17 were analysed. Both surfaces were describing the same run and disagreeing.
 
@@ -5944,7 +5944,7 @@ Two couplings this exposed and fixed. `framing_edges` read the primary framing's
 
 **Not claimed.** That more judged markets means more picks. The deep stage now sees the markets the screen was hiding, and it may refuse all of them; what changed is that the refusal is the deep stage's own judgement instead of a comparison that was measuring the feed's age. The 6-hour window is a choice, not a measurement, and it is a constant with the drop distribution written beside it so it can be moved on evidence.
 
-## Round 253 - The corrected number argued with the framings, and the price was read before it was set
+## Round 259 - The corrected number argued with the framings, and the price was read before it was set
 
 **The fault.** Two faults in Round 250's own implementation, found by running the deep stage end to end with a curve in place instead of only checking the fit. First, `full_analysis` read `market_price_yes` in the correction block before the line that sets it, so the first live pass with a fitted curve - which is every pass from now on, the record has 114 deep rows - would have raised `UnboundLocalError` and lost the analysis stage. Second, only the combined number was corrected: the framings gate compares each reader against the same cost, so a corrected combined number was arguing with uncorrected framings, and every pick would have died at "the two framings did not both clear the bar".
 
