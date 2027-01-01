@@ -8566,6 +8566,14 @@ def _ar_structural(line):
                 continue
             rendered.append(AR_GATES.get(part, part))
         return "بوابات لسه ماشتغلتش: " + "؛ ".join(rendered)
+    match = re.match(r"^- Santiment: refreshed (.+) at (\S+) (\S+) UTC "
+                     r"\\?\(call (\d+) of (\d+) today\\?\)\\?\.$", line)
+    if match:
+        # The asset list is variable, so this line has no exact-shape template and
+        # shipped in English inside the Arabic report. Translated by rule instead:
+        # the names stay as they are, the words around them are Arabic.
+        return (f"- سانتيمنت: اتحدّث {match.group(1)} الساعة {match.group(2)} "
+                f"{match.group(3)} UTC (نداء {match.group(4)} من {match.group(5)} النهاردة).")
     match = re.match(r"^- The three samples spread more than (\d+) points: (\d+)$", line)
     if match:
         return f"- التلات عينات افرقتوا أكتر من {match.group(1)} نقطة: {match.group(2)}"
@@ -9016,7 +9024,8 @@ AR_ALLOWED_LATIN = frozenset({
     "utc", "yes", "no", "new", "brier", "p&l", "santiment", "fallback", "gemini",
     "flash", "lite", "kelly", "csv", "markets", "en", "ar", "md", "https", "http",
     "polymarket", "com", "www", "html", "github", "io", "aelhoseny", "cpu",
-    "telegram", "v1-current",
+    "telegram", "v1-current", "bitcoin", "ethereum", "solana", "xrp", "cardano",
+    "dogecoin", "bnb", "tron", "chainlink",
 })
 
 

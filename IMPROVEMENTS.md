@@ -6871,3 +6871,11 @@ Two couplings this exposed and fixed. `framing_edges` read the primary framing's
 **The change.** The tally is set where the counts the report reads are finished, right after `markets_analysed`. A check pins the order in the source: the tally assignment has to come before the report is built.
 
 **Measured.** Suite 1,842 checks, green on a fresh clone (was 1,841). Removing the assignment makes the order check fail.
+
+## Round 356 - Run 191 put an English line in the Arabic report, and reddened main
+
+**What was wrong.** Run 191 wrote a Santiment line whose asset list changes with the run, so it has no exact-shape template, and the Arabic report carried it in English. The suite reads the committed report, so main went red on the next check.
+
+**The change.** The line is translated by rule instead of by an exact shape: the asset names stay as names, the words around them are Arabic, and the escaping the English page puts on the date and the brackets is accepted either way. The asset names join the allowed-Latin list, because a name is not prose.
+
+**Measured.** Suite 1,842 checks, green on a fresh clone carrying run 191's own report; the Arabic page of that report now has 0 lines left in English (was 1).
