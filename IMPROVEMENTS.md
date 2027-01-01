@@ -6263,3 +6263,13 @@ Two couplings this exposed and fixed. `framing_edges` read the primary framing's
 **Measured.** Suite 1,733 -> 1,735 checks, green. A matching pair passes with no failures; the same pair with the Arabic movement changed to +9.9 points is refused with "0x1 movement: '+1.2 points' vs '+9.9 نقطة'".
 
 **Not claimed.** That the movement is measured the same way twice: it is one number written in two languages, which is why the comparison is a comparison of numbers.
+
+## Round 291 - A failed measurement write was counted as "2 entrys"
+
+**The fault.** The funnel line says how many measurement entries a pass failed to write, through the count helper. Every other call in the file passes the plural ("entry", "entries"); this one passed only the singular, and the helper's fallback is to add an s - so a pass with two failures printed "2 entrys failed to write", which is the program talking in the one line that admits something went wrong.
+
+**The change.** The call passes the plural, like the other four.
+
+**Measured.** Suite 1,735 -> 1,736 checks, green. A funnel with two failures now reads "2 entries failed to write".
+
+**Not claimed.** That the count was wrong: the number was right and the word after it was not. This round also shipped a check that read the wrong argument, which turned main red for one push; the next commit fixed the check, and the suite is green on a fresh clone at 06c8cb5.
