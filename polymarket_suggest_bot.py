@@ -9070,6 +9070,12 @@ AR_SENTENCES = {
     # the design floor stated separately in the same line.
     'The bot decides at one price and could only act at another: the record shows a run every {n} minutes over the last {n} intervals (the floor skips any scheduled pass within {n} minutes of the last one, and a pass still runs inside it when a market crosses a resolution window). Across {n} markets it looked at, and {n} {n}-minute windows in their price paths, the YES price moved a median of {n} points in {n} minutes, and moved at least the {n} points it needs as a minimum edge in {n} of {n} ({n}%).':
         'البوت بيقرر على سعر ومش قادر ينفذ غير على سعر تاني: السجل بيوري تشغيل كل {0} دقيقة على آخر {1} فترة (الحد الأدنى بينطّي أي تشغيل مجدول جوه {2} دقيقة من اللي قبله، والتشغيل لسه بيحصل جواه لما سوق يعدّي نافذة حل). على {3} سوق بص عليهم، و{4} نافذة {5} دقيقة في مسارات سعرهم، سعر YES اتحرك وسيط {6} نقطة في {7} دقيقة، ووصل على الأقل لـ{8} نقطة اللي محتاجها كحد أدنى للميزة في {9} من {10} ({11}%).',
+    # The feed-health line judges by the counts it prints, and both new shapes
+    # have to be Arabic before the next pass writes them.
+    'not checked (no markets came back, so the feed\'s shape could not be judged)':
+        'مش متفحص (مفيش أسواق رجعت، فشكل الفيد ما اتقدرش يتقيّم)',
+    '{n} of {n} markets well formed, and nothing recorded a problem: the count is what the record shows.':
+        '{0} من {1} سوق سليمين، ومفيش حاجة سجلت مشكلة: العد هو اللي السجل بيوريه.',
     # A pass with no deep pool states no coverage; without a template the Arabic
     # report carried that sentence in English.
     'deep analysis: no market was in the deep pool this pass, so there is no coverage to state; {n} of {n} model calls used':
@@ -9687,12 +9693,25 @@ def _feed_health_line(health):
     """One line saying whether the feed looked like a feed this run."""
     if not health:
         return "not checked"
+    listed = _int_or_zero(health.get("listed"))
+    well_formed = _int_or_zero(health.get("well_formed"))
     problems = health.get("problems") or []
-    if not problems:
-        return (f"ok ({health.get('well_formed', 0)} of "
-                f"{_count(health.get('listed', 0), 'market')} well formed)")
-    return (f"{len(problems)} problem(s): " + "; ".join(problems)
-            + ". A run like this is a broken feed, not a quiet night.")
+    if not listed:
+        # "ok (0 of 0 markets well formed)" is the same contradiction the coverage
+        # line had: a pass that got no markets has not checked the feed's shape.
+        return ("not checked (no markets came back, so the feed's shape could not be "
+                "judged)")
+    if problems:
+        return (f"{len(problems)} problem(s): " + "; ".join(problems)
+                + ". A run like this is a broken feed, not a quiet night.")
+    if well_formed >= listed:
+        return (f"ok ({well_formed} of "
+                f"{_count(listed, 'market')} well formed)")
+    # No problem was recorded and the counts disagree with that. On 2027-01-01 a
+    # feed of 100 markets with none well formed read "ok", because the line only
+    # looked for a recorded problem and never at the numbers beside it.
+    return (f"{well_formed} of {listed} markets well formed, and nothing recorded a "
+            "problem: the count is what the record shows.")
 
 
 def _resolution_line(suggestion):
@@ -20916,6 +20935,24 @@ def cmd_selftest():
     _picks_ar, _picks_left = render_arabic_report(picks_taken_line({}) + "\n")
     check("the not-recorded picks line is Arabic",
           not _picks_left and "مش متسجلة" in _picks_ar, str(_picks_left)[:160])
+    # The line read "ok" for a feed with none of its markets well formed, because
+    # it only looked for a recorded problem and never at the numbers beside it.
+    check("a feed with no well-formed market is not called ok",
+          not _feed_health_line({"listed": 100, "well_formed": 0}).startswith("ok")
+          and "0 of 100 markets well formed" in _feed_health_line(
+              {"listed": 100, "well_formed": 0}),
+          _feed_health_line({"listed": 100, "well_formed": 0}))
+    check("a pass that got no markets says the shape was not judged",
+          "not checked" in _feed_health_line({"listed": 0, "well_formed": 0})
+          and "0 of 0" not in _feed_health_line({"listed": 0, "well_formed": 0}),
+          _feed_health_line({"listed": 0, "well_formed": 0}))
+    check("a healthy feed still reads ok",
+          _feed_health_line({"listed": 5, "well_formed": 5})
+          == "ok (5 of 5 markets well formed)",
+          _feed_health_line({"listed": 5, "well_formed": 5}))
+    for _shape in ({"listed": 100, "well_formed": 0}, {"listed": 0, "well_formed": 0}):
+        _fh_ar, _fh_left = render_arabic_report(_feed_health_line(_shape) + "\n")
+        check(f"the feed-health line is Arabic: {_shape}", not _fh_left, str(_fh_left)[:160])
     check("the fill delay is the cadence the record shows",
           fill_delay_minutes(84.1) == 84.1
           and fill_delay_minutes(RUN_DUE_INTERVAL_MINUTES + 30.0)

@@ -6493,3 +6493,13 @@ Two couplings this exposed and fixed. `framing_edges` read the primary framing's
 **Measured.** Suite 1,779 -> 1,783 checks, green. On the twelve stored paths the 60-minute windows the bot now prices give 990 windows with a median move of 0.0 points and 3.6% reaching the 6-point edge; the 720-minute windows it priced before gave 429 windows, a median of 1.0 and 12.8%, so the old number overstated the cost of running late by about three and a half times. Putting the floor back into the delay fails a named check with the value it returns.
 
 **Not claimed.** That the hour is the true delay on every pass: it is the median over the last 23 intervals, and a pass after a skipped slot pays more. The report states the cadence it measured, and the record it came from.
+
+## Round 314 - A feed with none of its markets well formed was reported as ok
+
+**The fault.** The feed-health line judged the feed only by whether anything had recorded a problem. With the counts disagreeing and nothing recorded, a feed of 100 markets with none of them well formed printed "ok (0 of 100 markets well formed)" - the word and the numbers in one line, saying opposite things. A pass that got no markets at all printed "ok (0 of 0 markets well formed)", the same contradiction the coverage line had.
+
+**The change.** The line judges by the counts it prints: a healthy feed is ok, a feed with fewer well-formed markets than listed says so and names the count as what the record shows, and a pass that got no markets says the shape could not be judged. Both new shapes have their Arabic templates.
+
+**Measured.** Suite 1,783 -> 1,788 checks, green. "0 of 100 markets well formed" no longer starts with ok, "0 of 0" is gone, a healthy 5 of 5 still reads "ok (5 of 5 markets well formed)", and both new lines come out Arabic.
+
+**Not claimed.** That a well-formed feed is a good feed: this line only says the payload looked like a payload.
