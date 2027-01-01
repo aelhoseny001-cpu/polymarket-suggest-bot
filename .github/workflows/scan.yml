@@ -6,7 +6,7 @@ name: polymarket-suggest
 # every 57.2, so asking twice as often bought nothing - the loss is a share of the
 # slots offered, not a queue that clears sooner. The cron therefore stays hourly,
 # and the cadence the bot means to keep lives in the code: a pass is refused if
-# the last one finished under MIN_RUN_GAP_MINUTES ago (360 minutes - four passes
+# the last one finished under MIN_RUN_GAP_MINUTES ago (720 minutes - two passes
 # a day, which buys a deeper pool of markets per pass). A dropped slot then costs
 # minutes instead of a whole pass.
 on:
@@ -134,6 +134,7 @@ jobs:
             # when state.json itself cannot be read.
             if [ -s state.json.bak ]; then git add state.json.bak; fi
             if [ -s reports/latest.md ]; then git add reports/latest.md; fi
+            if [ -s reports/latest-ar.md ]; then git add reports/latest-ar.md; fi
             if [ -s markets.html ]; then git add markets.html; fi
             if [ -s markets-en.csv ]; then git add markets-en.csv; fi
             if [ -s markets-ar.csv ]; then git add markets-ar.csv; fi
