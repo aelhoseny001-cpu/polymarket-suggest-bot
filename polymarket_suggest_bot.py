@@ -12798,6 +12798,9 @@ def cmd_scan():
                 log(f"telegram file step failed: {exc.__class__.__name__}")
 
     counts["telegram"] = delivery_state()
+    # The saved run holds a copy of counts, so the delivery record has to be
+    # written where the save will read it, not only into this dict.
+    record_delivery(state, run_started, counts)
     arbitrage_section = render_arbitrage(arbitrage, arb_stats)
     weekly_section = ""
     if weekly_due(state):
@@ -13743,6 +13746,34 @@ def compact_run(run):
         else:
             out[key] = value
     return out
+
+
+def record_delivery(state, run_started, counts):
+    """Write what was actually sent into the run record the save will write.
+
+    The run record is written and compacted before anything is sent, and that
+    order is deliberate. But compact_runs hands every saved run a *copy* of its
+    counts, so the dict the delivery step writes into afterwards belongs to no
+    run: from 19:38 UTC on 2026-12-31 the committed record carried no `telegram`
+    field and no attached-file list at all, while the in-memory report still said
+    "Telegram: sent" and listed the files. The report was right and the record -
+    the one artefact meant to survive a failed send - was silent.
+    """
+    stamp = (run_started.isoformat() if hasattr(run_started, "isoformat")
+             else str(run_started))
+    for run in reversed(state.get("runs") or []):
+        if not isinstance(run, dict) or run.get("at") != stamp:
+            continue
+        row = run.get("counts")
+        if not isinstance(row, dict):
+            row = {}
+            run["counts"] = row
+        if counts.get("telegram"):
+            row["telegram"] = counts["telegram"]
+        if counts.get("markets_csv_sent"):
+            row["markets_csv_sent"] = list(counts["markets_csv_sent"])
+        return True
+    return False
 
 
 def compact_runs(state, detailed=RUNS_DETAILED, kept=RUNS_KEPT):
@@ -18312,6 +18343,42 @@ def cmd_selftest():
     check("a pass past the floor owes no such line",
           floor_exception_note(3, 800) == "" and floor_exception_note(0, 60) == ""
           and floor_exception_note(3, 60, manual=True) == "")
+
+    # The delivery record has to reach the saved run. compact_runs gives the run a
+    # copy of counts, so keys added to the pass's dict afterwards never land: from
+    # 19:38 UTC on 2026-12-31 the committed record carried no telegram field and
+    # no attached-file list, while the report in memory said "Telegram: sent".
+    _deliv_dir = tempfile.mkdtemp(prefix="deliv-")
+    _deliv_path = os.path.join(_deliv_dir, "state.json")
+    _deliv_old_path = globals().get("STATE_PATH")
+    globals()["STATE_PATH"] = _deliv_path
+    _deliv_state = {"version": 1, "runs": []}
+    _deliv_started = now_utc()
+    _deliv_counts = {"markets_found": 40, "suggested": 0}
+    _deliv_state["runs"].append({"at": _deliv_started.isoformat(),
+                                 "finished_at": now_utc().isoformat(),
+                                 "counts": _deliv_counts, "model_calls": 3})
+    compact_runs(_deliv_state)
+    check("compacting the runs detaches the counts the pass still holds",
+          _deliv_state["runs"][-1]["counts"] is not _deliv_counts)
+    _deliv_counts["telegram"] = "sent"
+    _deliv_counts["markets_csv_sent"] = ["markets-en.csv"]
+    save_state(_deliv_state)
+    with open(_deliv_path, encoding="utf-8") as fh:
+        _saved_run = json.load(fh)["runs"][-1]
+    check("a run saved after compacting carries no delivery record",
+          "telegram" not in (_saved_run.get("counts") or {}), str(_saved_run.get("counts")))
+    check("the delivery record is written into the saved run",
+          record_delivery(_deliv_state, _deliv_started, _deliv_counts) is True)
+    save_state(_deliv_state)
+    with open(_deliv_path, encoding="utf-8") as fh:
+        _saved_run = json.load(fh)["runs"][-1]
+    _saved_counts = _saved_run.get("counts") or {}
+    check("the committed run carries the telegram and attached-file record",
+          _saved_counts.get("telegram") == "sent"
+          and _saved_counts.get("markets_csv_sent") == ["markets-en.csv"],
+          str(_saved_counts))
+    globals()["STATE_PATH"] = _deliv_old_path
 
     # The ledger must not speak for the whole record. On 2026-12-31 22:31 the
     # report said "No market in the record has resolved yet" while the
@@ -23365,6 +23432,14 @@ def cmd_selftest():
     # Built from parts: written whole, the string this check looks for would also
     # be the string a search-and-replace edits, and the check would agree with the
     # change it exists to catch.
+    # The four spaces matter: written without them this matches the function's
+    # own `def` line, which lives in the same slice, and the check would pass on a
+    # pass that never calls it.
+    _deliv_call = "\n    record_delivery(state, run_started, " + "counts)\n"
+    check("the pass writes the delivery record where the save reads it",
+          _deliv_call in _scan_code
+          and _scan_code.index(_deliv_call)
+          > _scan_code.index('counts["telegram"] = delivery_state()'), "")
     _expected_call = "slot_decision(state, " + "live_feed_markets(_feed))"
     check("the gate polls the same universe the pass books",
           _expected_call in _slot_code, "")
