@@ -151,9 +151,6 @@ MAX_RECOMMEND_DISTANCE = 0.25
 # not worth sending on it. Measured on 2026-12-30: one market went from P(YES)
 # 0.15 to 0.82 in seven hours on the same resolution text.
 ESTIMATE_MOVE_LIMIT = 0.25
-# How many extra blind samples a surviving pick has to agree with, and how far
-# apart they may be. A handful of calls per pass, only for the few that survive.
-REPEAT_COUNT = 2
 # The seven temperature-zero votes are gone: at zero the model returns the same
 # number, so the agreement they measured was the sampler's, not the model's. One
 # primary call and three warmer samples answer the only question worth asking of
@@ -214,12 +211,14 @@ SWEEP_PER_RUN = 9
 # they disagree, one adversary: four calls a market, the per-candidate ceiling.
 DEEP_POOL_MAX = 110
 MAX_FULL_ANALYSIS_PER_RUN = DEEP_POOL_MAX
+# How many markets one category may take in the deep pool before the overflow
+# pass fills the rest: three, so twelve slots do not become twelve variants of
+# one question. The call site used to pass the pool size here, which turned the
+# cap off and let a single category take the whole pool.
+DEEP_PER_CATEGORY = 3
 # The free tier allows 500 requests a day. This stops well short of it so a busy
 # day of runs, a retry or a manual run cannot spend the ceiling by accident.
 DAILY_CALL_BUDGET = 450
-# The first few markets in the message get a full line; the rest are compact but
-# are never dropped, because "the best three" hid everything else.
-FULL_LINES_PER_MESSAGE = 3
 # The body budget for one message. Telegram's own limit is 4,096 characters and
 # the old code cut at 4,000 with no notice; this leaves room for the tail so the
 # link, the coverage line and the provider always survive.
@@ -272,16 +271,7 @@ TIER_HIGH, TIER_MEDIUM, TIER_LOW, TIER_UNANSWERED = "high", "medium", "low", "un
 TIER_WEIGHT = {TIER_HIGH: 1.0, TIER_MEDIUM: 0.6, TIER_LOW: 0.3, TIER_UNANSWERED: 0.0}
 HIGH_SPREAD_MAX = 0.03
 HIGH_LIQUIDITY_MIN = 20000.0
-MEDIUM_SPREAD_MAX = 0.06
 MESSAGE_TOP_ROWS = 10
-# The message lists the best rows only: this many, by expected value, and only
-# markets the bot actually has a view on (medium or high tier). Low and
-# unanswered markets belong on the page, not in a message.
-MESSAGE_PICK_ROWS = 20
-# A link is ~50 characters, so the message carries them only where they are
-# worth the room: every pick, and the ten rows a reader actually reads. The rest
-# are one tap away on the page, and the tail line says so.
-LINKED_ROWS = 10
 
 # What he is shown is a filtered, defensible set, not a top ten: the ten is a
 # ceiling. A pick has to clear a real bar - a tier with evidence behind it, a gap
@@ -462,7 +452,6 @@ PAPER_BANKROLL_USD = 100.0
 # pick is sized by Kelly on the bankroll, the amounts recommended in one message
 # are added up in priority order and never sum past the cap, and a row that
 # would take the total over it is not proposed at all.
-BANKROLL_MIN = 10.0             # the smallest bankroll this sizing is built for
 BANKROLL_MAX = 20.0             # the cap: the recommended amounts sum to no more
 PAPER_STAKE_USD = BANKROLL_MAX  # the notional a replay or a benchmark risks
 KELLY_FRACTION = 0.25           # quarter Kelly, then capped above
@@ -609,11 +598,9 @@ FALLBACK_PROTOCOL = os.environ.get("FALLBACK_PROTOCOL", "chat_completions").stri
 # have to say which mode ran; this one fits, so the report says which mode ran
 # anyway.
 ADVERSARY_MODE = os.environ.get("ADVERSARY_MODE", "bull_bear").strip().lower()
-ADVERSARY_MODES = ("bull_bear", "single")
 
 MODEL_BLOCK_AFTER = 3
 SCHEDULE_INTERVAL_MINUTES = RUN_INTERVAL_MIN_MINUTES  # read from the workflow's cron, not typed here
-SCHEDULE_GAP_WARN_MINUTES = 90  # three missed slots is worth saying out loud
 # The floor under the schedule. The cron offers a slot every hour, because a slot
 # GitHub drops is otherwise a three-hour hole; the bot refuses any slot that
 # arrives sooner than this after the last pass that finished. Two and three
@@ -633,7 +620,6 @@ SCHEDULE_GAP_WARN_MINUTES = 90  # three missed slots is worth saying out loud
 # actually costs something.
 MIN_RUN_GAP_MINUTES = 720
 RUN_DUE_INTERVAL_MINUTES = max(SCHEDULE_INTERVAL_MINUTES, MIN_RUN_GAP_MINUTES)
-LLM_SLEEP_SECONDS = 4           # leave time between provider requests
 # The free tier allows ten requests a minute per key, so a key is asked at most
 # once every six seconds. With five keys that is fifty calls a minute, which is
 # what lets a batched pass cover two thousand markets inside the job's ceiling;
@@ -699,7 +685,6 @@ WHALES_ENABLED = os.environ.get("WHALES_ENABLED", "true").strip().lower() not in
 WHALE_HOLDER_LIMIT = 20         # holders returned per outcome
 WHALE_TRADE_LIMIT = 200         # recent trades scanned for the largest one
 WHALE_TRADE_HOURS = 24.0        # "recent" means the last day
-WHALE_TIMEOUT = 20
 
 # Another crowd to compare against. Manifold publishes a free public API with
 # no key; it is read-only and informational, never a gate. A similar question
@@ -5206,7 +5191,6 @@ def untradable_reason(raw):
     return "passed every gate"
 
 
-POLYMARKET_EVENT_URL = "https://polymarket.com/event/%s"
 POLYMARKET_OUTCOME_URL = "https://polymarket.com/market/%s"
 
 
@@ -5365,7 +5349,6 @@ def untradable_tail(raw_markets, tradable_ids):
     return groups
 
 
-MARKETS_CSV = "markets.csv"
 MARKETS_CSV_AR = "markets-ar.csv"
 MARKETS_CSV_EN = "markets-en.csv"
 
@@ -5817,7 +5800,6 @@ def write_markets_csv(markets, tail, when, coverage, estimates=None, deep_rows=N
 # English prose in the Arabic file and no Arabic prose in the English one, no
 # market listed twice, no gap past 100 points, no estimate outside 0-100.
 
-CSV_ID_COLUMN = {"en": "market_id", "ar": "معرف السوق"}
 CSV_NO_LINK = {"en": "no link published by the feed", "ar": "مفيش رابط من المصدر"}
 CSV_LOAD_BEARING = (("question", 1), ("link", 2), ("pick", 3), ("market price", 4),
                     ("estimate", 5), ("difference", 6), ("taken", 8), ("reason", 10))
@@ -7900,8 +7882,8 @@ AR_SENTENCES = {
         'كل جهة خدتها المرحلة العميقة وعدّت حد الاختيار، متسجلة بـ ${0} للسوق سواء رأس ماله يقدر يحددها أو لأ. كده الميزة بتتقاس قبل أي تنفيذ، ومفيش حاجة هنا اختيار: رسالته والصفحة بيقروا الاختيارات بس.',
     "{n} entries: {n} open, {n} settled. Right {n} of {n} ({n}%), Brier {n} against the price's {n}, paper P&L $+{n} at ${n} a market.":
         '{0} قيد: {1} مفتوح، {2} محلول. صح {3} من {4} ({5}%)، Brier {6} مقابل سعر بـ {7}، ورق P&L $+{8} على ${9} للسوق.',
-    '- {n} markets where the bot changed sides since it was recorded. Each is still one measurement, and the entry keeps the side and probability it held before.':
-        '- {0} سوق البوت غيّر جهتهم من ساعة ما اتسجلوا. كل واحد لسه قياس واحد، والقيد بيحفظ الجهة والاحتمال اللي كان عليه.',
+    '- {n} markets where the bot changed sides since it was recorded. Each is still one measurement: the entry is scored on the side it holds now, and the side and probability it held before are kept beside it.':
+        '- {0} سوق البوت غيّر جهتهم من ساعة ما اتسجلوا. كل واحد لسه قياس واحد: القيد بيتحسب على الجهة اللي هو عليها دلوقتي، والجهة والاحتمال اللي كان عليه محفوظين جنبها.',
     'Of those entries, {n} could have been placed at the ${n} bankroll ({n} still open); the rest are measurement only.':
         'من القيود دي، {0} كانوا ينفعوا يتحطوا على رأس مال ${1} ({2} لسه مفتوحين)؛ الباقي قياس بس.',
     '## Which gates do the work':
@@ -11611,28 +11593,6 @@ def estimate_repeats(context, budget):
             "temperature": 0.0}
 
 
-def repeat_estimates(context, budget, count=None):
-    """The same question, blind, asked again: does the answer hold still?"""
-    market = context["market"]
-    evidence = context.get("evidence") or []
-    data_block, _why = santiment_block(market, _SANTIMENT[0], index=len(evidence) + 1)
-    if price_blind():
-        asks = (None, None, None)
-    else:
-        asks = (f"{context['yes_ask']:.3f}", f"{context['no_ask']:.3f}",
-                market["market_yes_price"])
-    system = BLIND_SYSTEM_PROMPT if price_blind() else SYSTEM_PROMPT
-    prompt = build_prompt(market, evidence, asks[0], asks[1], asks[2],
-                          data_block=data_block)
-    out = []
-    for _ in range(REPEAT_COUNT if count is None else count):
-        answer = parse_model_answer(ask_model(prompt, system=system, budget=budget),
-                                    len(evidence))
-        if answer and answer.get("probability_yes") is not None:
-            out.append(round(float(answer["probability_yes"]), 4))
-    return out
-
-
 def paper_funnel_line(counts):
     """The four numbers of the measurement funnel, for the run that produced them.
 
@@ -11680,8 +11640,9 @@ def paper_record_section(state):
         # A market the bot changed its mind about is one measurement, not two, and
         # the change is worth seeing: it is the model disagreeing with itself.
         lines.append(f"- {_count(len(flipped), 'market')} where the bot changed sides since "
-                     "it was recorded. Each is still one measurement, and the entry keeps "
-                     "the side and probability it held before.")
+                     "it was recorded. Each is still one measurement: the entry is scored on "
+                     "the side it holds now, and the side and probability it held before are "
+                     "kept beside it.")
     lines.append(f"Of those entries, {summary['placeable']} could have been placed at "
                  f"the ${BANKROLL_MAX:g} bankroll ({summary['placeable_open']} still open); "
                  "the rest are measurement only.")
@@ -11760,7 +11721,7 @@ def batch_report_line(stats):
     return line
 
 
-def deep_pool_by_ev(rows, markets, limit=None, per_category=3):
+def deep_pool_by_ev(rows, markets, limit=None, per_category=DEEP_PER_CATEGORY):
     """The markets that earn the expensive stage: the biggest gaps first.
 
     `rows` is already sorted by expected value. A category cap keeps twelve slots
@@ -12624,7 +12585,7 @@ def cmd_scan():
         # largest defensible gap, not the ones with the most volume: otherwise
         # the high tier is earned by the wrong markets.
         pool = deep_pool_by_ev(estimate_rows_now, markets,
-                               per_category=MAX_FULL_ANALYSIS_PER_RUN)
+                               per_category=DEEP_PER_CATEGORY)
         counts["deep_selected_by"] = "expected value"
         counts["sweep_slice"] = 0
         # A market inside a resolution window goes to the deep stage whether or
@@ -14738,8 +14699,7 @@ GRADUATION_MARGIN = 0.01         # Brier points a challenger must win by
 
 def current_variant():
     """The rules this bot is running with, as a replayable record."""
-    return {"min_edge": MIN_EDGE, "price_floor": 0.0,
-            "min_confidence": MIN_MODEL_CONFIDENCE, "calibration": False}
+    return dict(VARIANT_DEFAULTS)
 
 
 def variant_assumptions_text(variant):
@@ -24893,6 +24853,71 @@ def cmd_selftest():
                                                                   "side": "no",
                                                                   "status": "settled"})]},
                              _rec_ctx, None, "no_fill_min_order") == 1)
+
+    # The deep pool's diversity cap. The pool is ordered by expected value, and a
+    # cap of three a category keeps the first slots from all going to one question.
+    # The call site used to pass the pool size in as the cap, which is no cap at
+    # all: one category took every slot it had rows for.
+    _dp_rows = [{"condition_id": f"0xd{i}", "estimate": 0.90 - i * 0.01} for i in range(6)]
+    _dp_markets = [{"condition_id": f"0xd{i}", "category": "Politics"} for i in range(6)]
+    _dp_rows += [{"condition_id": "0xd6", "estimate": 0.50},
+                 {"condition_id": "0xd7", "estimate": 0.40}]
+    _dp_markets += [{"condition_id": "0xd6", "category": "Sports"},
+                    {"condition_id": "0xd7", "category": "Crypto"}]
+    _dp = deep_pool_by_ev(_dp_rows, _dp_markets, limit=5)
+    check("the deep pool spends its first slots on different categories",
+          [m["category"] for m in _dp] == ["Politics", "Politics", "Politics",
+                                           "Sports", "Crypto"],
+          str([m["category"] for m in _dp]))
+    check("the deep pool's category cap is three, and it is the default",
+          DEEP_PER_CATEGORY == 3
+          and deep_pool_by_ev.__defaults__[-1] == DEEP_PER_CATEGORY,
+          str(deep_pool_by_ev.__defaults__))
+    _pool_size_cap = "per_category=" + "MAX_FULL" + "_ANALYSIS_PER_RUN"
+    with open(os.path.abspath(__file__), encoding="utf-8") as _fh:
+        _own_source = _fh.read()
+    check("the deep pool call site does not pass the pool size as the cap",
+          _pool_size_cap not in _own_source, _pool_size_cap)
+
+    # A flipped entry. The record keeps one entry, the entry holds the side the
+    # bot holds now, the old side and probability sit beside it, and the paper P&L
+    # is bought on the side it holds now - so the sentence has to say that, not
+    # the opposite.
+    _flip_state = {"paper_record": [
+        {"condition_id": "0xf1", "status": "open", "side": "yes", "side_price": 0.68,
+         "side_before": "no", "probability_before": 0.85, "flips": 1,
+         "estimate": 0.82, "price": 0.33, "tier": TIER_HIGH, "category": "Politics",
+         "at": "2027-01-01T00:00:00+00:00", "placeable": False},
+        {"condition_id": "0xf2", "status": "open", "side": "no", "side_price": 0.31,
+         "side_before": "yes", "probability_before": 0.62, "flips": 1,
+         "estimate": 0.20, "price": 0.69, "tier": TIER_MEDIUM, "category": "Sports",
+         "at": "2027-01-01T01:00:00+00:00", "placeable": False}]}
+    _flip_text = paper_record_section(_flip_state)
+    check("the flipped-entry sentence says the entry is scored on the side it holds now",
+          "scored on the side it holds now" in _flip_text
+          and "keeps the side and probability it held before." not in _flip_text,
+          _flip_text[:400])
+    _flip_ar, _flip_left = render_arabic_report(_flip_text)
+    check("the flipped-entry sentence is Arabic in the Arabic report",
+          "بيتحسب على الجهة اللي هو عليها" in _flip_ar
+          and "scored on the side it holds now" not in _flip_ar,
+          str(_flip_left)[:200])
+
+    # The constants and the function nothing read are gone, and the rules a run
+    # uses are the recorded variant defaults rather than a second copy of them.
+    _dead_names = ["MEDIUM" + "_SPREAD_MAX", "MESSAGE_PICK" + "_ROWS", "LINKED" + "_ROWS",
+                   "FULL_LINES_PER" + "_MESSAGE", "MARKETS" + "_CSV",
+                   "POLYMARKET_EVENT" + "_URL", "BANKROLL" + "_MIN",
+                   "SCHEDULE_GAP_WARN" + "_MINUTES", "LLM_SLEEP" + "_SECONDS",
+                   "WHALE" + "_TIMEOUT", "CSV_ID" + "_COLUMN", "ADVERSARY" + "_MODES",
+                   "REPEAT" + "_COUNT"]
+    _still_there = [name for name in _dead_names if name in globals()]
+    check("the constants nothing read are gone", not _still_there, str(_still_there))
+    check("the repeat-estimate function nothing called is gone",
+          "repeat" + "_estimates" not in globals(), "")
+    check("the rules a run uses are the recorded variant defaults",
+          current_variant() == VARIANT_DEFAULTS
+          and current_variant() is not VARIANT_DEFAULTS, str(current_variant()))
     # The seven-vote deep estimator: strict votes, range as well as deviation.
     _ids = {"E1", "E2"}
     _good = json.dumps({"p_yes": 0.45, "evidence_status": "sufficient",

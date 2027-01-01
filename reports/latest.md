@@ -216,7 +216,7 @@ This is a small sample until it is not. It is here so the gates can be judged on
 Every side the deep stage took that cleared the pick bar, recorded at $5 a market whether or not his bankroll could size it. This is how the edge gets measured before anything can be placed, and none of it is a suggestion: his message and the page read the picks only.
 
 26 entries: 25 open, 1 settled. Right 1 of 1 (100%), Brier 0.0225 against the price's 0.0992, paper P&L $+2.35 at $5 a market.
-- 2 markets where the bot changed sides since it was recorded. Each is still one measurement, and the entry keeps the side and probability it held before.
+- 2 markets where the bot changed sides since it was recorded. Each is still one measurement: the entry is scored on the side it holds now, and the side and probability it held before are kept beside it.
 Of those entries, 3 could have been placed at the $20 bankroll (3 still open); the rest are measurement only.
 
 By tier: medium 1/1 ($+2.35)
