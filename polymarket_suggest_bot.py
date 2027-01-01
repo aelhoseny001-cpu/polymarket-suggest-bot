@@ -8836,7 +8836,10 @@ def render_arabic_report(english):
             template = AR_SENTENCES_BEFORE_THE_MONEY.get(shape)
         if template is not None:
             try:
-                out.append(template.format(*tokens))
+                # A fixed template's own text is ours and the tokens are numbers,
+                # dates and names from the English line; the un-escape is applied
+                # here, on this one line, and nowhere else.
+                out.append(_arabic_page_plain(template.format(*tokens)))
             except (IndexError, KeyError):
                 leftovers.append(line)
                 out.append(line)
@@ -8857,7 +8860,13 @@ def render_arabic_report(english):
         # how many lines are still English.
         out.append(f"سطور لسه بالإنجليزي في التقرير ده: {len(leftovers)}. "
                    "دي متسابة زي ما هي ومتعدّة، ومش بتتشال من غير ما تتقال.")
-    return "\n".join(_arabic_page_plain(line) for line in out) + "\n", leftovers
+    # The un-escaper is NOT run over the assembled page. It used to be, and that
+    # turned every escaped bracket the English page had made inert back into a
+    # live markdown link: a market question carrying "[click here](https://evil)"
+    # printed inert in English and clickable in the Arabic report, which is
+    # committed and rendered on github.com. The Arabic page keeps the English
+    # page's escaping; the un-escape runs only where a fixed template needs it.
+    return "\n".join(out) + "\n", leftovers
 
 
 # The English page escapes a bracket, a full stop and a hyphen so markdown prints
@@ -21144,6 +21153,17 @@ def cmd_selftest():
     # are this fixture's, and a template matches a shape, not a value.
     _floor_sentence = [line for line in _floor_block.splitlines()
                        if line.startswith("The bot decides at one price")][0]
+    # A market question is escaped once, for the English page, and the Arabic page
+    # must not undo that: the un-escaper ran over the whole assembled page and
+    # turned an inert "[click here](https://evil)" back into a live link in a file
+    # that is committed and rendered on github.com.
+    _inj_en = ("Something \\[click here\\](https://evil.example) happened "
+               "in this market at 10%\n")
+    _inj_ar, _inj_left = render_arabic_report(_inj_en)
+    check("an escaped link in the report stays inert in the Arabic page",
+          "\\[click here\\]" in _inj_ar
+          and "[click here](https://evil.example)" not in _inj_ar,
+          _inj_ar)
     _floor_ar, _floor_left = render_arabic_report(_floor_sentence + "\n")
     check("the floor rule is Arabic with its exception",
           not _floor_left and "نافذة" in _floor_ar, str(_floor_left)[:200])

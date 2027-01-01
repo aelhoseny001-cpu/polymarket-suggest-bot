@@ -6781,3 +6781,11 @@ Two couplings this exposed and fixed. `framing_edges` read the primary framing's
 **The change.** Two checks over three rows rendered in both languages: each pick's link belongs to its own question, in the English message and in the Arabic one, and the two languages carry the same market in the same row. Both were proved to bite: reversing the English order makes both fail.
 
 **Measured.** Suite 1,823 checks, green on a fresh clone (was 1,821), and red with the mutation in place.
+
+## Round 345 - The Arabic page turned an inert link into a live one
+
+**What was wrong.** `_arabic_page_plain` was run over the whole assembled Arabic page. It strips the backslash before `( ) . ! + - # [ ] _ *`, and the English report escapes exactly those to keep market text, headlines and holder names inert. So a question carrying `\[click here\](https://evil.example)` printed inert in English and as a clickable link in the Arabic report, which is committed and rendered on github.com.
+
+**The change.** The un-escaper no longer runs over the assembled page. It runs on one thing only: the output of a fixed template, where the text is ours and the tokens are numbers, dates and names. Everything else keeps the English page's escaping.
+
+**Measured.** Suite 1,824 checks, green on a fresh clone (was 1,823). The new check feeds a report line with an escaped link and asserts the Arabic page keeps `\[click here\]` and contains no live `[click here](...)`. Restoring the old whole-page pass makes that check fail with the live link.
