@@ -8217,6 +8217,10 @@ AR_SENTENCES = {
         '- أسواق وصلت للموديل: {0} (الحد {1})',
     '- Picks taken: {n}':
         '- اختيارات اتاخدت: {0}',
+    'The table counts every market the run judged. The file leaves out {n} market whose estimate sat within {n} points of the price, so counting its rows will not match this table.':
+        'الجدول بيعد كل سوق التشغيل حكم عليه. الملف سايب برّه {0} سوق تقديرهم كان جوه {1} نقط من السعر، فعدّ صفوفه مش هيطابق الجدول ده.',
+    'The table counts every market the run judged. The file leaves out {n} markets whose estimate sat within {n} points of the price, so counting its rows will not match this table.':
+        'الجدول بيعد كل سوق التشغيل حكم عليه. الملف سايب برّه {0} سوق تقديرهم كان جوه {1} نقط من السعر، فعدّ صفوفه مش هيطابق الجدول ده.',
     '- Measurement funnel: {n} sides priced, {n} inside the {n}-{n} band, {n} at the {n}-point gap, {n} at the {n}-point edge, {n} recorded':
         '- مسار القياس: {0} جهة اتسعّرت، {1} جوه نطاق {2}-{3}، {4} عند فرق {5} نقطة، {6} عند ميزة {7} نقطة، {8} اتسجلوا',
     '- Distance from the price: the batch stage {n} points on average, the deep stage {n}, over {n} markets that reached it':
@@ -8963,7 +8967,8 @@ def build_latest_report(run_started, counts, quota_hit, suggestions, state,
                         coverage=None, feed_health=None, weekly_section="",
                         equity_section="", equity_stats=None,
                         arbitrage_section="", closest=None, morning="", keys_line="",
-                        recovered=None, fill_cost_block="", tier_rows=None):
+                        recovered=None, fill_cost_block="", tier_rows=None,
+                        file_stats=None):
     finished = now_utc()
     _delivery = delivery_line(counts)
     lines = [
@@ -9061,6 +9066,16 @@ def build_latest_report(run_started, counts, quota_hit, suggestions, state,
         lines += ["", "No market was screened this run, so no gate fired."]
     else:
         lines += ["", "Where the others went:", *gate_lines]
+        # The table counts every market the run judged; the file carries only the
+        # ones worth reading. On 2027-01-01 the table said three markets stopped
+        # at one gate and the file carried one of them, and nothing said the two
+        # were counting different things.
+        _below_edge = _int_or_zero((file_stats or {}).get("below_edge"))
+        if _below_edge:
+            lines += ["", f"The table counts every market the run judged. The file "
+                          f"leaves out {_count(_below_edge, 'market')} whose estimate sat "
+                          f"within {round(MIN_EDGE * 100)} points of the price, so counting "
+                          "its rows will not match this table."]
     if _GDELT_ANSWERED[0]:
         lines += ["", f"Google News refused searches this run, so "
                       f"{_GDELT_ANSWERED[0]} search(es) were answered by the fallback "
@@ -14043,7 +14058,7 @@ def cmd_scan():
         # Result line on those runs.
         api_key_missing=model_setup_missing(), run_notes=run_notes, recovered=recovered,
         model_calls=budget.used, coverage=coverage, closest=closest,
-        keys_line=keys_note(sweep), tier_rows=tier_rows,
+        keys_line=keys_note(sweep), tier_rows=tier_rows, file_stats=_CSV_STATS,
         feed_health=health, weekly_section=weekly_section,
         morning=render_morning_summary({
             **summary_counts(counts),
@@ -27758,6 +27773,23 @@ def cmd_selftest():
           and "Markets that reached the model:" not in _stage_report
           and "Markets that reached the deep analysis: 18" in _stage_report,
           _stage_report[:1200])
+
+    # The gate table counts every market the run judged; the file carries the
+    # ones worth reading. On 2027-01-01 the table said three markets stopped at
+    # "Edge too thin to size a stake" and the file carried one of them.
+    _gate_file_report = build_latest_report(
+        now_utc(), {"markets_listed": 2097, "markets_found": 68, "candidates": 33,
+                    "no_fill_min_order": 3, "no_edge_reason": 1}, False, [], {},
+        file_stats={"below_edge": 4})
+    check("the gate table says how many of its markets the file leaves out",
+          f"The file leaves out 4 markets whose estimate sat within "
+          f"{round(MIN_EDGE * 100)} points of the price" in _gate_file_report,
+          _gate_file_report[-900:])
+    _gate_clean_report = build_latest_report(
+        now_utc(), {"markets_listed": 2097, "markets_found": 68, "candidates": 33},
+        False, [], {}, file_stats={})
+    check("a run that left nothing out for a thin edge says nothing about it",
+          "The file leaves out" not in _gate_clean_report, _gate_clean_report[-500:])
 
     # One number, one word: the message count, the ledger and the report.
     _agree_rows = [{"condition_id": "p1", "question": "P1?", "estimate": {"p": 0.7, "why": "w"},
