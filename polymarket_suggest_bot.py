@@ -17332,7 +17332,11 @@ def equity_curve(settlements):
     """
     rows = [row for row in settlements or []
             if isinstance(row.get("return_pct"), (int, float))]
-    rows.sort(key=lambda row: row.get("at") or 0)
+    # The `at` on a settlement is a date string, and a record written by an older
+    # build can have a settlement with none. Sorting the dates beside a 0 for the
+    # missing one raises TypeError - comparing a string with an int - and takes
+    # the whole record section with it, so the key is a string either way.
+    rows.sort(key=lambda row: str(row.get("at") or ""))
     total = 0.0
     peak = 0.0
     worst = 0.0
@@ -21282,6 +21286,13 @@ def cmd_selftest():
     # A feed's move carries its own timestamp, which is outside text. A word or a
     # number too large to be a time used to raise here and take the whole report
     # with it, and a bot that dies before writing the page leaves nothing at all.
+    # A settlement written by an older build can have no date. Sorting its 0
+    # beside the date strings raised TypeError and took the record section with it.
+    _curve = equity_curve([{"at": "2027-01-01T00:00:00Z", "return_pct": 10.0},
+                           {"return_pct": -5.0},
+                           {"at": "2027-01-02T00:00:00Z", "return_pct": 20.0}])
+    check("a settlement with no date sorts instead of raising",
+          _curve["n"] == 3 and _curve["final_pct"] == 25.0, str(_curve))
     check("a timestamp that is not a time does not take the report with it",
           _short_utc("not-a-number") == "time unknown"
           and _short_utc(1e300) == "time unknown"
