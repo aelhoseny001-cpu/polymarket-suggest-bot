@@ -8076,6 +8076,12 @@ def arabic_latin_words(text):
     stripped = re.sub(r"https?://\S+", " ", stripped)
     # A market question is the market's own words, like the link text in a table.
     stripped = re.sub(r"(?m)^  \d{4}-\d{2}-\d{2}  (YES|NO) .*$", " ", stripped)
+    # A pick's heading is the market's question, in English by design.
+    stripped = re.sub(r"(?m)^#{3,4} .*\?$", " ", stripped)
+    # A source line is a publisher's headline and the publisher's own name. Both
+    # are other people's words and stay as they came; the reading state beside
+    # them is English too.
+    stripped = re.sub(r"(?m)^.*; (?:article read|headline only).*$", " ", stripped)
     stripped = re.sub(r"(?m)^- أقرب حالة: .*$", " ", stripped)
     stripped = re.sub(r"(?m)^.*وقفت هنا: .*$", " ", stripped)
     words = re.findall(r"[A-Za-z][A-Za-z0-9&.\-]*", stripped)
@@ -20069,8 +20075,14 @@ def cmd_selftest():
               str(len(ARABIC_WORD.findall(_arabic_report))))
         # The company watch's Arabic summaries: one per company, and loud when
         # the model did not answer in Arabic.
+        # Only the companies section has companies in it. The weekly recap opens
+        # with "**Recap.** ...", which the old pattern read as a ticker and then
+        # failed the check on a company the report never claimed to have.
+        _company_block = _english_report.split("## Companies and sectors", 1)
+        _company_block = (_company_block[1].split("\n## ", 1)[0]
+                          if len(_company_block) > 1 else "")
         _companies = sorted(set(re.findall(r"^\*\*([A-Za-z0-9.\-]+)\*\* ",
-                                          _english_report, re.M)))
+                                          _company_block, re.M)))
         equity_arabic_lines({ticker: {"line": "English line",
                                       "line_ar": "سطر عربي للشركة دي",
                                       "sources": [1]} for ticker in _companies})
@@ -27829,6 +27841,31 @@ def cmd_selftest():
         False, [], {}, file_stats={})
     check("a run that left nothing out for a thin edge says nothing about it",
           "The file leaves out" not in _gate_clean_report, _gate_clean_report[-500:])
+
+    # Two checks were shaped by the one report they were written against. The
+    # Latin-word detector flagged a pick's English question and a publisher's
+    # headline, which are English by design; the company check read the weekly
+    # recap's "**Recap.**" as a ticker.
+    _latin_ok = ("## سجل القياس\n"
+                 "#### Will Georgia win the 2027 title?\n"
+                 "- [Georgia faces a gauntlet](https://example.com/a) - Foreign Policy "
+                 "Journal (2027-01-01); article read\n"
+                 "  2026-12-30  NO  US x Cuba ceasefire continues")
+    check("a market question and a publisher's line are not English prose",
+          not arabic_latin_words(_latin_ok), str(arabic_latin_words(_latin_ok)))
+    _latin_bad = arabic_latin_words("## سجل القياس\n- the model said the price was wrong\n")
+    check("English prose in the Arabic report is still caught",
+          "said" in _latin_bad and "price" in _latin_bad, str(_latin_bad))
+    _company_report = ("## Companies and sectors\n\n**TSLA** Tesla\n"
+                       "- **NEW** [A headline](https://example.com/x) - Yahoo Finance "
+                       "(2027-01-01); article read\n\n"
+                       "## The week in the record\n\n**Recap.** 3 suggestions this week.\n")
+    _company_names = sorted(set(re.findall(
+        r"^\*\*([A-Za-z0-9.\-]+)\*\* ",
+        _company_report.split("## Companies and sectors", 1)[1].split("\n## ", 1)[0],
+        re.M)))
+    check("the company list holds the companies, not the weekly recap's heading",
+          _company_names == ["TSLA"], str(_company_names))
 
     # One number, one word: the message count, the ledger and the report.
     _agree_rows = [{"condition_id": "p1", "question": "P1?", "estimate": {"p": 0.7, "why": "w"},
