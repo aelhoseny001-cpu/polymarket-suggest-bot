@@ -6831,3 +6831,11 @@ Two couplings this exposed and fixed. `framing_edges` read the primary framing's
 **Measured.** Suite 1,833 checks, green on a fresh clone (was 1,831). Two checks: a slug carrying a link comes out escaped with no live link in the section, and a cell starting with a newline comes back prefixed. Reverting either change makes its check fail.
 
 **Not done, and why.** The semgrep container is pinned by tag (`semgrep/semgrep:1.190.0`) in `.github/workflows/semgrep.yml`. This token has no workflow scope, so a push touching that file is refused; the edit needs the signed-in browser route, and it is the one item from this list still open.
+
+## Round 351 - The model's Arabic could still open a link, and it is neutralised now
+
+**What was wrong.** The Arabic page inserts the Arabic the model wrote. That text was never checked, so a reason or a question carrying `[x](https://evil.example)` would render as a live link in the Arabic report, which is committed and rendered on github.com. Escaping it would have put backslashes in front of the reader, because the un-escaper no longer cleans them out.
+
+**The change.** `neutralise_markdown` removes the four characters that build a link - `[ ] ( )` - from the model's Arabic where the page inserts it, in the question headings and in the table's linked cell. The words stay, the link cannot form, and nothing visible is added.
+
+**Measured.** Suite 1,835 checks, green on a fresh clone (was 1,833). Checks: a cached Arabic question carrying `[x](https://evil.example)` renders in the page with no live link, no `[x]`, and no escape, and the neutraliser removes the four characters and keeps the words. Removing the call at the heading makes the first check fail.

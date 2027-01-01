@@ -8431,7 +8431,7 @@ def _ar_table_row(line):
             arabic = (question_ar(link.group(1))
                       or question_ar(re.sub(r"\\(.)", r"\1", link.group(1))))
             if arabic:
-                out.append(f" [{arabic}]({link.group(2)}) ")
+                out.append(f" [{neutralise_markdown(arabic)}]({link.group(2)}) ")
                 continue
         if text in AR_TABLE_CELLS:
             text = AR_TABLE_CELLS[text]
@@ -8821,7 +8821,7 @@ def render_arabic_report(english):
                       or question_ar(re.sub(r"\\(.)", r"\1", english))
                       or AR_CATEGORY.get(english))
             if arabic:
-                out.append(f"{match.group(1)} {arabic}")
+                out.append(f"{match.group(1)} {neutralise_markdown(arabic)}")
                 continue
         if line.lstrip().startswith("|"):
             out.append(_ar_table_row(line))
@@ -8941,6 +8941,20 @@ def clean_arabic(text, where=""):
 
 AR_REASON_UNTRANSLATED = "السبب مكتوب بالإنجليزي ومترجمش."
 AR_FLIP_UNTRANSLATED = "اللي هيغيّر التقدير مكتوب بالإنجليزي ومترجمش."
+
+
+_MD_LINK_CHARS = str.maketrans("", "", "[]()")
+
+
+def neutralise_markdown(text):
+    """A model's Arabic with the characters that build a markdown link removed.
+
+    Escaping them would put backslashes in front of the reader's eyes, and the
+    un-escaper no longer cleans them out. A bracket or a parenthesis in Arabic
+    prose carries no meaning worth keeping, so the characters go and the words
+    stay: the page then has no live link and no visible escape.
+    """
+    return str(text or "").translate(_MD_LINK_CHARS)
 
 
 def _arabic_page_plain(line):
@@ -21171,6 +21185,18 @@ def cmd_selftest():
     # are this fixture's, and a template matches a shape, not a value.
     _floor_sentence = [line for line in _floor_block.splitlines()
                        if line.startswith("The bot decides at one price")][0]
+    # The model's Arabic is neutralised, not escaped: the characters that build a
+    # link are removed, so the page has neither a live link nor a visible escape.
+    remember_question_ar("Will the deal close?",
+                         "هل تقفل الصفقة؟ [x](https://evil.example)")
+    _neutral_ar, _ = render_arabic_report("### Will the deal close?\n")
+    check("a model's Arabic link renders as plain text, with no escape",
+          "evil.example" not in _neutral_ar.replace("https://evil.example", "")
+          and "[x]" not in _neutral_ar and "(https" not in _neutral_ar,
+          _neutral_ar)
+    check("neutralise removes the link characters and keeps the words",
+          neutralise_markdown("[x](https://evil.example) هل") == "xhttps://evil.example هل",
+          neutralise_markdown("[x](https://evil.example) هل"))
     # A pipe inside a cell is escaped by the writer. Splitting on a raw pipe cut
     # the cell in two and shifted every column after it.
     # A clipped question finds the Arabic of the question it was cut from, but
