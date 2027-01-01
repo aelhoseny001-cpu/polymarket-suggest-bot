@@ -8577,8 +8577,14 @@ def _ar_structural(line):
     if match:
         # The age inside the brackets is written by the run, so this line has no
         # exact-shape template either: translated by rule, like the refreshed one.
+        # The age inside the brackets is the run's own words: "1 hour old" is
+        # prose, so it is said in Arabic too rather than left in English.
+        _age = match.group(3).rstrip(chr(92)).strip()
+        _age = re.sub(r"^(\d+)\s*hours?\s*old$", r"عمره \1 ساعة", _age)
+        _age = re.sub(r"^(\d+)\s*minutes?\s*old$", r"عمره \1 دقيقة", _age)
+        _age = re.sub(r"^(\d+)\s*days?\s*old$", r"عمره \1 يوم", _age)
         return (f"- سانتيمنت: محفوظ من {match.group(1)} {match.group(2)} UTC "
-                f"({match.group(3).rstrip(chr(92))})؛ مفيش نداء اتعمل في التشغيل ده.")
+                f"({_age})؛ مفيش نداء اتعمل في التشغيل ده.")
     match = re.match(r"^- Santiment: refreshed (.+) at (\S+) (\S+) UTC "
                      r"\\?\(call (\d+) of (\d+) today\\?\)\\?\.$", line)
     if match:
