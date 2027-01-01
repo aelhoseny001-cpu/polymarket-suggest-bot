@@ -429,6 +429,15 @@ def _cron_interval_minutes(path=None, default=SCHEDULE_INTERVAL_FALLBACK_MINUTES
             return min(gaps) if gaps else None
         return None
 
+    # A fixed hour is not a cadence of hours. A cron written "0 9 * * *" fires in
+    # the ninth hour only, so the gap between two runs is a day. `step` reads a
+    # single number as "not a cadence" and the reader fell through to the
+    # fallback: a daily cron was read as hourly, and the report both stated that
+    # schedule and computed the share of lost slots against it - the same drift
+    # this reader exists to prevent. A weekly or monthly cron also lands here and
+    # reads as a day, which is the ceiling every cadence line already uses.
+    if re.fullmatch(r"\d+", fields[1] or ""):
+        return 24 * 60
     minutes = step(fields[0], 60)
     if minutes:
         return max(1, min(1440, minutes))
@@ -22136,6 +22145,13 @@ def cmd_selftest():
               _cron_file('    - cron: "50,10 * * * *"\n') == 20, "")
         check("a step is read as the step", _cron_file('    - cron: "*/20 * * * *"\n') == 20, "")
         check("once an hour is sixty minutes", _cron_file('    - cron: "0 * * * *"\n') == 60, "")
+        # A daily cron is not an hourly one. It used to fall through to the
+        # fallback, so the report called a once-a-day schedule hourly and measured
+        # the slots it lost against that.
+        check("a fixed hour is a day, not an hour",
+              _cron_file('    - cron: "0 9 * * *"\n') == 1440, "")
+        check("a fixed day reads as a day, the ceiling the cadence lines use",
+              _cron_file('    - cron: "30 9 * * 1"\n') == 1440, "")
         check("an hour step is read in hours", _cron_file('    - cron: "0 */6 * * *"\n') == 360, "")
         check("a workflow with no cron falls back instead of guessing",
               _cron_file("nothing here") == SCHEDULE_INTERVAL_FALLBACK_MINUTES, "")

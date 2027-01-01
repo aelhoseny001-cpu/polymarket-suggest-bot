@@ -5702,3 +5702,13 @@ Two more faults came out of the same read, both mine:
 **Measured.** Suite 1,629 -> 1,630 checks, green. The new check requires the largest batch a run can ask for to fit the answer budget. Proven: with the flat 60 put back it fails with `(60, 8192)`.
 
 **Not claimed.** The default batch of 25 is unaffected, and the per-market token estimate is still an estimate: a market that runs long can still overrun a 41-market batch, which the dead-provider retry handles as before.
+
+## Round 235 - A daily cron was read, and reported, as an hourly one
+
+**The fault.** `_cron_interval_minutes` reads the schedule out of the workflow file so the report cannot disagree with the thing that actually schedules the run. Its `step` helper understands `*`, `*/n` and a list of numbers, and returns nothing for a single number. A cron with a fixed hour - `0 9 * * *`, once a day - therefore fell through every branch and got the fallback, 60 minutes. The report would have said the workflow asks for a run every 60 minutes, and the share of lost slots would have been computed against a schedule that does not exist, which is exactly the drift the reader was written to stop. Same for a weekly `30 9 * * 1`.
+
+**The change.** A fixed hour is read as a day before the minute and hour steps are tried: the cron fires in that hour only, so the gap between two runs is 1,440 minutes. A weekly or monthly cron lands on the same answer, which is the ceiling every cadence line already uses.
+
+**Measured.** Suite 1,630 -> 1,632 checks, green. Two new checks read a daily and a weekly cron through a temporary workflow file and require 1,440. Before the change the same probe printed 60 for both.
+
+**Not claimed.** A weekly or monthly cron is still reported as a day rather than its real gap: the cadence lines work in days and cap there, so the number they print is the cap, not a lie about the schedule's shape.
