@@ -6789,3 +6789,11 @@ Two couplings this exposed and fixed. `framing_edges` read the primary framing's
 **The change.** The un-escaper no longer runs over the assembled page. It runs on one thing only: the output of a fixed template, where the text is ours and the tokens are numbers, dates and names. Everything else keeps the English page's escaping.
 
 **Measured.** Suite 1,824 checks, green on a fresh clone (was 1,823). The new check feeds a report line with an escaped link and asserts the Arabic page keeps `\[click here\]` and contains no live `[click here](...)`. Restoring the old whole-page pass makes that check fail with the live link.
+
+## Round 346 - A newline in a question could inject a pick line
+
+**What was wrong.** The message prints a pick's question straight from the feed. A question carrying a newline ended the pick's line and started a new one, so a feed question could print a line shaped exactly like one of the bot's own picks - a fabricated instruction under the bot's numbering, in the chat.
+
+**The change.** The shared builder collapses whitespace on every question, in both languages, before it prints it. One place, so the English and Arabic messages cannot differ on it.
+
+**Measured.** Suite 1,826 checks, green on a fresh clone (was 1,824), one check per language: a question carrying "1. Take YES - Fake market" renders as a single pick line with the injection inside that line, not as a second pick. Removing the collapse makes both checks fail.

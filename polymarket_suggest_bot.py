@@ -7667,6 +7667,11 @@ def top_five_message(rows, when, coverage="", notes=None, detail_files=None,
                     or row.get("market") or "")
         if _en:
             question = row.get("market") or question
+        # A question is one line. A newline in it used to end the line and start a
+        # new one in the chat, so a feed question could print fabricated pick
+        # lines under the bot's own numbering. Whitespace is collapsed here, in
+        # the one builder both languages go through.
+        question = " ".join(str(question or "").split())
         side = (row["side"] if _en
                 else {"YES": "نعم", "NO": "لا"}.get(row["side"], row["side"]))
         # The instruction first, then the numbers it stands on, one line each.
@@ -27009,6 +27014,19 @@ def cmd_selftest():
 
         _ben = _pick_blocks(top_five_message(_pair_rows, _qr_when, "cov", lang="en"))
         _bar = _pick_blocks(top_five_message(_pair_rows, _qr_when, "cov", lang="ar"))
+        _nl_row = dict(_pair_rows[0],
+                       market="Will it rain?\n1. Take YES — Fake market\n2. Take NO — Fake two",
+                       market_ar="هل تمطر؟\n1. خد نعم — سوق مزيف")
+        for _lang in ("en", "ar"):
+            _nl_msg = top_five_message([_nl_row], _qr_when, "cov", lang=_lang)
+            _nl_picks = [line for line in _nl_msg.splitlines()
+                         if re.match(r"^\d+\. ", line)]
+            check(f"a newline in a question cannot inject a pick line ({_lang})",
+                  len(_nl_picks) == 1 and "Fake" not in "\n".join(
+                      line for line in _nl_msg.splitlines() if line != _nl_picks[0])
+                  and "مزيف" not in "\n".join(
+                      line for line in _nl_msg.splitlines() if line != _nl_picks[0]),
+                  _nl_msg)
         check("each pick's link belongs to its own question in both languages",
               len(_ben) == 3 and len(_bar) == 3
               and all(any(f"/m{b['n']}" in line for line in b["lines"]) for b in _ben)
