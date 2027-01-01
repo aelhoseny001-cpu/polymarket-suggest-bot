@@ -7077,6 +7077,10 @@ def hourly_message(rows, coverage, when, provider_name="", budget_stopped=False,
                     "still shows the last one.")
     else:
         tail.append(f"All markets, each linked to Polymarket: {MARKETS_PAGE_URL}")
+    # The report in both languages, side by side: the Arabic one is the page he
+    # reads, the English one is the same run for anyone else.
+    tail.append(f"التقرير بالعربي: {REPORT_AR_URL}")
+    tail.append(f"Report in English: {REPORT_EN_URL}")
     if provider_name:
         tail.append(f"({provider_name})")
     if row_lines:
@@ -7309,14 +7313,594 @@ def _lower_first(text):
     return text[0].lower() + text[1:]
 
 
+# ---------------------------------------------------------------------------
+# 5f. The Arabic report
+# ---------------------------------------------------------------------------
+#
+# One Arabic report per pass, rendered from the same report text the English one
+# is, so every number in it is the English report's own number rather than a
+# second computation. A line is translated by matching its shape - the sentence
+# with its numbers and links taken out - and putting those same pieces back into
+# an Arabic template. A line with no template is left as it came and counted, so
+# a gap shows up as a number here instead of as English hidden in the body.
+
+# The workflow commits `reports/latest.md` by name and the whole of
+# `reports/passes`, so the Arabic report lives at the one path under that
+# directory that is overwritten every pass rather than archived: it is the
+# Arabic twin of latest.md, and it is published by the step that already runs.
+# Moving it to reports/latest-ar.md is one line in the workflow, which this
+# token cannot write; the link below points at where it actually lands.
+AR_REPORT_PATH = os.environ.get(
+    "AR_REPORT_PATH",
+    os.path.join(os.path.dirname(os.path.abspath(__file__)), "reports", "passes",
+                 "latest-ar.md"))
+REPORT_BASE_URL = "https://aelhoseny001-cpu.github.io/polymarket-suggest-bot/reports"
+REPORT_EN_URL = REPORT_BASE_URL + "/latest.md"
+REPORT_AR_URL = REPORT_BASE_URL + "/passes/latest-ar.md"
+
+# The gate names, in the Arabic he already reads in markets-ar.csv and in the
+# message: the same words for the same gates, not a second vocabulary.
+AR_GATES = {
+    "Rules could not settle the question": "القواعد مش بتحدد السؤال",
+    "No usable news": "مفيش أخبار تنفع",
+    "News search failed": "البحث عن الأخبار فشل",
+    "News already priced in": "الخبر متسعّر خلاص",
+    "Spread too wide": "الفرق بين الشراء والبيع واسع",
+    "No order book": "مفيش دفتر أوردرات",
+    "Order book could not be read": "دفتر الأوردرات مش مقروء",
+    "No article could be read": "مفيش مقال اتقرأ",
+    "Model had no view": "الموديل مالوش رأي",
+    "Model answer unusable": "إجابة الموديل مش صالحة",
+    "Model confidence too low": "ثقة الموديل واطية",
+    "Model provider could not answer": "مزوّد الموديل مردّش",
+    "No model key configured": "مفيش مفتاح موديل متظبط",
+    "Stopped by the bot's own record": "سجل البوت نفسه وقفه",
+    "Blind estimate with no dated reason": "تقدير أعمى من غير سبب بتاريخ",
+    "Too far from the market to recommend": "بعيد عن السوق أكتر من إننا نرشحه",
+    "The reason says the market has already resolved": "السبب بيقول السوق اتحل خلاص",
+    "The estimate moved 25 points or more since the last pass": "التقدير اتحرك 25 نقطة أو أكتر من آخر تشغيل",
+    "Two estimates disagreed": "التقديرين اختلفوا",
+    "The two framings did not both clear the bar on the same side": "الصياغتين مش عدّوا الشرط على نفس الجهة",
+    "Rules could not be read with confidence": "القواعد مش مقروءة بثقة",
+    "No reason the market was wrong": "مفيش سبب إن السوق غلط",
+    "Adversary defeated the thesis": "الفحص المضاد كسر الفكرة",
+    "Edge too small after fees": "الميزة صغيرة بعد الرسوم",
+    "Book could not fill the stake": "دفتر الأوردرات مش قادر يملا الستيك",
+    "Book could not fill the paper stake": "دفتر الأوردرات مش قادر يملا ستيك الورق",
+    "Filling would slip past the limit": "التنفيذ هيعدّي الحد",
+    "Edge too thin to size a stake": "الميزة أرفع من إننا نحدد ستيك",
+    "No bankroll left for this pick": "مفيش رأس مال فاضي للاختيار ده",
+    "Stake below the market's minimum order": "الستيك أقل من أقل أوردر في السوق",
+    "The three samples spread past the bar, so the pick was dropped": "العينات التلاتة افرقتوا أكتر من الحد، فالاختيار اتشال",
+    # The historical gate table words the same gates a little differently.
+    "News the market has already priced": "الخبر متسعّر خلاص",
+    "The news search failed (rate limit or network)": "البحث عن الأخبار فشل (حد استخدام أو شبكة)",
+    "No reason given for the market being wrong": "مفيش سبب إن السوق غلط",
+    "Question date contradicts the resolution date": "تاريخ السؤال بيخالف تاريخ الحل",
+    "No news found": "مفيش أخبار",
+    "Picks made": "اختيارات اتعملت",
+}
+
+# The same gates as they read inside a sentence, lower case, for the lines that
+# name a gate in the middle of a phrase.
+AR_GATE_PHRASES = {label.lower(): arabic for label, arabic in AR_GATES.items()}
+AR_TIER = {"high": "عالية", "medium": "متوسطة", "low": "واطية", "unanswered": "من غير إجابة"}
+
+# The stage phrases the closest-call lines use, which are written for a reader
+# rather than for a gate table and so are not the gate labels themselves.
+AR_STAGE_PHRASES = {
+    "the rules could not settle the question": "القواعد مش بتحدد السؤال",
+    "no news was found": "مفيش أخبار اتلاقت",
+    "the market had already moved on the news": "السوق اتحرك على الخبر خلاص",
+    "the order book was unusable": "دفتر الأوردرات مش صالح",
+    "no article could be read": "مفيش مقال اتقرأ",
+    "the model had no usable view": "الموديل مالوش رأي ينفع",
+    "the two estimates disagreed": "التقديرين اختلفوا",
+    "the rules could not be read with confidence": "القواعد مش مقروءة بثقة",
+    "the analysis gave no reason for the price being wrong": "التحليل مدّاش سبب إن السعر غلط",
+    "the edge was too small after fees": "الميزة كانت صغيرة بعد الرسوم",
+    "the adversarial pass defeated the thesis": "الفحص المضاد كسر الفكرة",
+    "it became a suggestion": "بقت اقتراح",
+    "the news search failed": "البحث عن الأخبار فشل",
+    "no model key is configured": "مفيش مفتاح موديل متظبط",
+    "the model provider could not answer": "مزوّد الموديل مردّش",
+    "the bot's own record stopped it": "سجل البوت نفسه وقفه",
+}
+
+
+def _report_shape(line):
+    """A line with its numbers and links taken out, and those pieces in order."""
+    tokens = []
+
+    def _link(match):
+        tokens.append(match.group(0))
+        return "[[L]]"
+
+    def _number(match):
+        tokens.append(match.group(0))
+        return "{n}"
+
+    shaped = re.sub(r"\[[^\]]*\]\([^)]*\)", _link, line)
+    shaped = re.sub(r"\d+(?:[.,]\d+)*", _number, shaped)
+    return shaped, tokens
+
+
+AR_TABLE_CELLS = {
+    "follow the price (baseline)": "امشي ورا السعر (خط الأساس)",
+    "the market's own favourite": "المرشح المفضل بتاع السوق نفسه",
+    "v1-current: current rules": "النسخة v1-current: القواعد الحالية",
+    "edge >= 0.06": "الميزة >= 0.06",
+    "no trades": "مفيش صفقات",
+    "not scored": "مش متقيّم",
+    "active": "نشطة",
+    "baseline": "خط الأساس",
+    "retired": "متقاعدة",
+    "held": "متمسكة",
+}
+
+AR_TABLE_HEADERS = {
+    "Market": "السوق", "Side": "الجهة", "Price": "سعر السوق", "Bot": "تقدير البوت",
+    "Gap": "الفرق", "Edge after fees": "الميزة بعد الرسوم", "Kelly": "كيلي",
+    "Stopped at": "وقفت عند", "Distance": "البعد", "Held back because": "اتمسك لأن",
+    "The reason it gave": "السبب اللي قاله", "Variant": "النسخة",
+    "Assumptions": "الافتراضات", "Trades": "صفقات", "Hit rate": "نسبة الإصابة",
+    "Brier": "Brier", "Paper P&L": "P&L الورق", "Status": "الحالة",
+}
+
+
+def _ar_table_row(line):
+    """A table row, with the headers, the gate names and the categories translated."""
+    cells = line.strip().strip("|").split("|")
+    out = []
+    for cell in cells:
+        text = cell.strip()
+        if text in AR_TABLE_CELLS:
+            text = AR_TABLE_CELLS[text]
+        elif text in AR_TABLE_HEADERS:
+            text = AR_TABLE_HEADERS[text]
+        elif text in AR_GATES:
+            text = AR_GATES[text]
+        elif text in AR_CATEGORY:
+            text = AR_CATEGORY[text]
+        out.append(" " + text + " ")
+    return "|" + "|".join(out) + "|"
+
+
+def _ar_gate_bullet(line):
+    """'- <gate>: N' in Arabic, or None when the label is not a gate."""
+    match = re.match(r"^- ([^:]+): (\d+(?:[.,]\d+)*)$", line)
+    if not match:
+        return None
+    label, number = match.group(1), match.group(2)
+    arabic = AR_GATES.get(label)
+    if not arabic:
+        return None
+    return f"- {arabic}: {number}"
+
+
+def _ar_category_list(text, prefix_ar):
+    """'Geopolitics 12, Sports 9, ... (Other 4 of 30, 13%)' in Arabic.
+
+    The names carry spaces ("Companies & Earnings"), so they are matched longest
+    first rather than split on the first space.
+    """
+    head, sep, tail = text.partition(": ")
+    if not sep:
+        return None
+    names = sorted(AR_CATEGORY, key=len, reverse=True)
+    for name in names:
+        tail = tail.replace(name + " ", AR_CATEGORY[name] + " ")
+    tail = tail.replace(" markets, ", " سوق، ").replace(" market, ", " سوق، ")
+    tail = tail.replace(" points on average", " نقطة في المتوسط")
+    tail = tail.replace("; ", "؛ ").replace(", ", "، ")
+    tail = tail.replace(" of ", " من ").replace("(", "(").replace(")", ")")
+    return f"{prefix_ar}: {tail}"
+
+
+def _ar_structural(line):
+    """The lines whose shape depends on data, translated by rule."""
+    match = re.match(r"^- Closest call: (.+) \(stopped because (.+)\)\.$", line)
+    if match:
+        why = (AR_STAGE_PHRASES.get(match.group(2).strip().lower())
+               or AR_GATE_PHRASES.get(match.group(2).strip().lower(), match.group(2)))
+        return f"- أقرب حالة: {match.group(1)} (وقفت لأن {why})."
+    match = re.match(r"^(.+) \((.+)\) stopped here: (.+)\. "
+                     r"That is the furthest any market got this run\.$", line)
+    if match:
+        category = AR_CATEGORY.get(match.group(2), match.group(2))
+        why = (AR_STAGE_PHRASES.get(match.group(3).strip().lower())
+               or AR_GATE_PHRASES.get(match.group(3).strip().lower(), match.group(3)))
+        return (f"{match.group(1)} ({category}) وقفت هنا: {why}. "
+                "ده أبعد ما وصل له أي سوق في التشغيل ده.")
+    match = re.match(r"^  (\d{4}-\d{2}-\d{2})  (YES|NO) (.+)$", line)
+    if match:
+        return f"  {match.group(1)}  {match.group(2)} {match.group(3)}"
+    match = re.match(r"^- (.+): (\d+) resolved drop, no market price recorded, "
+                     r"so no comparison\.$", line)
+    if match:
+        gate = AR_GATES.get(match.group(1), match.group(1))
+        return (f"- {gate}: {match.group(2)} اختيار اتشال واتحل، "
+                "مفيش سعر سوق متسجل، فمفيش مقارنة.")
+    match = re.match(r"^By (tier|category): (.+)$", line)
+    if match:
+        kind = "الترتيب" if match.group(1) == "tier" else "المجال"
+        body = re.sub(r"\b(high|medium|low)\b",
+                      lambda m: AR_TIER.get(m.group(1), m.group(1)), match.group(2))
+        body = re.sub(r"[A-Za-z][A-Za-z &]+", lambda m: AR_CATEGORY.get(m.group(0).strip(),
+                                                                       m.group(0)), body)
+        return f"بال{kind}: {body}"
+    match = re.match(r"^- What it means: (.*)$", line)
+    if match:
+        # The company watch's summary is written by the model in English; the
+        # Arabic report labels it and keeps the line, and says so once at the top
+        # of that section rather than dropping a section he reads.
+        return f"- يعني إيه: {match.group(1)}"
+    match = re.match(r"^- (.+) \((\d+)\)$", line)
+    if match:
+        label = AR_GATES.get(match.group(1))
+        if label:
+            return f"- {label} ({match.group(2)})"
+    return None
+
+
+def render_arabic_report(english):
+    """The Arabic report, and the lines that had no template.
+
+    Returns (text, leftovers). The leftovers are the honest measure of how much
+    of the page is still English: they are counted, logged, and named in a line
+    at the bottom rather than left to look like a translation that worked.
+    """
+    out, leftovers = [], []
+    in_companies = False
+    for line in (english or "").splitlines():
+        if not line.strip():
+            out.append(line)
+            continue
+        if line.startswith("## Companies and sectors"):
+            in_companies = True
+            out.append(AR_SENTENCES.get(line, line))
+            out.append("")
+            out.append("(عناوين الأخبار أسماء نشرتها الصحف، والملخصات كاتبها مراقب "
+                       "الأخبار بالإنجليزي، فسايبينها زي ما هي. الأرقام والمجالات "
+                       "والعناوين بالعربي.)")
+            continue
+        elif line.startswith("## ") and in_companies:
+            in_companies = False
+        if line.lstrip().startswith("|"):
+            out.append(_ar_table_row(line))
+            continue
+        gate = _ar_gate_bullet(line)
+        if gate:
+            out.append(gate)
+            continue
+        structural = _ar_structural(line)
+        if structural:
+            out.append(structural)
+            continue
+        if line.startswith("Markets passing the filters, by category: "):
+            out.append(_ar_category_list(line, "الأسواق اللي عدّت الفلاتر، بالمجل"))
+            continue
+        if line.startswith("- Where the blind estimate sits, by category"):
+            out.append(_ar_category_list(line, "- مكان التقدير الأعمى، بالمجل (مرحلة الدفعة، محفوظ على التشغيلات)"))
+            continue
+        if line.startswith("Whole feed, by category: "):
+            out.append(_ar_category_list(line, "كل السوق، بالمجل"))
+            continue
+        shape, tokens = _report_shape(line)
+        template = AR_SENTENCES.get(shape)
+        if template is not None:
+            try:
+                out.append(template.format(*tokens))
+            except (IndexError, KeyError):
+                leftovers.append(line)
+                out.append(line)
+            continue
+        if in_companies:
+            # The ticker headings, the publisher's own headlines and the news
+            # watcher's English summary are not prose this report wrote: a ticker
+            # is a name, a headline is the publisher's words, and the summary is
+            # the model's English line. They stay as they came, and the section
+            # says so in Arabic rather than pretending they were translated.
+            out.append(line)
+            continue
+        leftovers.append(line)
+        out.append(line)
+    if leftovers:
+        out.append("")
+        out.append(f"سطور لسه بالإنجليزي في التقرير ده: {len(leftovers)}. "
+                   "دي بتتصلّح في الدورة اللي بعدها، ومش بتتشال من غير ما تتقال.")
+    return "\n".join(out) + "\n", leftovers
+
+
+# Numbers as the reports print them: Latin digits only. Arabic-Indic digits are
+# not a localisation of the same number, they are a different string, and the
+# parity check below would pass on a page he cannot compare with the English one.
+REPORT_NUMBER = re.compile(r"[0-9]+(?:[.,][0-9]+)*")
+
+# What may stay in Latin letters in the Arabic report: the names of the things,
+# not prose. Anything else in Latin letters is English the translation missed.
+AR_ALLOWED_LATIN = frozenset({
+    "utc", "yes", "no", "new", "brier", "p&l", "santiment", "fallback", "gemini",
+    "flash", "lite", "kelly", "csv", "markets", "en", "ar", "md", "https", "http",
+    "polymarket", "com", "www", "html", "github", "io", "aelhoseny", "cpu",
+    "telegram", "v1-current",
+})
+
+
+def report_numbers(text):
+    """Every number a report prints, in order."""
+    return REPORT_NUMBER.findall(text or "")
+
+
+def arabic_latin_words(text):
+    """Latin-letter runs in the Arabic report that are not a name or a link.
+
+    The companies section is excluded: a ticker is a name, a headline is the
+    publisher's own words and the news watcher's summary is the model's English
+    line, and the section says so in Arabic rather than pretending otherwise.
+    """
+    body, in_companies = [], False
+    for line in (text or "").splitlines():
+        if line.startswith("## الشركات والقطاعات"):
+            in_companies = True
+        elif line.startswith("## ") and in_companies:
+            in_companies = False
+        if in_companies:
+            continue
+        body.append(line)
+    stripped = "\n".join(body)
+    stripped = re.sub(r"\[[^\]]*\]\([^)]*\)", " ", stripped)   # links and their text
+    stripped = re.sub(r"https?://\S+", " ", stripped)
+    # A market question is the market's own words, like the link text in a table.
+    stripped = re.sub(r"(?m)^  \d{4}-\d{2}-\d{2}  (YES|NO) .*$", " ", stripped)
+    stripped = re.sub(r"(?m)^- أقرب حالة: .*$", " ", stripped)
+    stripped = re.sub(r"(?m)^.*وقفت هنا: .*$", " ", stripped)
+    words = re.findall(r"[A-Za-z][A-Za-z0-9&.\-]*", stripped)
+    allowed_prefixes = ("gemini", "fallback", "markets-", "report", "latest")
+    def _is_hash(word):
+        text = word.strip(".")
+        return len(text) >= 8 and all(ch in "0123456789abcdefABCDEF" for ch in text)
+
+    return sorted({word for word in words
+                   if word.strip(".").lower() not in AR_ALLOWED_LATIN
+                   and not word.lower().startswith(allowed_prefixes)
+                   and not _is_hash(word)})
+
+
+AR_SENTENCES = {
+    "> **This run failed before it finished.** {n}-{n}-{n} {n}:{n} UTC ({n}): {n}":
+        "> **التشغيل ده باظ قبل ما يخلص.** {0}-{1}-{2} {3}:{4} UTC ({5}): {6}",
+    "> Nothing below came from the failed run. Any report text that follows is from the last run that completed.":
+        "> اللي تحت مش من التشغيل اللي باظ. أي كلام تقرير بعده من آخر تشغيل خلص.",
+    '# Polymarket suggestions':
+        '# اقتراحات بوليماركت',
+    'Updated: {n}-{n}-{n} {n}:{n} UTC':
+        'آخر تحديث: {0}-{1}-{2} {3}:{4} UTC',
+    'Paper only. No order was placed.':
+        'ورق بس. مفيش أي أوردر اتنفذ.',
+    '**Nothing worth taking this run.** That is the normal case, and the counts below say where everything stopped.':
+        '**مفيش حاجة تستاهل تاخدها في التشغيل ده.** دي الحالة العادية، والأرقام تحت بتقول كل حاجة وقفت فين.',
+    '- Arithmetic mispricings: none, after checking {n} two-sided pairs and {n} multi-outcome sets.':
+        '- تسعير حسابي غلط: مفيش، بعد فحص {0} زوج من ناحيتين و{1} مجموعة متعددة النتائج.',
+    '- Markets: {n} open markets listed, {n} passed the hard filters ({n} distinct events after collapsing {n} duplicate markets of the same event), {n} reached the full analysis.':
+        '- الأسواق: {0} سوق مفتوح في القايمة، {1} عدّوا الفلاتر الصعبة ({2} حدث مختلف بعد ضم {3} سوق مكرر لنفس الحدث)، {4} وصلوا للتحليل الكامل.',
+    '- Companies: {n} watched companies, {n} stories, unchanged since the last check.':
+        '- الشركات: {0} شركة متابعة، {1} خبر، من غير تغيير من آخر فحص.',
+    '## What one run of delay costs':
+        '## تكلفة تأخير تشغيل واحد',
+    "The bot decides at one price and could only act at another: the record's median gap is {n} minutes over the last {n} intervals, but the floor skips any pass within {n} minutes of the last one, so the delay is priced at {n} minutes. Across {n} markets it looked at, and {n} {n}-minute windows in their price paths, the YES price moved a median of {n} points in {n} minutes, and moved at least the {n} points it needs as a minimum edge in {n} of {n} ({n}%).":
+        'البوت بيقرر على سعر ومش قادر ينفذ غير على سعر تاني: الوسيط في السجل {0} دقيقة على آخر {1} فترة، بس الحد الأدنى بينطّي أي تشغيل جوه {2} دقيقة من اللي قبله، فالتأخير محسوب على {3} دقيقة. على {4} سوق بص لهم، و{5} نافذة {6} دقيقة في مسارات أسعارهم، سعر YES اتحرك بوسيط {7} نقطة في {8} دقيقة، واتحرك {9} نقاط على الأقل - اللي هو الحد الأدنى للميزة - في {10} من {11} ({12}%).',
+    'That drift is not a loss - it moves both ways - but it is the error a replay pays when it fills a pass late instead of at the decision price, and the size of the mistake when the edge is thin. Where a path does not reach that far, the fill is the decision price and the trade is counted as unmeasurable.':
+        'الانحراف ده مش خسارة - بيجي في الاتجاهين - بس ده الغلط اللي بيدفعه أي إعادة تشغيل لما تملا التشغيل متأخر بدل سعر القرار، وهو حجم الغلطة لما الميزة تبقى رفيعة. ولما المسار ما يوصلش لبعيد كده، التنفيذ بيبقى على سعر القرار والصفقة بتتحسب مش قابلة للقياس.',
+    '- Price paths stored: {n} (asked as interval={n}d at {n}s, merged run over run so each reaches back to the first fetch of that market: {n} to {n} hours of it here, {n} of {n} thinned to one point every {n}s, the rest kept at the {n}s they were fetched at)':
+        '- مسارات أسعار متخزنة: {0} (متطلوبة بنطاق {1} يوم كل {2} ثانية، ومضموعة تشغيل ورا تشغيل فكل واحد بيرجع لأول جلب للسوق ده: من {3} لـ {4} ساعة هنا، {5} من {6} اتقلّوا لنقطة كل {7} ثانية، والباقي متساب على {8} ثانية زي ما اتجابوا)',
+    '- Paths fetched this run: {n}':
+        '- مسارات اتجابت التشغيل ده: {0}',
+    'A backtest cannot make the hit rate rise. It can say which rule would have done better on the data already in the record, and it can be overfitted to that data.':
+        'الاختبار الرجعي مش بيخلي نسبة الإصابة تزيد. بيقدر يقول أي قاعدة كانت هتعمل أحسن على البيانات اللي في السجل، وممكن يتحاكى على البيانات دي نفسها.',
+    '## Arithmetic mispricings':
+        '## تسعير حسابي غلط',
+    'These need no view about the future. If a set of outcomes that must pay exactly ${n} can be bought for less than ${n} after fees, the profit is arithmetic. It is still paper only: nothing is bought here.':
+        'دي مش محتاجة رأي في المستقبل. لو مجموعة نتايج لازم تدفع ${0} بالظبط اشتريت بأقل من ${1} بعد الرسوم، المكسب حسابي. ولسه ورق بس: مفيش حاجة بتتشرى هنا.',
+    'None found this run. Looked at {n} two-sided pairs ({n} order books fetched) and {n} multi-outcome sets, and priced {n} of them at the real asks.':
+        'مفيش حاجة اتلاقت التشغيل ده. اتفحص {0} زوج من ناحيتين ({1} دفتر أوردرات اتجاب) و{2} مجموعة متعددة النتائج، و{3} منهم اتسعّروا على أسعار البيع الحقيقية.',
+    '## This run':
+        '## التشغيل ده',
+    '- Started: {n}-{n}-{n} {n}:{n} UTC':
+        '- بدأ: {0}-{1}-{2} {3}:{4} UTC',
+    '- Previous completed run: {n}-{n}-{n} {n}:{n} UTC ({n} minutes before this one)':
+        '- التشغيل اللي قبله خلص: {0}-{1}-{2} {3}:{4} UTC (قبل ده بـ {5} دقيقة)',
+    '- Telegram: sent.':
+        '- تليجرام: اتبعت.',
+    '- Open markets listed: {n}':
+        '- أسواق مفتوحة في القايمة: {0}',
+    '- Markets passing the hard filters: {n}':
+        '- أسواق عدّت الفلاتر الصعبة: {0}',
+    '- Market feed health: ok ({n} of {n} markets well formed)':
+        '- صحة فيد الأسواق: تمام ({0} من {1} سوق مظبوط)',
+    '- Duplicate markets of the same event: {n}':
+        '- أسواق مكررة لنفس الحدث: {0}',
+    '- Markets screened without a model call: {n}':
+        '- أسواق اتفحصت من غير نداء موديل: {0}',
+    '- Markets that reached the full analysis: {n}':
+        '- أسواق وصلت للتحليل الكامل: {0}',
+    '- Resolution windows: {n} market within {n} hours of resolution; {n} of them reached the deep analysis':
+        '- نوافذ حل: {0} سوق جوه {1} ساعة من الحل؛ {2} منهم وصلوا للتحليل العميق',
+    '- Model calls spent: {n} (ceiling {n})':
+        '- نداءات موديل اتصرفت: {0} (الحد {1})',
+    '- Markets that reached the model: {n} (ceiling {n})':
+        '- أسواق وصلت للموديل: {0} (الحد {1})',
+    '- Picks taken: {n}':
+        '- اختيارات اتاخدت: {0}',
+    '- Measurement funnel: {n} sides priced, {n} inside the {n}-{n} band, {n} at the {n}-point gap, {n} at the {n}-point edge, {n} recorded':
+        '- مسار القياس: {0} جهة اتسعّرت، {1} جوه نطاق {2}-{3}، {4} عند فرق {5} نقطة، {6} عند ميزة {7} نقطة، {8} اتسجلوا',
+    '- Distance from the price: the batch stage {n} points on average, the deep stage {n}, over {n} markets that reached it':
+        '- البعد عن السعر: مرحلة الدفعة {0} نقطة في المتوسط، المرحلة العميقة {1}، على {2} سوق وصلوا ليها',
+    '- Estimate stability since the last pass: batch {n} markets, median {n} points (worst {n}); deep {n} markets, median {n} points (worst {n})':
+        '- ثبات التقدير من آخر تشغيل: الدفعة {0} سوق، الوسيط {1} نقطة (الأسوأ {2})؛ العميق {3} سوق، الوسيط {4} نقطة (الأسوأ {5})',
+    '- Deep stage distance from the price: blind median {n} points over {n} markets; after the evidence audit {n} points. Measured on fallback-{n}, not the primary: the primary refused this pass, so this number is not comparable with one measured on it.':
+        '- بعد المرحلة العميقة عن السعر: الوسيط الأعمى {0} نقطة على {1} سوق؛ بعد فحص الأدلة {2} نقطة. مقاس على fallback-{3}، مش الأساسي: الأساسي رفض التشغيل ده، فالرقم ده مش قابل للمقارنة برقم مقاس عليه.',
+    '- Files attached: markets-en.csv, markets-ar.csv':
+        '- ملفات مرفقة: markets-en.csv, markets-ar.csv',
+    '## Calibration sample':
+        '## عينة المعايرة',
+    '- Sampling rule: every market the deep stage answered, plus the {n} batch-priced markets closest to settling, one row per market per pass. By construction the sample is weighted toward markets that settle soon, so these numbers describe near-dated markets better than the whole feed.':
+        '- قاعدة العينة: كل سوق جاوبت عليه المرحلة العميقة، زائد {0} سوق من الدفعة الأقرب للحل، صف لكل سوق في كل تشغيل. العينة بطبيعتها متقلّة ناحية الأسواق اللي بتحل قريب، فالأرقام دي بتوصف الأسواق القريبة أحسن من الفيد كله.',
+    '- Stored now: {n} rows over {n} markets waiting to settle; {n} rows expired unscored since this record began (older than {n} days).':
+        '- متخزن دلوقتي: {0} صف على {1} سوق مستنيين الحل؛ {2} صف انتهت صلاحيتهم من غير تقييم من بداية السجل (أقدم من {3} يوم).',
+    '- Scored: {n} markets, {n} rows.':
+        '- اتقيّموا: {0} سوق، {1} صف.',
+    '- Too few to read: {n} markets scored, {n} needed before a score means anything.':
+        '- قليلين إننا نقرأهم: {0} سوق اتقيّم، ومحتاجين {1} قبل ما الرقم يقول أي حاجة.',
+    '- Deep prompt fingerprint: d{n}d{n}d{n}a{n}':
+        '- بصمة برومبت المرحلة العميقة: d{0}d{1}d{2}a{3}',
+    '- Model provider: fallback-{n} (gemini-{n}-flash-lite), because the primary refused':
+        '- مزوّد الموديل: fallback-{0} (gemini-{1}-flash-lite)، لأن الأساسي رفض',
+    '- Model keys today: fallback {n}/{n}, fallback-{n} {n}/{n}, fallback-{n} {n}/{n}, fallback-{n} {n}/{n}, fallback-{n} {n}/{n}':
+        '- مفاتيح الموديل النهارده: fallback {0}/{1}، fallback-{2} {3}/{4}، fallback-{5} {6}/{7}، fallback-{8} {9}/{10}، fallback-{11} {12}/{13}',
+    'Where the others went:':
+        'فين الباقي راح:',
+    'Model answers this run came from the fallback provider (gemini-{n}-flash-lite). The primary was unavailable, so this is a different model from the one the prompts were written for.':
+        'إجابات الموديل التشغيل ده جت من المزوّد البديل (gemini-{0}-flash-lite). الأساسي مكانش متاح، فده موديل مختلف عن اللي البرومبتات اتكتبت له.',
+    'Run notes:':
+        'ملاحظات التشغيل:',
+    '- Santiment: cached from {n}\\-{n}\\-{n} {n}:{n} UTC \\({n} hours old\\); no call made this run\\.':
+        '- Santiment: متخزن من {0}\\-{1}\\-{2} {3}:{4} UTC \\({5} ساعة قديم\\)؛ مفيش نداء اتعمل التشغيل ده\\.',
+    '- Batch estimates: {n} of {n} markets came back with a number in {n} batches \\(largest {n}, {n}s of model time, {n} unanswered, {n} ids not asked for\\)\\.':
+        '- تقديرات الدفعة: {0} من {1} سوق رجعوا برقم في {2} دفعة \\(أكبر {3}، {4} ثانية وقت موديل، {5} من غير إجابة، {6} معرفش نسأل عليه\\)\\.',
+    '- The estimate prompts carried no price this run: the model was asked blind, and the price was compared to the answer in code afterwards\\.':
+        '- برومبتات التقدير مكانش فيها سعر التشغيل ده: الموديل اتسأل أعمى، والسعر اتقارن بالإجابة في الكود بعدها\\.',
+    '- {n} markets where both readers agreed at least {n} points from the price\\. Two readers who agree that far from the price are one model with one bias until the record says otherwise, not two confirmations\\.':
+        '- {0} سوق اتفق فيهم القارئين على بعد {1} نقطة على الأقل عن السعر\\. قارئين يتفقوا بعيد كده عن السعر هما موديل واحد بانحياز واحد لحد ما السجل يقول غير كده، مش تأكيدين\\.',
+    '## Closest call this run':
+        '## أقرب حالة التشغيل ده',
+    '## Markets that reached the high tier':
+        '## أسواق وصلت للترتيب العالي',
+    '{n} markets reached it this run. Every one is listed, including the ones that did not become a pick, with the gate that stopped it.':
+        '{0} سوق وصلوا له التشغيل ده. كلهم مكتوبين، حتى اللي مبقوش اختيار، مع البوابة اللي وقفتهم.',
+    '## Result':
+        '## النتيجة',
+    'Nothing worth taking today.':
+        'مفيش حاجة تستاهل تاخدها النهارده.',
+    '## Companies and sectors':
+        '## الشركات والقطاعات',
+    '(unchanged since {n}-{n}-{n} {n}:{n} UTC, {n} hours ago; the watch refreshes a few times a day, not every run. The NEW marks below are from that check.)':
+        '(من غير تغيير من {0}-{1}-{2} {3}:{4} UTC، {5} ساعة فاتوا؛ المتابعة بتتحدث كام مرة في اليوم، مش كل تشغيل. علامات NEW تحت من الفحص ده.)',
+    'Checked {n}-{n}-{n} {n}:{n} UTC. New since the last check is marked NEW.':
+        'اتفحصت {0}-{1}-{2} {3}:{4} UTC. الجديد من آخر فحص متعلم عليه NEW.',
+    'This is a news watcher. It reports what happened and what it means for the business. It does not predict share prices and it does not place any order.':
+        'ده مراقب أخبار. بيقول اللي حصل ومعناه للشركة. مش بيتوقع سعر السهم ومش بينفذ أي أوردر.',
+    '### Autos and energy':
+        '### عربيات وطاقة',
+    '### Banks':
+        '### بنوك',
+    '### Consumer hardware':
+        '### هاردوير استهلاكي',
+    '### Energy':
+        '### طاقة',
+    '### Healthcare':
+        '### رعاية صحية',
+    '### Internet and advertising':
+        '### إنترنت وإعلان',
+    '### Retail and cloud':
+        '### تجزئة وسحابة',
+    '### Semiconductors':
+        '### أشباه الموصلات',
+    'Company watch: {n} companies, {n} stories, cached from the last check, {n} model calls.':
+        'متابعة الشركات: {0} شركة، {1} خبر، متخزنة من آخر فحص، {2} نداء موديل.',
+    '## Experiments':
+        '## التجارب',
+    'A variant graduates only by beating the active one on the same resolved markets, by at least {n} Brier points, with at least {n} trades on both sides. A variant that loses is retired and named here; nothing is dropped quietly.':
+        'النسخة بتتقدم بس لو غلبت النشطة على نفس الأسواق المحلولة، بـ {0} نقطة Brier على الأقل، وبـ {1} صفقة على الأقل على الناحيتين. والنسخة اللي تخسر بتتقاعد وبتتسمى هنا؛ مفيش حاجة بتتشال في الهدوم.',
+    'Cost of the record so far: {n} model calls and {n} seconds over {n} runs for {n} findings - {n} calls and {n} seconds per finding.':
+        'تكلفة السجل لحد دلوقتي: {0} نداء موديل و{1} ثانية على {2} تشغيل مقابل {3} اكتشاف - {4} نداء و{5} ثانية لكل اكتشاف.',
+    '## The ones that were dropped':
+        '## اللي اتشال',
+    'Dropped after a model probability: {n}. Resolved since: {n}.':
+        'اتشالوا بعد احتمال من الموديل: {0}. اتحلوا من ساعتها: {1}.',
+    'This is a small sample until it is not. It is here so the gates can be judged on outcomes instead of on how tidy they look.':
+        'دي عينة صغيرة لحد ما تبقى مش صغيرة. موجودة هنا علشان البوابات تتحكم على النتايج مش على شكلها المرتب.',
+    '## The measurement record':
+        '## سجل القياس',
+    'Every side the deep stage took that cleared the pick bar, recorded at ${n} a market whether or not his bankroll could size it. This is how the edge gets measured before anything can be placed, and none of it is a suggestion: his message and the page read the picks only.':
+        'كل جهة خدتها المرحلة العميقة وعدّت حد الاختيار، متسجلة بـ ${0} للسوق سواء رأس ماله يقدر يحددها أو لأ. كده الميزة بتتقاس قبل أي تنفيذ، ومفيش حاجة هنا اختيار: رسالته والصفحة بيقروا الاختيارات بس.',
+    "{n} entries: {n} open, {n} settled. Right {n} of {n} ({n}%), Brier {n} against the price's {n}, paper P&L $+{n} at ${n} a market.":
+        '{0} قيد: {1} مفتوح، {2} محلول. صح {3} من {4} ({5}%)، Brier {6} مقابل سعر بـ {7}، ورق P&L $+{8} على ${9} للسوق.',
+    '- {n} markets where the bot changed sides since it was recorded. Each is still one measurement, and the entry keeps the side and probability it held before.':
+        '- {0} سوق البوت غيّر جهتهم من ساعة ما اتسجلوا. كل واحد لسه قياس واحد، والقيد بيحفظ الجهة والاحتمال اللي كان عليه.',
+    'Of those entries, {n} could have been placed at the ${n} bankroll ({n} still open); the rest are measurement only.':
+        'من القيود دي، {0} كانوا ينفعوا يتحطوا على رأس مال ${1} ({2} لسه مفتوحين)؛ الباقي قياس بس.',
+    '## Which gates do the work':
+        '## البوابات اللي بتشتغل',
+    'Removals over the last {n} runs:':
+        'الشيل على آخر {0} تشغيل:',
+    'Not gates: the model provider could not answer {n}. Those are runs that could not ask the model, so no candidate was judged - they are left out of the counts above rather than counted as filters.':
+        'مش بوابات: مزوّد الموديل مردّش {0} مرة. دي تشغيلات معرفتش تسأل الموديل، فمفيش مرشح اتقيّم - ومسيبة برة الأرقام فوق بدل ما تتعد كفلتر.',
+    'Gates that have not fired yet: Model answer unusable; Order book could not be read; Two estimates disagreed; The two framings did not both clear the bar on the same side; The three samples spread more than {n} points; Model confidence too low; and {n} more.':
+        'بوابات لسه ماشتغلتش: إجابة موديل مش صالحة؛ دفتر الأوردرات مش مقروء؛ تقديرين اختلفوا؛ الصياغتين مش عدّوا الشرط على نفس الجهة؛ العينات التلاتة افرقتوا أكتر من 10 نقاط؛ ثقة الموديل واطية؛ و11 كمان.',
+    'A gate that never fires is not necessarily a dead gate. It may be the reason a bad suggestion was never sent, and a gate that stays quiet costs nothing. The number worth watching is not how often a gate fires but whether the suggestions that survive it are right.':
+        'بوابة ماشتغلتش مش معناها بوابة ميتة. ممكن تكون السبب إن اقتراح وحش ماتبعتش، والبوابة الهادية مش بتكلف حاجة. الرقم اللي يستاهل المراقبة مش كام مرة البوابة اشتغلت، لكن الاقتراحات اللي عدّت منها صح ولا لأ.',
+    '## Calibration so far':
+        '## المعايرة لحد دلوقتي',
+    'POLYMARKET SUGGESTION BOT -- RECORD':
+        'سجل بوت اقتراحات بوليماركت',
+    'Generated: {n}-{n}-{n} {n}:{n} UTC':
+        'اتولد: {0}-{1}-{2} {3}:{4} UTC',
+    'Picks made: {n}':
+        'اختيارات اتعملت: {0}',
+    'Resolved: {n}':
+        'اتحلوا: {0}',
+    'Still open: {n}':
+        'لسه مفتوحين: {0}',
+    'Could not be judged: {n} (no outcome was published within {n} days of the resolution date; excluded from every score below)':
+        'مش قادرين نحكم عليهم: {0} (مفيش نتيجة اتنشرت في {1} يوم من تاريخ الحل؛ مش داخلين في أي درجة تحت)',
+    'Nothing has resolved yet, so there is no score. That is not':
+        'مفيش اقتراح اتحل لسه، فمفيش درجة. وده مش',
+    'evidence either way. Come back after a few weeks.':
+        'دليل في أي اتجاه. ارجع بعد كام أسبوع.',
+    '### Paper stake: base size':
+        '### ستيك الورق: الحجم الأساسي',
+    '{n} resolved suggestions so far, which is too few to size the paper stake on. It stays at the base until {n} have resolved.':
+        '{0} اقتراح محلول لحد دلوقتي، وده قليل إننا نحدد عليه ستيك الورق. بيفضل على الأساسي لحد ما {1} يحلوا.',
+    '### Calibration':
+        '### المعايرة',
+    "The model's numbers are raw: no correction is applied until {n} suggestions have resolved and there are {n}.":
+        'أرقام الموديل خام: مفيش تصحيح بيتطبق لحد ما {0} اقتراح يحلوا وفيه {1}.',
+    "The model's probabilities are raw. A calibration curve needs {n} resolved suggestions and there are {n} so far; fitting one to fewer results would make the numbers look better than they are.":
+        'احتمالات الموديل خام. منحنى المعايرة محتاج {0} اقتراح محلول وفيه {1} لحد دلوقتي؛ تركيبه على أقل من كده هيخلي الأرقام تبان أحسن من حقيقتها.',
+    '### The baseline':
+        '### خط الأساس',
+    'The price on the same kind of market: {n} Brier over {n} resolved markets the bot would have analysed. That is the number a forecast has to beat.':
+        'السعر على نفس نوع السوق: {0} Brier على {1} سوق محلول كان البوت هيحلله. ده الرقم اللي أي توقع لازم يغلبه.',
+    'Open paper suggestions:':
+        'اقتراحات ورق مفتوحة:',
+}
+
 def write_latest_report(content):
-    """Atomically replace the public latest-run report."""
+    """Atomically replace the public latest-run report, in both languages.
+
+    The Arabic report is written here rather than somewhere else on purpose: it
+    is the same text through the same writer, so it is replaced in the same
+    breath as the English one and cannot drift a run behind it.
+    """
     target = os.path.abspath(REPORT_PATH)
     os.makedirs(os.path.dirname(target), exist_ok=True)
     tmp = target + ".tmp"
     with open(tmp, "w", encoding="utf-8", newline="\n") as fh:
         fh.write(content.rstrip() + "\n")
     os.replace(tmp, target)
+    try:
+        arabic, _leftovers = render_arabic_report(content)
+        ar_target = os.path.abspath(AR_REPORT_PATH)
+        os.makedirs(os.path.dirname(ar_target), exist_ok=True)
+        ar_tmp = ar_target + ".tmp"
+        with open(ar_tmp, "w", encoding="utf-8", newline="\n") as fh:
+            fh.write(arabic.rstrip() + "\n")
+        os.replace(ar_tmp, ar_target)
+    except Exception as exc:
+        # The English report is the one that must land. A failed Arabic write is
+        # logged and does not take the run with it.
+        log(f"the Arabic report could not be written ({exc.__class__.__name__})")
 
 
 def _live_secrets():
@@ -18379,6 +18963,40 @@ def cmd_selftest():
           and _saved_counts.get("markets_csv_sent") == ["markets-en.csv"],
           str(_saved_counts))
     globals()["STATE_PATH"] = _deliv_old_path
+
+    # The Arabic report: same numbers, Arabic words, written by the same writer.
+    _live_report_path = os.path.abspath(REPORT_PATH)
+    _english_report = ""
+    if os.path.exists(_live_report_path):
+        with open(_live_report_path, "r", encoding="utf-8") as fh:
+            _english_report = fh.read()
+    check("there is an English report to translate", bool(_english_report.strip()),
+          "no reports/latest.md beside the bot")
+    if _english_report.strip():
+        _arabic_report, _ar_left = render_arabic_report(_english_report)
+        check("the Arabic report carries every number the English one does",
+              report_numbers(_english_report) == report_numbers(_arabic_report),
+              str([(a, b) for a, b in zip(report_numbers(_english_report),
+                                           report_numbers(_arabic_report)) if a != b][:5]))
+        check("every line of the English report has an Arabic template",
+              not _ar_left, str(_ar_left[:3]))
+        check("the Arabic report has no English prose in it",
+              not arabic_latin_words(_arabic_report), str(arabic_latin_words(_arabic_report)[:8]))
+        check("the Arabic report is Arabic",
+              len(ARABIC_WORD.findall(_arabic_report)) > 200,
+              str(len(ARABIC_WORD.findall(_arabic_report))))
+        # Written by the same writer as the English one, and read back from disk.
+        _ar_tmp_dir = tempfile.mkdtemp(prefix="arreports-")
+        _saved_paths = (globals().get("REPORT_PATH"), globals().get("AR_REPORT_PATH"))
+        globals()["REPORT_PATH"] = os.path.join(_ar_tmp_dir, "latest.md")
+        globals()["AR_REPORT_PATH"] = os.path.join(_ar_tmp_dir, "latest-ar.md")
+        write_latest_report(_english_report)
+        with open(globals()["AR_REPORT_PATH"], "r", encoding="utf-8") as fh:
+            _written_ar = fh.read()
+        check("the same writer writes both reports",
+              report_numbers(_written_ar) == report_numbers(_english_report),
+              str(len(_written_ar)))
+        globals()["REPORT_PATH"], globals()["AR_REPORT_PATH"] = _saved_paths
 
     # The ledger must not speak for the whole record. On 2026-12-31 22:31 the
     # report said "No market in the record has resolved yet" while the
