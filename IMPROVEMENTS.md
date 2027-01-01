@@ -5562,3 +5562,13 @@ Two more faults came out of the same read, both mine:
 **Measured.** Suite 1,483 checks, green. The two checks that tested `resolved_outcome` now test `resolution_of`, and two are new: a market that closed at 0.995 reads as YES and at 0.005 as NO, where the old reader said "no outcome" for both; and a replay over a 0.995 close counts no `no_outcome` skip.
 
 **Not claimed.** The replay's other skip counts are unchanged, so a market the replay cannot price still leaves for the reasons it did before.
+
+## Round 221 - The alert went out before the record, and four small ones beside it
+
+**The fault.** The arbitrage alert was sent from where the mispricing was found - the top of the `if arbitrage:` block - while the run record is written near the end, after the page, the CSVs, the CSV gate and the Arabic retrim. The comment above the record write is emphatic that the record goes first and says why: a message about a state that was never written cannot be taken back. The alert was the one message that ignored it, so a pass that raised after finding a mispricing had already told his phone about it. Beside it: a weekly read consumed the week before its send, so a failed send cost him a week silently; the company digest was gated on `API_KEY` alone, so a fallback-only deployment never ran it and the report said no model was configured while its own picks came from one; the company watch's seen window sorted story hashes and kept the highest, which evicts an old story that then returns as new; and `_DELIVERY`, the run-scoped delivery record, was the one module-level cell `reset_run_globals` did not clear.
+
+**The change.** The alert moved down beside the results message, after `state["runs"].append` and `save_state`. The weekly read records `last_weekly_at` only when its send returned true, and says in the run notes when it did not go out. The digest and its skip note are gated on `configured_providers()`. The seen window keeps arrival order and trims the front. `reset_run_globals` clears the delivery record with everything else.
+
+**Measured.** Suite 1,483 -> 1,484 checks, green. One new check pins the ordering: the alert's text appears in `cmd_scan` after `save_state(state)`, and the marker is built from parts so the check cannot match itself.
+
+**Not claimed.** Only the ordering has a check. The weekly, digest, seen-window and delivery-record changes are small and were verified by reading the code and by the suite staying green, not by a test that drives `cmd_scan` - which is the harness the reviewer asked for and the next thing to build.

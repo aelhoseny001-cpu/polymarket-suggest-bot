@@ -9950,6 +9950,7 @@ def reset_run_globals(state):
     """
     _REDIRECT_FAILURES[0] = 0
     _BOOK_LEVEL_DROPS[0] = 0
+    _DELIVERY.update({"attempted": 0, "sent": None, "reason": "", "dry_run": False})
     _PROVIDER_SKIPPED[0] = False
     _PROVIDER_DOWN_SINCE[0] = (state.get("provider") or {}).get("down_since")
     if not _PROVIDER_DOWN_SINCE[0] and (state.get("provider") or {}).get("down"):
@@ -13137,19 +13138,6 @@ def cmd_scan():
         equity_calls = equity_budget.used
         budget.used += equity_budget.used
 
-    if arbitrage:
-        best_arb = arbitrage[0]
-        slug = quote(str(best_arb.get("event_slug") or ""), safe="-._")
-        send_telegram("\n".join([
-            "POLYMARKET - ARITHMETIC MISPRICING (paper only)",
-            "",
-            f"{best_arb.get('question') or best_arb.get('event_slug')}",
-            f"Buying every outcome costs ${best_arb['cost']:.4f} and pays $1.0000",
-            f"Gap after fees: {best_arb['gap']:+.4f}",
-            "",
-            f"Market page: https://polymarket.com/event/{slug}",
-            "No prediction involved. Check the prices before believing it.",
-        ]))
 
     if _REDIRECT_FAILURES[0] >= REDIRECT_BLOCK_AFTER:
         run_notes.append("Google refused the article-redirect handshake this run, so "
@@ -13412,6 +13400,26 @@ def cmd_scan():
     compact_runs(state)
     save_state(state)
 
+    # The alert goes out after the record is written, beside the results message
+    # and not before it. It used to be sent from where the arbitrage was found,
+    # and everything between that point and this one - the page, the CSVs, the
+    # CSV gate, the Arabic retrim - can raise. A phone that has already been told
+    # about a mispricing while the run that found it left no record is the one
+    # order this file must not have.
+    if arbitrage:
+        best_arb = arbitrage[0]
+        slug = quote(str(best_arb.get("event_slug") or ""), safe="-._")
+        send_telegram("\n".join([
+            "POLYMARKET - ARITHMETIC MISPRICING (paper only)",
+            "",
+            f"{best_arb.get('question') or best_arb.get('event_slug')}",
+            f"Buying every outcome costs ${best_arb['cost']:.4f} and pays $1.0000",
+            f"Gap after fees: {best_arb['gap']:+.4f}",
+            "",
+            f"Market page: https://polymarket.com/event/{slug}",
+            "No prediction involved. Check the prices before believing it.",
+        ]))
+
     today = now_utc().strftime("%Y-%m-%d")
     if model_setup_missing():
         log("no model provider is configured; latest report will say so")
@@ -13501,13 +13509,19 @@ def cmd_scan():
     weekly_section = ""
     if weekly_due(state):
         weekly_section = weekly_summary(state)
-        state["last_weekly_at"] = now_utc().isoformat()
         run_notes.append("This run carried the weekly read of the record.")
         log("weekly read of the record produced")
+        # The week is consumed by a weekly read that actually went out. Recording
+        # it first meant a failed send cost him a week of the summary silently.
+        _weekly_sent = False
         try:
-            send_telegram(weekly_section)
+            _weekly_sent = bool(send_telegram(weekly_section))
         except Exception as exc:
             log(f"weekly send failed: {exc.__class__.__name__}")
+        if _weekly_sent:
+            state["last_weekly_at"] = now_utc().isoformat()
+        else:
+            run_notes.append("The weekly read did not send; it is due again next run.")
 
     report = build_latest_report(
         run_started, counts, quota_hit, report_suggestions, state,
@@ -17055,7 +17069,7 @@ def run_equities(state, budget, fetch_stories=None, ask=None):
         read += 1
 
     notes = {}
-    if API_KEY and items:
+    if configured_providers() and items:
         try:
             text = ask(build_digest_prompt(items, EQUITY_WATCHLIST),
                        system=EQUITY_SYSTEM_PROMPT, budget=budget)
@@ -17069,7 +17083,7 @@ def run_equities(state, budget, fetch_stories=None, ask=None):
     equity_arabic_lines(notes)
     section = render_equity_section(items, notes, generated,
                                     first_check=first_check,
-                                    digest_skipped=not API_KEY)
+                                    digest_skipped=not configured_providers())
     if failures:
         section += "\nCompanies whose news could not be fetched: " + ", ".join(failures) + "\n"
 
@@ -17077,7 +17091,12 @@ def run_equities(state, budget, fetch_stories=None, ask=None):
     equities["last_section"] = section
     equities["last_notes"] = notes
     equities["last_story_count"] = len(items)
-    equities["seen"] = sorted(set(equities.get("seen") or []) | set(hashes))[-800:]
+    # Arrival order, oldest first, trimmed from the front. Sorting hashes kept
+    # whichever ones sorted highest, so an old story could be evicted and then
+    # reported as new the next time it appeared.
+    _seen_order = [name for name in (equities.get("seen") or []) if name not in hashes]
+    _seen_order += [name for name in hashes]
+    equities["seen"] = _seen_order[-800:]
     return section, {"cached": False, "companies": len(EQUITY_WATCHLIST),
                      "stories": len(items), "new": sum(1 for i in items if i.get("is_new")),
                      "first_check": first_check,
@@ -24375,6 +24394,13 @@ def cmd_selftest():
           _gate_at < _save_at < _send_at
           and _scan_code.index('state["runs"].append(') < _send_at
           and "The record is written before anything is sent" in _scan_code, "")
+    # The arbitrage alert is a message too. It used to be sent from where the
+    # mispricing was found, before the record was written, so a phone could be
+    # told about one by a run that then raised and left no trace of itself.
+    _arb_marker = "ARITHMETIC " + "MISPRICING"
+    check("the arbitrage alert is sent after the record is written",
+          _arb_marker in _scan_code
+          and _save_at < _scan_code.index(_arb_marker), str(_scan_code.find(_arb_marker)))
     # The gate must poll the same universe the pass books, which is the wiring
     # that broke the floor: it polled the raw feed and saw markets the pass drops.
     _slot_src = _scan_src[_scan_src.index("def cmd_slot"):]
