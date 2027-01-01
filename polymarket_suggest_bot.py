@@ -12147,13 +12147,27 @@ def estimate_rows(items, estimates):
 
 
 def tier_summary(rows):
-    """How many markets landed in each tier, in one short line."""
+    """How many markets landed in each tier, in one short line.
+
+    The total is the number of markets the run judged, so the four words beside it
+    have to add up to it. A tier this line does not know used to vanish from the
+    counts while the total still counted it, and a reader adding the line up got
+    one market fewer than the run said it judged.
+    """
     counts = {TIER_HIGH: 0, TIER_MEDIUM: 0, TIER_LOW: 0, TIER_UNANSWERED: 0}
+    unclassified = 0
     for row in rows:
-        counts[row["tier"]] = counts.get(row["tier"], 0) + 1
-    return (f"{_count(len(rows), 'market')}: {counts[TIER_HIGH]} high, "
+        tier = row.get("tier")
+        if tier in counts:
+            counts[tier] += 1
+        else:
+            unclassified += 1
+    line = (f"{_count(len(rows), 'market')}: {counts[TIER_HIGH]} high, "
             f"{counts[TIER_MEDIUM]} medium, {counts[TIER_LOW]} low, "
             f"{counts[TIER_UNANSWERED]} unanswered")
+    if unclassified:
+        line += f", {_count(unclassified, 'market')} with no tier recorded"
+    return line
 
 
 def gap_band(gap):
@@ -29938,6 +29952,12 @@ def cmd_selftest():
     check("a tier line of one market does not say one markets",
           tier_summary([{"tier": TIER_HIGH}]).startswith("1 market: 1 high"),
           tier_summary([{"tier": TIER_HIGH}]))
+    # The four counts have to add up to the total: a tier the line does not know
+    # used to vanish from the parts while the total still counted it.
+    _odd_tiers = tier_summary([{"tier": TIER_HIGH}, {"tier": "weird"}])
+    check("a tier the summary does not know is counted, not dropped",
+          _odd_tiers.startswith("2 markets: 1 high")
+          and "1 market with no tier recorded" in _odd_tiers, _odd_tiers)
     check("a coverage line past its denominator keeps the right word too",
           "2 markets covered today" in coverage_note(
               {"pool": ["a"], "verdicts": {"a": "x", "b": "y"}, "calls": 3}),
