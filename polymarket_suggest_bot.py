@@ -7021,6 +7021,8 @@ def write_markets_page(markets, analysed_rows, coverage, when, provider_name="",
     rest.sort(key=lambda m: -_float_or_zero(m.get("volume_24h_usd")))
     ordered = sorted(ranked, key=lambda m: -_float_or_zero(m.get("rank_score"))) + rest
 
+    _in_band = sum(1 for market in ordered
+                   if in_pick_band(market.get("market_yes_price")))
     rows = []
     for index, market in enumerate(ordered, 1):
         cid = market.get("condition_id")
@@ -7123,18 +7125,19 @@ details li .p{color:#777;float:right;margin-left:8px}
 details li.more{color:#777;font-style:italic}
 @media(max-width:520px){td.vol,th.vol,td.liq,th.liq{display:none}}
 </style>
-<h1>Polymarket, every market priced between %d%% and %d%%</h1>
-<p class=meta>%s &middot; %s%s%s</p>
+<h1>Polymarket, every open market this pass</h1>
+<p class=meta>%s &middot; %s%s%s &middot; %d of %d priced between %d%% and %d%%</p>
 <table><thead><tr><th>#</th><th>market</th><th>yes</th><th>1d</th>
 <th class=vol>vol 24h</th><th class=liq>liquidity</th><th>rank</th></tr></thead><tbody>
 %s
 </tbody></table>
 %s
-</html>""" % (round(PICK_PRICE_MIN * 100), round(PICK_PRICE_MAX * 100),
-             _html_escape(utc_stamp(when)),
+</html>""" % (_html_escape(utc_stamp(when)),
              _html_escape(coverage or ""),
              (" &middot; " + _html_escape(provider_name)) if provider_name else "",
              page_note,
+             _in_band, len(ordered),
+             round(PICK_PRICE_MIN * 100), round(PICK_PRICE_MAX * 100),
              "\n".join(rows), tail_html)
 
     path = os.path.join(os.getcwd(), MARKETS_PAGE)
@@ -30245,6 +30248,28 @@ def cmd_selftest():
     _no_brier = paper_record_section({"paper_record": [
         {"status": "scored", "won": True, "brier": None, "market_brier": None,
          "return_pct": None, "tier": "medium", "category": "Crypto"}]})
+    # The page's own heading claimed every market on it was priced inside the
+    # band, and the page lists the whole feed: a market at 2% sat under a heading
+    # that said 15% to 85%. The band is now counted in the meta line.
+    import tempfile as _tf
+    _page_dir = _tf.mkdtemp()
+    _cwd = os.getcwd()
+    try:
+        os.chdir(_page_dir)
+        _page_path = write_markets_page([
+            {"condition_id": "0x1", "question": "In band", "slug": "a",
+             "market_yes_price": 0.44},
+            {"condition_id": "0x2", "question": "Out of band", "slug": "b",
+             "market_yes_price": 0.02},
+            {"condition_id": "0x3", "question": "No price", "slug": "c",
+             "market_yes_price": None}], [], "coverage", now_utc())
+        _page_text = open(_page_path, encoding="utf-8").read()
+    finally:
+        os.chdir(_cwd)
+    check("the market page states the band it counted, not a claim it breaks",
+          "every open market this pass" in _page_text
+          and "1 of 3 priced between 15% and 85%" in _page_text
+          and "every market priced between" not in _page_text, _page_text[:300])
     check("a settled entry with no Brier says so instead of raising",
           "no Brier recorded for them" in _no_brier and "Right 1 of 1" in _no_brier,
           _no_brier[:200])
