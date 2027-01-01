@@ -11931,6 +11931,10 @@ def paper_terms(context, suggestion):
     try:
         side_gap = abs(float(side_probability) - float(side_price))
         net_edge = float(edge)
+        # The market's own price is guarded with the rest: rounded outside this
+        # block, a market the feed gave no price for raised TypeError and the
+        # measurement entry was lost.
+        price_yes = float(price_yes) if price_yes is not None else None
     except (TypeError, ValueError):
         return None
     return {
@@ -11943,13 +11947,13 @@ def paper_terms(context, suggestion):
         "side_probability": round(float(side_probability), 4),
         "side_gap": round(side_gap, 4),
         "estimate": round(float(estimate), 4) if estimate is not None else None,
-        "price": round(float(price_yes), 4),
+        "price": round(price_yes, 4) if price_yes is not None else None,
         "edge": round(net_edge, 4),
         "fee_per_share": round(float(fee), 5) if isinstance(fee, (int, float)) else None,
         "kind": "measurement",
         # The three numbers the bar reads, kept on the entry so the funnel and
         # the record cannot disagree about what cleared.
-        "price_yes": round(float(price_yes), 4),
+        "price_yes": round(price_yes, 4) if price_yes is not None else None,
         "side_gap": round(side_gap, 4),
         "net_edge": round(net_edge, 4),
     }
@@ -28777,6 +28781,18 @@ def cmd_selftest():
           "Picks made: 3" in _cal_text and "Still open: 3" in _cal_text,
           _cal_text[:400])
 
+
+    # A market the feed gave no price for raised TypeError in paper_terms and the
+    # measurement entry was lost with it.
+    _pt = paper_terms({"market": {}, "estimates": {}},
+                      {"side": "yes", "best_ask": 0.40, "side_probability": 0.70,
+                       "net_edge": 0.2, "fee_per_share": 0.01,
+                       "model_probability_yes": 0.7, "tier": "high",
+                       "category": "Sports", "question": "Q?",
+                       "condition_id": "0xpt", "market_price_yes": None})
+    check("an entry with no market price is still built, with no price on it",
+          _pt is not None and _pt["price"] is None and _pt["price_yes"] is None,
+          str(_pt)[:200])
     # One number, one word: the message count, the ledger and the report.
     _agree_rows = [{"condition_id": "p1", "question": "P1?", "estimate": {"p": 0.7, "why": "w"},
                     "price": 0.5, "gap": 0.2, "spread": 0.02, "liquidity": 90000.0,
