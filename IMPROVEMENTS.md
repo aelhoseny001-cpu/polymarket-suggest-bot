@@ -5482,3 +5482,13 @@ Two more faults came out of the same read, both mine:
 **Measured.** Suite 1,455 -> 1,456 checks, green. The check that asserted the Arabic report sat under reports/passes is retired, because it would now assert the wrong thing. In its place: the workflow's staged paths are read out of the workflow file itself, and the check fails unless the file the writer targets is one of them - the path is not written a second time in the test, so the writer and the commit step cannot drift apart without the suite saying so. Proven by running the suite with the Arabic report pointed back at reports/passes: the check fails with "reports/passes/latest-ar.md not in [markets-ar.csv, ... reports/latest-ar.md, ...]". A second check keeps the two reports in the same directory.
 
 **Not claimed.** The check proves the workflow stages the path the writer uses; it cannot prove GitHub Pages serves it, which is the same public-serve path reports/latest.md already uses.
+
+## Round 213 - The Arabic report was written into the repository by the tests
+
+**The fault, caught before it shipped.** Moving the Arabic report to reports/latest-ar.md put it beside the English one, and the commit that did it carried a reports/latest-ar.md reading "# New run / All good." - a test fixture. The path was read once at import, so a test that pointed the English report at a temporary directory still wrote the Arabic one into the repository.
+
+**The change.** The Arabic path is resolved at write time from the report being written, so a redirected English report takes its Arabic twin with it. The stray file is removed; the next pass writes the real one.
+
+**Measured.** Suite 1,456 checks, green, and the working tree stays clean after a suite run where before it gained a file. The workflow-path check now reads the same function the writer uses, so it validates the real target rather than a copy of it.
+
+**Not claimed.** Until the next pass writes it, the Arabic link 404s. That is the honest state: there is no Arabic report for a run that has not happened, and a fixture in its place would be worse than nothing.

@@ -7329,6 +7329,21 @@ def _lower_first(text):
 # two cannot be published a run apart.
 AR_REPORT_PATH = os.environ.get("AR_REPORT_PATH") or os.path.join(
     os.path.dirname(os.path.abspath(REPORT_PATH)), "latest-ar.md")
+
+
+def arabic_report_path():
+    """Where the Arabic report goes: beside the English one, unless set.
+
+    Read at write time rather than once at import, so a run or a test that points
+    REPORT_PATH somewhere else writes the Arabic report beside it. Read only at
+    import, a test that redirected the English report still wrote the Arabic one
+    into the repository, and a test's "# New run / All good." ended up committed
+    as the Arabic report.
+    """
+    explicit = os.environ.get("AR_REPORT_PATH")
+    if explicit:
+        return explicit
+    return os.path.join(os.path.dirname(os.path.abspath(REPORT_PATH)), "latest-ar.md")
 REPORT_BASE_URL = "https://aelhoseny001-cpu.github.io/polymarket-suggest-bot/reports"
 REPORT_EN_URL = REPORT_BASE_URL + "/latest.md"
 REPORT_AR_URL = REPORT_BASE_URL + "/latest-ar.md"
@@ -7950,7 +7965,7 @@ def write_latest_report(content):
     os.replace(tmp, target)
     try:
         arabic, _leftovers = render_arabic_report(content)
-        ar_target = os.path.abspath(AR_REPORT_PATH)
+        ar_target = os.path.abspath(arabic_report_path())
         os.makedirs(os.path.dirname(ar_target), exist_ok=True)
         ar_tmp = ar_target + ".tmp"
         with open(ar_tmp, "w", encoding="utf-8", newline="\n") as fh:
@@ -19106,7 +19121,7 @@ def cmd_selftest():
             # The bot file sits at the repository root, so that is the base the
             # workflow's paths are relative to.
             _repo_root = os.path.dirname(os.path.abspath(__file__))
-            _ar_relative = os.path.relpath(os.path.abspath(AR_REPORT_PATH), _repo_root)
+            _ar_relative = os.path.relpath(os.path.abspath(arabic_report_path()), _repo_root)
             check("the workflow stages the file the Arabic report is written to",
                   _ar_relative in _staged, f"{_ar_relative} not in {sorted(_staged)}")
             check("the Arabic report sits beside the English one",
