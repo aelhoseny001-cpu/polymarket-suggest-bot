@@ -7197,6 +7197,11 @@ def pick_row(suggestion):
         # row is what the message and the page print, and neither is derivable
         # from the price.
         "change_mind": suggestion.get("change_mind") or "",
+        # The Arabic the chat prints: the question and both sentences, carried
+        # from the same answer that took the side.
+        "market_ar": suggestion.get("question_ar") or "",
+        "reason_ar": suggestion.get("reason_ar") or "",
+        "flip_ar": suggestion.get("change_mind_ar") or "",
         "moved": suggestion.get("moved"),
         "moved_note": suggestion.get("moved_note") or "first",
         "return_pct": (suggestion.get("return_pct")
@@ -8087,6 +8092,50 @@ def _ar_structural(line):
         state = AR_READ_STATE[match.group(2)]
         tail = "؛ الرابط مش موجود" if match.group(3) else ""
         return f"{match.group(1)}؛ {state}{tail}"
+    # The model's own Arabic for the two sentences a pick carries, by the English
+    # it wrote. When it wrote none, the English is printed: a marker saying a
+    # translation is missing is worse than the sentence.
+    match = re.match(r"^- \*\*(Why|What would change the mind):\*\* (.+)$", line)
+    if match:
+        english = re.sub(r"\\(.)", r"\1", match.group(2))
+        label = {"Why": "ليه", "What would change the mind": "اللي هيغيّر التقدير"}[match.group(1)]
+        return f"- **{label}:** {prose_ar(english) or match.group(2)}"
+    # Positioning is computed from the book, not written by the model, so it is
+    # translated by rule.
+    match = re.match(r"^- \*\*Positioning:\*\* (.*)$", line)
+    if match:
+        body = match.group(1)
+        if body.strip() == "not available for this market":
+            return "- **المراكز:** مش متاح للسوق ده"
+        body = (body.replace("largest YES holder ", "أكبر ماسك YES ")
+                    .replace("largest NO holder ", "أكبر ماسك NO ")
+                    .replace("largest trade in the last day: ", "أكبر صفقة في آخر يوم: ")
+                    .replace(" shares", " سهم")
+                    .replace(". Context only, not a signal.", ". ده سياق مش إشارة."))
+        return f"- **المراكز:** {body}"
+    # The gates block: its labels and its numbers are the report's, its sentences
+    # are the model's.
+    if line == "**Gates it passed:**":
+        return "**البوابات اللي عدّاها:**"
+    match = re.match(r"^- Articles: (.+)$", line)
+    if match:
+        body = (match.group(1).replace(" of ", " من ")
+                    .replace(" read", " اتقروا")
+                    .replace("duplicate stories dropped", "خبر مكرر اتشال")
+                    .replace(" only partly: the page was over the size cap",
+                             " جزء منهم بس: الصفحة كانت أكبر من الحد"))
+        return f"- المقالات: {body}"
+    match = re.match(r"^- Two independent estimates: (.+)$", line)
+    if match:
+        body = (match.group(1).replace(" and ", " و ")
+                    .replace("spread", "الفرق")
+                    .replace("(limit ", "(الحد ")
+                    .replace(")", ")"))
+        return f"- تقديرين مستقلين: {body}"
+    match = re.match(r"^- Why the market is wrong: (.+)$", line)
+    if match:
+        english = re.sub(r"\\(.)", r"\1", match.group(1))
+        return f"- ليه السوق غلط: {prose_ar(english) or match.group(1)}"
     if line == "**Sources used:**":
         return "**المصادر المستخدمة:**"
     match = re.match(r"^\[Market page\]\((.+)\)$", line)
@@ -8295,6 +8344,40 @@ def save_question_ar(state):
     """Keep the questions this process remembered in the record, bounded."""
     state["question_ar"] = dict(list(_QUESTION_AR.items())[-QUESTION_AR_KEPT:])
     return len(state["question_ar"])
+
+# The model's own Arabic for the two sentences a pick carries - why the price is
+# wrong, and what would change the mind - by the English it wrote. Same shape as
+# the question map, and the same rule: when there is no Arabic, the English is
+# printed rather than a marker saying a translation is missing.
+_PROSE_AR = {}
+
+
+def remember_prose_ar(english, arabic):
+    """Remember one sentence's Arabic. Returns it, or "" when there is none."""
+    source = " ".join(str(english or "").split())
+    text = " ".join(str(arabic or "").split())
+    if source and text:
+        _PROSE_AR[source] = text
+        return text
+    return ""
+
+
+def prose_ar(english):
+    """The Arabic for one of the model's sentences, or "" when it wrote none."""
+    source = " ".join(str(english or "").split())
+    return _PROSE_AR.get(source, "") if source else ""
+
+
+def load_prose_ar(state):
+    _PROSE_AR.clear()
+    for source, text in ((state or {}).get("prose_ar") or {}).items():
+        remember_prose_ar(source, text)
+    return len(_PROSE_AR)
+
+
+def save_prose_ar(state):
+    state["prose_ar"] = dict(list(_PROSE_AR.items())[-QUESTION_AR_KEPT:])
+    return len(state["prose_ar"])
 
 
 # The company watch's Arabic lines, by ticker, for the report that follows the
@@ -9306,6 +9389,9 @@ def build_latest_report(run_started, counts, quota_hit, suggestions, state,
     # remembered under the text it will translate.
     for _pick in (suggestions or []):
         remember_question_ar(_pick.get("question"), _pick.get("question_ar"))
+        remember_prose_ar(_pick.get("reason") or _pick.get("why_price_is_wrong"),
+                          _pick.get("reason_ar"))
+        remember_prose_ar(_pick.get("change_mind"), _pick.get("change_mind_ar"))
     _delivery = delivery_line(counts)
     lines = [
         "# Polymarket suggestions",
@@ -10432,6 +10518,13 @@ def full_analysis(context, budget):
         "reason": estimates["why_price_is_wrong"] or estimates["base_rate"] or "no reason given",
         "base_rate": estimates["base_rate"],
         "why_price_is_wrong": estimates["why_price_is_wrong"],
+        # The model's own Arabic for the two sentences he reads in the chat and on
+        # the page. The deep answer writes both; a missing one falls back to the
+        # English rather than to a marker.
+        "reason_ar": remember_prose_ar(estimates.get("why_price_is_wrong"),
+                                       estimates.get("why_price_is_wrong_ar")),
+        "change_mind_ar": remember_prose_ar(estimates.get("flip"),
+                                            estimates.get("flip_ar")),
         "rules_fingerprint": rules_fingerprint(
             market.get("description"), market.get("resolution_source")),
         "resolution": {
@@ -13376,6 +13469,7 @@ def cmd_scan():
     # a pick whose own answer left q_ar out still gets the question he has
     # already been shown.
     load_question_ar(state)
+    load_prose_ar(state)
     recovered = state.pop("recovered_from", None)
     run_started = now_utc()
     reset_run_globals(state)
@@ -14282,6 +14376,7 @@ def cmd_scan():
     })
     compact_runs(state)
     save_question_ar(state)
+    save_prose_ar(state)
     save_state(state)
 
     # The alert goes out after the record is written, beside the results message
@@ -28522,6 +28617,47 @@ def cmd_selftest():
     check("a suggestion takes the Arabic question from the answer that took the side",
           '"question_ar": (remember_question_ar(' in _pick_src
           and 'estimates.get("q_ar")' in _pick_src, _pick_src[:300])
+
+    # The model's own Arabic for the two sentences a pick carries, on the page.
+    _ar_p2 = dict(_ar_pick, reason="the market overvalues the ranking",
+                  reason_ar="السوق بيقيّم الترتيب أعلى من قيمته",
+                  change_mind="Georgia loses the quarterfinal",
+                  change_mind_ar="جورجيا تخسر ربع النهائي",
+                  positioning={"yes": {"amount": 33993, "name": "gambler13"},
+                               "no": {"amount": 11776, "name": "anoin123"}},
+                  estimates={"first": 0.65, "second": 0.66, "spread": 0.01,
+                             "tolerance": 0.05},
+                  evidence_stats={"articles_parsed": 4, "articles_tried": 4,
+                                  "duplicates_dropped": 0})
+    _ar_p2_state = {"suggestions": [dict(_ar_p2, status="open",
+                                         created_at="2026-12-30T00:00:00+00:00")]}
+    _ar_p2_report = build_latest_report(
+        now_utc(), {"markets_listed": 100, "markets_found": 5, "candidates": 3,
+                    "suggested": 1}, False, [_ar_p2], _ar_p2_state)
+    _ar_p2_page, _ = render_arabic_report(_ar_p2_report)
+    check("the page prints the model's Arabic for why and for what would change the mind",
+          "- **ليه:** السوق بيقيّم الترتيب أعلى من قيمته" in _ar_p2_page
+          and "- **اللي هيغيّر التقدير:** جورجيا تخسر ربع النهائي" in _ar_p2_page
+          and "the market overvalues the ranking" not in _ar_p2_page,
+          _ar_p2_page[:900])
+    check("the page translates the positioning line and the gates block's labels",
+          "- **المراكز:** أكبر ماسك YES 33,993 سهم (gambler13)" in _ar_p2_page
+          and "**البوابات اللي عدّاها:**" in _ar_p2_page
+          and "- تقديرين مستقلين:" in _ar_p2_page, _ar_p2_page[-900:])
+    # A pick whose answer carried no Arabic keeps the English sentence rather than
+    # a marker saying a translation is missing.
+    _ar_p3 = dict(_ar_p2, reason_ar="", change_mind_ar="")
+    globals()["_PROSE_AR"].clear()
+    _ar_p3_state = {"suggestions": [dict(_ar_p3, status="open",
+                                         created_at="2026-12-30T00:00:00+00:00")]}
+    _ar_p3_page, _ = render_arabic_report(build_latest_report(
+        now_utc(), {"markets_listed": 100, "markets_found": 5, "candidates": 3,
+                    "suggested": 1}, False, [_ar_p3], _ar_p3_state))
+    check("a pick with no Arabic sentence keeps the English one",
+          "the market overvalues the ranking" in _ar_p3_page
+          and "Georgia loses the quarterfinal" in _ar_p3_page
+          and AR_NO_TRANSLATION not in _ar_p3_page, _ar_p3_page[:900])
+
 
     # One number, one word: the message count, the ledger and the report.
     _agree_rows = [{"condition_id": "p1", "question": "P1?", "estimate": {"p": 0.7, "why": "w"},
