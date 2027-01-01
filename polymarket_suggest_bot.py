@@ -8571,8 +8571,13 @@ def render_arabic_report(english):
         out.append(line)
     if leftovers:
         out.append("")
+        # The line used to promise that these are fixed in the next cycle. Nothing
+        # in the bot fixes them: a line with no template stays English until
+        # somebody writes the template, which is why the count is here at all. A
+        # page that promises a repair it cannot make is worse than one that says
+        # how many lines are still English.
         out.append(f"سطور لسه بالإنجليزي في التقرير ده: {len(leftovers)}. "
-                   "دي بتتصلّح في الدورة اللي بعدها، ومش بتتشال من غير ما تتقال.")
+                   "دي متسابة زي ما هي ومتعدّة، ومش بتتشال من غير ما تتقال.")
     return "\n".join(_arabic_page_plain(line) for line in out) + "\n", leftovers
 
 
@@ -28651,6 +28656,11 @@ def cmd_selftest():
     # The improvement is measured on the rows the correction was fitted on, and
     # the line said so only in the docstring: a reader saw an improvement with
     # nothing saying it was in-sample.
+    # The leftovers line promised a repair nothing in the bot makes.
+    _left_ar, _left_lines = render_arabic_report("- a line with no template\n")
+    check("the leftovers line counts the English lines without promising a repair",
+          len(_left_lines) == 1 and "سطور لسه بالإنجليزي في التقرير ده: 1." in _left_ar
+          and "بتتصلّح في الدورة اللي بعدها" not in _left_ar, _left_ar.splitlines()[-1])
     check("the bias line says the improvement is measured on the rows it was fitted on",
           _bias_text.count("Measured on the same rows it was fitted on") == 2,
           _bias_text[-160:])
