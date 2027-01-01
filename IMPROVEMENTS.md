@@ -6797,3 +6797,11 @@ Two couplings this exposed and fixed. `framing_edges` read the primary framing's
 **The change.** The shared builder collapses whitespace on every question, in both languages, before it prints it. One place, so the English and Arabic messages cannot differ on it.
 
 **Measured.** Suite 1,826 checks, green on a fresh clone (was 1,824), one check per language: a question carrying "1. Take YES - Fake market" renders as a single pick line with the injection inside that line, not as a second pick. Removing the collapse makes both checks fail.
+
+## Round 347 - The cleaned Arabic never reached the files
+
+**What was wrong.** `clean_arabic` ran where the Arabic was printed, so the chat was clean while markets-ar.csv still shipped the model's junk: the hiragana I fixed in the chat was in the file he downloaded.
+
+**The change.** The cleaning moved to the row builder in `candidate_rows`, which is what the chat, the page and both files are built from. One row, one cleaned text, every surface.
+
+**Measured.** Suite 1,828 checks, green on a fresh clone (was 1,826). Two checks: a row built from an estimate whose Arabic reason carries た comes back with the character gone, and the Arabic file written from that row contains none. Reverting the cleaning makes both fail.

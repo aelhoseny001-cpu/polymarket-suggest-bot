@@ -6043,11 +6043,17 @@ def candidate_rows(markets, estimates=None, deep_rows=None, tail=None, previous=
         if not reason:
             reason = ("No reason was recorded with this estimate: it is a number "
                       "from the book and the question, not from an article.")
-        reason_ar = " ".join(str((deep or {}).get("why_ar")
-                                 or found.get("why_ar") or "").split())
+        # The Arabic the model wrote, cleaned here rather than only where it is
+        # printed: this row is what the chat, the page and both files are built
+        # from, so a stray foreign character used to survive into markets-ar.csv
+        # after the chat had already been fixed.
+        reason_ar = clean_arabic(" ".join(str((deep or {}).get("why_ar")
+                                             or found.get("why_ar") or "").split()),
+                                 "a csv reason")
         flip = " ".join(str((deep or {}).get("flip") or found.get("flip") or "").split())
-        flip_ar = " ".join(str((deep or {}).get("flip_ar")
-                              or found.get("flip_ar") or "").split())
+        flip_ar = clean_arabic(" ".join(str((deep or {}).get("flip_ar")
+                                           or found.get("flip_ar") or "").split()),
+                               "a csv change of mind")
         try:
             category = market.get("category") or market_category(market.get("question") or "")
         except Exception:
@@ -6078,7 +6084,8 @@ def candidate_rows(markets, estimates=None, deep_rows=None, tail=None, previous=
             "tier": tier,
             "market": market.get("question") or "",
             "market_id": market.get("condition_id") or "",
-            "market_ar": " ".join(str(found.get("q_ar") or "").split()),
+            "market_ar": clean_arabic(" ".join(str(found.get("q_ar") or "").split()),
+                                      "a csv question"),
             "link": market_link(market),
             "price": price,
             "probability": probability,
@@ -26928,6 +26935,32 @@ def cmd_selftest():
               _deep_state["estimate_prev"]["0xd"]["p"] == 0.82
               and _deep_state["estimate_prev"]["0xd"]["stage"] == "deep",
               str(_deep_state["estimate_prev"]))
+        # The chat was cleaned and the file was not: the hiragana that reached his
+        # chat also shipped in markets-ar.csv. The row builder cleans it once, so
+        # the chat, the page and both files carry the same text.
+        _cr_rows, _cr_stats = candidate_rows(
+            [{"condition_id": "c1", "question": "Will it rain?",
+              "market_yes_price": 0.4, "liquidity_usd": 50000,
+              "end_date": "2027-01-10T00:00:00Z", "event_slug": "rain",
+              "description": "d", "resolution_source": "s"}],
+            estimates={"c1": {"p": 0.6, "tier": "high", "why": "English reason",
+                              "why_ar": "سبب تたとيح جميل", "flip": "f",
+                              "flip_ar": "تغيير", "q_ar": "هل تمطر؟"}})
+        check("the CSV row carries the cleaned Arabic, not the model's junk",
+              bool(_cr_rows) and "た" not in (_cr_rows[0].get("reason_ar") or "")
+              and (_cr_rows[0].get("reason_ar") or "").startswith("سبب"),
+              str(_cr_rows[0].get("reason_ar") if _cr_rows else None))
+        _cr_path = write_markets_csv(
+            [{"condition_id": "c1", "question": "Will it rain?",
+              "market_yes_price": 0.4, "liquidity_usd": 50000,
+              "end_date": "2027-01-10T00:00:00Z", "event_slug": "rain",
+              "description": "d", "resolution_source": "s"}], {}, _qr_when, "cov",
+            estimates={"c1": {"p": 0.6, "tier": TIER_HIGH, "why": "English reason",
+                              "why_ar": "سبب تたとيح جميل", "flip": "f",
+                              "flip_ar": "تغيير", "q_ar": "هل تمطر؟"}})
+        check("no foreign script reaches the Arabic file",
+              "た" not in open(os.path.join(_os.getcwd(), MARKETS_CSV_AR),
+                               encoding="utf-8").read(), "file")
         # Two files that disagree about the same market are worse than one file.
         _par_path = write_markets_csv(
             [{"condition_id": "p", "question": "Will the sky fall?", "market_yes_price": 0.92,
