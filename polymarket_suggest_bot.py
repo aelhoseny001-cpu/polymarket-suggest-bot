@@ -13660,10 +13660,18 @@ def paper_record_section(state):
             f"{summary['open']} open, {summary['scored']} settled"
             + (f", {summary['excluded']} excluded" if summary["excluded"] else ""))
     if summary["scored"]:
+        # A settled entry can carry no Brier: the market's own price was not
+        # recorded at settlement, so there is nothing to score against. Formatting
+        # None raised TypeError and took the whole page with it, on the section
+        # that exists to admit what could not be measured.
+        if summary["brier"] is None or summary["market_brier"] is None:
+            _brier_text = "no Brier recorded for them"
+        else:
+            _brier_text = (f"Brier {summary['brier']:.4f} against the price's "
+                           f"{summary['market_brier']:.4f}")
         line += (f". Right {summary['won']} of {summary['scored']} "
                  f"({round(100 * summary['won'] / summary['scored'])}%), "
-                 f"Brier {summary['brier']:.4f} against the price's "
-                 f"{summary['market_brier']:.4f}, "
+                 + _brier_text + ", "
                  + (f"average return {summary['avg_return_pct']:+.1f}% a side"
                     if summary.get("avg_return_pct") is not None
                     else "no settled return recorded"))
@@ -30232,6 +30240,14 @@ def cmd_selftest():
     # Arabic file's "taken" column say "no translation" for the commonest gates.
     _gates_without_arabic = [label for label in GATE_LABELS.values()
                              if label not in AR_GATE]
+    # A settled entry with no Brier used to raise inside the section that exists
+    # to say what could not be measured.
+    _no_brier = paper_record_section({"paper_record": [
+        {"status": "scored", "won": True, "brier": None, "market_brier": None,
+         "return_pct": None, "tier": "medium", "category": "Crypto"}]})
+    check("a settled entry with no Brier says so instead of raising",
+          "no Brier recorded for them" in _no_brier and "Right 1 of 1" in _no_brier,
+          _no_brier[:200])
     check("every gate label has an Arabic entry",
           not _gates_without_arabic, str(_gates_without_arabic[:5]))
     check("a failed measurement write is counted as entries, not entrys",
