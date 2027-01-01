@@ -8149,6 +8149,8 @@ AR_SENTENCES = {
         'اللي ده مش قادر يقوله لسه: إذا كانت احتمالات الموديل متعايرة ولا لأ. ده محتاج {0} اقتراح محلول وفيه {1}، فالرقام تفضل خام وده يفضل عدّ مش حكم.',
     'No suggestion has resolved yet, so there is no score. The measurement record above has scored {n} market; suggestions are what this section scores.':
         'مفيش اقتراح اتحل لسه، فمفيش نتيجة. سجل القياس اللي فوق اتقيّم فيه {0} سوق؛ الاقتراحات هي اللي القسم ده بيقيّمها.',
+    'No suggestion has resolved yet, so there is no score.':
+        'مفيش اقتراح اتحل لسه، فمفيش درجة.',
     'That is not evidence either way. Come back after a few weeks.':
         'ده مش دليل في أي اتجاه. ارجع بعد كام أسبوع.',
     "> **This run failed before it finished.** {n}-{n}-{n} {n}:{n} UTC ({n}): {n}":
@@ -20133,6 +20135,17 @@ def cmd_selftest():
         _mf_ar, _mf_left = render_arabic_report(_mf_report)
         check("a fresh money-free report translates line for line",
               not _mf_left, str(_mf_left[:3]))
+        # The other end of the same record: no suggestion has ever resolved and
+        # there is a closest call. A brand-new bot's report, and the section that
+        # still had an English line in it.
+        _mf_bare = build_latest_report(
+            now_utc(), {"markets_listed": 100, "markets_found": 5, "candidates": 3},
+            False, [], {},
+            closest={"reason": "too_far_from_market", "question": "Will X happen?",
+                     "category": "Sports", "stage": 10})
+        _mf_bare_ar, _mf_bare_left = render_arabic_report(_mf_bare)
+        check("a report with nothing resolved and a closest call translates too",
+              not _mf_bare_left, str(_mf_bare_left[:3]))
         check("the money-free report's record line is the one with no return in it",
               "no settled return recorded" in _mf_report
               and "مفيش ربح متسجل" in _mf_ar, _mf_report[-400:])
