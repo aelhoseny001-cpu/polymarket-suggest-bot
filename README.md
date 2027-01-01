@@ -356,8 +356,6 @@ this list cannot quietly go out of date.
 | `MIN_VOLUME_24H_USD` | `1000` | Something has to be trading. |
 | `MIN_DAYS_TO_RESOLUTION` | `1.0` | Too close and there is no time to be right. |
 | `MAX_DAYS_TO_RESOLUTION` | `45.0` | Too far out and the news says nothing useful today. |
-| `MAX_MARKETS_PER_RUN` | `12` | How many markets get the free screening pass. |
-| `SCREENING_PER_CATEGORY` | `3` | So twelve slots are not twelve sports markets. |
 | `MAX_SUGGESTIONS_PER_RUN` | `3` | Never floods you. |
 | `MAX_FULL_ANALYSIS_PER_RUN` | `110` | Markets that may reach the deep stage: the whole gated pool. |
 | `MAX_MODEL_CALLS_PER_CANDIDATE` | `7` | Hard ceiling per market: two framings, a follow-up, the adversarial pass and three variance samples. |
@@ -730,7 +728,7 @@ reports/latest.md              main output, replaced after each run
 | --- | --- |
 | `telegram returned HTTP 401` | Wrong token. Copy it again from BotFather, no spaces. |
 | `telegram returned HTTP 400: chat not found` | You never sent your bot a message, or the chat id is wrong. Message the bot, re-check `getUpdates`. |
-| `model quota hit (429)` | Provider rate or usage limit reached. Check its account dashboard and reduce `MAX_MARKETS_PER_RUN`. |
+| `model quota hit (429)` | Provider rate or usage limit reached. Check its account dashboard and reduce `BATCH_SIZE`. |
 | `no markets came back from Gamma` | Filters too tight, or Polymarket changed a parameter. Lower `MIN_LIQUIDITY_USD` and try again. |
 | No Telegram message | Normal if the optional Telegram secrets are not set. Open `reports/latest.md` in the repository for the run output. |
 | `reports/latest.md` starts with "This run failed before it finished" | The last run crashed before it could write a report. The note names the command and the error, and the run log has the traceback. Nothing below the note came from that run; it is the previous report, left in place so a crash cannot erase the record. |

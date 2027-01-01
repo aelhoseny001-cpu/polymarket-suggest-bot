@@ -72,8 +72,6 @@ MIN_LIQUIDITY_USD = 20_000      # skip thin books; illiquid markets misprice for
 MIN_VOLUME_24H_USD = 1_000      # something has to be trading
 MIN_DAYS_TO_RESOLUTION = 1.0    # too close = no time to be right
 MAX_DAYS_TO_RESOLUTION = 45.0   # too far = the news says nothing useful today
-MAX_MARKETS_PER_RUN = 12        # how many get the free screening pass
-SCREENING_PER_CATEGORY = 3      # so twelve slots are not twelve sports markets
 MAX_SUGGESTIONS_PER_RUN = 3
 
 # Filters on the market itself.
@@ -1442,34 +1440,6 @@ def category_line(counts, total=None):
     if total:
         text += f" (Other {other} of {total}, {100.0 * other / total:.0f}%)"
     return text
-
-
-def pick_screening_slots(markets, total=MAX_MARKETS_PER_RUN,
-                         per_category=SCREENING_PER_CATEGORY):
-    """Choose which markets get the free screening pass, without starving a
-    category.
-
-    Sorted by volume, the twelve slots fill up with sports and crypto and
-    nothing else is ever looked at. Each category gets a share of the slots
-    first, and whatever is left is filled by volume.
-    """
-    chosen = []
-    used = {}
-    leftovers = []
-    for market in markets:
-        category = market.get("category", "Other")
-        if used.get(category, 0) < per_category:
-            used[category] = used.get(category, 0) + 1
-            chosen.append(market)
-            if len(chosen) >= total:
-                return chosen
-        else:
-            leftovers.append(market)
-    for market in leftovers:
-        if len(chosen) >= total:
-            break
-        chosen.append(market)
-    return chosen
 
 
 # ---------------------------------------------------------------------------
@@ -13789,11 +13759,11 @@ def cmd_scan():
 
     skip = _recently_suggested(state)
     eligible = [m for m in markets if m["condition_id"] not in skip]
-    # Order the pool by the arithmetic ranking before the slots are handed out,
-    # so the twelve that get looked at are the twelve worth looking at rather
-    # than the twelve with the most volume. The category rule inside
-    # pick_screening_slots still applies; the ranking only decides the order it
-    # chooses from.
+    # Order the pool by the arithmetic ranking before anything is handed out, so
+    # the markets that get looked at are the ones worth looking at rather than the
+    # ones with the most volume. The category share is applied later, in
+    # deep_pool_by_ev, which is where the slots are actually handed out - the
+    # function this comment used to name was never called.
     ranked = rank_markets(eligible)
     # rank_markets returns its own rows, so the score never reached the market
     # dicts the page and the file are built from: both printed an empty rank
@@ -23515,17 +23485,23 @@ def cmd_selftest():
           == "Politics & Elections")
     check("an unknown question is Other", market_category("Will it rain in Oslo?") == "Other")
 
-    many = ([{"category": "Sports", "volume_24h_usd": 900000 - i} for i in range(20)]
-            + [{"category": "Politics & Elections", "volume_24h_usd": 1000} for _ in range(3)]
-            + [{"category": "Economy & Fed", "volume_24h_usd": 900} for _ in range(3)])
-    chosen = pick_screening_slots(many, total=6, per_category=2)
-    counts_by_cat = {}
-    for market in chosen:
-        counts_by_cat[market["category"]] = counts_by_cat.get(market["category"], 0) + 1
-    check("screening slots are shared across categories",
-          counts_by_cat.get("Sports") == 2 and counts_by_cat.get("Economy & Fed") == 2,
-          str(counts_by_cat))
-    check("the slot budget is respected", len(chosen) == 6)
+    # The slots are handed out by deep_pool_by_ev, and the category share is the
+    # part that keeps twelve slots from becoming twelve variants of one question.
+    # The function this used to test was never called by the bot.
+    _many = ([{"condition_id": f"s{i}", "category": "Sports"} for i in range(20)]
+             + [{"condition_id": f"p{i}", "category": "Politics & Elections"}
+                for i in range(3)]
+             + [{"condition_id": f"e{i}", "category": "Economy & Fed"} for i in range(3)])
+    _rows = [{"condition_id": market["condition_id"], "estimate": 0.9 - 0.01 * i}
+             for i, market in enumerate(_many)]
+    _chosen = deep_pool_by_ev(_rows, _many, limit=6, per_category=2)
+    _by_cat = {}
+    for _market in _chosen:
+        _by_cat[_market["category"]] = _by_cat.get(_market["category"], 0) + 1
+    check("the deep pool shares its slots across categories",
+          _by_cat.get("Sports") == 2 and _by_cat.get("Economy & Fed") == 2,
+          str(_by_cat))
+    check("the deep pool's slot budget is respected", len(_chosen) == 6, str(len(_chosen)))
 
     # Reading slots: a publisher cannot take them all.
     stories = [{"title": f"story {i}", "publisher": pub, "published_ts": 10 - i}

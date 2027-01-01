@@ -5842,3 +5842,13 @@ Two more faults came out of the same read, both mine:
 **Measured.** Suite 1,647 -> 1,649 checks, green. One check builds a record with one settled entry whose rules moved and one that did not, and requires the second line to say 1 settled, right 1 of 1, Brier 0.0400; a second requires that line in Arabic with nothing left over. With the block disabled both fail.
 
 **Not claimed.** The two numbers differ only in the Brier and the hit rate; the per-tier and per-category tables below still count every settled entry, and they are labelled as the record's own, not as the score.
+
+## Round 249 - A comment promised a screening step the bot never ran
+
+**The fault.** The pool builder's comment said "the category rule inside pick_screening_slots still applies; the ranking only decides the order it chooses from". Nothing called `pick_screening_slots`. The slots are handed out by `deep_pool_by_ev`, which does its own category share, and the old function - with `MAX_MARKETS_PER_RUN` and `SCREENING_PER_CATEGORY` above it - had been dead since the ranked pool replaced it. A reader tuning "how many get the free screening pass" was tuning two numbers that decide nothing, and the comment told them the rule still ran.
+
+**The change.** The dead function, its two settings and the comment that promised it are gone; the comment now names `deep_pool_by_ev`, which is where the slots are actually shared. The README's settings table loses the two rows and its rate-limit row now points at `BATCH_SIZE`, which is a real knob. The check that exercised the dead function now exercises the one that runs.
+
+**Measured.** Suite 1,649 checks before and after, green: two checks retired with the function, two added against `deep_pool_by_ev` (its slots still spread across categories, its budget still respected). The README check caught the two documented settings on the first run after the removal and passes now.
+
+**Not claimed.** `deep_pool_by_ev` is not a drop-in for the old function - it ranks by expected value and uses its category share only to keep twelve slots from becoming one question - so this removes a claim, not a behaviour.
