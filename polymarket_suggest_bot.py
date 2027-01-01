@@ -2534,17 +2534,22 @@ def render_arbitrage(found, stats):
             slug_title = str(item.get("event_slug") or "untitled set")
             lines.append(f"### Event {slug_title}")
         lines.append("")
-        lines.append(f"- **Cost to buy every outcome:** ${item['cost']:.4f} per $1 set")
-        lines.append("- **Payout if every outcome is held:** $1.0000")
-        lines.append(f"- **Gap after fees:** {item['gap']:+.4f} per $1 set")
+        # A set is priced against the 1.0000 it pays, not against dollars: what
+        # the reader needs is the gap in percent of what the set costs, and
+        # there is no amount of his money anywhere in this block.
+        lines.append(f"- **Cost to buy every outcome:** {item['cost']:.4f} per "
+                     "1.0000 paid out")
+        lines.append("- **Payout if every outcome is held:** 1.0000 a set")
+        lines.append(f"- **Gap after fees:** {item['gap']:+.4f} per set "
+                     f"({(100.0 * item['gap'] / item['cost']) if item['cost'] else 0:+.2f}% "
+                     "on what the set costs)")
         shares = item.get("shares") or 0.0
         if shares:
             profit = shares * float(item["gap"])
             staked = shares * float(item["cost"])
-            lines.append(f"- **Profit if it holds:** ${profit:.2f} on ${staked:.2f} staked")
-            lines.append(f"- **Size priced:** {shares:.2f} shares per leg, "
-                         f"about ${item.get('stake_usd') or ARB_REFERENCE_STAKE_USD:.0f} "
-                         "on each leg")
+            lines.append(f"- **If it holds:** {profit / staked * 100.0 if staked else 0:+.2f}% "
+                         "on what it costs")
+            lines.append(f"- **Size priced:** {shares:.2f} shares per leg")
         lines.append(f"- **Outcomes:** {len(item.get('legs') or [])}")
         slug = quote(str(item.get("event_slug") or ""), safe="-._")
         lines.append(f"- **Market page:** https://polymarket.com/event/{slug}")
@@ -21960,9 +21965,11 @@ def cmd_selftest():
     check("the money claim is not called guaranteed", "Guaranteed" not in claim_text,
           claim_text[:200])
     check("the claim states the size it was priced at", "Size priced:" in claim_text)
-    check("the claim states the profit in dollars, not only a rate",
-          "**Profit if it holds:** $12.60 on $197.40 staked" in claim_text,
-          [ln for ln in claim_text.splitlines() if "Profit" in ln])
+    check("the claim states the return in percent, and no dollars",
+          "**If it holds:** +6.38% on what it costs" in claim_text
+          and not any(mark in claim_text for mark in
+                      ("$12.60", "$197.40", "$1.0000", "staked")),
+          [ln for ln in claim_text.splitlines() if "$" in ln])
     check("a set with no question is headed by its event, not a raw slug",
           "### Event x" in claim_text)
     check("one dropped candidate reads as one, not one candidate(s)",
