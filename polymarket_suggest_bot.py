@@ -8788,6 +8788,8 @@ def build_latest_report(run_started, counts, quota_hit, suggestions, state,
                           + (f", {stats.get('new', 0)} new since the last check"
                              if not stats.get("cached") else ", cached from the last check")
                           + f", {_count(stats.get('model_calls', 0), 'model call')}."]
+            if stats.get("digest_note"):
+                lines += [f"Company watch digest: {stats['digest_note']}."]
     if weekly_section:
         lines += ["", weekly_section.rstrip()]
     experiments_section = render_experiments(state)
@@ -9513,7 +9515,12 @@ def build_side_options(p_yes, context, market):
         stake = round(min(kelly, BANKROLL_MAX), 2)
         final = evaluate_side(probability, asks, market["fee_rate"], stake)
         if not final:
-            best_attempt["stop"] = best_attempt.get("stop") or "no_fill_book"
+            # The reason is this side's, and only this side's: written onto the
+            # other side's attempt it reported a book failure on a side whose book
+            # was fine, which is the same defect the slippage branch below already
+            # guards against.
+            if best_attempt.get("side") == side:
+                best_attempt["stop"] = best_attempt.get("stop") or "no_fill_book"
             continue
         if final["slippage"] is not None and final["slippage"] > MAX_SLIPPAGE:
             if best_attempt.get("side") == side:
@@ -13646,7 +13653,10 @@ def cmd_scan():
 
     report = build_latest_report(
         run_started, counts, quota_hit, report_suggestions, state,
-        api_key_missing=not API_KEY, run_notes=run_notes, recovered=recovered,
+        # "No model at all", not "no primary key": a fallback-only deployment has
+        # a model, and every branch this flag guards was dropping the report's
+        # Result line on those runs.
+        api_key_missing=model_setup_missing(), run_notes=run_notes, recovered=recovered,
         model_calls=budget.used, coverage=coverage, closest=closest,
         keys_line=keys_note(sweep), tier_rows=tier_rows,
         feed_health=health, weekly_section=weekly_section,
@@ -17194,7 +17204,7 @@ def run_equities(state, budget, fetch_stories=None, ask=None):
         return (cached_equity_section(equities["last_section"], last_run, now),
                 {"cached": True, "companies": len(EQUITY_WATCHLIST),
                  "stories": equities.get("last_story_count", 0),
-                 "model_calls": 0})
+                 "model_calls": 0, "digest_note": ""})
 
     items, failures, fetched = collect_equity_items(fetch_stories)
     if failures and not fetched:
@@ -17226,7 +17236,8 @@ def run_equities(state, budget, fetch_stories=None, ask=None):
                    + last_good_text + " The next run will try again.\n")
         return section, {"cached": False, "failed": True,
                          "companies": len(EQUITY_WATCHLIST), "stories": 0, "new": 0,
-                         "model_calls": 0, "failures": failures}
+                         "model_calls": 0, "failures": failures,
+                         "digest_note": ""}
 
     items, _dropped = dedupe_news(items)
     first_check = not (equities.get("seen") or [])
@@ -17254,15 +17265,24 @@ def run_equities(state, budget, fetch_stories=None, ask=None):
         read += 1
 
     notes = {}
+    digest_note = ""
     if configured_providers() and items:
         try:
             text = ask(build_digest_prompt(items, EQUITY_WATCHLIST),
                        system=EQUITY_SYSTEM_PROMPT, budget=budget)
             notes = parse_digest(text, [t for t, _c, _s in EQUITY_WATCHLIST])
         except BudgetExhausted:
+            # A digest that never ran must not read as a day with nothing in it.
+            digest_note = ("the run's model budget was spent before the digest, so the "
+                           "stories are listed without one")
             log("equity digest skipped: run budget exhausted")
         except Exception as exc:
+            digest_note = (f"the digest call failed ({exc.__class__.__name__}), so the "
+                           "stories are listed without one")
             log(f"equity digest failed: {exc.__class__.__name__}")
+    elif items:
+        digest_note = ("no model key is configured, so the stories are listed without "
+                       "a digest")
 
     generated = now.strftime("%Y-%m-%d %H:%M UTC")
     equity_arabic_lines(notes)
@@ -17272,10 +17292,13 @@ def run_equities(state, budget, fetch_stories=None, ask=None):
     if failures:
         section += "\nCompanies whose news could not be fetched: " + ", ".join(failures) + "\n"
 
-    equities["last_run"] = now.isoformat()
-    equities["last_section"] = section
-    equities["last_notes"] = notes
-    equities["last_story_count"] = len(items)
+    if not digest_note:
+        # A failed digest is not stored as the last good check: cached, it would
+        # read as "nothing material" for the whole interval.
+        equities["last_run"] = now.isoformat()
+        equities["last_section"] = section
+        equities["last_notes"] = notes
+        equities["last_story_count"] = len(items)
     # Arrival order, oldest first, trimmed from the front. Sorting hashes kept
     # whichever ones sorted highest, so an old story could be evicted and then
     # reported as new the next time it appeared.
@@ -17287,7 +17310,7 @@ def run_equities(state, budget, fetch_stories=None, ask=None):
                      "first_check": first_check,
                      # Only the calls this watch spent, not the whole run's total.
                      "model_calls": (budget.used - calls_before) if budget else 0,
-                     "failures": failures}
+                     "failures": failures, "digest_note": digest_note}
 
 
 # ---------------------------------------------------------------------------
@@ -19372,6 +19395,84 @@ def cmd_selftest():
         for _name, _value in _g_real_keys.items():
             globals()[_name] = _value
         _EXHAUSTED_KEYS[0], _PROVIDER_CALLS[0] = _g_real_exhausted, _g_real_calls
+
+    # A fallback-only deployment has a model. Every branch the api_key_missing
+    # flag guarded was about "no model at all", so those runs lost the report's
+    # Result line completely.
+    try:
+        globals()["API_KEY"] = ""
+        globals()["FALLBACK_API_KEY"] = "k1"
+        check("a fallback-only deployment is not a missing model",
+              model_setup_missing() is False and bool(configured_providers()), "")
+        _fb_report = build_latest_report(
+            now_utc(), {"markets_listed": 100, "markets_found": 10, "candidates": 3,
+                        "screened": 2, "shortlisted": 1}, False, [], {},
+            feed_health={"listed": 100, "well_formed": 100, "problems": []},
+            api_key_missing=model_setup_missing())
+        check("a fallback-only run still prints a Result line",
+              "## Result" in _fb_report and "Nothing worth taking today." in _fb_report,
+              _fb_report[-400:])
+    finally:
+        for _name, _value in _g_real_keys.items():
+            globals()[_name] = _value
+
+    # A gate reason belongs to the side that hit it: the book branch wrote
+    # no_fill_book onto the other side's attempt, which the slippage branch below
+    # it already guarded against.
+    _h_real_eval = globals()["evaluate_side"]
+    _h_calls = {"n": 0}
+
+    def _h_eval(probability, asks, fee_rate, stake):
+        _h_calls["n"] += 1
+        if _h_calls["n"] == 4:
+            return None
+        if _h_calls["n"] <= 2:
+            return {"best_ask": 0.40, "vwap": 0.40, "fee_per_share": 0.0,
+                    "net_edge": 0.10, "slippage": 0.0}
+        return {"best_ask": 0.30, "vwap": 0.30, "fee_per_share": 0.0,
+                "net_edge": 0.05, "slippage": 0.0}
+
+    try:
+        globals()["evaluate_side"] = _h_eval
+        _h_opts, _h_why, _h_attempt = build_side_options(
+            0.70, {"yes_book": {"asks": [{"price": "0.40", "size": "500000"}]},
+                   "no_book": {"asks": [{"price": "0.10", "size": "500000"}]}},
+            {"fee_rate": 0.0, "min_order_shares": 5.0})
+    finally:
+        globals()["evaluate_side"] = _h_real_eval
+    check("a book failure on one side is not written onto the other side's attempt",
+          _h_attempt is not None and _h_attempt["side"] == "yes"
+          and not _h_attempt.get("stop"), str(_h_attempt))
+
+    # A digest that never ran used to read as a day with nothing material in it.
+    def _h_stories(query, lookback, limit):
+        return [{"title": "Nvidia lifts its outlook", "link": "",
+                 "published_ts": 1.0, "domain": "example.com"}]
+
+    def _h_ask(prompt, system=None, budget=None):
+        raise RuntimeError("boom")
+
+    try:
+        globals()["API_KEY"] = "test-key"
+        globals()["FALLBACK_API_KEY"] = ""
+        _h_state = {"equities": {"seen": [], "last_run": None, "last_section": None}}
+        _h_section, _h_stats = run_equities(_h_state, None, fetch_stories=_h_stories,
+                                            ask=_h_ask)
+        check("a digest that raised says so instead of reading as a quiet day",
+              "failed" in (_h_stats.get("digest_note") or "")
+              and "RuntimeError" in _h_stats["digest_note"], str(_h_stats))
+        check("a failed digest is not cached as the last good check",
+              _h_state["equities"].get("last_section") is None, "")
+        _h_report = build_latest_report(
+            now_utc(), {"markets_listed": 100, "markets_found": 10}, False, [], {},
+            feed_health={"listed": 100, "well_formed": 100, "problems": []},
+            equity_section=_h_section, equity_stats=_h_stats)
+        check("the report names the digest failure under the company watch",
+              "Company watch digest: the digest call failed" in _h_report,
+              _h_report[-500:])
+    finally:
+        for _name, _value in _g_real_keys.items():
+            globals()[_name] = _value
 
     # A pass inside the floor owes the reader a line saying why it ran.
     check("a pass inside the floor names the window that opened it",
