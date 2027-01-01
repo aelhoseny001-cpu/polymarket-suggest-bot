@@ -7328,6 +7328,43 @@ def record_line(state):
             + paper_record_line(state))
 
 
+RECORD_UNMEASURED_AR = ("اتحسم لحد دلوقتي: 0 - الميزة دي عمرها ما اتحسمت، "
+                        "فمقاسة مش سجل.")
+
+
+def paper_record_line_ar(state):
+    """The measurement record in Arabic: the second number on the record line."""
+    state["paper_record"] = merge_open_duplicates(state.get("paper_record") or [])
+    summary = paper_record_summary(state)
+    if not summary["entries"]:
+        return ""
+    return (f" سجل القياس: {summary['entries']} جهة، {summary['scored']} اتحسبوا"
+            + (f"، {summary['won']} صح" if summary["scored"] else "") + ".")
+
+
+def record_line_ar(state):
+    """The record a pick stands on, in the language the message is written in.
+
+    The Arabic message was handed the English line, so the one sentence that
+    qualifies a pick's credibility - "this edge has never been settled" - was the
+    one sentence the reader had to translate. Same numbers, same honesty, in
+    Arabic. The English report keeps its own line.
+    """
+    picks = [s for s in (state.get("suggestions") or [])
+             if s.get("status") in ("open", "resolved") and _record_pick(s)]
+    resolved = [s for s in picks if s.get("status") == "resolved"]
+    open_count = len(picks) - len(resolved)
+    if not resolved:
+        return (RECORD_UNMEASURED_AR
+                + (f" و{open_count} اختيار لسه مفتوح." if open_count else "")
+                + paper_record_line_ar(state))
+    won = sum(1 for s in resolved if s.get("won"))
+    return (f"اتحسم {len(resolved)} من {len(picks)} اختيار، صح {won} "
+            f"({round(100 * won / len(resolved))}%)"
+            + (f" و{open_count} لسه مفتوح." if open_count else "")
+            + paper_record_line_ar(state))
+
+
 def paper_record_line(state):
     """The measurement record, as the second number on the record line.
 
@@ -15313,7 +15350,7 @@ def cmd_scan():
             # took, so the message and the picks cannot disagree.
             _message_rows = list(_shown)
             line = hourly_message(_message_rows, _coverage_text, run_started, provider_name,
-                                  record_text=record_line(state),
+                                  record_text=record_line_ar(state),
                                   budget_stopped=bool(counts.get("budget_stopped")),
                                   budget_note=counts.get("budget_stopped_note") or "",
                                   estimate_lines=(estimate_message_lines(estimate_rows_now,
@@ -28658,6 +28695,20 @@ def cmd_selftest():
     # nothing saying it was in-sample.
     # The leftovers line promised a repair nothing in the bot makes.
     _left_ar, _left_lines = render_arabic_report("- a line with no template\n")
+    # The Arabic message was handed the English record line: the sentence that
+    # qualifies a pick's credibility was the one the reader had to translate.
+    _rec_ar = record_line_ar({})
+    _rec_state = {"suggestions": [
+        {"status": "resolved", "pick": True, "won": True, "return_pct": 120.0},
+        {"status": "open", "pick": True, "side": "NO"}]}
+    _rec_two = record_line_ar(_rec_state)
+    check("the Arabic message carries an Arabic record line",
+          _rec_ar.startswith("اتحسم لحد دلوقتي: 0")
+          and not re.findall(r"[A-Za-z]{2,}", _rec_ar)
+          and not re.findall(r"[A-Za-z]{2,}", _rec_two)
+          and "اتحسم 1 من 1 اختيار، صح 1 (100%)" in _rec_two, str((_rec_ar, _rec_two)))
+    check("the English report keeps its own record line",
+          record_line({}).startswith("Settled so far: 0"), record_line({})[:40])
     check("the leftovers line counts the English lines without promising a repair",
           len(_left_lines) == 1 and "سطور لسه بالإنجليزي في التقرير ده: 1." in _left_ar
           and "بتتصلّح في الدورة اللي بعدها" not in _left_ar, _left_ar.splitlines()[-1])
