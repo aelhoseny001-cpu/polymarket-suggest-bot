@@ -7283,7 +7283,19 @@ def _ar_movement(row):
     return "أول مرة"
 
 
-def top_five_message(rows, when, coverage="", notes=None, detail_files=None):
+def taken_rows(rows):
+    """Only the markets the run actually took.
+
+    The file's first five rows are the five best markets it judged, not the five
+    it took: on the committed file all five carried "not taken", and the chat
+    prints "خد YES" over every row it is given. A market the run refused is not an
+    instruction.
+    """
+    return [row for row in (rows or []) if (row.get("taken") or ("",))[0] == "taken"]
+
+
+def top_five_message(rows, when, coverage="", notes=None, detail_files=None,
+                     record_text=None):
     """The five markets worth his eye, in Arabic, with the eleven things he asked for.
 
     He asked for the message to stop being a wall of counters: the file carries
@@ -7298,6 +7310,11 @@ def top_five_message(rows, when, coverage="", notes=None, detail_files=None):
     lines = [f"بوليماركت {when.strftime('%H:%M')} UTC"]
     if coverage:
         lines.append(coverage)
+    if rows:
+        # The record the picks stand on, under the header where the row path puts
+        # it. The early return for this message used to drop it on every run that
+        # had a pick, which is every run where it matters most.
+        lines.append(record_text or RECORD_UNMEASURED)
     if not rows:
         lines.append("مفيش حاجة تستاهل النهاردة.")
     shown = rows
@@ -14441,7 +14458,13 @@ def cmd_scan():
                                   page_failed=not counts.get("markets_page"),
                                   file_notes=_csv_notes,
                                   detail_files=_csv_detail_files,
-                                  top=(_CSV_TOP if counts.get("markets_csv") else None),
+                                  # Only the markets the run actually took. The
+                                  # file's first five rows include markets it
+                                  # refused, and the chat prints "خد" over each of
+                                  # them: on the committed file all five were "مش
+                                  # مأخوذ" and the message told him to take them.
+                                  top=(taken_rows(_CSV_TOP)
+                                       if counts.get("markets_csv") else None),
                                   tier_line=(counts.get("tier_summary") or "")
                                   + ("\n" + "\n".join(
                                       line for line in (ledger_summary(state),
@@ -28682,6 +28705,22 @@ def cmd_selftest():
           and "السبب: the market overvalues the ranking" in _msg_en
           and "اللي هيغيّر التقدير: Georgia loses the quarterfinal" in _msg_en
           and AR_NO_TRANSLATION not in _msg_en, _msg_en)
+
+    # The chat told him to take markets the bot had refused: the file's first five
+    # rows include markets it did not take, and the message prints "خد" over each.
+    _tk_rows = [dict(_msg_row, taken=("taken", "")),
+                dict(_msg_row, taken=("gate", "no view")),
+                dict(_msg_row, taken=("deep_miss", ""))]
+    check("only a market the run took reaches the chat",
+          len(taken_rows(_tk_rows)) == 1 and taken_rows(_tk_rows)[0] is _tk_rows[0],
+          str([row.get("taken") for row in taken_rows(_tk_rows)]))
+    check("a run that took nothing says so instead of listing refusals",
+          "مفيش حاجة تستاهل" in top_five_message(taken_rows(_tk_rows[1:]), now_utc(), "cov"),
+          top_five_message(taken_rows(_tk_rows[1:]), now_utc(), "cov"))
+    _tk_msg = top_five_message(taken_rows(_tk_rows), now_utc(), "cov",
+                               record_text="السجل: 26 قيد")
+    check("the chat carries the record line under the header",
+          "السجل: 26 قيد" in _tk_msg and "خد" in _tk_msg, _tk_msg)
 
     # One number, one word: the message count, the ledger and the report.
     _agree_rows = [{"condition_id": "p1", "question": "P1?", "estimate": {"p": 0.7, "why": "w"},
