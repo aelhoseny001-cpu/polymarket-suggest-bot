@@ -68,10 +68,10 @@ DRY_RUN = os.environ.get("DRY_RUN", "true").strip().lower() not in ("0", "false"
 TAG_IDS = []
 MARKET_PAGE_SIZE = 100          # Gamma's own page ceiling
 MAX_MARKET_PAGES = 40           # 4000 markets; a safety stop, not a target
-MIN_LIQUIDITY_USD = 20_000      # skip thin books; illiquid markets misprice for a reason
+MIN_LIQUIDITY_USD = 5_000       # the bar for a book the paper stake can enter
 MIN_VOLUME_24H_USD = 1_000      # something has to be trading
 MIN_DAYS_TO_RESOLUTION = 1.0    # too close = no time to be right
-MAX_DAYS_TO_RESOLUTION = 45.0   # too far = the news says nothing useful today
+MAX_DAYS_TO_RESOLUTION = 90.0   # past this the news says little about the price today
 MAX_SUGGESTIONS_PER_RUN = 3
 
 # Filters on the market itself.
@@ -7286,6 +7286,11 @@ def tier_row(market, deep, reason, suggestion=None, context=None):
         "framing_edges": dict((deep or {}).get("framing_edges") or {}),
         "dated_news_at": (deep or {}).get("newest_news_ts") or None,
         "has_dated_news": bool((deep or {}).get("newest_news_ts")),
+        # The book's own size, so a pick can be read against the depth it would
+        # have to trade into: the floor moved to 5k and the thin ones have to be
+        # visible in the record rather than argued about.
+        "liquidity_usd": market.get("liquidity_usd") or market.get("liquidity"),
+        "volume_24h_usd": market.get("volume_24h_usd") or market.get("volume"),
         "link": market_link(market),
     }
 
@@ -21465,6 +21470,19 @@ def cmd_selftest():
     check("the skip sits before the deep call in the run loop",
           _src_now2.index("if dated_news_missing(context):")
           < _src_now2.index("suggestion, reason = full_analysis(context, budget)"), "order")
+    # The floor and the horizon are the two gates that were loosened, and the row
+    # has to carry the book's size so a thin pick can be seen as thin.
+    check("the liquidity floor is the enterable bar, and the horizon is 90 days",
+          MIN_LIQUIDITY_USD == 5_000 and MAX_DAYS_TO_RESOLUTION == 90.0,
+          f"{MIN_LIQUIDITY_USD} / {MAX_DAYS_TO_RESOLUTION}")
+    _liq_row = tier_row({"condition_id": "c8", "question": "Will Y happen?",
+                         "market_yes_price": 0.5, "event_slug": "y",
+                         "liquidity_usd": 6400.0, "volume_24h_usd": 1200.0},
+                        {"tier": TIER_MEDIUM}, "edge_too_small",
+                        context={"deep_side": "yes"})
+    check("a tier row carries the book's size and the day's volume",
+          _liq_row.get("liquidity_usd") == 6400.0
+          and _liq_row.get("volume_24h_usd") == 1200.0, str(_liq_row.get("liquidity_usd")))
     remember_question_ar("Will A | B happen?", "هل أ | ب يحصل؟")
     _pipe_row = "| [Will A \\| B happen?](https://x) | YES | 10% |"
     _pipe_out = _ar_table_row(_pipe_row)

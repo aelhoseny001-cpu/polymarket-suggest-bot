@@ -89,7 +89,7 @@ broken run is visible in the repository instead of only in a log that expires.
 1. **Finds markets.** Enumerates every open market on Polymarket from the public
    Gamma API, page by page, then filters locally: at least $20,000 liquidity, at
    least $1,000 traded in 24 hours, a two-sided book, and a resolution date
-   between 1 and 45 days from now. Too far out and the news says nothing; too
+   between 1 and 90 days from now. Too far out and the news says little; too
    close and there is no time to be right. A run currently lists around 2,000
    open markets and around 120 survive the hard filters. The report says how
    many were listed, so a shrinking or truncated market list is visible.
@@ -375,10 +375,10 @@ this list cannot quietly go out of date.
 | --- | --- | --- |
 | `DRY_RUN` | `True` | Suppress optional Telegram sends; the report still writes. The workflow sets it to `false`. |
 | `TAG_IDS` | `[]` | Empty means every open market on Polymarket. A list narrows it to those tags. |
-| `MIN_LIQUIDITY_USD` | `20000` | Skip thin books. |
+| `MIN_LIQUIDITY_USD` | `5000` | The book the paper stake has to be able to enter. |
 | `MIN_VOLUME_24H_USD` | `1000` | Something has to be trading. |
 | `MIN_DAYS_TO_RESOLUTION` | `1.0` | Too close and there is no time to be right. |
-| `MAX_DAYS_TO_RESOLUTION` | `45.0` | Too far out and the news says nothing useful today. |
+| `MAX_DAYS_TO_RESOLUTION` | `90.0` | Past this the news says little about today's price. |
 | `MAX_SUGGESTIONS_PER_RUN` | `3` | Never floods you. |
 | `MAX_FULL_ANALYSIS_PER_RUN` | `110` | Markets that may reach the deep stage: the whole gated pool. |
 | `MAX_MODEL_CALLS_PER_CANDIDATE` | `7` | Hard ceiling per market: two framings, a follow-up, the adversarial pass and three variance samples. |
@@ -482,7 +482,7 @@ number.
 
 1. **The market has to be real.** At least $20,000 of liquidity, at least $1,000
    traded in 24 hours, a spread under 4 points, and a resolution date between 1
-   and 45 days away. These checks cost nothing and most markets fail them.
+   and 90 days away. These checks cost nothing and most markets fail them.
 2. **The news has to be new.** The bot reads the market's own hourly price
    history and asks two questions. Is the newest story newer than the last time
    the price genuinely moved (4 points or more)? And has the price already moved

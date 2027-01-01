@@ -6903,3 +6903,11 @@ Two couplings this exposed and fixed. `framing_edges` read the primary framing's
 **The change.** A market with no dated news is skipped before the model, counted under its own gate ("No dated news to judge it on"), and recorded as a pre-model drop so the analysed count and the tally still agree. The framing refusal is split into `framings_disagree` and `framing_weak`, each with its own English and Arabic label, with the same strictness: a pick still needs both framings over the bar on the same side.
 
 **Measured.** Suite 1,848 checks, green on a fresh clone (was 1,845). Checks: a market with no dated news is skipped and one with dated news is not, the skip sits before the deep call in the run loop, the two framing refusals carry different words, and both are still side-taken gates.
+
+## Round 360 - The liquidity floor and the horizon were the two gates worth loosening
+
+**What changed.** `MIN_LIQUIDITY_USD` from 20,000 to 5,000, the bar the bot's own comment calls the book a paper stake can enter, and `MAX_DAYS_TO_RESOLUTION` from 45 to 90. Measured on the live feed first: 2,070 open markets, 137 passing the filters at 20k/45d, 222 at 5k/45d, 219 at 20k/90d and 355 at 5k/90d, so the funnel widens about two and a half times. The projection from the run's own ratios was 84 filter passes to about 217, 34 candidates to about 87, and 22 analysed to about 57, with about 360 model calls against the 890 ceiling and the 110-market deep cap holding the worst case near 680.
+
+**The change in the record.** Every tier row now carries `liquidity_usd` and `volume_24h_usd`, so a pick can be read against the depth it would have to trade into, and the two runs that follow are a measurement of the real funnel rather than a projection.
+
+**Measured.** Suite 1,850 checks, green on a fresh clone (was 1,848), including the two settings against the README, which moved with them, and a row carrying its book size.
