@@ -797,7 +797,17 @@ RUN_DUE_INTERVAL_MINUTES = max(SCHEDULE_INTERVAL_MINUTES, MIN_RUN_GAP_MINUTES)
 # what lets a batched pass cover two thousand markets inside the job's ceiling;
 # with one key it is ten, and the pass is correspondingly smaller.
 PROVIDER_MIN_INTERVAL_SECONDS = 6
+# A free tier's per-minute cap is the binding one: Groq allows 10 requests a minute,
+# so 6s between calls sits exactly on the limit and any jitter trips it. Run 203's
+# deep stage got 4 calls out of Groq before a 429 dropped the key for the whole run,
+# with 196 of its day still unspent.
+FREE_TIER_MIN_INTERVAL_SECONDS = 7
+# A 429 on a free tier is usually the minute, not the day. One cooldown, then the
+# key is back in the chain; a second 429 drops it for the run as before.
+FREE_TIER_COOLDOWN_SECONDS = 60
 _KEY_LAST_CALL = [{}]
+_PROVIDER_COOLDOWN = [{}]
+_COOLDOWN_SEEN = [{}]
 
 # Companies and sectors. A news watcher, not a trading system: read-only,
 # informational, no broker, no order, no position, no price prediction.
@@ -5439,8 +5449,10 @@ def configured_providers():
     # A key whose own day budget is spent is not offered: rotation is what keeps
     # one key from starving the other, and what stops a run from spending the
     # second key's headroom on retries against the first.
+    _now = time.monotonic()
     offered = [provider for provider in providers
-               if provider["name"] not in _EXHAUSTED_KEYS[0]]
+               if provider["name"] not in _EXHAUSTED_KEYS[0]
+               and _PROVIDER_COOLDOWN[0].get(provider["name"], 0.0) <= _now]
     # The primary is always first - nothing here may make the bot prefer a
     # fallback. Among the fallbacks the one asked least this run goes first, so a
     # pass spreads its calls across the keys instead of spending one key's
@@ -5463,11 +5475,13 @@ def _pace_provider(provider):
     is the whole reason a batched pass fits in the job's twenty minutes.
     """
     name = provider.get("name") or ""
+    interval = (FREE_TIER_MIN_INTERVAL_SECONDS if name in FREE_TIER_NAMES
+                else PROVIDER_MIN_INTERVAL_SECONDS)
     last = _KEY_LAST_CALL[0].get(name)
     if last is not None:
-        wait = PROVIDER_MIN_INTERVAL_SECONDS - (time.monotonic() - last)
+        wait = interval - (time.monotonic() - last)
         if wait > 0:
-            time.sleep(min(wait, PROVIDER_MIN_INTERVAL_SECONDS))
+            time.sleep(min(wait, interval))
     _KEY_LAST_CALL[0][name] = time.monotonic()
 
 
@@ -5632,6 +5646,19 @@ def ask_model(prompt, system=SYSTEM_PROMPT, budget=None, max_tokens=None, temper
             # raising here used to abort the whole batch stage - every market
             # left unpriced because one key was asked too often. The key is
             # dropped for the rest of the run and the question moves on.
+            if (provider["name"] in FREE_TIER_NAMES
+                    and not _COOLDOWN_SEEN[0].get(provider["name"])):
+                # A free tier's cap is per minute as well as per day, and dropping
+                # it on the first 429 threw away the rest of its day: run 203 used 4
+                # of Groq's 100 calls and then never asked it again. It cools for a
+                # minute and comes back; a second 429 still drops it for the run.
+                _COOLDOWN_SEEN[0][provider["name"]] = True
+                _PROVIDER_COOLDOWN[0][provider["name"]] = (
+                    time.monotonic() + FREE_TIER_COOLDOWN_SECONDS)
+                quota_seen = True
+                log(f"{provider['name']} is rate limited; cooling "
+                    f"{FREE_TIER_COOLDOWN_SECONDS}s before it is offered again")
+                continue
             _EXHAUSTED_KEYS[0].add(provider["name"])
             quota_seen = True
             log(f"{provider['name']} is rate limited; asking the next key")
@@ -12562,6 +12589,8 @@ def reset_run_globals(state):
     _MODEL_LAST_STATUS[0] = 0
     _ANSWERED_BY[0] = ""
     _ANSWERED_SERVED.clear()
+    _PROVIDER_COOLDOWN[0].clear()
+    _COOLDOWN_SEEN[0].clear()
     _STAGE[0] = None
     for _stage_name in _STAGE_CALLS:
         _STAGE_CALLS[_stage_name].clear()
@@ -29506,6 +29535,36 @@ def cmd_selftest():
         _STAGE[0] = _saved_stage
         for _k, _v in _chain_saved.items():
             globals()[_k] = _v
+    # Run 203: Groq answered 4 calls and a 429 dropped it for the whole run, with
+    # 96 of its day unspent. A per-minute cap cools the key for a minute instead.
+    _saved_cooldown = (dict(_PROVIDER_COOLDOWN[0]), dict(_COOLDOWN_SEEN[0]),
+                       set(_EXHAUSTED_KEYS[0]), _STAGE[0])
+    _saved_keys_cd = {k: globals().get(k) for k in
+                      ("OPENROUTER_API_KEY", "GROQ_API_KEY", "API_KEY", "FALLBACK_API_KEY")}
+    globals()["OPENROUTER_API_KEY"] = "or-key"
+    globals()["GROQ_API_KEY"] = "groq-key"
+    globals()["FALLBACK_API_KEY"] = "lite-key"
+    globals()["API_KEY"] = ""
+    try:
+        _PROVIDER_COOLDOWN[0].clear()
+        _COOLDOWN_SEEN[0].clear()
+        _EXHAUSTED_KEYS[0] = set()
+        _STAGE[0] = "deep"
+        _PROVIDER_COOLDOWN[0]["groq"] = time.monotonic() + 60
+        _cooling_chain = [p["name"] for p in configured_providers()]
+        _PROVIDER_COOLDOWN[0]["groq"] = time.monotonic() - 1
+        _cooled_chain = [p["name"] for p in configured_providers()]
+    finally:
+        (_PROVIDER_COOLDOWN[0], _COOLDOWN_SEEN[0],
+         _EXHAUSTED_KEYS[0], _STAGE[0]) = _saved_cooldown
+        for _k, _v in _saved_keys_cd.items():
+            globals()[_k] = _v
+    check("a cooling free tier is not offered, and is offered again when it cools",
+          "groq" not in _cooling_chain and "groq" in _cooled_chain,
+          f"cooling {_cooling_chain} / cooled {_cooled_chain}")
+    check("the free tiers are paced at their own rate, slower than the lite keys",
+          FREE_TIER_MIN_INTERVAL_SECONDS > PROVIDER_MIN_INTERVAL_SECONDS
+          and FREE_TIER_COOLDOWN_SECONDS >= 30, "")
     check("the deep stage asks the free tiers before the lite keys",
           _deep_chain[:2] == ["openrouter", "openrouter-2"]
           and _deep_chain.index("groq") < _deep_chain.index("fallback"),
