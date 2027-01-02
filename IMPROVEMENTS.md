@@ -7117,3 +7117,45 @@ Two couplings this exposed and fixed. `framing_edges` read the primary framing's
 **The change.** A key's call is counted before the request goes out, not when an answer comes back, so a refused attempt spends one of the key's calls exactly as the provider counts it. The line now reads what the provider sees.
 
 **Measured.** Suite 1,909 checks, green on a fresh clone of the pushed commit (was 1,908). One check holds it: a run where every provider answers 429 still records a call against each of them. Proven to bite - not counting the attempt leaves the map empty and reddens the check, and it also reddens the check that a pass spreads its calls across every key.
+
+## Round 386 - the deep prompt's token bill, measured, and a leaner arm built
+
+**The fault (behaviour).** Run 206 spent 70 calls and still sent 44 of its 48 deep
+markets to the lite model, because Groq's own 429 said the limit is tokens per
+minute, not requests: three or four deep calls exhaust a minute. Nothing in the
+report said how big a deep call actually is, so "make the prompt leaner" was an
+opinion rather than a measurement.
+
+**The change.** Measured the shipped prompt with the module imported, and built a
+second system prompt that says each rule once. Nothing uses it yet: it is the A/B
+arm, and the shipped prompt is unchanged until the same markets say the lean one
+is no worse.
+
+| part of one deep call | chars | tokens (~4 chars/token) |
+| --- | --- | --- |
+| instruction scaffolding (`SYSTEM_PROMPT`) | 3,742 | 936 |
+| market question and resolution rules (rules capped at 1,200) | ~1,200 | ~300 |
+| dated evidence (`ARTICLE_TOTAL_CHARS`) | 3,800 | ~950 |
+| price and framing lines | ~120 | ~30 |
+| **total** | **~8,860** | **~2,246** |
+
+The lean arm, `DEEP_SYSTEM_LEAN`, is 2,080 characters (520 tokens): it merges the
+two rules that both say the price is not evidence, merges the two that say what
+does not count, drops the preamble's restatement of the rules, and states the
+JSON schema once instead of twice.
+
+**The measured result.** The repetition is 416 tokens of a 2,246-token call,
+18.5% - not half. Cutting every repeated line gets the call to about 1,830 tokens.
+Halving the input would mean halving the evidence block, and the evidence is
+facts, not repetition: at 950 tokens it is the second-largest part of the call and
+the only part the model prices from. So the free-tier ceiling moves by roughly a
+fifth on prompt work alone, and the rest has to come from somewhere the user
+decides on - a smaller evidence budget, or paid capacity he has said no to.
+
+Next: A/B the two prompts on the same markets in one pass (no-view rate, direction
+agreement, whether the lean arm still names a dated event) and ship only if the
+no-view rate does not get worse.
+
+**What the bot can now do that it could not before:** state what one deep call
+costs in tokens, part by part, so a prompt change can be priced before it ships
+instead of argued about after.
