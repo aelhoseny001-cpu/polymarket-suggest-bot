@@ -7401,3 +7401,39 @@ do not exist yet.
 **What the bot can now do that it could not before:** nothing changed in it this
 round - but the gate's effect, including which side it presses on, is now measured
 instead of assumed.
+
+## Round 393 - the second reader is side-neutral, so the agreement rule measures the market
+
+**The fault (behaviour).** The agreement rule wants two independent readings of one
+question. The second reading was not independent: its prompt opened "You are the
+reader whose job is to argue the other side ... make the case that this market is
+WRONG IN THE DIRECTION OF NO". Over 22 deep markets the second estimate came in
+below the primary on 18 of them, by a median of 15 points. A gate that requires a
+reader told to argue NO to independently find six points of edge on YES is not
+measuring the market; it is measuring the prompt.
+
+**The change.** The second reader is now told to read the evidence fresh and find
+where the market is wrong in either direction, or to say that it is not. It keeps
+its own prompt, its own call and its own JSON, and the field that asked for "the
+strongest case that YES is overpriced" now asks for the strongest argument against
+the number it gave. The agreement rule itself is untouched: both readings still
+have to clear the same bar on the same side. The injection guard and the
+price-blind variant are unchanged, and the blind variant still strips the price.
+
+**The measured result.** 1,929 checks green on a fresh clone of b6a3d0c. Two new
+checks pin the neutrality - the prompt may not say "argue the other side",
+"direction of NO", "case for NO" or "YES is overpriced", and must still carry its
+schema and its guard - and putting the old opening line back reddens the named
+check.
+
+What the change does is the next three passes' to say, and the footing is fixed
+now: the same six-pass baseline (22 markets, 10 agree / 12 disagree, the second
+15 points below the primary on 18 of 22, a 15-18 point distance between them) is
+what the three passes after this are compared against. It ships only if the second
+estimate stops leaning one way and the distance stays in that range; if the
+distance collapses towards zero the prompts have become the same reader and
+independence is gone, which would be a revert, not a win.
+
+**What the bot can now do that it could not before:** ask two readers the same
+question instead of one question and one argument, so its agreement test can mean
+what it says.
