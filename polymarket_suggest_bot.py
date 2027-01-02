@@ -8935,11 +8935,15 @@ def _ar_structural(line):
                 f"صح {match.group(4)} من {match.group(5)} ({match.group(6)}%)، "
                 f"Brier {match.group(7)} مقابل {match.group(8)} للسعر، "
                 f"متوسط العائد {match.group(9)}% للجهة.")
-    if line.strip() == ("No suggestion has resolved yet, so there is no score. The measurement "
-                        "record above has scored 3 markets; suggestions are what this section "
-                        "scores."):
+    # The count in this sentence grows as the measurement record scores markets, and
+    # it was pinned to one run's "3 markets" here and to "1 market" in the map, so
+    # run 202's "4 markets" shipped in English inside the Arabic page.
+    match = re.match(r"^No suggestion has resolved yet, so there is no score\. The "
+                     r"measurement record above has scored (\d+) markets?; suggestions "
+                     r"are what this section scores\.$", line)
+    if match:
         return ("مفيش اختيار اتحسم لحد دلوقتي، فمفيش نتيجة. سجل القياس اللي فوق اتقيّم على "
-                "3 أسواق؛ القسم ده بيقيّم الاختيارات.")
+                f"{match.group(1)} سوق؛ القسم ده بيقيّم الاختيارات.")
     match = re.match(r"^- Market feed health: (\d+) of (\d+) markets well formed, and "
                      r"nothing recorded a problem: the count is what the record shows\.$", line)
     if match:
@@ -23378,6 +23382,18 @@ def cmd_selftest():
                       "for maintenance. No forecast could be made, so this is a broken "
                       "provider, not a quiet day.")
         _noprov_ar, _noprov_left = render_arabic_report(_noprov_en)
+        # The count in this sentence grows as the record scores markets: it was
+        # pinned to "3 markets" in a rule and "1 market" in the map, so run 202's
+        # "4 markets" shipped in English.
+        for _count_word, _n in (("market", 1), ("markets", 4), ("markets", 12)):
+            _score_en = ("No suggestion has resolved yet, so there is no score. The "
+                         "measurement record above has scored "
+                         f"{_n} {_count_word}; suggestions are what this section scores.")
+            _score_ar, _score_left = render_arabic_report(_score_en)
+            check(f"the unresolved-suggestions sentence is Arabic at {_n} market(s)",
+                  not _score_left and not arabic_latin_words(_score_ar)
+                  and str(_n) in _score_ar,
+                  str((_score_left, _score_ar)))
         check("a run with no answer at all says so in Arabic",
               not _noprov_left and not arabic_latin_words(_noprov_ar),
               str(_noprov_left or arabic_latin_words(_noprov_ar)))
