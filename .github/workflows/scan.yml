@@ -30,12 +30,14 @@ jobs:
     # market in batches of 25: about 83 calls, each one taking longer to write
     # than a single-market answer. Twenty minutes was generous for twelve
     # markets and is not generous for two thousand, so the ceiling was 45.
-    # It is 75 because the deep stage now runs on the whole gated pool: 110
-    # markets at 15-20 seconds each, plus the paced batch stage, lands near the
-    # old ceiling, and a run killed at the ceiling loses the pass entirely. The
-    # report states the model time a pass actually spent, so the next size
-    # decision is made from that number rather than from this comment.
-    timeout-minutes: 75
+    # It is 120 because a full pass now prices the whole visible feed: run 202 on
+    # 2027-01-02 spent 3,568s of model time across 29 batches over 721 markets and
+    # finished 74 minutes in, sixty-two seconds under the old 75-minute ceiling.
+    # A run killed at the ceiling loses the pass entirely, so the ceiling carries
+    # the measurement instead of the measurement racing the ceiling. The report
+    # still states the model time a pass actually spent, and that number is what
+    # the next size decision is made from.
+    timeout-minutes: 120
     steps:
       # Pinned to the commit the v4 tag pointed at on 2026-12-29: a tag can be
       # moved, and this step runs with the repository token in scope.
