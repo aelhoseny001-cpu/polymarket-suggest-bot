@@ -7278,3 +7278,51 @@ before it, and the pass after this change is the number after.
 **What the bot can now do that it could not before:** tell a market whose answer a
 news story can settle from one that needs a number nobody writes about, and stop
 spending its scarcest calls on the second.
+
+## Round 390 - the rules-built news query, measured, and not shipped
+
+**What was measured.** Ahmed's second lever: build the news query from the
+resolution rules instead of the question's own words, because a weather market
+asks "Will the highest temperature in London be -2C or below?" and the rules name
+the decisive source - "the highest temperature reported at London City Airport
+(EGLC)". The question-built query searches for London weather; the rules-built one
+should search for the airport.
+
+Measured on six real markets pulled live from Polymarket with their own rules, each
+searched through the same Google News endpoint the bot uses, fourteen-day window,
+eight results:
+
+| market | question query | rules query | stories Q | stories R | on-point Q | on-point R |
+| --- | --- | --- | --- | --- | --- | --- |
+| London temperature | `highest temperature london below january` | `... london city airport eglc` | 8 | 1 | 1 | 1 |
+| New York temperature | `highest temperature new york city below` | `... laguardia airport station` | 8 | 2 | 0 | 0 |
+| Man City, Premier League | `manchester city wins premier league` | `... premier league champion` | 8 | 8 | 6 | 4 |
+| Avengers box office | `avengers doomsday gross least 50m 3rd` | `... january february` | 0 | 0 | 0 | 0 |
+| Bitcoin under $40,000 | `price bitcoin less 40 000` | `... close binance` | 8 | 8 | 0 | 2 |
+| Israel-Iran ceasefire | `israel iran ceasefire continues january` | `... iran standard time` | 8 | 8 | 6 | 8 |
+| **total** | | | **40** | **27** | **13** | **15** |
+
+**The result.** The rules-built query returns a third fewer stories and two more
+on-point titles, and both of those come from terms that are not the decisive
+source at all ("Binance", "Iran Standard Time"). The market the idea was built for,
+London, collapsed from eight stories to one. A first attempt that took the first
+four unused words from the rules instead of proper nouns was worse still: it added
+"range", "contains", "reported", "city" and took London to two stories.
+
+So it is not shipped. The premise was that the question query misses the decisive
+entity; it does, but adding that entity to a Google News search narrows the result
+set rather than sharpening it, because Google News has already returned the eight
+most recent matches for the question's words and the extra terms filter those out
+instead of finding better ones.
+
+**What is left for those markets.** The remaining no-views are markets where the
+search returns eight previews that do not bear on the question. A different query
+does not fix that. The options left are a relevance filter over the returned
+stories before they are paid for, a different source for the sports results, or
+accepting the abstention - and the first of those is a measurement of its own, not
+a guess to ship.
+
+**What the bot can now do that it could not before:** nothing new - and that is the
+finding. The change that looked obvious from the counts was measured on real
+markets and does not hold, so the bot keeps the query it has and the 46% stands
+with its reason attached.
