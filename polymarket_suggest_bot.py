@@ -816,8 +816,20 @@ FREE_TIER_COOLDOWN_SECONDS = 60
 # between calls, the stage's whole waiting is capped, and the run's own clock stops
 # it at 90 minutes so a pass cannot walk into the job's 120-minute ceiling.
 DEEP_WAIT_PER_CALL_SECONDS = 90
-DEEP_WAIT_BUDGET_SECONDS = 900
+# The total the stage may wait went from 900 to 1,800 on 2027-01-02, on the
+# arithmetic rather than the mood: a pass sends about 24 deep calls, which is
+# roughly 54K input tokens, and Groq's 8K a minute clears that in seven minutes.
+# The stage was losing the strong models to its own patience, not to the provider's
+# throughput, and a 14-minute run has room for half an hour of waiting inside a
+# 90-minute ceiling. The per-call cap and the run clock stay where they were.
+DEEP_WAIT_BUDGET_SECONDS = 1800
 DEEP_WAIT_RUN_LIMIT_MINUTES = 90
+# The lean prompt is A/B'd on the same markets in the same pass. Six is enough to
+# compare a no-view rate without spending the stage's calls on the comparison.
+DEEP_AB_MARKETS = 6
+_DEEP_AB = {"markets": 0, "current_number": 0, "lean_number": 0, "agree": 0,
+            "disagree": 0, "lean_dated": 0, "current_dated": 0,
+            "current_reasoned": 0, "errors": 0}
 _RUN_STARTED = [None]
 _STAGE_WAITED = {"batch": 0.0, "deep": 0.0}
 _STAGE_WAIT_SKIPS = {"batch": 0, "deep": 0}
@@ -5377,6 +5389,75 @@ def deep_stage_wait_line():
             f"have passed the {cap}s cap, so the lite keys answered those.")
 
 
+def deep_prompt_ab(counts, context, deep, budget):
+    """Ask one market with the lean prompt and record what changed.
+
+    Groq's limit is tokens per minute, so 18.5% fewer input tokens is 18.5% more
+    calls inside the same minute. But a cheap call that abstains is worse than an
+    expensive one that answers, so the lean arm is measured on the same markets the
+    shipped prompt has already answered, and it only ships if the no-view rate does
+    not get worse. A probe that fails is a missing comparison, never a crash: the
+    pass carries on with the shipped prompt's answers untouched.
+    """
+    if _DEEP_AB["markets"] >= DEEP_AB_MARKETS:
+        return
+    _DEEP_AB["markets"] += 1
+    try:
+        prompt, known = strict_repeat_prompt(context)
+        raw = ask_model(prompt, system=DEEP_SYSTEM_LEAN, budget=budget,
+                        temperature=0.0)
+    except Exception as exc:
+        _DEEP_AB["errors"] += 1
+        log(f"  lean prompt probe failed: {exc.__class__.__name__}")
+        return
+    vote = parse_strict_vote(raw, known) if isinstance(raw, str) else None
+    lean_p = (vote or {}).get("p")
+    deep = deep if isinstance(deep, dict) else {}
+    cur_p = deep.get("combined")
+    price = (context.get("market") or {}).get("market_yes_price")
+    if cur_p is not None:
+        _DEEP_AB["current_number"] += 1
+    if lean_p is not None:
+        _DEEP_AB["lean_number"] += 1
+    if cur_p is not None and lean_p is not None and isinstance(price, (int, float)):
+        if (cur_p > price) == (lean_p > price):
+            _DEEP_AB["agree"] += 1
+        else:
+            _DEEP_AB["disagree"] += 1
+    if DATE_PATTERN.search(str((vote or {}).get("reason") or "")):
+        _DEEP_AB["lean_dated"] += 1
+    cur_reason = str(deep.get("reason") or deep.get("why_price_is_wrong") or "")
+    if cur_reason.strip():
+        _DEEP_AB["current_reasoned"] += 1
+        if DATE_PATTERN.search(cur_reason):
+            _DEEP_AB["current_dated"] += 1
+
+
+def deep_prompt_ab_line():
+    """The lean prompt's numbers beside the shipped prompt's, on the same markets."""
+    n = _int_or_zero(_DEEP_AB.get("markets"))
+    if not n:
+        return ""
+    lean = _int_or_zero(_DEEP_AB.get("lean_number"))
+    cur = _int_or_zero(_DEEP_AB.get("current_number"))
+    agree = _int_or_zero(_DEEP_AB.get("agree"))
+    disagree = _int_or_zero(_DEEP_AB.get("disagree"))
+    lean_dated = _int_or_zero(_DEEP_AB.get("lean_dated"))
+    if _DEEP_AB.get("current_reasoned"):
+        dated = (f"it named a dated event on {lean_dated} against "
+                 f"{_int_or_zero(_DEEP_AB.get('current_dated'))}")
+    else:
+        dated = f"it named a dated event on {lean_dated} of them"
+    line = (f"- Lean prompt on the same {_count(n, 'market')}: it gave a number on "
+            f"{lean} where the shipped prompt gave one on {cur} ({n - cur} and "
+            f"{n - lean} no-views); {agree} agreed on direction and {disagree} did "
+            f"not; {dated}.")
+    errors = _int_or_zero(_DEEP_AB.get("errors"))
+    if errors:
+        line += f" {_count(errors, 'probe')} failed to answer."
+    return line
+
+
 def free_tier_limit_line():
     """What the free tiers said when they refused, in their own words.
 
@@ -9055,6 +9136,29 @@ def _cooldown_arabic(line):
             "وكل مرة المفتاح برد دقيقة ورجع.")
 
 
+def _deep_ab_arabic(line):
+    """The lean-prompt comparison, in Arabic."""
+    text = line.strip()
+    if text.startswith("- "):
+        text = text[2:]
+    text = text.replace("\\", "")
+    match = re.match(r"^Lean prompt on the same (\d+) markets?: it gave a number on "
+                     r"(\d+) where the shipped prompt gave one on (\d+) \(\d+ and "
+                     r"\d+ no-views\); (\d+) agreed on direction and (\d+) did not; "
+                     r"it named a dated event on (\d+)(?: against (\d+)| of them)\.",
+                     text)
+    if not match:
+        return None
+    n, lean, cur, agree, disagree, lean_dated, cur_dated = match.groups()
+    if cur_dated:
+        dated = f"وذكر حدثًا بتاريخ في {lean_dated} مقابل {cur_dated}"
+    else:
+        dated = f"وذكر حدثًا بتاريخ في {lean_dated} منها"
+    return (f"- البرومبت الأخف على نفس {n} أسواق: أعطى رقمًا في {lean} مقابل {cur} "
+            f"للبرومبت الحالي؛ اتفقا على الاتجاه في {agree} واختلفا في {disagree}؛ "
+            f"{dated}.")
+
+
 def _keys_line_arabic(line):
     """The "Model keys today" line, in Arabic, with the key labels kept as names."""
     text = line.strip()
@@ -9692,6 +9796,10 @@ def render_arabic_report(english):
         _keys_ar = _keys_line_arabic(line.strip())
         if _keys_ar:
             out.append(_keys_ar)
+            continue
+        _ab_ar = _deep_ab_arabic(line.strip())
+        if _ab_ar:
+            out.append(_ab_ar)
             continue
         _cool_ar = _cooldown_arabic(line.strip())
         if _cool_ar:
@@ -11332,6 +11440,7 @@ def build_latest_report(run_started, counts, quota_hit, suggestions, state,
         *([deep_stage_model_line()] if deep_stage_model_line() else []),
         *([deep_stage_cooldown_line()] if deep_stage_cooldown_line() else []),
         *([deep_stage_wait_line()] if deep_stage_wait_line() else []),
+        *([deep_prompt_ab_line()] if deep_prompt_ab_line() else []),
         *([free_tier_limit_line()] if free_tier_limit_line() else []),
         *([f"- Model keys today: {keys_line}"] if keys_line else []),
         "",
@@ -12903,6 +13012,8 @@ def reset_run_globals(state):
         _STAGE_COOLDOWNS[_stage_name] = 0
     _STAGE_WAITED.update({"batch": 0.0, "deep": 0.0})
     _STAGE_WAIT_SKIPS.update({"batch": 0, "deep": 0})
+    for _ab_key in _DEEP_AB:
+        _DEEP_AB[_ab_key] = 0
     _PROVIDER_429_DETAIL[0].clear()
     _RUN_STARTED[0] = None
     _MODEL_ATTEMPTS[0] = 0
@@ -16658,6 +16769,12 @@ def cmd_scan():
             estimates[_cid] = merge_deep_estimate(estimates.get(_cid), _deep,
                                                   context["market"])
             deep_merged += 1
+        # Every market the deep stage actually answered, including the ones it
+        # declined: a probe that only compared markets where the shipped prompt
+        # gave a number would report a shipped no-view rate of zero by
+        # construction, which is the one thing the comparison exists to test.
+        if isinstance(_deep, dict) and _deep:
+            deep_prompt_ab(counts, context, _deep, budget)
         closest = note_closest(closest, reason, context["market"])
         record_coverage(sweep, context["market"].get("condition_id"),
                         "suggested" if suggestion else reason)
@@ -30097,6 +30214,64 @@ def cmd_selftest():
     check("the cooldown line is Arabic too",
           not _cd_left and not arabic_latin_words(_cd_ar) and "3" in _cd_ar,
           str((_cd_left, _cd_ar)))
+
+    check("the deep stage may wait half an hour in total, and no market more than 90s",
+          DEEP_WAIT_BUDGET_SECONDS == 1800 and DEEP_WAIT_PER_CALL_SECONDS == 90
+          and DEEP_WAIT_RUN_LIMIT_MINUTES == 90,
+          str((DEEP_WAIT_BUDGET_SECONDS, DEEP_WAIT_PER_CALL_SECONDS,
+               DEEP_WAIT_RUN_LIMIT_MINUTES)))
+    # The lean prompt is only worth its calls if it does not abstain more often, so
+    # the probe counts the four facts the decision needs: views on both arms,
+    # direction agreement, and whether either arm names a dated event.
+    _ab_saved = (dict(_DEEP_AB), globals()["ask_model"],
+                 globals()["strict_repeat_prompt"], globals()["parse_strict_vote"])
+    _ab_ctx = {"market": {"condition_id": "ab1", "market_yes_price": 0.40},
+               "evidence": [], "newest_news_ts": 1767225600}
+    _ab_systems = []
+    globals()["strict_repeat_prompt"] = lambda ctx: ("the prompt", ["1"])
+
+    def _ab_ask(prompt, system=None, budget=None, temperature=None):
+        _ab_systems.append(system)
+        return "raw"
+
+    globals()["ask_model"] = _ab_ask
+    _ab_votes = [{"p": 0.55, "reason": "On 2026-12-30 the filing landed."},
+                 {"p": None, "reason": "the reporting does not speak to it"},
+                 {"p": 0.30, "reason": "no event named here"}]
+    globals()["parse_strict_vote"] = (
+        lambda raw, known: _ab_votes[(len(_ab_systems) - 1) % len(_ab_votes)])
+    for _i in range(DEEP_AB_MARKETS + 2):
+        deep_prompt_ab({}, _ab_ctx,
+                       {"combined": 0.50, "reason": "On 2027-01-01 the vote passed."},
+                       None)
+    check("the lean prompt is asked once per market and stops at its own cap",
+          len(_ab_systems) == DEEP_AB_MARKETS
+          and all(_s is DEEP_SYSTEM_LEAN for _s in _ab_systems),
+          str(len(_ab_systems)))
+    check("the lean prompt's views, direction agreement and dated events are counted",
+          _DEEP_AB["markets"] == DEEP_AB_MARKETS
+          and _DEEP_AB["current_number"] == DEEP_AB_MARKETS
+          and _DEEP_AB["lean_number"] == 4 and _DEEP_AB["agree"] == 2
+          and _DEEP_AB["disagree"] == 2 and _DEEP_AB["lean_dated"] == 2
+          and _DEEP_AB["current_dated"] == DEEP_AB_MARKETS, str(_DEEP_AB))
+    _ab_line = deep_prompt_ab_line()
+    check("the lean prompt's line states both arms' views and the disagreement",
+          "on the same 6 markets" in _ab_line
+          and "gave a number on 4 where the shipped prompt gave one on 6" in _ab_line
+          and "(0 and 2 no-views)" in _ab_line
+          and "2 agreed on direction and 2 did not" in _ab_line
+          and "named a dated event on 2 against 6" in _ab_line, _ab_line)
+    _ab_ar, _ab_left = render_arabic_report(
+        "- " + _markdown_escape(_ab_line[2:].rstrip(".")) + "\\.")
+    check("the lean prompt's line is Arabic too",
+          not _ab_left and not arabic_latin_words(_ab_ar) and "4" in _ab_ar,
+          str((_ab_left, _ab_ar)))
+    for _ab_key, _ab_val in _ab_saved[0].items():
+        _DEEP_AB[_ab_key] = _ab_val
+    (globals()["ask_model"], globals()["strict_repeat_prompt"],
+     globals()["parse_strict_vote"]) = _ab_saved[1], _ab_saved[2], _ab_saved[3]
+    check("a pass with no lean-prompt probe carries no comparison line",
+          deep_prompt_ab_line() == "", deep_prompt_ab_line())
     check("the report names the models that carried the deep stage",
           "groq (openai/gpt-oss-120b) 40 calls" in _dm_line
           and "fallback-2 (gemini-3.5-flash-lite) 17 calls" in _dm_line, _dm_line)
