@@ -1,22 +1,22 @@
 # اقتراحات بوليماركت
 
-آخر تحديث: 2027-01-02 04:55 UTC
+آخر تحديث: 2027-01-02 08:53 UTC
 
 ورق بس. مفيش أي أوردر اتنفذ.
 
 **مفيش حاجة تستاهل تاخدها في التشغيل ده.** دي الحالة العادية، والأرقام تحت بتقول كل حاجة وقفت فين.
-- تسعير حسابي غلط: مفيش، بعد فحص 34 زوج من ناحيتين و84 مجموعة متعددة النتائج.
-- الأسواق: 2,081 سوق مفتوح في القايمة، 225 عدّوا الفلاتر الصعبة (119 حدث مختلف بعد ضم 106 سوق مكرر لنفس الحدث)، 34 وصلوا للتحليل الكامل.
-- الشركات: 10 شركة متابعة، 14 خبر، من غير تغيير من آخر فحص.
-- أقرب حالة: Will Olympique de Marseille win on 2027-01-02? (وقفت لأن الفحص المضاد كسر الفكرة).
+- تسعير حسابي غلط: مفيش، بعد فحص 44 زوج من ناحيتين و89 مجموعة متعددة النتائج.
+- الأسواق: 2,083 سوق مفتوح في القايمة، 209 عدّوا الفلاتر الصعبة (109 حدث مختلف بعد ضم 100 سوق مكرر لنفس الحدث)، 44 وصلوا للتحليل الكامل.
+- الشركات: 10 شركة متابعة، 14 خبر، 9 خبر جديد من آخر فحص.
+- أقرب حالة: Will Bitcoin dip to $46,000 December 28-January 3? (وقفت لأن الفحص المضاد كسر الفكرة).
 
 ## تكلفة تأخير تشغيل واحد
 
-البوت بيقرر على سعر ومش قادر ينفذ غير على سعر تاني: الوسيط في السجل 60.5 دقيقة على آخر 23 فترة، بس الحد الأدنى بينطّي أي تشغيل مجدول جوه 720 دقيقة من اللي قبله، فالتأخير محسوب على 120 دقيقة. على 12 سوق بص لهم، و3,192 نافذة 120 دقيقة في مسارات أسعارهم، سعر YES اتحرك بوسيط 0.0 نقطة في 120 دقيقة، واتحرك 6 نقاط على الأقل - اللي هو الحد الأدنى للميزة - في 0 من 3,192 (0.0%).
+البوت بيقرر على سعر ومش قادر ينفذ غير على سعر تاني: الوسيط في السجل 60.5 دقيقة على آخر 23 فترة، بس الحد الأدنى بينطّي أي تشغيل مجدول جوه 720 دقيقة من اللي قبله، فالتأخير محسوب على 120 دقيقة. على 12 سوق بص لهم، و3,180 نافذة 120 دقيقة في مسارات أسعارهم، سعر YES اتحرك بوسيط 0.0 نقطة في 120 دقيقة، واتحرك 6 نقاط على الأقل - اللي هو الحد الأدنى للميزة - في 0 من 3,180 (0.0%).
 
 الانحراف ده مش خسارة - بيجي في الاتجاهين - بس ده الغلط اللي بيدفعه أي إعادة تشغيل لما تملا التشغيل متأخر بدل سعر القرار، وهو حجم الغلطة لما الميزة تبقى رفيعة. ولما المسار ما يوصلش لبعيد كده، التنفيذ بيبقى على سعر القرار والصفقة بتتحسب مش قابلة للقياس.
 
-- مسارات أسعار متخزنة: 12 (متطلوبة بنطاق 1 يوم كل 300 ثانية، ومضموعة تشغيل ورا تشغيل فكل واحد بيرجع لأول جلب للسوق ده: من 24.0 لـ 77.7 ساعة هنا، 1 من 12 اتقلّوا لنقطة كل 600 ثانية، والباقي متساب على 300 ثانية زي ما اتجابوا)
+- مسارات أسعار متخزنة: 12 (متطلوبة بنطاق 1 يوم كل 300 ثانية، ومضموعة تشغيل ورا تشغيل فكل واحد بيرجع لأول جلب للسوق ده: من 23.9 لـ 77.7 ساعة هنا، 1 من 12 اتقلّوا لنقطة كل 600 ثانية، والباقي متساب على 300 ثانية زي ما اتجابوا)
 - مسارات اتجابت التشغيل ده: 12
 - مسارات سعر فيها خرم: 1 من 12 (أكبرهم 18.3 ساعة) - وقفة كان ممكن تحصل جواهم
 
@@ -26,105 +26,108 @@
 
 دي مش محتاجة رأي في المستقبل. لو مجموعة نتايج لازم تدفع $1 بالظبط اشتريت بأقل من $1 بعد الرسوم، المكسب حسابي. ولسه ورق بس: مفيش حاجة بتتشرى هنا.
 
-مفيش ولا واحد في الدورة دي. اتفحص 34 زوج من الجهتين و84 مجموعة متعددة النتائج، واتسعّر 0 منهم على الأسعار الحقيقية.
+مفيش ولا واحد في الدورة دي. اتفحص 44 زوج من الجهتين و89 مجموعة متعددة النتائج، واتسعّر 0 منهم على الأسعار الحقيقية.
 
 ## التشغيل ده
-- بدأ: 2027-01-02 04:46 UTC
-- التشغيل اللي قبله خلص: 2027-01-02 04:00 UTC (قبل ده بـ 45 دقيقة)
+- بدأ: 2027-01-02 08:43 UTC
+- التشغيل اللي قبله خلص: 2027-01-02 04:55 UTC (قبل ده بـ 227 دقيقة)
 - تليجرام: اتبعت.
-- أسواق مفتوحة في القايمة: 2081
-- أسواق عدّت الفلاتر الصعبة: 225
-- صحة فيد الأسواق: 2080 من 2081 سوق مظبوط، ومفيش حاجة سجلت مشكلة: العدد هو اللي السجل بيقوله.
-- أسواق مكررة لنفس الحدث: 106
-- أسواق اتاختارت للتحليل العميق: 55
-- أسواق وصلت للتحليل العميق: 34
-- نوافذ الحل: 24 سوق فاضل لهم أقل من 48 ساعة للحل؛ 17 منهم وصلوا التحليل العميق (20 اتضافوا للمخزون عشان يوصلوا)
-- نداءات موديل اتصرفت: 82 (الحد 890)
-- أسواق حللتها المرحلة العميقة: 30 (الحد 110)
-- خبر بتاريخ مقابل سبب بتاريخ: 30 سطر في المرحلة العميقة كان ليهم خبر بتاريخ، و0 منهم ذكروا حدث بتاريخ؛ و0 مكانش ليهم خبر، و0 منهم ذكروا حدث بتاريخ برضه.
+- أسواق مفتوحة في القايمة: 2083
+- أسواق عدّت الفلاتر الصعبة: 209
+- صحة فيد الأسواق: 2082 من 2083 سوق مظبوط، ومفيش حاجة سجلت مشكلة: العدد هو اللي السجل بيقوله.
+- أسواق مكررة لنفس الحدث: 100
+- أسواق اتاختارت للتحليل العميق: 62
+- أسواق وصلت للتحليل العميق: 44
+- نوافذ الحل: 48 سوق فاضل لهم أقل من 48 ساعة للحل؛ 36 منهم وصلوا التحليل العميق (42 اتضافوا للمخزون عشان يوصلوا)
+- نداءات موديل اتصرفت: 110 (الحد 890)
+- أسواق حللتها المرحلة العميقة: 39 (الحد 110)
+- خبر بتاريخ مقابل سبب بتاريخ: 39 سطر في المرحلة العميقة كان ليهم خبر بتاريخ، و5 منهم ذكروا حدث بتاريخ؛ و0 مكانش ليهم خبر، و0 منهم ذكروا حدث بتاريخ برضه.
 - اختيارات اتاخدت: 0
-- مسار القياس: 9 جهة اتسعّرت، 9 جوه نطاق 15-85، 3 عند فرق 6 نقطة، 3 عند ميزة 6 نقطة، 2 اتسجلوا
-- البعد عن السعر: مرحلة الدفعة 11.7 نقطة في المتوسط على 9 سوق، والمرحلة العميقة 6.3 على 9 من 30 وصلوا للتحليل العميق
-- مكان التقدير الأعمى، بالمجل (مرحلة الدفعة، محفوظ على التشغيلات): رياضة 115 سوق، 13.4 نقطة في المتوسط؛ أخرى 82 سوق، 19.1 نقطة في المتوسط؛ جيوسياسة 33 سوق، 20.0 نقطة في المتوسط؛ كريبتو 22 سوق، 27.6 نقطة في المتوسط؛ سياسة وانتخابات 14 سوق، 15.8 نقطة في المتوسط؛ شركات وأرباح 12 سوق، 16.7 نقطة في المتوسط؛ اقتصاد والفيدرالي 5 سوق، 26.7 نقطة في المتوسط
-- ثبات التقدير من آخر دورة: الدفعة 279 سوق، الوسيط 7.4 نقطة (الأسوأ 77.4)
-- بعد التحليل العميق عن السعر: الوسيط 2.4 نقطة على 9 سوق السعر كان في البرومبت بتاعهم؛ بعد تدقيق الأدلة 2.7 نقطة، و0% منهم أبعد من 25 نقطة. مقاس على fallback-3 مش الأساسي: الأساسي رفض الدورة دي، فالرقم ده مش قابل للمقارنة برقم مقاس عليه.
-- انحياز التقدير، مرحلة الدفعة: 1409 صف، متوسط البعد 21.4 نقطة قبل التصحيح و17.4 بعده، و80% عدّوا حد 6 نقطة قبل و82% بعده؛ التصحيح المظبوط من السجل هو التقدير = 0.160 + 0.445 × السعر. الرقم ده متقاس على نفس الصفوف اللي التصحيح اظبط عليها، فبيقول التصحيح بيعمل إيه فيها، مش التشغيل الجاي هيعمل إيه.
-- انحياز التقدير، المرحلة العميقة: 334 صف، متوسط البعد 11.3 نقطة قبل التصحيح و10.7 بعده، و54% عدّوا حد 6 نقطة قبل و62% بعده؛ التصحيح المظبوط من السجل هو التقدير = 0.059 + 0.797 × السعر. الرقم ده متقاس على نفس الصفوف اللي التصحيح اظبط عليها، فبيقول التصحيح بيعمل إيه فيها، مش التشغيل الجاي هيعمل إيه.
+- مسار القياس: 22 جهة اتسعّرت، 22 جوه نطاق 15-85، 5 عند فرق 6 نقطة، 3 عند ميزة 6 نقطة، 2 اتسجلوا
+- البعد عن السعر: مرحلة الدفعة 13.0 نقطة في المتوسط على 23 سوق، والمرحلة العميقة 4.5 على 23 من 39 وصلوا للتحليل العميق
+- مكان التقدير الأعمى، بالمجل (مرحلة الدفعة، محفوظ على التشغيلات): رياضة 131 سوق، 12.7 نقطة في المتوسط؛ أخرى 84 سوق، 19.1 نقطة في المتوسط؛ جيوسياسة 33 سوق، 20.0 نقطة في المتوسط؛ كريبتو 30 سوق، 25.8 نقطة في المتوسط؛ سياسة وانتخابات 14 سوق، 15.8 نقطة في المتوسط؛ شركات وأرباح 12 سوق، 16.7 نقطة في المتوسط؛ اقتصاد والفيدرالي 5 سوق، 26.7 نقطة في المتوسط
+- ثبات التقدير من آخر تشغيل: الدفعة 276 سوق، الوسيط 4.8 نقطة (الأسوأ 37.2)؛ العميق 1 سوق، الوسيط 13.8 نقطة (الأسوأ 13.8)
+- بعد التحليل العميق عن السعر: الوسيط 3.8 نقطة على 23 سوق السعر كان في البرومبت بتاعهم؛ بعد تدقيق الأدلة 3.2 نقطة، و0% منهم أبعد من 25 نقطة. مقاس على fallback-4 مش الأساسي: الأساسي رفض الدورة دي، فالرقم ده مش قابل للمقارنة برقم مقاس عليه.
+- انحياز التقدير، مرحلة الدفعة: 1429 صف، متوسط البعد 21.4 نقطة قبل التصحيح و17.4 بعده، و80% عدّوا حد 6 نقطة قبل و82% بعده؛ التصحيح المظبوط من السجل هو التقدير = 0.160 + 0.446 × السعر. الرقم ده متقاس على نفس الصفوف اللي التصحيح اظبط عليها، فبيقول التصحيح بيعمل إيه فيها، مش التشغيل الجاي هيعمل إيه.
+- انحياز التقدير، المرحلة العميقة: 341 صف، متوسط البعد 11.2 نقطة قبل التصحيح و10.6 بعده، و54% عدّوا حد 6 نقطة قبل و61% بعده؛ التصحيح المظبوط من السجل هو التقدير = 0.061 + 0.793 × السعر. الرقم ده متقاس على نفس الصفوف اللي التصحيح اظبط عليها، فبيقول التصحيح بيعمل إيه فيها، مش التشغيل الجاي هيعمل إيه.
 - ملفات مرفقة: markets-en.csv, markets-ar.csv
 
 ## عينة المعايرة
 
 - قاعدة العينة: كل سوق المرحلة العميقة جاوبت عليه وكان ليه سعر، وزوّد عليها لحد 100 سوق متسعّر في الدفعة الأقرب للحل، سطر واحد لكل سوق في كل دورة. العينة بطبيعتها متحيّزة لأسواق بتحل قريب، فالرقام دي بتوصف الأسواق القريبة أكتر من الفيد كله.
-- متخزن دلوقتي: 1422 صف على 244 سوق مستنيين الحل؛ 0 صف انتهت صلاحيتهم من غير تقييم من بداية السجل (أقدم من 7 يوم).
+- متخزن دلوقتي: 1442 صف على 249 سوق مستنيين الحل؛ 0 صف انتهت صلاحيتهم من غير تقييم من بداية السجل (أقدم من 7 يوم).
 - اتقيّموا: 6 سوق، 40 صف.
 - قليلين إننا نقرأهم: 6 سوق اتقيّم، ومحتاجين 30 قبل ما الرقم يقول أي حاجة.
-- بصمة برومبت المرحلة العميقة: d8c823a4d83a
-- مزوّد الموديل: fallback-3 (gemini-3.5-flash-lite)، لأن الأساسي رفض
-- مزوّد المرحلة العميقة: «fallback-3 (gemini-3.5-flash-lite)» 15 نداء، «fallback (gemini-3.5-flash-lite)» 14 نداء، «fallback-2 (gemini-3.5-flash-lite)» 14 نداء، «fallback-4 (gemini-3.5-flash-lite)» 14 نداء، «groq (openai/gpt-oss-120b)» 4 نداء، «groq-2 (qwen/qwen3.8-27b)» 4 نداء
-- مفاتيح الموديل النهارده: fallback 43/450، fallback-2 42/450، fallback-3 42/450، fallback-4 41/450، fallback-5 27/450
+- بصمة برومبت المرحلة العميقة: 824bc1fee4ee
+- مزوّد الموديل: fallback-4 (gemini-3.5-flash-lite)، لأن الأساسي رفض
+- مزوّد المرحلة العميقة: «fallback-2 (gemini-3.5-flash-lite)» 18 نداء، «fallback-3 (gemini-3.5-flash-lite)» 18 نداء، «fallback-4 (gemini-3.5-flash-lite)» 17 نداء، «fallback-5 (gemini-3.5-flash-lite)» 17 نداء، «fallback (gemini-3.5-flash-lite)» 16 نداء، «groq (openai/gpt-oss-120b)» 6 نداء، «groq-2 (qwen/qwen3.8-27b)» 1 نداء
+- المفاتيح المجانية اتحدّت 4 مرة في المرحلة العميقة؛ وكل مرة المفتاح برد دقيقة ورجع.
+- مفاتيح الموديل النهارده: fallback 63/450، fallback-2 63/450، fallback-3 63/450، fallback-4 62/450، fallback-5 47/450
 
-الأسواق اللي عدّت الفلاتر، بالمجل: أخرى 43، جيوسياسة 27، سياسة وانتخابات 18، رياضة 10، شركات وأرباح 10، كريبتو 7، اقتصاد والفيدرالي 4 (أخرى 43 من 119، 36%)
-كل السوق، بالمجل: أخرى 777، رياضة 476، سياسة وانتخابات 231، جيوسياسة 220، كريبتو 191، شركات وأرباح 120، اقتصاد والفيدرالي 66 (أخرى 777 من 2081، 37%)
+الأسواق اللي عدّت الفلاتر، بالمجل: أخرى 33، جيوسياسة 27، سياسة وانتخابات 17، رياضة 11، شركات وأرباح 9، كريبتو 8، اقتصاد والفيدرالي 4 (أخرى 33 من 109، 30%)
+كل السوق، بالمجل: أخرى 746، رياضة 496، سياسة وانتخابات 236، جيوسياسة 222، كريبتو 187، شركات وأرباح 122، اقتصاد والفيدرالي 74 (أخرى 746 من 2083، 36%)
 
 فين الباقي راح:
-- القواعد مش بتحدد السؤال: 1
-- مفيش أخبار تنفع: 0
+- القواعد مش بتحدد السؤال: 0
+- مفيش أخبار تنفع: 4
 - البحث عن الأخبار فشل: 0
-- الخبر متسعّر خلاص: 19
-- الفرق بين الشراء والبيع واسع: 1
+- الخبر متسعّر خلاص: 11
+- الفرق بين الشراء والبيع واسع: 3
 - مفيش دفتر أوردرات: 0
 - دفتر الأوردرات مش مقروء: 0
-- مفيش مقال اتقرأ: 4
-- الموديل مالوش رأي: 20
+- مفيش مقال اتقرأ: 5
+- الموديل مالوش رأي: 15
 - إجابة الموديل مش صالحة: 0
 - ثقة الموديل واطية: 0
 - مفيش مفتاح موديل متظبط: 0
 - سجل البوت نفسه وقفه: 0
-- تقدير أعمى من غير سبب بتاريخ: 0
+- تقدير أعمى من غير سبب بتاريخ: 1
 - مفيش خبر بتاريخ نحكم بيه: 0
 - بعيد عن السوق أكتر من إننا نرشحه: 0
 - السبب بيقول السوق اتحل خلاص: 0
 - التقدير اتحرك أكتر من 25 نقطة من آخر تشغيل: 0
 - التقديرين اختلفوا: 0
-- الصياغتين اختلفوا على الجهة: 0
-- الصياغة التانية اتفقت بس جت تحت الحد: 1
+- الصياغتين اختلفوا على الجهة: 1
+- الصياغة التانية اتفقت بس جت تحت الحد: 0
 - القواعد مش مقروءة بثقة: 0
-- مفيش سبب إن السوق غلط: 0
-- الفحص المضاد كسر الفكرة: 2
-- الميزة صغيرة بعد الرسوم: 6
+- مفيش سبب إن السوق غلط: 1
+- الفحص المضاد كسر الفكرة: 1
+- الميزة صغيرة بعد الرسوم: 19
 - دفتر الأوردرات مش قادر يملا الستيك: 0
 - التنفيذ هيعدّي الحد: 0
 
 مش بوابات: مزوّد الموديل مردّش 1. الأسواق دي ماتحكمش عليها، فهي مش فلاتر.
 
-106 من الأسواق دي عدّت الفلاتر ومش دخلت الترتيب الدورة دي: البولة هي أعلى الترتيب، فالسطور اللي فوق مش بتوصل لعدد الفلاتر.
+101 من الأسواق دي عدّت الفلاتر ومش دخلت الترتيب الدورة دي: البولة هي أعلى الترتيب، فالسطور اللي فوق مش بتوصل لعدد الفلاتر.
 
-الجدول بيعد كل سوق التشغيل حكم عليه. الملف سايب برّه 12 سوق تقديرهم كان جوه 6 نقط من السعر، فعدّ صفوفه مش هيطابق الجدول ده.
+الجدول بيعد كل سوق التشغيل حكم عليه. الملف سايب برّه 6 سوق تقديرهم كان جوه 6 نقط من السعر، فعدّ صفوفه مش هيطابق الجدول ده.
 
 إجابات الموديل التشغيل ده جت من المزوّد البديل (gemini-3.5-flash-lite). الأساسي مكانش متاح، فده موديل مختلف عن اللي البرومبتات اتكتبت له.
 
 ملاحظات التشغيل:
-- سانتيمنت: محفوظ من 2027-01-01 13:51 UTC (عمره 15 ساعة)؛ مفيش نداء اتعمل في التشغيل ده.
-- The batch stage priced 400 of 816 visible markets: the ones settling soonest first, then the busiest books.
-- تقديرات الدفعة: 400 من 400 سوق رجعوا برقم في 16 دفعة (أكبر 25، 120 ثانية وقت موديل، 0 من غير إجابة، 0 معرفش نسأل عليه، 0 من غير رأي).
-- الدورة دي جت بعد 46 دقيقة من اللي قبلها، جوّه أرضية الـ720 دقيقة، لأن 24 سوق في السوق كله عدّوا نافذة حل من ساعة الدورة اللي قبلها. الدورة دي سجّلتهم.
-- 9 سوق أحدث خبر عندهم كان أقدم من نافذة التفاعل (6 ساعة): حركة السعر جت متأخرة عن إنها تكون رد فعل عليه، فالخبر اتقري كقديم مش متسعّر، والسوق راح للتحليل العميق.
+- سانتيمنت: محفوظ من 2027-01-01 13:51 UTC (عمره 19 ساعة)؛ مفيش نداء اتعمل في التشغيل ده.
+- مرحلة الدفعة سعّرت 400 من 885 سوق ظاهر: اللي بيحسم أقرب الأول، وبعدهم أكتر الكتب حركة.
+- تقديرات الدفعة: 399 من 400 سوق رجعوا برقم في 16 دفعة (أكبر 25، 138 ثانية وقت موديل، 0 من غير إجابة، 0 معرفش نسأل عليه، 1 من غير رأي).
+- الدورة دي جت بعد 228 دقيقة من اللي قبلها، جوّه أرضية الـ720 دقيقة، لأن 48 سوق في السوق كله عدّوا نافذة حل من ساعة الدورة اللي قبلها. الدورة دي سجّلتهم.
+- 11 سوق أحدث خبر عندهم كان أقدم من نافذة التفاعل (6 ساعة): حركة السعر جت متأخرة عن إنها تكون رد فعل عليه، فالخبر اتقري كقديم مش متسعّر، والسوق راح للتحليل العميق.
 - برومبت الدفعة مكانش فيه سعر التشغيل ده: كل سوق مرحلة الأهلية سعّرته اتسعّر أعمى، والسعر اتقارن بالإجابة في الكود بعدها.
 - برومبت المرحلة العميقة كان فيه السعر التشغيل ده: المرحلة اللي بتقرر الاختيار شافت السوق شايف إيه، ورقمها اتقارن بالسعر ده في الكود بعدها.
+- مش في ملف العربي: 0x02cb506230cf1de71880756b2b56276582000b00000000000000000000000500 - Will the highest temperature in Amsterdam be 6°C on January 3? - مفيش عربي للسؤال
 
 ## أقرب حالة التشغيل ده
 
-Will Olympique de Marseille win on 2027-01-02? (رياضة) وقفت هنا: الفحص المضاد كسر الفكرة.
+Will Bitcoin dip to $46,000 December 28-January 3? (كريبتو) وقفت هنا: الفحص المضاد كسر الفكرة.
 
 ## أسواق وصلت للترتيب العالي
 
-3 سوق وصلوا المرحلة دي في التشغيل ده. كلهم متسجلين، حتى اللي مبقوش اختيار، مع البوابة اللي وقفتهم.
+4 سوق وصلوا المرحلة دي في التشغيل ده. كلهم متسجلين، حتى اللي مبقوش اختيار، مع البوابة اللي وقفتهم.
 
 | السوق | الجهة | سعر السوق | تقدير البوت | الفرق | الميزة بعد الرسوم | لو كسب | وقفت عند |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| [Will Olympique de Marseille win on 2027-01-02?](https://polymarket.com/market/fl1-sbr-olm-2027-01-02-olm) | YES | 39% | 59% | +20 | +19.1 | +156% | الفحص المضاد كسر الفكرة |
-| [Will the San Francisco 49ers win the 2027 NFL league championship?](https://polymarket.com/market/will-the-san-francisco-49ers-win-the-2027-nfl-league-championship) | NO | 72% | 74% | +2 | +0.6 | +38% | الميزة صغيرة بعد الرسوم |
-| [Cagliari Calcio vs. Genoa CFC: Both Teams to Score](https://polymarket.com/market/sea-cag-gen-2027-01-02-btts) | NO | 53% | 52% | -1 | -1.9 | +89% | الميزة صغيرة بعد الرسوم |
+| [Will Sunderland AFC vs. Hull City AFC end in a draw?](https://polymarket.com/market/epl-sun-hul-2027-01-02-draw) | NO | 71% | 73% | +2 | +0.9 | +41% | الميزة صغيرة بعد الرسوم |
+| [Will Red Star FC win on 2027-01-02?](https://polymarket.com/market/fr2-raf-rst-2027-01-02-rst) | NO | 65% | 68% | +3 | +1.6 | +54% | الميزة صغيرة بعد الرسوم |
+| [Exact Score: Arsenal FC 2 - 0 Ipswich Town FC?](https://polymarket.com/market/epl-ars-ips-2027-01-02-exact-score-2-0) | NO | 85% | 91% | +6 | +5.1 | +18% | الميزة صغيرة بعد الرسوم |
+| [Will Montpellier HSC win on 2027-01-02?](https://polymarket.com/market/fr2-mon-gui-2027-01-02-mon) | YES | 49% | 54% | +5 | +4.2 | +104% | الميزة صغيرة بعد الرسوم |
 
 ## النتيجة
 
@@ -134,17 +137,14 @@ Will Olympique de Marseille win on 2027-01-02? (رياضة) وقفت هنا: ا�
 
 (الملخصات اللي تحت مكتوبة بالعربي من الموديل اللي قرا الأخبار، ونفس السطر بالإنجليزي في التقرير الإنجليزي. عناوين الأخبار سايبينها زي ما الصحف نشرتها، مش مترجمة.)
 
-(unchanged since 2027-01-02 04:00 UTC, 54 minutes ago; the watch refreshes a few times a day, not every run. The NEW marks below are from that check.)
-
-اتفحصت 2027-01-02 04:00 UTC. الجديد من آخر فحص متعلم عليه NEW.
+اتفحصت 2027-01-02 08:53 UTC. الجديد من آخر فحص متعلم عليه NEW.
 
 ده مراقب أخبار. بيقول اللي حصل ومعناه للشركة. مش بيتوقع سعر السهم ومش بينفذ أي أوردر.
 
 ### عربيات وطاقة
 
 **TSLA** Tesla
-- **NEW** [Tesla Charging Network Logged 68 Million Sessions in Q4, Up 27% - Tesla North](https://news.google.com/rss/articles/CBMigwFBVV95cUxOd2tHYzFwSXpLOUJFQ0l1SlF2d3RTX2JQRUZMWS1Mdmg4RXFjSWpJTnJHV1V3RmxpdnEydmhIWUtNZm1OODcwQ2ZWZThBeDdHSkhfRTZSWXl2Mld6RENRX0V2T2tBUHJoOUJJWXNqVDM3dTFtcUhXeUpGY2NlckY3c0VhSQ?oc=5) - Tesla North (2027-01-02)؛ العنوان بس
-- **NEW** [Tesla's Optimus Gen 3 Is Finally Here. Why It Could Be a $220 Billion Game Changer. -- Barrons.com - Moomoo](https://news.google.com/rss/articles/CBMikgFBVV95cUxOWlBIOVhOVXdVcVJCYzlHdlVNcm5RSHBCV3VfakZmajBQVmExbXFObm11X1lJRklxX3pGVVFuNEkzSDhiZmUwbDN0YTJoT0Etbi1VR3ZJb3BnQVl0eFRpNFppX3VoZWI5OTItM1k4VmJaYVdlQzhrdkpCMVNQbG1va1ZzSGNzSFVDeUN4RVBwclZoZw?oc=5) - Moomoo (2027-01-01)؛ العنوان بس
+- [Tesla Charging Network Logged 68 Million Sessions in Q4, Up 27% - Tesla North](https://news.google.com/rss/articles/CBMigwFBVV95cUxOd2tHYzFwSXpLOUJFQ0l1SlF2d3RTX2JQRUZMWS1Mdmg4RXFjSWpJTnJHV1V3RmxpdnEydmhIWUtNZm1OODcwQ2ZWZThBeDdHSkhfRTZSWXl2Mld6RENRX0V2T2tBUHJoOUJJWXNqVDM3dTFtcUhXeUpGY2NlckY3c0VhSQ?oc=5) - Tesla North (2027-01-02)؛ العنوان بس
 
 ### بنوك
 
@@ -154,7 +154,7 @@ Will Olympique de Marseille win on 2027-01-02? (رياضة) وقفت هنا: ا�
 ### هاردوير استهلاكي
 
 **AAPL** Apple
-- **NEW** [Apple (AAPL) Stock Could Be 31% Overvalued After Memory Cost Warning - Yahoo Finance](https://news.google.com/rss/articles/CBMilAFBVV95cUxQU0V6cGl3dkFpbWJmdFpWeFpEUlczUm1lLVNGMzlhU2VWbVZfZ1Q2MkJEcDFSTG9sV0lXa3RqTURuTHUxRzB3Vm1QeUpQaE5FbktzR1E3aG5rd3ZHRDJ0aHMtQktYNHFTdjNYc1YyWUQwZ3dtVTMtSVNJZ1VwMm4ya3J3YjZpSDF5VFA1QTNMMUd6cjFi?oc=5) - Yahoo Finance (2027-01-01)؛ العنوان بس
+- **NEW** [Can Apple stock drift higher without a clear trend for NASDAQ:AAPL by chanceuponatrade - TradingView](https://news.google.com/rss/articles/CBMioAFBVV95cUxQZ1Y3d1FBZTVmaERKcE5pWTQ0YVpvSVNiTGh2clhqNGdURDV0SDdmbHR4UEhhTi1GZ3ZNaHNURUNLaDVXNDBXOFZyYVJ1UU9QQWZNdncxZUk2SmVjZTBNUGEtUktNUWZEay1WYjVsV2N0THQ2OGsxOXp0YjdldnMyMkRNWEF2Vm9HUWg1NXFtdkVhZTVtbnA2NnNIcUFZa1RY?oc=5) - TradingView (2027-01-02)؛ العنوان بس
 
 ### طاقة
 
@@ -165,53 +165,55 @@ Will Olympique de Marseille win on 2027-01-02? (رياضة) وقفت هنا: ا�
 
 **LLY** Eli Lilly
 - [Eli Lilly offers new self-paying Zepbound patie... - Pluang](https://news.google.com/rss/articles/CBMiiwFBVV95cUxOWW1odThvWDBtWTF3YVNFR3NJYUtOWUtvY19MZWpaR3ZudHFFVjhXblVVa1locERoazNuR0hUcFotSUk4M1lsaFVVb0RNd2FUdF8tQTZ0OWpEbnpPMFFNRHlWM3JqYkdXbUlBTzVvaERxVVdoNDdQUU1HcEdHRzk3LXdkMmF0dm5HdS1Z?oc=5) - Pluang (2027-01-01)؛ العنوان بس
-- [Eli Lilly Closes Lower on Wall Street amid Mild Pullback - 재경일보](https://news.google.com/rss/articles/CBMiYkFVX3lxTFAxNFBSOUFDbXZHWEI4NXRHS0ZBVHRoNDV1YzRjZ2d6NDFHODhVdGl2WVl1R0RlOFlLdWtseXNxanh0SndwTjRTSDJpb2YtTmZFT2phQ1Z4RWRuYWV1SV9OM2xB?oc=5) - 재경일보 (2027-01-01)؛ العنوان بس
 
 ### إنترنت وإعلان
 
+**GOOGL** Alphabet
+- **NEW** [Kasich-Era Contracts Give Amazon (NASDAQ: AMZN), Meta (NASDAQ: META) And Alphabet (NASDAQ: GOOGL) Decades-Long Ohio Tax Edge Over Rivals - Foreign Policy Journal](https://news.google.com/rss/articles/CBMihgJBVV95cUxNRlhIV1c0aHROUlJ0T3pacHdxcGZBT3ZZdmRqU0hMT0ttV2ZMN0ZUZkhmWmhfcVIyMmF0blpTYVJTVHgxcVY3V2J2bTh6ejRPSVMzc1c4bFNzLURRcjFuT2N3V09QZV80QkxlX0lVLXdtQXZSMTFXRk5pYlBjYThlVUFraXRCR240UzBHbUFIZ2dwUkZnZ2dFeFZ5bVo2SjV4SW5oQ09iQ0NTamloYXRBQ1ZvelcxR3hxTDNkemxoTTgtd216NFkzYXRxVXhJWkFpM1RNbksxU2lhTlJhYTRWZWE3TlFfM1BiSTMyRjVsU0ZydFVvdER2YzR0RU9HNjRPajNCcHVR?oc=5) - Foreign Policy Journal (2027-01-02)؛ العنوان بس
+
 **META** Meta
-- **NEW** [Arm Stock Jumps 16% on Meta Muse, CPU Link Unproven - shattered.io](https://shattered.io/arm-stock-jumps-16-percent-meta-muse-agi-cpu-rally-link-unproven-jan-2/) - shattered.io (2027-01-02)؛ المقال اتقرا
-- **NEW** [Meta Scam Ad Case: Discovery Opens, $2.5B Alleged Losses - shattered.io](https://shattered.io/meta-scam-ad-lawsuit-discovery-california-2-5-billion-jan-2/) - shattered.io (2027-01-02)؛ المقال اتقرا
+- **NEW** [Popular Meta Ray-Ban smart glasses are back at their lowest price thanks to Amazon deal - PC Guide](https://www.pcguide.com/deals/popular-meta-ray-ban-smart-glasses-are-back-at-their-lowest-price-thanks-to-amazon-deal/) - PC Guide (2027-01-02)؛ المقال اتقرا
+- **NEW** [Key facts: Meta reportedly aids age checks; AI reset after Llama 4; LeCun cites limits - TradingView](https://www.tradingview.com/news/tradingview:fc41072ea9bcb:0-key-facts-meta-reportedly-aids-age-checks-ai-reset-after-llama-4-lecun-cites-limits/) - TradingView (2027-01-02)؛ العنوان بس
 
 ### تجزئة وسحابة
 
 **AMZN** Amazon
-- **NEW** [1 Reason to Buy Amazon Stock for the New Year - Yahoo Finance](https://news.google.com/rss/articles/CBMilAFBVV95cUxNVHJGX0dsNG9iUmtSX29ObHd1TEh2NU1HSzcydWx3c1E2WlE2R0NWelBTOHhVbUtyd091ZHlUaEtfQVpITGRrRERMYzQ1RVAxYzVPUGx1alZ6b2JYdVRrRlNCVWtjdDBEYmhYYlVkMUt6LU1tYmwyV3AzUGJteW01Z0tjTnZuME5ZN0Q5VkFCNzhuSTF2?oc=5) - Yahoo Finance (2027-01-01)؛ العنوان بس
-- [Amazon says its shopping AI reached over 400 mi... - Pluang](https://news.google.com/rss/articles/CBMiigFBVV95cUxNRjc5eXZoN24wc2Uzd2hlVjNUNDdRVV9CS2E5YmtQQ3UycnYxRjJzaHg0bE5seFoxSENzbnU1SFRvYXZYWHU5dUd5V0hkd0kxVjJyNnBMaGNYRkI3bkJKbnpRMThaR3dOY3ktRW94clFJeFlFcDNaT19lV1d5VFVNRTNMMHZtcUk5WEE?oc=5) - Pluang (2027-01-01)؛ العنوان بس
+- [1 Reason to Buy Amazon Stock for the New Year - Yahoo Finance](https://news.google.com/rss/articles/CBMilAFBVV95cUxNVHJGX0dsNG9iUmtSX29ObHd1TEh2NU1HSzcydWx3c1E2WlE2R0NWelBTOHhVbUtyd091ZHlUaEtfQVpITGRrRERMYzQ1RVAxYzVPUGx1alZ6b2JYdVRrRlNCVWtjdDBEYmhYYlVkMUt6LU1tYmwyV3AzUGJteW01Z0tjTnZuME5ZN0Q5VkFCNzhuSTF2?oc=5) - Yahoo Finance (2027-01-01)؛ العنوان بس
 
 ### أشباه الموصلات
 
 **NVDA** Nvidia
-- **NEW** [$NVIDIA (NVDA.US)$ will 2027 gets worse? - Moomoo](https://www.moomoo.com/community/feed/nvidia-nvda-us-will-2027-gets-worse-117889785069574) - Moomoo (2027-01-02)؛ العنوان بس
-- **NEW** [NVIDIA Stock And California Tech Shares After The Tax Fight ముగ - Yahoo Finance](https://news.google.com/rss/articles/CBMinAFBVV95cUxOV21VdmlrNXJiUFppQ2p4WGEzMUFEbFRYTEtJOUJyS19sb0Vhdzh0ajE1Z0R0bzBqQXZfejRSazU0YXRDM1lfUHVGeWVaU2JCNk9SZlY0SFV4WWd4Sm5KUXA2WmQ2a200dzVsb2pkaDZSamdEVmFmZjBCQ2ZaWnRzdHNhSW5hUVE1SW5UbWpsWlptRTZuRWRTemhRTkg?oc=5) - Yahoo Finance (2027-01-02)؛ العنوان بس
+- **NEW** [Key facts: NVIDIA Blackwell sales to China face ban; commitments disclosed; revenue rose - TradingView](https://www.tradingview.com/news/tradingview:dab3a67c2108c:0-key-facts-nvidia-blackwell-sales-to-china-face-ban-commitments-disclosed-revenue-rose/) - TradingView (2027-01-02)؛ العنوان بس
+- **NEW** [2027 Nvidia Forecast Hinges on AI Spending and Margin Recovery - FXEmpire](https://news.google.com/rss/articles/CBMiswFBVV95cUxNbWphaFc5ckJvR2toVG5Zb1FhVG5NcW9QMnNrQW14UFhRRk1YNHBFZzBpbURSUTdoZlNwdkpVRFNIZlFzSlE1a2xINUpwcU11LUl4VGkzYjF3ckFZR0xhVmNnRkFNcURSRGMtS3dhaXdmTkdzZnVtQWk2R2hlc0ctYWJ0SExVMTJQeHprdWFGeTRpWTJDQkt1TEpocjNOUmtqVXFONWNWaGFRbGNUX0g0QVQwWQ?oc=5) - FXEmpire (2027-01-02)؛ العنوان بس
 
 ### Software
 
 **MSFT** Microsoft
-- **NEW** [Microsoft, Costco, and Micron Have Gone Decades Without a Stock Split. Here's the One I Think Goes First. - Yahoo Finance](https://finance.yahoo.com/markets/stocks/articles/microsoft-costco-micron-gone-decades-014101031.html) - Yahoo Finance (2027-01-02)؛ المقال اتقرا، جزء منه
+- **NEW** [Key facts: Microsoft joins NY AI law; extends EEA updates; German PCs run older Windows - TradingView](https://www.tradingview.com/news/tradingview:894c60a17859e:0-key-facts-microsoft-joins-ny-ai-law-extends-eea-updates-german-pcs-run-older-windows/) - TradingView (2027-01-02)؛ العنوان بس
+- **NEW** [Dan Ives Says Microsoft Is The ‘Most Underrated’ Big Tech Stock, Sees Shares Soaring Over 53% To $700 - TradingView](https://news.google.com/rss/articles/CBMi7gFBVV95cUxQSkdXTjJCSGxubGZJVTRpR29VZTJSRmlERnljWDdRX01yNWJaWm1vb0EtTHVBUFREb2xmZDBqSEthNTVBUzJac09YUnJfejhuMWtoOWV4V2VaaHQ0RE1PTENPaWZseUg4ZW1LWkJtY3lRTUk5NkxKMkMyMmY1R25Ed2IzeHZLUjdQcGx2NHlQQlRKRWZ5XzRoYnJmOGJiMlByWHFTaUtwREJpSHRKS2RzV3pBdXhZbFpqR3ZraFFOSnJvdGdST1hBN3ZTeUhCbm9CZ0xrdENQTEJsZ0hOS25IMkRjcjlnU2VhZ1VhNnZn?oc=5) - TradingView (2027-01-02)؛ العنوان بس
 
-متابعة الشركات: 10 شركة، 14 خبر، متخزنة من آخر فحص، 0 نداء موديل.
+Company watch: 10 companies, 14 stories, 9 new since the last check, 1 model call.
 
 ## التجارب
 
 | النسخة | الافتراضات | صفقات | نسبة الإصابة | Brier | متوسط العائد | «Status» |
 | --- | --- | --- | --- | --- | --- | «---» |
-| امشي ورا السعر (خط الأساس) | المرشح المفضل بتاع السوق نفسه | 6 | 50.0% | 0.3040 | -24.3% | «baseline» |
+| امشي ورا السعر (خط الأساس) | المرشح المفضل بتاع السوق نفسه | 4 | 25.0% | 0.3891 | -65.5% | «baseline» |
 | النسخة v1-current: القواعد الحالية | الميزة >= 0.06 | 1 | 100.0% | 0.4191 | +257.1% | «active» |
 
 النسخة بتتقدم بس لو غلبت النشطة على نفس الأسواق المحلولة، بـ 0.01 نقطة Brier على الأقل، وبـ 20 صفقة على الأقل على الناحيتين. والنسخة اللي تخسر بتتقاعد وبتتسمى هنا؛ مفيش حاجة بتتشال في الهدوم.
 
-تكلفة السجل لحد دلوقتي: 4048 نداء موديل و32962 ثانية على 153 تشغيل مقابل 3 اكتشاف - 1349.3 نداء و10987.3 ثانية لكل اكتشاف.
+تكلفة السجل لحد دلوقتي: 4158 نداء موديل و33603 ثانية على 154 تشغيل مقابل 3 اكتشاف - 1386.0 نداء و11201.0 ثانية لكل اكتشاف.
 
 ## اللي اتشال
 
-اتشالوا بعد احتمال من الموديل: 120. اتحلوا من ساعتها: 6.
+اتشالوا بعد احتمال من الموديل: 120. اتحلوا من ساعتها: 4.
 
-على 6 صفوف محلولة كان ليها سعر سوق نقارن بيه: Brier البوت 0.2881، Brier السوق 0.3040. البوت كان أقرب من السعر في 5 منهم.
+على 4 صفوف محلولة كان ليها سعر سوق نقارن بيه: Brier البوت 0.3798، Brier السوق 0.3891. البوت كان أقرب من السعر في 3 منهم.
 
 الصفوف اللي اتشالت كانت في المتوسط متوقعة أحسن من سعر السوق. ده سبب إننا نبص على أنهي بوابة متشددة زيادة، مش سبب نشيل بوابة لوحدها.
 
-- الميزة صغيرة بعد الرسوم: 6 صفوف محلولة، البوت أقرب من السعر في 5 من 6.
+- الميزة صغيرة بعد الرسوم: 4 صفوف محلولة، البوت أقرب من السعر في 3 من 4.
 
 دي عينة صغيرة لحد ما تبقى مش صغيرة. موجودة هنا علشان البوابات تتحكم على النتايج مش على شكلها المرتب.
 
@@ -219,7 +221,7 @@ Will Olympique de Marseille win on 2027-01-02? (رياضة) وقفت هنا: ا�
 
 كل جهة خدتها المرحلة العميقة وعدّت حد الاختيار، متسجلة مهما كان التشغيل قرر عنها. كده الميزة بتتقاس، ومفيش حاجة هنا اختيار: رسالته والصفحة بيقروا الاختيارات بس. كل قيد محتفظ بالسعر اللي اتاخد عليه وبالربح اللي السعر ده دفع، بنسبة من اللي الجهة كلفته.
 
-82 قيد: 78 مفتوح، 4 محلول. صح 2 من 4 (50%)، Brier 0.4054 مقابل سعر بـ 0.4658، ومتوسط الربح +58.7% للجهة.
+84 قيد: 80 مفتوح، 4 محلول. صح 2 من 4 (50%)، Brier 0.4054 مقابل سعر بـ 0.4658، ومتوسط الربح +58.7% للجهة.
 - 11 سوق البوت غيّر جهتهم من ساعة ما اتسجلوا. كل واحد لسه قياس واحد: القيد بيتحسب على الجهة اللي هو عليها دلوقتي، والجهة والاحتمال اللي كان عليه محفوظين جنبها.
 كل قيد جهة واحدة اتاخدت وبتتحسب لما تحل. مفيش حاجة هنا مركز ومفيش حاجة بتتحط.
 
@@ -231,28 +233,28 @@ Will Olympique de Marseille win on 2027-01-02? (رياضة) وقفت هنا: ا�
 
 الشيل على آخر 48 تشغيل:
 
-- الخبر متسعّر خلاص: 681
-- الموديل مالوش رأي: 464
-- الميزة صغيرة بعد الرسوم: 174
-- الفرق بين الشراء والبيع واسع: 99
+- الخبر متسعّر خلاص: 689
+- الموديل مالوش رأي: 477
+- الميزة صغيرة بعد الرسوم: 193
+- الفرق بين الشراء والبيع واسع: 102
 - البحث عن الأخبار فشل (حد استخدام أو شبكة): 99
-- الصياغتين اختلفوا على الجهة: 51
-- مفيش أخبار: 48
-- مفيش سبب إن السوق غلط: 45
-- تقدير أعمى من غير سبب بتاريخ: 43
+- مفيش أخبار: 52
+- الصياغتين اختلفوا على الجهة: 52
+- مفيش سبب إن السوق غلط: 46
+- تقدير أعمى من غير سبب بتاريخ: 44
+- مفيش مقال اتقرأ: 43
 - القواعد غامضة أوي على إنها تحسم السؤال: 42
-- مفيش مقال اتقرأ: 38
 - التلات عينات افرقتوا أكتر من 10 نقطة: 28
-- الفحص المضاد كسر الفكرة: 25
+- الفحص المضاد كسر الفكرة: 26
 - بعيد عن السوق أكتر من إننا نرشحه: 15
 - الصياغة التانية اتفقت بس جت تحت الحد: 12
-- تاريخ السؤال بيخالف تاريخ الحل: 11
+- تاريخ السؤال بيخالف تاريخ الحل: 10
 - دفتر الأوردرات مش قادر يملا الستيك: 10
 - 115 استبعاد ببوابات النسخة دي ماعندهاش خلاص مش موجودين في الجدول ده: دول تاريخ، مش فلاتر.
 
 اختيارات اتعملت في نفس ال48 تشغيل: 3.
 
-مش بوابات: مزوّد الموديل مردّش 53 مرة. دي تشغيلات معرفتش تسأل الموديل، فمفيش مرشح اتقيّم - ومسيبة برة الأرقام فوق بدل ما تتعد كفلتر.
+مش بوابات: مزوّد الموديل مردّش 54 مرة. دي تشغيلات معرفتش تسأل الموديل، فمفيش مرشح اتقيّم - ومسيبة برة الأرقام فوق بدل ما تتعد كفلتر.
 
 بوابات لسه ماشتغلتش: إجابة الموديل مش صالحة؛ دفتر الأوردرات مش مقروء؛ التقديرين اختلفوا؛ ثقة الموديل واطية؛ السبب بيقول السوق اتحل خلاص؛ مفيش دفتر أوردرات؛ و7 غيرها
 
@@ -261,7 +263,7 @@ Will Olympique de Marseille win on 2027-01-02? (رياضة) وقفت هنا: ا�
 ## المعايرة لحد دلوقتي
 
 سجل بوت اقتراحات بوليماركت
-اتولد: 2027-01-02 04:55 UTC
+اتولد: 2027-01-02 08:53 UTC
 
 اختيارات اتعملت: 2
 اتحلوا: 0
@@ -288,5 +290,3 @@ Will Olympique de Marseille win on 2027-01-02? (رياضة) وقفت هنا: ا�
 اقتراحات ورق مفتوحة:
   2026-12-29  YES Will Washington Commanders win the 2026 NFC East?
   2026-12-30  NO  US x Cuba effective ceasefire continues through January 15...
-
-سطور لسه بالإنجليزي في التقرير ده: 1. دي متسابة زي ما هي ومتعدّة، ومش بتتشال من غير ما تتقال.
