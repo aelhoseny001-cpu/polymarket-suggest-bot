@@ -5483,6 +5483,18 @@ def deep_prompt_ab_line():
     return line
 
 
+def datum_skip_line(counts):
+    """How many deep calls were saved on markets whose answer is a live datum."""
+    n = _int_or_zero((counts or {}).get("datum_no_news"))
+    if not n:
+        return ""
+    kinds = (counts or {}).get("datum_kinds") or {}
+    parts = ", ".join(f"{v} {k}" for k, v in sorted(kinds.items(), key=lambda kv: -kv[1]))
+    return (f"- Deep stage skipped {_count(n, 'market')} whose answer is a live datum no "
+            f"article supplies ({parts}); they keep their batch estimate and stay in "
+            "the list.")
+
+
 def free_tier_limit_line():
     """What the free tiers said when they refused, in their own words.
 
@@ -6388,6 +6400,7 @@ AR_GATE = {
     "The two framings disagreed on the side": "الصياغتين اختلفوا على الجهة",
     "The second framing agreed but came in under the bar": "الصياغة التانية اتفقت بس جت تحت الحد",
     "No dated news to judge it on": "مفيش خبر بتاريخ نحكم بيه",
+    "Its answer is a live datum no article supplies": "إجابتها رقم حي مفيش خبر بيجيبه",
     "Too far from the market to recommend": "بعيد أوي عن السوق عشان يُنصح بيه",
     "The reason says the market has already resolved": "السبب بيقول السوق اتحسم خلاص",
     "Stopped by the bot's own record": "سجل البوت نفسه وقفه",
@@ -8107,6 +8120,33 @@ def dated_news_missing(context):
     return not (context or {}).get("newest_news_ts")
 
 
+# Markets whose answer is a live datum no article supplies: an exact temperature
+# for a city on a date, a post count, a box-office gross, an odds value, a spot
+# price. Across runs 202, 203 and 207 these were 33 of 131 deep markets and 25 of
+# the 60 no-views - a 76% no-view rate against 36% for everything else - because
+# the search can return eight stories and not one of them carries the number the
+# question asks for. They keep their batch estimate and stay in the report; the
+# deep stage simply stops spending a scarce call where reporting cannot move the
+# answer.
+DATUM_QUESTION_PATTERNS = (
+    ("weather", re.compile(r"highest temperature in .+ be ", re.I)),
+    ("post count", re.compile(r"\bpost\w* \d+(?:-\d+|\+)? (?:tweets|truth social posts)\b",
+                              re.I)),
+    ("box office", re.compile(r"\b(?:domestic )?gross\b.*\b(?:weekend|box office)\b", re.I)),
+    ("odds value", re.compile(r"\bodds\b.*\b(?:hit|reach|leader|lead)\b", re.I)),
+    ("asset price", re.compile(r"\bprice of \w+ be (?:above|below)\b", re.I)),
+)
+
+
+def datum_market(market):
+    """The live datum this market asks for, or None when a story could settle it."""
+    question = str((market or {}).get("question") or "")
+    for kind, pattern in DATUM_QUESTION_PATTERNS:
+        if pattern.search(question):
+            return kind
+    return None
+
+
 def dated_news_tally(rows):
     """The 2x2 the blind-path question needs: dated news against a dated reason.
 
@@ -9161,6 +9201,33 @@ def _cooldown_arabic(line):
             "وكل مرة المفتاح برد دقيقة ورجع.")
 
 
+DATUM_KIND_ARABIC = {"weather": "طقس", "post count": "عدد بوستات",
+                     "box office": "إيرادات", "odds value": "أودز",
+                     "asset price": "سعر"}
+
+
+def _datum_skip_arabic(line):
+    """The deep stage's datum skip, in Arabic, with every number kept."""
+    text = line.strip()
+    if text.startswith("- "):
+        text = text[2:]
+    text = text.replace("\\", "")
+    match = re.match(r"^Deep stage skipped (\d+) markets? whose answer is a live datum "
+                     r"no article supplies \(([^)]*)\); they keep their batch "
+                     r"estimate and stay in the list\.$", text)
+    if not match:
+        return None
+    parts = []
+    for piece in match.group(2).split(", "):
+        bits = piece.split(" ", 1)
+        if len(bits) == 2 and bits[1] in DATUM_KIND_ARABIC:
+            parts.append(f"{bits[0]} {DATUM_KIND_ARABIC[bits[1]]}")
+        else:
+            parts.append(piece)
+    return (f"- المرحلة العميقة تجاهلت {match.group(1)} سوق إجابتها رقم حي مفيش خبر "
+            f"بيجيبه ({'، '.join(parts)})؛ بتفضل بتقدير الدفعة وبتفضل في القايمة.")
+
+
 def _deep_ab_arabic(line):
     """The lean-prompt comparison, in Arabic."""
     text = line.strip()
@@ -9829,6 +9896,10 @@ def render_arabic_report(english):
         _keys_ar = _keys_line_arabic(line.strip())
         if _keys_ar:
             out.append(_keys_ar)
+            continue
+        _datum_ar = _datum_skip_arabic(line.strip())
+        if _datum_ar:
+            out.append(_datum_ar)
             continue
         _ab_ar = _deep_ab_arabic(line.strip())
         if _ab_ar:
@@ -11281,6 +11352,8 @@ def gate_breakdown(counts):
         ("Stopped by the bot's own record", counts.get("record_stopped", 0)),
         ("Blind estimate with no dated reason", counts.get("blind_reason_generic", 0)),
         ("No dated news to judge it on", counts.get("no_dated_news", 0)),
+        ("Its answer is a live datum no article supplies",
+         counts.get("datum_no_news", 0)),
         ("Too far from the market to recommend", counts.get("too_far_from_market", 0)),
         ("The reason says the market has already resolved",
          counts.get("market_already_settled", 0)),
@@ -11474,6 +11547,7 @@ def build_latest_report(run_started, counts, quota_hit, suggestions, state,
         *([deep_stage_cooldown_line()] if deep_stage_cooldown_line() else []),
         *([deep_stage_wait_line()] if deep_stage_wait_line() else []),
         *([deep_prompt_ab_line()] if deep_prompt_ab_line() else []),
+        *([datum_skip_line(counts)] if datum_skip_line(counts) else []),
         *([free_tier_limit_line()] if free_tier_limit_line() else []),
         *([f"- Model keys today: {keys_line}"] if keys_line else []),
         "",
@@ -11763,7 +11837,8 @@ CONFIDENCE_RANK = {"low": 0, "medium": 1, "high": 2}
 # Reasons a market can leave before any model call is paid for. A market that
 # dies here does not use one of the two analysis slots: the next in line takes
 # the place, and the model-call budget is still the hard ceiling.
-PRE_MODEL_DROPS = {"no_article_text", "model_not_configured", "no_dated_news"}
+PRE_MODEL_DROPS = {"no_article_text", "model_not_configured", "no_dated_news",
+                   "datum_no_news"}
 
 
 # How far a candidate got before it stopped, one entry per gate the bot can
@@ -11779,7 +11854,7 @@ PRE_MODEL_DROPS = {"no_article_text", "model_not_configured", "no_dated_news"}
 # now fails a check instead of ranking zero.
 STAGE_REASONS = {
     1: ("rules_too_short", "rules_vague", "deadline_mismatch"),
-    2: ("no_news", "news_fetch_failed", "no_dated_news"),
+    2: ("no_news", "news_fetch_failed", "no_dated_news", "datum_no_news"),
     3: ("already_priced",),
     4: ("no_book", "wide_spread", "book_error"),
     5: ("no_article_text",),
@@ -11841,6 +11916,7 @@ REASON_STAGE_LABELS = {
     "framings_disagree": "the two framings did not agree on a side",
     "framing_weak": "the second framing agreed but came in under the bar",
     "no_dated_news": "no dated news to judge it on",
+    "datum_no_news": "its answer is a live datum no article supplies",
     "unstable_estimate": "the estimate moved more than 25 points since the last pass",
     "too_far_from_market": "it sat too far from the price to recommend",
     "market_already_settled": "its own reason said the market has already resolved",
@@ -16636,6 +16712,20 @@ def cmd_scan():
             analysed_rows.append(analysed_row(context["market"], "no_dated_news"))
             record_coverage(sweep, context["market"].get("condition_id"), "no_dated_news")
             continue
+        # The deep stage is for markets where reporting can move a number. A
+        # question whose answer is a live datum gets stories that cannot carry that
+        # number, so the call is spent on an abstention the batch stage has already
+        # priced around. The market keeps its batch estimate and stays in the
+        # report with this reason, so the record still shows it.
+        datum_kind = datum_market(context["market"])
+        if datum_kind:
+            counts["datum_no_news"] = counts.get("datum_no_news", 0) + 1
+            _datum_kinds = counts.setdefault("datum_kinds", {})
+            _datum_kinds[datum_kind] = _int_or_zero(_datum_kinds.get(datum_kind)) + 1
+            log(f"  skipped before the model: its answer is a live datum ({datum_kind})")
+            analysed_rows.append(analysed_row(context["market"], "datum_no_news"))
+            record_coverage(sweep, context["market"].get("condition_id"), "datum_no_news")
+            continue
         budget.start_candidate()
         log(f"analysing: {context['market']['question'][:80]}")
         if context["market"].get("condition_id") in _due_ids:
@@ -18269,6 +18359,7 @@ def cmd_resolve():
 
 
 GATE_LABELS = {
+    "datum_no_news": "Its answer is a live datum no article supplies",
     "rules_too_short": "Rules too short to settle the question",
     "rules_vague": "Rules too vague to settle the question",
     "rules_unclear": "The model could not read the rules with confidence",
@@ -18312,6 +18403,7 @@ GATE_LABELS = {
     "framings_disagree": "The two framings disagreed on the side",
     "framing_weak": "The second framing agreed but came in under the bar",
     "no_dated_news": "No dated news to judge it on",
+    "datum_no_news": "Its answer is a live datum no article supplies",
     "suggested": "Reached the report",
 }
 
@@ -30342,6 +30434,50 @@ def cmd_selftest():
      globals()["strict_repeat_prompt"]) = _ab_saved[1], _ab_saved[2]
     check("a pass with no lean-prompt probe carries no comparison line",
           deep_prompt_ab_line() == "", deep_prompt_ab_line())
+    # The datum skip: the six shapes the record actually carried, and the ordinary
+    # markets it must leave alone.
+    _datum_cases = [
+        ("Will the highest temperature in London be 6°C on January 3?", "weather"),
+        ("Will Elon Musk post 400-419 tweets from December 29 to January 4?",
+         "post count"),
+        ("Will Donald Trump post 40-59 Truth Social posts from January 1 to 4?",
+         "post count"),
+        ("Will the total domestic gross for Dune: Part Three be at least $60M on its "
+         "3rd weekend?", "box office"),
+        ("McEntee Republican nomination odds hit 12% by March 31?", "odds value"),
+        ("Will the price of Ethereum be above $1,500 on January 2?", "asset price"),
+        ("Will Arsenal FC win on 2027-01-02?", None),
+        ("Will the Fed hike in the next three decisions?", None),
+        ("Will Sunderland AFC vs. Hull City AFC end in a draw?", None),
+    ]
+    _datum_bad = [(q, datum_market({"question": q}), want) for q, want in _datum_cases
+                  if datum_market({"question": q}) != want]
+    check("a market whose answer is a live datum is recognised, and an ordinary one is not",
+          not _datum_bad, str(_datum_bad))
+    _datum_line = datum_skip_line({"datum_no_news": 12,
+                                   "datum_kinds": {"weather": 7, "post count": 3,
+                                                   "box office": 2}})
+    check("the datum skip line names the count and the kinds",
+          "skipped 12 markets" in _datum_line and "7 weather" in _datum_line
+          and "3 post count" in _datum_line and "2 box office" in _datum_line
+          and "keep their batch estimate" in _datum_line, _datum_line)
+    check("a pass that skipped no datum market carries no datum line",
+          datum_skip_line({}) == "" and datum_skip_line(None) == "", "line")
+    _datum_ar, _datum_left = render_arabic_report(
+        "- " + _markdown_escape(_datum_line[2:].rstrip(".")) + "\\.")
+    check("the datum skip line is Arabic too",
+          not _datum_left and not arabic_latin_words(_datum_ar)
+          and "12" in _datum_ar and "7" in _datum_ar, str((_datum_left, _datum_ar)))
+    check("the datum skip is a pre-model drop, ranked with the other news gates",
+          "datum_no_news" in PRE_MODEL_DROPS
+          and STAGE_RANK.get("datum_no_news") == 2
+          and "datum_no_news" in REASON_STAGE_LABELS, "tables")
+    _datum_src = __import__("inspect").getsource(cmd_scan)
+    check("the datum skip sits before the deep call and keeps the market in the record",
+          _datum_src.index("datum_kind = datum_market(context[\"market\"])")
+          < _datum_src.index("suggestion, reason = full_analysis(context, budget)")
+          and "analysed_row(context[\"market\"], \"datum_no_news\")" in _datum_src,
+          "order")
     check("the report names the models that carried the deep stage",
           "groq (openai/gpt-oss-120b) 40 calls" in _dm_line
           and "fallback-2 (gemini-3.5-flash-lite) 17 calls" in _dm_line, _dm_line)
