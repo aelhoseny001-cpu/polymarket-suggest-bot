@@ -72,7 +72,7 @@ If that decision changes, the two routes are:
   same selector works for both the primary and the fallback.
 
 Two things to know about the schedule while it waits. GitHub delivers scheduled
-runs late or drops them under load, so the cron offers a slot every hour and the
+runs late or drops them under load, so the cron offers a slot every two hours and the
 bot decides for itself whether that slot is due: a pass runs only if the last one
 finished at least 720 minutes ago, which is two passes a day. A slot that
 arrives sooner exits before reading a market and writes nothing at all, so the
@@ -253,7 +253,7 @@ only one, which is the truth.
 
 Ahmed chose JarvisAI’s `gpt-6.3-astra` model. Its guide lists `https://jarvisai.to/v1` as the base URL and requires the Responses API with streaming. The project defaults to those settings; `API_KEY` is read from the environment.
 
-Up to 110 markets reach the full analysis in a pass - the whole gated pool - at seven model calls each in the worst case (two framings, a follow-up, the adversarial pass and three variance samples), plus 84 batch calls to price the feed: 890 calls is the ceiling for a pass, two passes a day stays inside the 2,250 that five free keys carry, and the rest pays for the deep runs on markets close to resolution between passes. The hourly cron is only the offer of a slot; the 720-minute floor in the code is what sets the delivered rate. JarvisAI’s Astra allowance and rate limits are account-controlled and can change; check its dashboard. The bot stops early when the provider returns a rate or usage-limit error.
+Up to 110 markets reach the full analysis in a pass - the whole gated pool - at seven model calls each in the worst case (two framings, a follow-up, the adversarial pass and three variance samples), plus 84 batch calls to price the feed: 890 calls is the ceiling for a pass, two passes a day stays inside the 2,250 that five free keys carry, and the rest pays for the deep runs on markets close to resolution between passes. The two-hourly cron is only the offer of a slot; the 720-minute floor in the code is what sets the delivered rate. JarvisAI’s Astra allowance and rate limits are account-controlled and can change; check its dashboard. The bot stops early when the provider returns a rate or usage-limit error.
 
 Scope note: JarvisAI describes keys as for personal coding, while this bot sends market questions and headlines through the service, so the key could be restricted.
 Data note: JarvisAI says requests may be routed upstream and authorized inputs may be used for model training or data products. This bot sends public market/news text, not private information.
@@ -285,7 +285,7 @@ you do not keep anything open.
 5. **Actions** tab, enable workflows, open **polymarket-suggest**, press **Run
    workflow** once. After it finishes, open `reports/latest.md` in the Code tab
    to read the latest output on your phone.
-6. After that the cron offers a slot every hour at minute 2 UTC (`cron: "2 * * * *"`)
+6. After that the cron offers a slot every two hours at minute 2 UTC (`cron: "2 */2 * * *"`)
    and the bot takes a slot only when the last pass finished 720 minutes ago or more. The one exception is resolution proximity: a surplus slot first reads the market feed (prices only, no model call), and if any market has crossed 48 hours, 12 hours or 3 hours to its resolution date without a deep look at that window, the pass runs anyway and that market is put in front of the deep stage. Each window is covered once per market.
    so it runs about four times a day. A slot inside that floor does nothing and
    writes nothing, which is why a dropped slot costs minutes rather than a pass.
@@ -422,7 +422,7 @@ this list cannot quietly go out of date.
 | `NEWS_SLEEP_FLOOR_SECONDS` | `0.5` | Fastest pace between searches, reached only after a clean stretch. |
 | `NEWS_CLEAN_CALLS_BEFORE_SPEEDUP` | `5` | Clean searches in a row before the pace tightens; any 429 resets it. |
 | `GDELT_MAX_CALLS` | `4` | Fallback news searches per run, used only when Google News refuses. |
-| `SCHEDULE_INTERVAL_MINUTES` | `60` | Read from the workflow's cron at startup, not typed into the code; the cron's offer, not the cadence the bot keeps. |
+| `SCHEDULE_INTERVAL_MINUTES` | `120` | Read from the workflow's cron at startup, not typed into the code; the cron's offer, not the cadence the bot keeps. |
 | `MIN_RUN_GAP_MINUTES` | `720` | The floor between passes: a slot sooner than this after the last finished pass exits without doing or writing anything. |
 | `RUN_DUE_INTERVAL_MINUTES` | `720` | The larger of the cron interval and the floor - the interval the report measures lost passes against. |
 | `REDIRECT_BLOCK_AFTER` | `3` | Consecutive redirect refusals before the article reader stops for the run. |

@@ -7023,3 +7023,11 @@ Two couplings this exposed and fixed. `framing_edges` read the primary framing's
 **The change.** Two checks read `cmd_scan`'s own source and pin the order: the reserve is set before the batch stage, cleared after it and before the deep stage asks, and the company watch spends after the deep stage rather than before it. They use `find` rather than `index`, so a line that goes missing is a failed check with the positions in the message instead of a traceback out of the suite.
 
 **Measured.** Suite 1,876 checks, green on a fresh clone of the pushed commit (was 1,874). Proven to bite: deleting the reserve release makes the check fail with `set 8355 batch 8442 off -1 deep 25598`, where the traceback version of the same check took the whole suite down before it could say which line was missing.
+
+## Round 375 - The cron moved to two hours and the code still said one
+
+**What was wrong.** Round 373 changed the workflow to a two-hourly cron. The code reads that cron to know what the schedule asks for, and four things were still written for an hourly one: the fallback interval used when the workflow file cannot be read, two fixtures that measured a cadence from a 90-minute record (90 is faster than a two-hour cron, so the clamp answered 120 and the fixture's own number was gone), and the README's table entry. The pass that shipped it died in the selftest at 00:55 UTC, twenty-five seconds in, and the workflow sent Ahmed a run-failed notice. Nothing was written to the record and no report was published - the selftest runs before the scan - but a failure notice he did not cause is exactly the noise this file exists to stop.
+
+**The change.** The fallback is 120 and a check holds it equal to the cron it stands in for, so the two cannot drift apart again. The two cadence fixtures use gaps above the cron (180 minutes), which tests the record-reading rather than the clamp. The README's setting table, its schedule note and its setup step all say two hours and `2 */2 * * *`.
+
+**Measured.** Suite 1,876 checks, green on a fresh clone of the pushed commit with the two-hourly cron actually in the tree (was: green only against the hourly one, which is how the break reached a live pass). The four checks that failed in run 201 pass, and the code now reads the cron as 120, its fallback as 120 and the due interval as 720.

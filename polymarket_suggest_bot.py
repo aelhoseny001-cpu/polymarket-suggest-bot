@@ -451,7 +451,11 @@ RUN_INTERVAL_WINDOW_RUNS = 24   # runs the measured cadence is taken over
 # Used only when the workflow cannot be read. It has to be the cron's real
 # interval, or the one line that exists for the unreadable case states a schedule
 # that does not exist: the cron is hourly and this said thirty.
-SCHEDULE_INTERVAL_FALLBACK_MINUTES = 60
+# Only used when the workflow file cannot be read. Kept equal to the cron it
+# stands in for, and a check holds the two together: on 2027-01-02 the cron went
+# to two hours and this stayed at one, so the suite failed the pass that shipped
+# it and the report would have priced the delay over a slot that no longer exists.
+SCHEDULE_INTERVAL_FALLBACK_MINUTES = 120
 
 
 def _cron_interval_minutes(path=None, default=SCHEDULE_INTERVAL_FALLBACK_MINUTES):
@@ -21684,14 +21688,17 @@ def cmd_selftest():
         return {"runs": [{"at": (base + timedelta(minutes=minutes_between * i)).isoformat()}
                          for i in range(8)]}
 
-    _interval, _measured = measured_run_interval_minutes(_runs(90))
-    check("the run cadence is measured off the record", (_interval, _measured) == (90.0, 7),
+    # Gaps above the cron, so these read the record rather than the clamp: the
+    # cron moved to two hours on 2027-01-02 and a 90-minute fixture then measured
+    # 120 instead of itself.
+    _interval, _measured = measured_run_interval_minutes(_runs(180))
+    check("the run cadence is measured off the record", (_interval, _measured) == (180.0, 7),
           str((_interval, _measured)))
     _mixed = {"runs": [{"at": (datetime(2026, 12, 1, tzinfo=timezone.utc)
                                + timedelta(minutes=gap)).isoformat()}
-                       for gap in (0, 90, 180, 270, 360, 480, 600, 720)]}
+                       for gap in (0, 180, 360, 540, 720, 960, 1200, 1440)]}
     check("an uneven schedule is measured by the middle of it",
-          measured_run_interval_minutes(_mixed)[0] == 90.0,
+          measured_run_interval_minutes(_mixed)[0] == 180.0,
           str(measured_run_interval_minutes(_mixed)))
     check("too few runs means no cadence, not a guessed one",
           measured_run_interval_minutes({"runs": []}) == (None, 0))
@@ -23125,7 +23132,8 @@ def cmd_selftest():
     # that does not exist: the cron is hourly and the fallback said thirty.
     check("the schedule fallback is the interval the cron actually asks for",
           SCHEDULE_INTERVAL_FALLBACK_MINUTES == _cron_interval_minutes()
-          and _cron_interval_minutes("/nonexistent/scan.yml") == 60,
+          and _cron_interval_minutes("/nonexistent/scan.yml")
+          == SCHEDULE_INTERVAL_FALLBACK_MINUTES,
           str((SCHEDULE_INTERVAL_FALLBACK_MINUTES, _cron_interval_minutes())))
     # The gate fires past 25 points; the label said "25 points or more".
     check("the instability label says more than 25 points, which is the rule",
