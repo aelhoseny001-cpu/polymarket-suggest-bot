@@ -138,6 +138,30 @@ RELIABILITY_MIN_RESOLVED = 10   # resolved suggestions before the table is shown
 
 # Edge. Net edge = model probability - effective entry cost (price + fee).
 MIN_EDGE = 0.06                 # 6 points after fees, before we bother him
+# The edge every deep market that got a number actually reached, in the bands
+# Ahmed asked for on 2027-01-02. The report prints an average distance and the
+# log prints only the edges that FAILED the bar, so "is the bar unreachable or are
+# the estimates sitting on the price" could not be answered from the record: the
+# failed edges alone say zero ever clear six points, which is true by construction.
+# Counting the bands where the edge is computed answers it either way.
+EDGE_BANDS = ((0.0, 0.01, "under 1"), (0.01, 0.02, "1-2"), (0.02, 0.03, "2-3"),
+              (0.03, 0.04, "3-4"), (0.04, 0.05, "4-5"), (0.05, 0.06, "5-6"),
+              (0.06, 99.0, "over 6"))
+_EDGE_BANDS = [{}]
+
+
+def record_edge_band(edge):
+    """Count one deep market's edge after fees into its band."""
+    if isinstance(edge, bool) or not isinstance(edge, (int, float)):
+        return
+    edge = float(edge)
+    if edge < 0:
+        _EDGE_BANDS[0]["under 0"] = _int_or_zero(_EDGE_BANDS[0].get("under 0")) + 1
+        return
+    for low, high, label in EDGE_BANDS:
+        if low <= edge < high:
+            _EDGE_BANDS[0][label] = _int_or_zero(_EDGE_BANDS[0].get(label)) + 1
+            return
 
 # The ceiling on the top, not a loosening at the bottom. A pick whose own
 # probability sits further from the price than this is one model bias until the
@@ -827,6 +851,11 @@ DEEP_WAIT_RUN_LIMIT_MINUTES = 90
 # The lean prompt is A/B'd on the same markets in the same pass. Six is enough to
 # compare a no-view rate without spending the stage's calls on the comparison.
 DEEP_AB_MARKETS = 6
+# Run 208 answered the question: the lean arm gave a number on 4 of the same 6
+# markets the shipped prompt answered 6 of, and disagreed on the direction of one
+# of the four. Six calls a pass on a rejected arm is six calls, so the probe is off
+# until someone re-arms it with a different lean prompt.
+DEEP_AB_ENABLED = False
 _DEEP_AB = {"markets": 0, "current_number": 0, "lean_number": 0, "agree": 0,
             "disagree": 0, "lean_dated": 0, "current_dated": 0,
             "current_reasoned": 0, "lean_unparsed": 0, "errors": 0}
@@ -12632,6 +12661,7 @@ def full_analysis(context, budget):
             context["deep_ask"] = _attempt["best_ask"]
             context["deep_probability"] = _attempt["probability"]
             context["deep_edge"] = _attempt["net_edge"]
+            record_edge_band(_attempt["net_edge"])
             context["deep_fee"] = _attempt.get("fee_per_share")
         return None, _fill_reason or "no_fill"
     best = max(options, key=lambda option: option["evaluation"]["net_edge"])
@@ -12642,6 +12672,7 @@ def full_analysis(context, budget):
     context["deep_ask"] = best["evaluation"]["best_ask"]
     context["deep_probability"] = best["probability"]
     context["deep_edge"] = best["evaluation"]["net_edge"]
+    record_edge_band(best["evaluation"]["net_edge"])
     context["deep_fee"] = best["evaluation"]["fee_per_share"]
     if best["evaluation"]["net_edge"] < MIN_EDGE:
         log(f"  best edge {best['evaluation']['net_edge']:+.3f} is under {MIN_EDGE:.2f}")
@@ -13120,6 +13151,7 @@ def reset_run_globals(state):
     for _stage_name in _STAGE_COOLDOWNS:
         _STAGE_COOLDOWNS[_stage_name] = 0
     _STAGE_WAITED.update({"batch": 0.0, "deep": 0.0})
+    _EDGE_BANDS[0].clear()
     _STAGE_WAIT_SKIPS.update({"batch": 0, "deep": 0})
     for _ab_key in _DEEP_AB:
         _DEEP_AB[_ab_key] = 0
@@ -16854,6 +16886,8 @@ def cmd_scan():
             except Exception as exc:
                 log(f"prompt hash failed: {exc.__class__.__name__}")
             record_blind_distance(state, context.get("market"), _batch_p, _price, run_started)
+            if _EDGE_BANDS[0]:
+                counts["edge_bands"] = dict(_EDGE_BANDS[0])
             if isinstance(_price, (int, float)) and isinstance(_deep_p, (int, float)):
                 _stage = counts.setdefault("stage_distance", {"markets": 0, "batch_points": 0.0,
                                                               "deep_points": 0.0})
@@ -16896,7 +16930,7 @@ def cmd_scan():
         # declined: a probe that only compared markets where the shipped prompt
         # gave a number would report a shipped no-view rate of zero by
         # construction, which is the one thing the comparison exists to test.
-        if isinstance(_deep, dict) and _deep:
+        if DEEP_AB_ENABLED and isinstance(_deep, dict) and _deep:
             deep_prompt_ab(counts, context, _deep, budget)
         closest = note_closest(closest, reason, context["market"])
         record_coverage(sweep, context["market"].get("condition_id"),
@@ -30380,6 +30414,22 @@ def cmd_selftest():
         deep_prompt_ab({}, _ab_ctx,
                        {"combined": 0.50, "reason": "On 2027-01-01 the vote passed."},
                        None)
+    _EDGE_BANDS[0].clear()
+    for _e in (0.005, 0.009, 0.015, 0.028, 0.038, 0.048, 0.058, 0.061, 0.20, -0.004):
+        record_edge_band(_e)
+    check("every deep edge is counted in the band it landed in",
+          _EDGE_BANDS[0] == {"under 1": 2, "1-2": 1, "2-3": 1, "3-4": 1, "4-5": 1,
+                             "5-6": 1, "over 6": 2, "under 0": 1}, str(_EDGE_BANDS[0]))
+    record_edge_band(None)
+    record_edge_band("x")
+    check("a market with no edge is not counted in a band",
+          _EDGE_BANDS[0]["under 0"] == 1 and sum(_EDGE_BANDS[0].values()) == 10,
+          str(_EDGE_BANDS[0]))
+    _EDGE_BANDS[0].clear()
+    check("the lean-prompt probe is switched off after run 208 rejected it",
+          DEEP_AB_ENABLED is False
+          and "if DEEP_AB_ENABLED and isinstance(_deep, dict)" in
+          __import__("inspect").getsource(cmd_scan), str(DEEP_AB_ENABLED))
     check("the lean prompt is asked once per market and stops at its own cap",
           len(_ab_systems) == DEEP_AB_MARKETS
           and all(_s is DEEP_SYSTEM_LEAN for _s in _ab_systems),
