@@ -5264,6 +5264,22 @@ def model_provider_line():
     return "not used this run"
 
 
+def deep_stage_model_line():
+    """Which models carried the deep stage this run, and how many calls each.
+
+    The provider line names the tiers that answered anywhere in the run. The deep
+    stage is the stage where a number is taken or declined, so it gets its own
+    line: a run whose batches ran on the free tiers and whose deep analyses fell to
+    the lite model is the shape that produced a 53% no-view rate on 2027-01-02.
+    """
+    counts = _STAGE_CALLS.get("deep") or {}
+    if not counts:
+        return ""
+    items = sorted(counts.items(), key=lambda pair: (-pair[1], pair[0]))
+    return ("- Deep stage model: "
+            + ", ".join(f"{label} {_count(n, 'call')}" for label, n in items))
+
+
 def model_provider_note():
     """Anything the reader needs to know about the provider that ran."""
     answered = _ANSWERED_BY[0]
@@ -5349,6 +5365,34 @@ def _provider(name, base_url, api_key, model, protocol, min_tokens=0):
             "model": model, "protocol": protocol, "min_tokens": int(min_tokens or 0)}
 
 
+# The tiers that cost nothing and think hardest. They are capped per model per day
+# (Groq 100 requests, OpenRouter 50 on this account) and per minute, so a stage that
+# hammers them loses them for the rest of the run.
+FREE_TIER_NAMES = ("openrouter", "openrouter-2", "groq", "groq-2")
+# Which stage is asking right now: set around each stage in cmd_scan, read by the
+# chain's ranking. None means the configured order, unchanged.
+_STAGE = [None]
+# Calls answered per stage, by "tier (model)": the report says which model carried
+# the deep stage, not only which one answered last.
+_STAGE_CALLS = {"batch": {}, "deep": {}}
+
+
+def _provider_rank(name, stage=None):
+    """Where a provider sits in the chain for this stage.
+
+    On 2027-01-02 the batch stage spent the free tiers before the deep stage could
+    ask, so every deep analysis ran on the lite model - which declines to give a
+    number on about half the markets it sees - while the two stronger free models
+    sat rate-limited. The deep stage now asks them first. The batch stage needs
+    hundreds of calls and keeps the lite keys, taking the free tiers only when they
+    are all that is left.
+    """
+    free = name in FREE_TIER_NAMES
+    if stage == "batch":
+        return 4 if free else 0
+    return {"openrouter": 0, "openrouter-2": 1, "groq": 2, "groq-2": 3}.get(name, 4)
+
+
 def configured_providers():
     """The providers this run may use, in order. The fallback needs a key."""
     providers = []
@@ -5405,9 +5449,8 @@ def configured_providers():
     # Among the fallbacks the strong free tiers keep their order and the lite keys
     # rotate behind them: the rank is what a run reads, so a lite key that has
     # made no calls cannot jump ahead of a stronger model that has.
-    _rank = {"openrouter": 0, "openrouter-2": 1, "groq": 2, "groq-2": 3}
     fallbacks = [provider for provider in offered if provider["name"] != "primary"]
-    fallbacks.sort(key=lambda provider: (_rank.get(provider["name"], 4),
+    fallbacks.sort(key=lambda provider: (_provider_rank(provider["name"], _STAGE[0]),
                                          _int_or_zero(_PROVIDER_CALLS[0].get(provider["name"])),
                                          _KEY_LAST_CALL[0].get(provider["name"], 0.0)))
     return primary + fallbacks
@@ -5600,6 +5643,10 @@ def ask_model(prompt, system=SYSTEM_PROMPT, budget=None, max_tokens=None, temper
             _ANSWERED_BY[0] = provider["name"]
             if (provider["name"], provider["model"]) not in _ANSWERED_SERVED:
                 _ANSWERED_SERVED.append((provider["name"], provider["model"]))
+            _stage_counts = _STAGE_CALLS.get(_STAGE[0] or "")
+            if _stage_counts is not None:
+                _label = f"{provider['name']} ({provider['model']})"
+                _stage_counts[_label] = _stage_counts.get(_label, 0) + 1
             _PROVIDER_CALLS[0][provider["name"]] = (
                 _PROVIDER_CALLS[0].get(provider["name"], 0) + 1)
             if provider["name"] == "primary":
@@ -8745,6 +8792,20 @@ def _batch_cap_arabic(line):
             "اللي بيحسم أقرب الأول، وبعدهم أكتر الكتب حركة.")
 
 
+def _deep_model_arabic(line):
+    """The deep stage's own model line, in Arabic, with each model quoted."""
+    match = re.match(r"^- Deep stage model: (.+)$", line)
+    if not match:
+        return None
+    parts = []
+    for part in match.group(1).split(", "):
+        item = re.match(r"^(.+?) (\d+) calls?$", part)
+        if not item:
+            return None
+        parts.append(f"«{item.group(1)}» {item.group(2)} نداء")
+    return "- مزوّد المرحلة العميقة: " + "، ".join(parts)
+
+
 def _ar_structural(line):
     """The lines whose shape depends on data, translated by rule."""
     # Run 199 wrote three lines the exact-shape map could not hold, and all three
@@ -9307,6 +9368,10 @@ def render_arabic_report(english):
             continue
         if line.startswith("Whole feed, by category: "):
             out.append(_ar_category_list(line, "كل السوق، بالمجل"))
+            continue
+        _deep_model_ar = _deep_model_arabic(line.strip())
+        if _deep_model_ar:
+            out.append(_deep_model_ar)
             continue
         _capped_ar = _batch_cap_arabic(line.strip())
         if _capped_ar:
@@ -10935,6 +11000,7 @@ def build_latest_report(run_started, counts, quota_hit, suggestions, state,
           if counts.get("picks") and counts.get("picks") != counts.get("suggested", 0)
           else []),
         f"- Model provider: {model_provider_line()}",
+        *([deep_stage_model_line()] if deep_stage_model_line() else []),
         *([f"- Model keys today: {keys_line}"] if keys_line else []),
         "",
         "Markets passing the filters, by category: "
@@ -12496,6 +12562,9 @@ def reset_run_globals(state):
     _MODEL_LAST_STATUS[0] = 0
     _ANSWERED_BY[0] = ""
     _ANSWERED_SERVED.clear()
+    _STAGE[0] = None
+    for _stage_name in _STAGE_CALLS:
+        _STAGE_CALLS[_stage_name].clear()
     _MODEL_ATTEMPTS[0] = 0
     _MODEL_REFUSALS[0] = 0
     _NO_PROVIDER_LOGGED[0] = False
@@ -15766,6 +15835,7 @@ def cmd_scan():
             # for. A run that spends its ceiling on batches leaves the stage that
             # produces a pick with nothing to ask.
             budget.reserve = deep_stage_reserve(budget.total)
+            _STAGE[0] = "batch"
             estimates, batch_stats = estimate_all_markets(_batch_items, budget)
             # The record's bias against the price, removed from every number the
             # batch stage returned. The raw one is kept beside it: the fit reads
@@ -16062,6 +16132,7 @@ def cmd_scan():
     # Stage two: the expensive path, on the few that earned it. The calls the
     # batch stage could not touch are this stage's, so the reserve comes off here.
     budget.reserve = 0
+    _STAGE[0] = "deep"
     tier_rows = []
     sent = 0
     analysed = 0
@@ -16320,6 +16391,7 @@ def cmd_scan():
             "otherwise, not two confirmations.")
         log(f"shared bias on {_SHARED_BIAS[0]} market(s) this run")
 
+    _STAGE[0] = None
     equity_section = ""
     equity_stats = {}
     equity_calls = 0
@@ -29413,6 +29485,59 @@ def cmd_selftest():
     _reserve_off_at = _scan_code.find("budget.reserve = 0", max(0, _batch_at))
     _deep_at = _scan_code.find("for context in shortlist:")
     _pool_at = _scan_code.find("batch_pool_for_pass(_visible_items)")
+    # The deep stage asks the stronger free tiers first and the batch stage asks
+    # them last: on 2027-01-02 the batch stage spent them and every deep analysis
+    # ran on the lite model, which declines half the markets it sees.
+    _chain_saved = {k: globals().get(k) for k in
+                    ("OPENROUTER_API_KEY", "GROQ_API_KEY", "API_KEY", "FALLBACK_API_KEY")}
+    globals()["OPENROUTER_API_KEY"] = "or-key"
+    globals()["GROQ_API_KEY"] = "groq-key"
+    globals()["FALLBACK_API_KEY"] = "lite-key"
+    globals()["API_KEY"] = ""
+    _saved_stage = _STAGE[0]
+    try:
+        _STAGE[0] = "deep"
+        _deep_chain = [p["name"] for p in configured_providers()]
+        _STAGE[0] = "batch"
+        _batch_chain = [p["name"] for p in configured_providers()]
+        _STAGE[0] = None
+        _plain_chain = [p["name"] for p in configured_providers()]
+    finally:
+        _STAGE[0] = _saved_stage
+        for _k, _v in _chain_saved.items():
+            globals()[_k] = _v
+    check("the deep stage asks the free tiers before the lite keys",
+          _deep_chain[:2] == ["openrouter", "openrouter-2"]
+          and _deep_chain.index("groq") < _deep_chain.index("fallback"),
+          str(_deep_chain))
+    check("the batch stage asks the lite keys before the free tiers",
+          _batch_chain.index("fallback") < _batch_chain.index("openrouter"),
+          str(_batch_chain))
+    check("the chain outside a stage keeps its configured order",
+          _plain_chain[:2] == ["openrouter", "openrouter-2"]
+          and _plain_chain.index("openrouter") < _plain_chain.index("fallback"),
+          str(_plain_chain))
+    check("the primary stays first in both stages",
+          "primary" not in _deep_chain and "primary" not in _batch_chain,
+          str((_deep_chain[:1], _batch_chain[:1])))
+    # The deep stage's own model mix, and its Arabic.
+    _stage_saved = {k: dict(v) for k, v in _STAGE_CALLS.items()}
+    try:
+        _STAGE_CALLS["deep"].clear()
+        _STAGE_CALLS["deep"].update({"groq (openai/gpt-oss-120b)": 40,
+                                     "fallback-2 (gemini-3.5-flash-lite)": 17})
+        _dm_line = deep_stage_model_line()
+    finally:
+        for _k in _STAGE_CALLS:
+            _STAGE_CALLS[_k].clear()
+            _STAGE_CALLS[_k].update(_stage_saved[_k])
+    check("the report names the models that carried the deep stage",
+          "groq (openai/gpt-oss-120b) 40 calls" in _dm_line
+          and "fallback-2 (gemini-3.5-flash-lite) 17 calls" in _dm_line, _dm_line)
+    _dm_ar, _dm_left = render_arabic_report(_dm_line)
+    check("the deep stage's model line is Arabic too",
+          not _dm_left and not arabic_latin_words(_dm_ar) and "40" in _dm_ar
+          and "17" in _dm_ar, str((_dm_left, _dm_ar)))
     check("the pass prices the capped pool, not the whole visible feed",
           _pool_at > 0 and _scan_code.find("_visible_items = batch_visible(raw_markets)") < _pool_at
           < _batch_at, f"pool {_pool_at} batch {_batch_at}")
