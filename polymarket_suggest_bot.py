@@ -5089,6 +5089,9 @@ def keys_note(coverage):
         entry = keys.get(name) or {}
         parts.append(f"{name} {_int_or_zero(entry.get('calls'))}"
                      f"/{FREE_TIER_DAILY_CALLS.get(name, 0)}")
+    # Each number is the attempts made on that key, not only the answers: the
+    # provider counts a refused request too, so a count of answers reads as room
+    # that is not there.
     # The report prints this under "Model keys today: ", so a "keys: " prefix here
     # put "Model keys today: keys: fallback 62/450" in front of him on every run.
     return ", ".join(parts)
@@ -5789,6 +5792,12 @@ def ask_model(prompt, system=SYSTEM_PROMPT, budget=None, max_tokens=None, temper
         if provider["name"] == "primary" and model_unavailable():
             continue
         _pace_provider(provider)
+        # Counted before the request, because the provider counts the request: a
+        # 429 still spent one of its day's calls. The report said openrouter 18/50
+        # on run 206 while OpenRouter itself said the day was done, and the gap was
+        # every refused attempt the bot did not count.
+        _PROVIDER_CALLS[0][provider["name"]] = (
+            _PROVIDER_CALLS[0].get(provider["name"], 0) + 1)
         try:
             # Pass only what was asked for: an injected test double that predates
             # the temperature argument must keep working.
@@ -5834,8 +5843,6 @@ def ask_model(prompt, system=SYSTEM_PROMPT, budget=None, max_tokens=None, temper
             if _stage_counts is not None:
                 _label = f"{provider['name']} ({provider['model']})"
                 _stage_counts[_label] = _stage_counts.get(_label, 0) + 1
-            _PROVIDER_CALLS[0][provider["name"]] = (
-                _PROVIDER_CALLS[0].get(provider["name"], 0) + 1)
             if provider["name"] == "primary":
                 _MODEL_FAIL_STREAK[0] = 0
             else:
@@ -29888,6 +29895,65 @@ def cmd_selftest():
     finally:
         for _k, _v in _kn_saved.items():
             globals()[_k] = _v
+    # Run 206: the bot said openrouter 18/50 while OpenRouter itself answered "free
+    # model requests per day" exhausted, because the bot counted answers and the
+    # provider counts requests. A refused attempt is a spent call.
+    # The refusal path also moves the model-health counters, so they are saved too:
+    # a check that leaves the run believing every provider is down breaks the checks
+    # after it.
+    _att_saved = (dict(_PROVIDER_CALLS[0]), set(_EXHAUSTED_KEYS[0]),
+                  dict(_PROVIDER_COOLDOWN[0]), dict(_COOLDOWN_SEEN[0]), _STAGE[0],
+                  (_MODEL_FAIL_STREAK[0], _MODEL_LAST_STATUS[0], _MODEL_REFUSALS[0],
+                   _MODEL_ATTEMPTS[0], _NO_PROVIDER_LOGGED[0]),
+                  dict(_KEY_LAST_CALL[0]),
+                  {k: globals().get(k) for k in
+                   ("OPENROUTER_API_KEY", "GROQ_API_KEY", "API_KEY", "FALLBACK_API_KEY")})
+    globals()["OPENROUTER_API_KEY"] = "or-key"
+    globals()["GROQ_API_KEY"] = "groq-key"
+    globals()["FALLBACK_API_KEY"] = "lite-key"
+    globals()["API_KEY"] = ""
+    _real_post_att = requests.post
+
+    class _Refuse429:
+        status_code = 429
+
+        def json(self):
+            return {"error": {"message": "Rate limit exceeded: free-models-per-day"}}
+
+        def close(self):
+            return None
+
+    try:
+        _PROVIDER_CALLS[0].clear()
+        _EXHAUSTED_KEYS[0] = set()
+        _PROVIDER_COOLDOWN[0].clear()
+        _COOLDOWN_SEEN[0].clear()
+        _STAGE[0] = None
+        requests.post = lambda *a, **k: _Refuse429()
+        try:
+            ask_model("hi")
+        except QuotaExhausted:
+            pass
+        _att_count = dict(_PROVIDER_CALLS[0])
+    finally:
+        requests.post = _real_post_att
+        globals()["_PROVIDER_CALLS"][0].clear()
+        globals()["_PROVIDER_CALLS"][0].update(_att_saved[0])
+        globals()["_EXHAUSTED_KEYS"][0] = _att_saved[1]
+        globals()["_PROVIDER_COOLDOWN"][0].clear()
+        globals()["_PROVIDER_COOLDOWN"][0].update(_att_saved[2])
+        globals()["_COOLDOWN_SEEN"][0].clear()
+        globals()["_COOLDOWN_SEEN"][0].update(_att_saved[3])
+        globals()["_STAGE"][0] = _att_saved[4]
+        (_MODEL_FAIL_STREAK[0], _MODEL_LAST_STATUS[0], _MODEL_REFUSALS[0],
+         _MODEL_ATTEMPTS[0], _NO_PROVIDER_LOGGED[0]) = _att_saved[5]
+        globals()["_KEY_LAST_CALL"][0].clear()
+        globals()["_KEY_LAST_CALL"][0].update(_att_saved[6])
+        for _k, _v in _att_saved[7].items():
+            globals()[_k] = _v
+    check("a refused attempt is counted against the key, as the provider counts it",
+          sum(_att_count.values()) >= 4 and _att_count.get("openrouter", 0) >= 1,
+          str(_att_count))
     check("the key line shows the free tiers' own day counts",
           "groq 27/100" in _kn and "groq-2 11/100" in _kn and "openrouter 18/50" in _kn
           and "fallback 63/450" in _kn, _kn)
