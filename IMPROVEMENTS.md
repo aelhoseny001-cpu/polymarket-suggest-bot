@@ -7356,3 +7356,48 @@ knowing and is not the same as the bar being the binding constraint.
 **What the bot can now do that it could not before:** say where every deep estimate
 lands against the bar it is judged by, instead of only where the ones that lost
 landed.
+
+## Round 392 - the two-framing gate, measured: 22 markets, and which side it presses on
+
+**What was measured.** Run 209 showed three deep markets clearing the six-point bar
+and none becoming a pick: all three stopped at the two-framing gate. So the gate
+was counted over every pass whose log carries its line - 202, 203, 206, 207, 208,
+209 - for 22 deep markets that reached it.
+
+| | count |
+| --- | --- |
+| the two framings agreed on the side | 10 |
+| they disagreed | 12 |
+| the second framing came in below the primary | 18 of 22, by a median of 15 points |
+
+The distance between the two framings, which is exactly the distance between the
+two probabilities because both edges are measured against the same cost:
+
+| | median | within 10 pts | 10-25 | over 25 |
+| --- | --- | --- | --- | --- |
+| when they agreed | 18 | 4 | 6 | 0 |
+| when they disagreed | 16 | 1 | 8 | 3 |
+
+**What the two framings ask.** The primary is the neutral forecaster prompt: "You
+are a careful forecaster who is paid for accuracy, not for having an opinion." The
+second is: "You are the reader whose job is to argue the other side. ... Before you
+give a number, make the case that this market is WRONG IN THE DIRECTION OF NO: that
+YES is overpriced, that the reporting undercuts the bullish reading, or that the
+rules or the timing settle it against YES." Both see the same evidence and the same
+price. They differ by more than phrasing: one is told a direction.
+
+**The result.** The gate is not a lottery - a typical pair sits 15-18 points apart,
+not 40 - but it is not symmetric either. A YES pick needs a reader told to argue NO
+to independently find six points of edge on YES; a NO pick needs that reader to
+agree with the direction it was handed. And of the 10 agreements, every one was
+stopped by "one framing under the bar", so agreement alone never carried a market:
+the binding half of the gate is the bar on the weaker framing, and the weaker
+framing is usually the one told to argue NO.
+
+The gate stays as decided. What would settle quality against bias is scoring the
+two framings separately against settled outcomes, which needs the scored rows that
+do not exist yet.
+
+**What the bot can now do that it could not before:** nothing changed in it this
+round - but the gate's effect, including which side it presses on, is now measured
+instead of assumed.
