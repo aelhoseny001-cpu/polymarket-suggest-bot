@@ -30473,10 +30473,15 @@ def cmd_selftest():
           and STAGE_RANK.get("datum_no_news") == 2
           and "datum_no_news" in REASON_STAGE_LABELS, "tables")
     _datum_src = __import__("inspect").getsource(cmd_scan)
+    # The guard is pinned to the counter it guards: a branch made dead with
+    # "and False" keeps every string in place and would pass an order-only check.
     check("the datum skip sits before the deep call and keeps the market in the record",
           _datum_src.index("datum_kind = datum_market(context[\"market\"])")
           < _datum_src.index("suggestion, reason = full_analysis(context, budget)")
-          and "analysed_row(context[\"market\"], \"datum_no_news\")" in _datum_src,
+          and 'if datum_kind:\n            counts["datum_no_news"]' in _datum_src
+          and "analysed_row(context[\"market\"], \"datum_no_news\")" in _datum_src
+          and "record_coverage(sweep, context[\"market\"].get(\"condition_id\"), "
+              "\"datum_no_news\")" in _datum_src,
           "order")
     check("the report names the models that carried the deep stage",
           "groq (openai/gpt-oss-120b) 40 calls" in _dm_line
