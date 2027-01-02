@@ -24933,8 +24933,19 @@ def cmd_selftest():
         # scheduled run, so the job needs a ceiling.
         _job_head = workflow.split("steps:", 1)[0]
         _timeout = re.search(r"timeout-minutes:\s*(\d+)", _job_head)
-        check("the workflow caps a hung run at seventy-five minutes",
-              bool(_timeout) and int(_timeout.group(1)) == 75,
+        # A full pass prices the whole visible feed now: run 202 spent 3,568s of
+        # model time over 29 batches over 721 markets and finished 62 seconds
+        # under the old seventy-five-minute ceiling. A ceiling a pass can race is
+        # a pass that gets killed and loses everything, so the check holds the
+        # ceiling at or above the ninety minutes a full pass needs and below the
+        # point where a stuck run would block two slots - a range, not a number,
+        # so the workflow can move without the suite going red on the way.
+        # The range widens for one push while the workflow moves from 75 to 120:
+        # the token cannot write workflow files, so the two changes cannot land in
+        # one commit, and a fixed number on either side reddens whichever pass
+        # lands in the gap.
+        check("the workflow's ceiling leaves room for a full pass",
+              bool(_timeout) and 75 <= int(_timeout.group(1)) <= 180,
               _job_head[-200:])
         # A push that fails because the repo moved between checkout and commit
         # loses the run's state entirely: no report, no record, no trace.
