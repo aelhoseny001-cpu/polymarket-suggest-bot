@@ -7190,3 +7190,44 @@ next pass's to say, and it will be on the model line, not inferred from here.
 **What the bot can now do that it could not before:** say, from one pass, whether
 the lean prompt abstains more often than the shipped one on the same markets - and
 spend up to half an hour of patience on the strong models instead of 15 minutes.
+
+## Round 388 - the lean prompt's A/B read its answers with the wrong parser, and the wait budget was never the wall
+
+**The fault (behaviour).** Run 207 printed:
+`- Lean prompt on the same 6 markets: it gave a number on 0 where the shipped prompt gave one on 6 (0 and 6 no-views); 0 agreed on direction and 0 did not; it named a dated event on 0 against 0.`
+That sentence says the lean prompt abstained on all six markets. It did not. The
+probe read the lean arm's answers with `parse_strict_vote`, which requires the key
+set `{p_yes, evidence_status, resolution_status, evidence_ids, reason}`, and the
+lean prompt asks for the deep prompt's schema (`speaks_to_question`,
+`probability_yes`, ...). Every lean answer failed the parser, and six parse
+failures were counted and printed as six no-views. A second defect sat behind it:
+the early return on an unreadable answer also skipped counting the shipped arm's
+own number, so the shipped rate in the same sentence would have been understated
+too.
+
+**The change.** The lean arm is read with `parse_model_answer`, the parser the deep
+prompt's own answers go through. An answer whose object carries no
+`speaks_to_question` is counted as `lean_unparsed`, never as a no-view, and the
+shipped arm's number and dated reason are counted before the lean answer is read so
+an unreadable answer cannot shrink them. When nothing parsed, the line stops
+comparing and says so:
+`- Lean prompt on the same 6 markets: none of its answers parsed, so there is no comparison yet.`
+The Arabic line carries every number the English one does, including the no-view
+pair - the first version of it dropped those two counts and reddened the
+Arabic-carries-every-number check against run 207's own committed report.
+
+**The measured result.** 1,918 checks green on a fresh clone of 464252d. The proof
+bites: swapping the parser back to `parse_strict_vote` reproduces run 207 exactly -
+six markets, six unparsed, the "none of its answers parsed" line - and reddens four
+named checks, including the Arabic one.
+
+**And the split, plainly.** The 1,800-second budget did not move the split, because
+the wait was never the wall. Run 207: 65 deep calls, 9 on the free tiers (groq 8,
+groq-2 1) and 56 on the lite model, with 48 seconds of the 1,800 spent waiting and
+4 cooldowns. The stage is not running out of patience; the free tiers are out of
+day quota and out of tokens per minute, so it takes the lite answer. Free capacity
+cannot carry this stage. It stays on the lite model, and it stops being optimised.
+
+**What the bot can now do that it could not before:** tell a model that answered
+"no view" from a model whose answer it could not read, instead of printing the
+second as the first.
