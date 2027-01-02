@@ -8712,6 +8712,29 @@ def _ar_category_list(text, prefix_ar):
     return f"{prefix_ar}: {tail}"
 
 
+def _batch_stop_arabic(sentence):
+    """The stop sentence the batch line gained, in Arabic.
+
+    It carries a provider's own exception name and no numbers, so the name is
+    quoted exactly as the English page quotes it and the sentence around it is
+    translated by shape.
+    """
+    match = re.match(r"^The stage stopped there: the run's call budget was spent, "
+                     r"so the rest of the list was not asked\.$", sentence)
+    if match:
+        return "المرحلة وقفت هنا: ميزانية نداءات التشغيل خلصت، فباقي القائمة ماتسألش عنه."
+    match = re.match(r"^The stage stopped there: no provider was configured, so the "
+                     r"rest of the list was not asked\.$", sentence)
+    if match:
+        return "المرحلة وقفت هنا: مفيش مزوّد متظبط، فباقي القائمة ماتسألش عنه."
+    match = re.match(r"^The stage stopped there: the provider raised «(.+?)», so the "
+                     r"rest of the list was not asked\.$", sentence)
+    if match:
+        return (f"المرحلة وقفت هنا: المزوّد رمى «{match.group(1)}»، فباقي القائمة "
+                "ماتسألش عنه.")
+    return sentence
+
+
 def _ar_structural(line):
     """The lines whose shape depends on data, translated by rule."""
     # Run 199 wrote three lines the exact-shape map could not hold, and all three
@@ -8798,6 +8821,10 @@ def _ar_structural(line):
     # before matching and the map's own key is unescaped to compare: matching
     # them against each other with regexes was where this went wrong twice.
     _plain_line = line.replace("\\", "")
+    _stop_en = ""
+    _stop_split = re.match(r"^(.*?)\. (The stage stopped there: .+)$", _plain_line)
+    if _stop_split:
+        _plain_line, _stop_en = _stop_split.group(1) + ".", _stop_split.group(2)
     match = re.match(r"^(- Batch estimates: .+?)\. Batches that failed: (\d+) "
                      r"\((.+)\)\.$", _plain_line)
     if match:
@@ -8812,8 +8839,11 @@ def _ar_structural(line):
             # The count keeps its digit: the parity check compares the Arabic
             # page's numbers with the English page's, in order, and a spelled-out
             # "دفعتين" would drop the 2 the English line carries.
-            return _arabic_page_plain(
-                f"{base} وفشلت دفعات: {int(match.group(2))} («{match.group(3)}»).")
+            _line_ar = (f"{base} وفشلت دفعات: {int(match.group(2))} "
+                        f"(«{match.group(3)}»).")
+            if _stop_en:
+                _line_ar += " " + _batch_stop_arabic(_stop_en)
+            return _arabic_page_plain(_line_ar)
     # Three lines whose English text changes with the run's own numbers, so an
     # exact-shape template goes stale the moment a hash or a gate list changes:
     # the 07:07 pass on 2027-01-01 left all three in English inside the Arabic
@@ -14743,6 +14773,30 @@ def estimate_message_lines(rows, limit=MESSAGE_TOP_ROWS, counts=None):
             "entered."]
 
 
+def _batch_stop_note(stats):
+    """Why the batch stage stopped asking, when it stopped before the list ran out.
+
+    Run 200's line read "Batches that failed: 3 (the answer was cut off before the
+    array closed)" while a fourth batch had raised a rate limit and stopped the
+    stage with 50 markets never asked at all. A stage that died of a quota and a
+    stage that asked everything and got bad answers read exactly the same, and the
+    reader cannot tell which run he is looking at.
+    """
+    last = (stats or [{}])[-1] if stats else {}
+    error = str((last or {}).get("error") or "")
+    if error == "run budget spent":
+        return ("The stage stopped there: the run's call budget was spent, so the "
+                "rest of the list was not asked.")
+    if error == "no provider":
+        return ("The stage stopped there: no provider was configured, so the rest of "
+                "the list was not asked.")
+    if error.startswith("the provider raised "):
+        name = error[len("the provider raised "):].strip().rstrip(".")
+        return (f"The stage stopped there: the provider raised «{name}», so the rest "
+                "of the list was not asked.")
+    return ""
+
+
 def batch_report_line(stats):
     """What the batches did, in the report: the measurement, not a claim."""
     if not stats:
@@ -14761,6 +14815,9 @@ def batch_report_line(stats):
             f"{unknown} ids not asked for, {no_view} no view)")
     if errors:
         line += f". Batches that failed: {len(errors)} ({errors[0]})"
+    stop = _batch_stop_note(stats)
+    if stop:
+        line += f". {stop}"
     return line
 
 
@@ -31138,6 +31195,33 @@ def cmd_selftest():
         "- " + _markdown_escape(_nv_line[2:]) + "\\.")
     check("the no-view count is Arabic too",
           not _nv_left and "من غير رأي" in _nv_ar, str((_nv_left, _nv_ar[-160:])))
+    # Run 200: a fourth batch raised a rate limit and stopped the stage with 50
+    # markets never asked, and the line read exactly like a stage that had asked
+    # everything and got bad answers.
+    _stopped = batch_report_line([{"size": 25, "answered": 12, "no_view": 0,
+                                   "missing": 13, "unknown": 0, "seconds": 8.0,
+                                   "error": "the answer was cut off before the array closed",
+                                   "attempts": 2},
+                                  {"size": 25, "answered": 0, "no_view": 0,
+                                   "missing": 25, "unknown": 0, "seconds": 0.0,
+                                   "error": "the provider raised QuotaExhausted",
+                                   "attempts": 1}])
+    check("a batch stage that stopped early says why it stopped",
+          "The stage stopped there: the provider raised «QuotaExhausted»" in _stopped,
+          _stopped[-160:])
+    _complete = batch_report_line([{"size": 25, "answered": 24, "no_view": 1,
+                                    "missing": 0, "unknown": 0, "seconds": 8.0,
+                                    "error": "", "attempts": 1}])
+    check("a stage that asked everything carries no stop sentence",
+          "The stage stopped there" not in _complete, _complete[-120:])
+    # The writer strips the note's own full stop and adds one, so the page carries
+    # a single period; the test builds the same shape.
+    _stopped_ar, _stopped_left = render_arabic_report(
+        "- " + _markdown_escape(_stopped[2:].rstrip(".")) + "\\.")
+    check("the stop sentence is Arabic too, with the exception quoted",
+          not _stopped_left and "المرحلة وقفت هنا" in _stopped_ar
+          and "«QuotaExhausted»" in _stopped_ar,
+          str((_stopped_left, _stopped_ar[-200:])))
     # The single-batch line carries one number fewer than the plural one, because
     # the batch count is the word "one" there. Its Arabic value was written for
     # the plural shape, so every number after the count landed one place to the
