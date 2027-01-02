@@ -8810,12 +8810,20 @@ def _batch_stop_arabic(sentence):
 
 
 def _batch_cap_arabic(line):
-    """The line a pass owes the reader when the batch stage prices a capped pool."""
+    """The line a pass owes the reader when the batch stage prices a capped pool.
+
+    It reaches the page as a bullet with an escaped full stop, so both are taken
+    off before the shape is matched and the bullet is put back on the Arabic line.
+    """
+    text = line.strip()
+    if text.startswith("- "):
+        text = text[2:]
+    text = text.replace("\\", "")
     match = re.match(r"^The batch stage priced (\d+) of (\d+) visible markets: the "
-                     r"ones settling soonest first, then the busiest books\.$", line)
+                     r"ones settling soonest first, then the busiest books\.$", text)
     if not match:
         return None
-    return (f"مرحلة الدفعة سعّرت {match.group(1)} من {match.group(2)} سوق ظاهر: "
+    return (f"- مرحلة الدفعة سعّرت {match.group(1)} من {match.group(2)} سوق ظاهر: "
             "اللي بيحسم أقرب الأول، وبعدهم أكتر الكتب حركة.")
 
 
@@ -29696,9 +29704,13 @@ def cmd_selftest():
           [i["condition_id"] for i in batch_pool_for_pass(_pool_mixed, limit=3)]
           == ["near1", "near2", "busy"],
           str([i["condition_id"] for i in batch_pool_for_pass(_pool_mixed, limit=3)]))
+    # The page's own shape: a bullet, escaped by the writer. The undashed form is
+    # what the check used to use, and run 204 went red because the page carries
+    # "- ... books\\." and the rule only knew the sentence on its own.
     _cap_ar, _cap_left = render_arabic_report(
-        "The batch stage priced 400 of 721 visible markets: the ones settling soonest "
-        "first, then the busiest books.")
+        "- " + _markdown_escape("The batch stage priced 400 of 721 visible markets: "
+                                "the ones settling soonest first, then the busiest "
+                                "books") + "\\.")
     check("the capped pool is said in Arabic too",
           not _cap_left and not arabic_latin_words(_cap_ar) and "400" in _cap_ar
           and "721" in _cap_ar, str((_cap_left, _cap_ar)))
