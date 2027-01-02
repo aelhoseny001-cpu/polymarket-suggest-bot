@@ -7093,3 +7093,11 @@ Two couplings this exposed and fixed. `framing_edges` read the primary framing's
 **The change.** The run counts rate-limit cooldowns per stage, and the report carries a line when the deep stage had any: "The free tiers were rate limited 3 times in the deep stage; each time the key cooled for a minute and came back." No cooldowns, no line. It is Arabic too.
 
 **Measured.** Suite 1,898 checks, green on a fresh clone of the pushed commit, taken after the runner's report commit landed rather than before it (was 1,895). Three checks hold it: no cooldowns means no line, the count reads "1 time" and "3 times", and the line is Arabic. Proven to bite - pinning the counter to zero reddens two of them and leaves a bare bullet on the Arabic page.
+
+## Round 383 - The key line did not mention the keys that decided the deep stage
+
+**What was wrong.** "Model keys today" listed the five lite keys and nothing else, so run 205's reader could see `fallback 63/450` five times and no sign of Groq - the tier that answered six deep calls and then rate-limited, sending the other 86 to the lite keys. The one line in the report that says which keys have room left was silent about the keys whose limits decided the run.
+
+**The change.** The line carries the free tiers too, each against its own daily cap: `groq 27/100`, `groq-2 11/100`, `openrouter 18/50`. They appear only when their key is configured, and the Arabic page keeps the tier names as names and translates the rest.
+
+**Measured.** Suite 1,900 checks, green on a fresh clone of the pushed commit, taken after the runner's report commit (was 1,898). Two checks hold it: the free tiers appear with their own caps beside the lite keys, and the line reads in Arabic with the counts intact. Proven to bite - dropping the free tiers from the line reddens both and leaves `- مفاتيح الموديل النهارده: fallback 63/450` alone on the Arabic page.

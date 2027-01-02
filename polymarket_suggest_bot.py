@@ -802,6 +802,12 @@ PROVIDER_MIN_INTERVAL_SECONDS = 6
 # deep stage got 4 calls out of Groq before a 429 dropped the key for the whole run,
 # with 196 of its day still unspent.
 FREE_TIER_MIN_INTERVAL_SECONDS = 7
+# What each free tier may spend in a day, from the account's own limits: Groq's cap
+# is per model (100 requests), OpenRouter's free tier is 50 a day on this account.
+# The report shows these beside the lite keys because they are what decides whether
+# the deep stage can run on the stronger models at all.
+FREE_TIER_DAILY_CALLS = {"openrouter": 50, "openrouter-2": 50,
+                         "groq": 100, "groq-2": 100}
 # A 429 on a free tier is usually the minute, not the day. One cooldown, then the
 # key is back in the chain; a second 429 drops it for the run as before.
 FREE_TIER_COOLDOWN_SECONDS = 60
@@ -5060,6 +5066,16 @@ def keys_note(coverage):
     for name in fallback_key_names():
         entry = keys.get(name) or {}
         parts.append(f"{name} {_int_or_zero(entry.get('calls'))}/{key_day_budget()}")
+    # The free tiers' own counts: run 205's deep stage fell to the lite keys because
+    # Groq was rate limited, and the line that says which keys have room left did not
+    # mention Groq at all.
+    configured = {provider["name"] for provider in configured_providers()}
+    for name in FREE_TIER_NAMES:
+        if name not in configured:
+            continue
+        entry = keys.get(name) or {}
+        parts.append(f"{name} {_int_or_zero(entry.get('calls'))}"
+                     f"/{FREE_TIER_DAILY_CALLS.get(name, 0)}")
     # The report prints this under "Model keys today: ", so a "keys: " prefix here
     # put "Model keys today: keys: fallback 62/450" in front of him on every run.
     return ", ".join(parts)
@@ -8875,6 +8891,24 @@ def _cooldown_arabic(line):
             "وكل مرة المفتاح برد دقيقة ورجع.")
 
 
+def _keys_line_arabic(line):
+    """The "Model keys today" line, in Arabic, with the key labels kept as names."""
+    text = line.strip()
+    if text.startswith("- "):
+        text = text[2:]
+    text = text.replace("\\", "")
+    if not text.startswith("Model keys today: "):
+        return None
+    tail = text[len("Model keys today: "):].rstrip(".")
+    parts = []
+    for part in tail.split(", "):
+        item = re.match(r"^([A-Za-z0-9\-]+) (\d+)/(\d+)$", part)
+        if not item:
+            return None
+        parts.append(f"{item.group(1)} {item.group(2)}/{item.group(3)}")
+    return "- مفاتيح الموديل النهارده: " + "، ".join(parts)
+
+
 def _ar_structural(line):
     """The lines whose shape depends on data, translated by rule."""
     # Run 199 wrote three lines the exact-shape map could not hold, and all three
@@ -9438,6 +9472,10 @@ def render_arabic_report(english):
         if line.startswith("Whole feed, by category: "):
             out.append(_ar_category_list(line, "كل السوق، بالمجل"))
             continue
+        _keys_ar = _keys_line_arabic(line.strip())
+        if _keys_ar:
+            out.append(_keys_ar)
+            continue
         _cool_ar = _cooldown_arabic(line.strip())
         if _cool_ar:
             out.append(_cool_ar)
@@ -9587,6 +9625,7 @@ REPORT_NUMBER = re.compile(r"[0-9]+(?:[.,][0-9]+)*")
 # What may stay in Latin letters in the Arabic report: the names of the things,
 # not prose. Anything else in Latin letters is English the translation missed.
 AR_ALLOWED_LATIN = frozenset({
+    "groq", "groq-2", "openrouter", "openrouter-2",
     "utc", "yes", "no", "new", "brier", "p&l", "santiment", "fallback", "gemini",
     "flash", "lite", "kelly", "csv", "markets", "en", "ar", "md", "https", "http",
     "polymarket", "com", "www", "html", "github", "io", "aelhoseny", "cpu",
@@ -29651,6 +29690,28 @@ def cmd_selftest():
         _one_cd = deep_stage_cooldown_line()
     finally:
         _STAGE_COOLDOWNS.update(_cd_saved)
+    # Run 205's deep stage fell to the lite keys because Groq was rate limited, and
+    # the line saying which keys have room left did not mention Groq at all.
+    _kn_saved = {k: globals().get(k) for k in
+                 ("OPENROUTER_API_KEY", "GROQ_API_KEY", "API_KEY", "FALLBACK_API_KEY")}
+    globals()["OPENROUTER_API_KEY"] = "or-key"
+    globals()["GROQ_API_KEY"] = "groq-key"
+    globals()["FALLBACK_API_KEY"] = "lite-key"
+    globals()["API_KEY"] = ""
+    try:
+        _kn = keys_note({"keys": {"fallback": {"calls": 63}, "groq": {"calls": 27},
+                                  "groq-2": {"calls": 11}, "openrouter": {"calls": 18}}})
+    finally:
+        for _k, _v in _kn_saved.items():
+            globals()[_k] = _v
+    check("the key line shows the free tiers' own day counts",
+          "groq 27/100" in _kn and "groq-2 11/100" in _kn and "openrouter 18/50" in _kn
+          and "fallback 63/450" in _kn, _kn)
+    _kn_ar, _kn_left = render_arabic_report(
+        "- " + _markdown_escape("Model keys today: " + _kn) + "\\.")
+    check("the key line is Arabic too, with the tier names kept",
+          not _kn_left and not arabic_latin_words(_kn_ar) and "27/100" in _kn_ar,
+          str((_kn_left, _kn_ar)))
     check("a deep stage with no cooldowns carries no cooldown line",
           _no_cd == "", _no_cd)
     check("the cooldowns that pushed the deep stage onto the lite keys are counted",
