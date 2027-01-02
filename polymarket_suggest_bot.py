@@ -4368,21 +4368,26 @@ Return exactly this JSON, no markdown, no extra keys:
 # meant almost nothing. The second call is now asked a different question - argue
 # the other side, then give your own number - so agreement means two routes
 # reached the same place, and disagreement is information rather than rounding.
-OPPOSED_PROMPT = """You are the reader whose job is to argue the other side.
+# Side-neutral since 2027-01-02. It used to open "You are the reader whose job is
+# to argue the other side ... make the case that this market is WRONG IN THE
+# DIRECTION OF NO". A reader told to argue NO is not an independent second view,
+# and it showed: over 22 deep markets the second estimate came in below the
+# primary on 18 of them, by a median of 15 points. The agreement rule wants two
+# independent readings of one question, so the direction is gone and the reader is
+# told to find where the market is wrong in either direction, or that it is not.
+OPPOSED_PROMPT = """You are a second reader, with no stake in the answer.
 
 You get the question, its resolution rules, the market's price and the same
-reporting the other reader saw. Before you give a number, make the case that this
-market is WRONG IN THE DIRECTION OF NO: that YES is overpriced, that the
-reporting undercuts the bullish reading, or that the rules or the timing settle
-it against YES. That case is the work; the number comes after it.
+reporting the other reader saw. Read the evidence fresh and decide for yourself
+where this market is wrong - in either direction. If the reporting settles nothing
+and the price looks fair, say so plainly: that is a useful answer, not a failure.
 
 Rules you must follow:
-1. The case you build must come from the reporting and the rules, not from the
-   fact that you were asked to argue. If the facts do not support a case for NO,
-   say so in one line and say it plainly.
-2. The number is your honest probability that the question resolves YES, not a
-   rhetorical one. If the case for NO turns out weaker than the price implies,
-   your number must be above the price, whatever you were able to argue.
+1. Work from the reporting and the rules. The price is context, not evidence: do
+   not copy it, and do not let it pull your number.
+2. The number is your honest probability that the question resolves YES. Where
+   your reading differs from the price, say in one line what the market is
+   missing.
 3. Never claim certainty. Probabilities stay inside 0.03 to 0.97.
 4. Read the resolution rules as a settler would, not as a reader of the title.
 5. If the reporting tells you nothing that moves the probability, answer
@@ -4401,7 +4406,7 @@ Return exactly this JSON, no markdown, no extra keys:
  "resolution_risk": "clear"|"technicality"|"unclear",
  "resolution_note": "one short line: what decides it, or what is unclear",
  "used_sources": [indices of the sources you actually used],
- "case_for_no": "one line: the strongest case that YES is overpriced"}"""
+ "case_against_my_number": "one line: the strongest argument against the number you gave"}"""
 
 
 # The adversarial pass. Its job is not to be balanced; it is to find the
@@ -30426,6 +30431,22 @@ def cmd_selftest():
           _EDGE_BANDS[0]["under 0"] == 1 and sum(_EDGE_BANDS[0].values()) == 10,
           str(_EDGE_BANDS[0]))
     _EDGE_BANDS[0].clear()
+    # The second reader is the independence the agreement rule rests on. A prompt
+    # that tells it which side to argue measures the prompt, not the market.
+    _opp_low = OPPOSED_PROMPT.lower()
+    check("the second reader is told no direction and keeps its own schema",
+          not any(_w in _opp_low for _w in ("argue the other side", "direction of no",
+                                            "case for no", "yes is overpriced",
+                                            "undercuts the bullish"))
+          and "in either direction" in _opp_low
+          and "case_against_my_number" in OPPOSED_PROMPT
+          and "speaks_to_question" in OPPOSED_PROMPT
+          and "probability_yes" in OPPOSED_PROMPT, OPPOSED_PROMPT[:160])
+    check("the second reader still carries the injection guard and the blind form",
+          "<<<SOURCE n BEGIN>>>" in OPPOSED_PROMPT and "[FLAGGED]" in OPPOSED_PROMPT
+          and "not told the price" in BLIND_OPPOSED_PROMPT
+          and "market's price" not in BLIND_OPPOSED_PROMPT.lower(),
+          BLIND_OPPOSED_PROMPT[:160])
     check("the lean-prompt probe is switched off after run 208 rejected it",
           DEEP_AB_ENABLED is False
           and "if DEEP_AB_ENABLED and isinstance(_deep, dict)" in
