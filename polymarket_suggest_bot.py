@@ -29261,6 +29261,27 @@ def cmd_selftest():
           _gate_at < _save_at < _send_at
           and _scan_code.index('state["runs"].append(') < _send_at
           and "The record is written before anything is sent" in _scan_code, "")
+    # The reserve is only worth anything if it is set before the batch stage spends
+    # and taken off before the deep stage asks: held too long, the deep stage
+    # starves itself; not set at all, the batch stage spends its calls. Both are
+    # silent in a green suite, so the placement is pinned here.
+    # find(), not index(): a missing line is a failed check with the positions in
+    # the message, not a traceback out of the suite.
+    _reserve_set_at = _scan_code.find("budget.reserve = deep_stage_reserve(budget.total)")
+    _batch_at = _scan_code.find("estimate_all_markets(_batch_items, budget)")
+    _reserve_off_at = _scan_code.find("budget.reserve = 0", max(0, _batch_at))
+    _deep_at = _scan_code.find("for context in shortlist:")
+    check("the deep stage's calls are held before the batch stage spends",
+          -1 not in (_reserve_set_at, _batch_at, _reserve_off_at, _deep_at)
+          and _reserve_set_at < _batch_at < _reserve_off_at < _deep_at,
+          f"set {_reserve_set_at} batch {_batch_at} off {_reserve_off_at} deep {_deep_at}")
+    # The company watch spends out of the same run budget, so it must come after
+    # the deep stage has had its calls - otherwise it is another stage that can
+    # eat the picks' budget before the picks are made.
+    _equity_at = _scan_code.find("run_equities(state, equity_budget)")
+    check("the company watch spends after the deep stage, not before it",
+          _deep_at >= 0 and _equity_at > _deep_at,
+          f"deep {_deep_at}, equity {_equity_at}")
     # The arbitrage alert is a message too. It used to be sent from where the
     # mispricing was found, before the record was written, so a phone could be
     # told about one by a run that then raised and left no trace of itself.
