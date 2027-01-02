@@ -811,6 +811,19 @@ FREE_TIER_DAILY_CALLS = {"openrouter": 50, "openrouter-2": 50,
 # A 429 on a free tier is usually the minute, not the day. One cooldown, then the
 # key is back in the chain; a second 429 drops it for the run as before.
 FREE_TIER_COOLDOWN_SECONDS = 60
+# The deep stage is allowed to wait for a cooling free tier instead of dropping to
+# the lite model, but not without a ceiling: no single market waits more than this
+# between calls, the stage's whole waiting is capped, and the run's own clock stops
+# it at 90 minutes so a pass cannot walk into the job's 120-minute ceiling.
+DEEP_WAIT_PER_CALL_SECONDS = 90
+DEEP_WAIT_BUDGET_SECONDS = 900
+DEEP_WAIT_RUN_LIMIT_MINUTES = 90
+_RUN_STARTED = [None]
+_STAGE_WAITED = {"batch": 0.0, "deep": 0.0}
+_STAGE_WAIT_SKIPS = {"batch": 0, "deep": 0}
+# The provider's own words for a 429, per tier: the count in the report says how
+# often a tier was refused, and this says what it was refused for.
+_PROVIDER_429_DETAIL = [{}]
 _KEY_LAST_CALL = [{}]
 _PROVIDER_COOLDOWN = [{}]
 _COOLDOWN_SEEN = [{}]
@@ -5304,6 +5317,47 @@ def deep_stage_cooldown_line():
             "stage; each time the key cooled for a minute and came back.")
 
 
+def deep_stage_wait_line():
+    """What the deep stage spent waiting for a cooling free tier, and what it gave up.
+
+    Ahmed's rule: wait for the strong models, but never let one market sit for more
+    than ninety seconds, never let the stage's waiting run away, and never let the
+    run walk into the job's ceiling. A stage that stopped waiting has to say so, or
+    the model line reads as a choice again.
+    """
+    waited = round(_STAGE_WAITED.get("deep") or 0)
+    skipped = _int_or_zero(_STAGE_WAIT_SKIPS.get("deep"))
+    if not waited and not skipped:
+        return ""
+    cap = DEEP_WAIT_PER_CALL_SECONDS
+    if waited and skipped:
+        return (f"- Deep stage waiting: {waited}s spent waiting for a cooling free "
+                f"tier; {skipped} waits were skipped because they would have passed "
+                f"the {cap}s cap, so the lite keys answered those.")
+    if waited:
+        return (f"- Deep stage waiting: {waited}s spent waiting for a cooling free "
+                "tier.")
+    return (f"- Deep stage waiting: {skipped} waits were skipped because they would "
+            f"have passed the {cap}s cap, so the lite keys answered those.")
+
+
+def free_tier_limit_line():
+    """What the free tiers said when they refused, in their own words.
+
+    The count of cooldowns says how often a tier was refused; this says what it was
+    refused for. OpenRouter refused every call of run 205 at 18 of its 50 a day, and
+    the report could not say why.
+    """
+    details = _PROVIDER_429_DETAIL[0]
+    if not details:
+        return ""
+    parts = [f"{name} said «{details[name]}»" for name in FREE_TIER_NAMES
+             if details.get(name)]
+    if not parts:
+        return ""
+    return "- Free tier limit: " + ", ".join(parts)
+
+
 def deep_stage_model_line():
     """Which models carried the deep stage this run, and how many calls each.
 
@@ -5606,7 +5660,15 @@ def _provider_request(provider, prompt, system, max_tokens=None, temperature=Non
         response = requests.post(url, json=body, timeout=LLM_TIMEOUT,
                                  headers=headers, stream=stream)
         if response.status_code == 429:
-            log(f"{provider['name']} provider quota or rate limit hit (429)")
+            try:
+                _429_payload = response.json()
+            except ValueError:
+                _429_payload = None
+            _429_detail = redact(_provider_error_detail(_429_payload) or "")
+            if _429_detail:
+                _PROVIDER_429_DETAIL[0][provider["name"]] = _429_detail
+            log(f"{provider['name']} provider quota or rate limit hit (429)"
+                + (f": {_429_detail}" if _429_detail else ""))
             raise QuotaExhausted()
         if response.status_code != 200:
             try:
@@ -5642,6 +5704,62 @@ def _provider_request(provider, prompt, system, max_tokens=None, temperature=Non
             response.close()
 
 
+def _configured_free_tiers():
+    """The free tiers this run has a key for, in chain order."""
+    names = []
+    if OPENROUTER_API_KEY:
+        names.append("openrouter")
+        if OPENROUTER_MODEL_2:
+            names.append("openrouter-2")
+    if GROQ_API_KEY:
+        names.append("groq")
+        if GROQ_MODEL_2:
+            names.append("groq-2")
+    return names
+
+
+def _deep_wait_seconds():
+    """How long the deep stage may sleep for a cooling free tier, right now.
+
+    Zero when this is not the deep stage, when a free tier is already available,
+    when the wait would pass the per-call cap, when the stage has spent its waiting
+    budget, or when the run itself is near its own ceiling. Every zero is recorded
+    so the report can say the lite keys answered because the wait was refused, not
+    because the strong models were never wanted.
+    """
+    if _STAGE[0] != "deep":
+        return 0.0
+    # The configured tiers, not the offered chain: a cooling tier is exactly what
+    # is missing from the chain, and reading the chain made this always zero.
+    free = _configured_free_tiers()
+    if not free:
+        return 0.0
+    now = time.monotonic()
+    if any(name not in _EXHAUSTED_KEYS[0]
+           and _PROVIDER_COOLDOWN[0].get(name, 0.0) <= now
+           for name in free):
+        # One is already available; the chain will use it without waiting.
+        return 0.0
+    waits = [until - now for name, until in _PROVIDER_COOLDOWN[0].items()
+             if name in free and name not in _EXHAUSTED_KEYS[0] and until > now]
+    if not waits:
+        return 0.0
+    wait = min(waits)
+    if wait > DEEP_WAIT_PER_CALL_SECONDS:
+        _STAGE_WAIT_SKIPS["deep"] += 1
+        return 0.0
+    if _STAGE_WAITED["deep"] + wait > DEEP_WAIT_BUDGET_SECONDS:
+        _STAGE_WAIT_SKIPS["deep"] += 1
+        return 0.0
+    started = _RUN_STARTED[0]
+    if started is not None:
+        elapsed = (now_utc() - started).total_seconds()
+        if elapsed + wait > DEEP_WAIT_RUN_LIMIT_MINUTES * 60:
+            _STAGE_WAIT_SKIPS["deep"] += 1
+            return 0.0
+    return wait
+
+
 def ask_model(prompt, system=SYSTEM_PROMPT, budget=None, max_tokens=None, temperature=None):
     """Ask the configured provider, and fall back to a second one if it refuses.
 
@@ -5649,6 +5767,12 @@ def ask_model(prompt, system=SYSTEM_PROMPT, budget=None, max_tokens=None, temper
     fallback call is the same question asked again because the first provider
     could not serve it, and counting it twice would make the cap lie.
     """
+    _deep_wait = _deep_wait_seconds()
+    if _deep_wait > 0:
+        # The deep stage waits for a cooling free tier rather than taking the lite
+        # answer: the strong models are the point of the stage.
+        time.sleep(_deep_wait)
+        _STAGE_WAITED["deep"] += _deep_wait
     providers = configured_providers()
     if not providers:
         log("no model provider is configured -- cannot ask for a probability")
@@ -8909,6 +9033,51 @@ def _keys_line_arabic(line):
     return "- مفاتيح الموديل النهارده: " + "، ".join(parts)
 
 
+def _wait_arabic(line):
+    """The deep stage's waiting line, in Arabic, in its three shapes."""
+    text = line.strip()
+    if text.startswith("- "):
+        text = text[2:]
+    text = text.replace("\\", "").rstrip(".")
+    match = re.match(r"^Deep stage waiting: (\d+)s spent waiting for a cooling free "
+                     r"tier; (\d+) waits were skipped because they would have passed "
+                     r"the (\d+)s cap, so the lite keys answered those$", text)
+    if match:
+        return (f"- انتظار المرحلة العميقة: {match.group(1)} ثانية انتظار لمفتاح مجاني "
+                f"بيبرد؛ و{match.group(2)} انتظار اتخطّى لأنه كان هيتعدّى حد "
+                f"{match.group(3)} ثانية، فاللي فات ده جاوبت عليه مفاتيح اللايت.")
+    match = re.match(r"^Deep stage waiting: (\d+)s spent waiting for a cooling free "
+                     r"tier$", text)
+    if match:
+        return (f"- انتظار المرحلة العميقة: {match.group(1)} ثانية انتظار لمفتاح "
+                "مجاني بيبرد.")
+    match = re.match(r"^Deep stage waiting: (\d+) waits were skipped because they "
+                     r"would have passed the (\d+)s cap, so the lite keys answered "
+                     r"those$", text)
+    if match:
+        return (f"- انتظار المرحلة العميقة: {match.group(1)} انتظار اتخطّى لأنه كان "
+                f"هيتعدّى حد {match.group(2)} ثانية، فاللي فات ده جاوبت عليه مفاتيح "
+                "اللايت.")
+    return None
+
+
+def _limit_arabic(line):
+    """The free-tier refusal line, in Arabic, with each provider's words quoted."""
+    text = line.strip()
+    if text.startswith("- "):
+        text = text[2:]
+    text = text.replace("\\", "").rstrip(".")
+    if not text.startswith("Free tier limit: "):
+        return None
+    parts = []
+    for part in text[len("Free tier limit: "):].split(", "):
+        item = re.match(r"^([A-Za-z0-9\-]+) said «(.+)»$", part)
+        if not item:
+            return None
+        parts.append(f"{item.group(1)} قال «{item.group(2)}»")
+    return "- حد الطبقة المجانية: " + "، ".join(parts)
+
+
 def _ar_structural(line):
     """The lines whose shape depends on data, translated by rule."""
     # Run 199 wrote three lines the exact-shape map could not hold, and all three
@@ -9471,6 +9640,14 @@ def render_arabic_report(english):
             continue
         if line.startswith("Whole feed, by category: "):
             out.append(_ar_category_list(line, "كل السوق، بالمجل"))
+            continue
+        _wait_ar = _wait_arabic(line.strip())
+        if _wait_ar:
+            out.append(_wait_ar)
+            continue
+        _limit_ar = _limit_arabic(line.strip())
+        if _limit_ar:
+            out.append(_limit_ar)
             continue
         _keys_ar = _keys_line_arabic(line.strip())
         if _keys_ar:
@@ -11114,6 +11291,8 @@ def build_latest_report(run_started, counts, quota_hit, suggestions, state,
         f"- Model provider: {model_provider_line()}",
         *([deep_stage_model_line()] if deep_stage_model_line() else []),
         *([deep_stage_cooldown_line()] if deep_stage_cooldown_line() else []),
+        *([deep_stage_wait_line()] if deep_stage_wait_line() else []),
+        *([free_tier_limit_line()] if free_tier_limit_line() else []),
         *([f"- Model keys today: {keys_line}"] if keys_line else []),
         "",
         "Markets passing the filters, by category: "
@@ -12682,6 +12861,10 @@ def reset_run_globals(state):
         _STAGE_CALLS[_stage_name].clear()
     for _stage_name in _STAGE_COOLDOWNS:
         _STAGE_COOLDOWNS[_stage_name] = 0
+    _STAGE_WAITED.update({"batch": 0.0, "deep": 0.0})
+    _STAGE_WAIT_SKIPS.update({"batch": 0, "deep": 0})
+    _PROVIDER_429_DETAIL[0].clear()
+    _RUN_STARTED[0] = None
     _MODEL_ATTEMPTS[0] = 0
     _MODEL_REFUSALS[0] = 0
     _NO_PROVIDER_LOGGED[0] = False
@@ -15791,6 +15974,7 @@ def cmd_scan():
     load_prose_ar(state)
     recovered = state.pop("recovered_from", None)
     run_started = now_utc()
+    _RUN_STARTED[0] = run_started
     reset_run_globals(state)
     if recovered:
         # The report carries this at the top, and the state does not keep it: a
@@ -29712,6 +29896,98 @@ def cmd_selftest():
     check("the key line is Arabic too, with the tier names kept",
           not _kn_left and not arabic_latin_words(_kn_ar) and "27/100" in _kn_ar,
           str((_kn_left, _kn_ar)))
+    # The deep stage waits for a cooling free tier, but never past a cap: Ahmed's
+    # rule is that one market never sits more than 90s and the run never nears its
+    # ceiling.
+    _w_saved = (dict(_STAGE_WAITED), dict(_STAGE_WAIT_SKIPS), _STAGE[0], _RUN_STARTED[0],
+                dict(_PROVIDER_COOLDOWN[0]), set(_EXHAUSTED_KEYS[0]),
+                {k: globals().get(k) for k in
+                 ("OPENROUTER_API_KEY", "GROQ_API_KEY", "API_KEY", "FALLBACK_API_KEY")})
+    globals()["OPENROUTER_API_KEY"] = "or-key"
+    globals()["GROQ_API_KEY"] = "groq-key"
+    globals()["FALLBACK_API_KEY"] = "lite-key"
+    globals()["API_KEY"] = ""
+    try:
+        _STAGE[0] = "deep"
+        _EXHAUSTED_KEYS[0] = set()
+        _PROVIDER_COOLDOWN[0].clear()
+        # Every free tier cooling is the case the wait exists for: one still
+        # available means the chain uses it and nothing waits.
+        for _n in ("openrouter", "openrouter-2", "groq", "groq-2"):
+            _PROVIDER_COOLDOWN[0][_n] = time.monotonic() + 30
+        _STAGE_WAITED["deep"] = 0.0
+        _STAGE_WAIT_SKIPS["deep"] = 0
+        _w_short = _deep_wait_seconds()
+        for _n in ("openrouter", "openrouter-2", "groq", "groq-2"):
+            _PROVIDER_COOLDOWN[0][_n] = time.monotonic() + 200
+        _w_long = _deep_wait_seconds()
+        for _n in ("openrouter", "openrouter-2", "groq", "groq-2"):
+            _PROVIDER_COOLDOWN[0][_n] = time.monotonic() + 30
+        _STAGE_WAITED["deep"] = DEEP_WAIT_BUDGET_SECONDS
+        _w_budget = _deep_wait_seconds()
+        _STAGE_WAITED["deep"] = 0.0
+        _PROVIDER_COOLDOWN[0].clear()
+        for _n in ("openrouter", "openrouter-2", "groq", "groq-2"):
+            _PROVIDER_COOLDOWN[0][_n] = time.monotonic() + 20
+        # Ten seconds short of the run limit, with a twenty-second wait asked for:
+        # this is the case the run clock exists to refuse.
+        _RUN_STARTED[0] = now_utc() - timedelta(minutes=DEEP_WAIT_RUN_LIMIT_MINUTES,
+                                                seconds=-10)
+        _w_run = _deep_wait_seconds()
+        _skips = _STAGE_WAIT_SKIPS["deep"]
+    finally:
+        # Restored through globals(): assigning the names here would make them
+        # locals for the whole function and the reads above would see nothing.
+        globals()["_STAGE_WAITED"].update(_w_saved[0])
+        globals()["_STAGE_WAIT_SKIPS"].update(_w_saved[1])
+        globals()["_STAGE"][0] = _w_saved[2]
+        globals()["_RUN_STARTED"][0] = _w_saved[3]
+        globals()["_PROVIDER_COOLDOWN"][0].clear()
+        globals()["_PROVIDER_COOLDOWN"][0].update(_w_saved[4])
+        globals()["_EXHAUSTED_KEYS"][0] = _w_saved[5]
+        for _k, _v in _w_saved[6].items():
+            globals()[_k] = _v
+    check("a short cooldown is waited out by the deep stage",
+          0 < _w_short <= DEEP_WAIT_PER_CALL_SECONDS, str(_w_short))
+    check("a wait past the per-call cap is refused and counted",
+          _w_long == 0.0 and _skips >= 2, f"{_w_long} skips {_skips}")
+    check("a spent waiting budget is refused", _w_budget == 0.0, str(_w_budget))
+    check("a run near its ceiling stops waiting", _w_run == 0.0, str(_w_run))
+    # The lines the report owes for both.
+    _w_saved2 = (dict(_STAGE_WAITED), dict(_STAGE_WAIT_SKIPS), dict(_PROVIDER_429_DETAIL[0]))
+    try:
+        _STAGE_WAITED["deep"] = 240.0
+        _STAGE_WAIT_SKIPS["deep"] = 3
+        _wait_line = deep_stage_wait_line()
+        _STAGE_WAITED["deep"] = 0.0
+        _STAGE_WAIT_SKIPS["deep"] = 0
+        _no_wait = deep_stage_wait_line()
+        _PROVIDER_429_DETAIL[0].clear()
+        _PROVIDER_429_DETAIL[0]["groq"] = "Rate limit reached: 4 per minute"
+        _PROVIDER_429_DETAIL[0]["openrouter"] = "free-models-per-day exceeded"
+        _limit_line = free_tier_limit_line()
+    finally:
+        _STAGE_WAITED.update(_w_saved2[0])
+        _STAGE_WAIT_SKIPS.update(_w_saved2[1])
+        _PROVIDER_429_DETAIL[0].clear()
+        _PROVIDER_429_DETAIL[0].update(_w_saved2[2])
+    check("the waiting is reported with its counts, and absent when there was none",
+          "240s" in _wait_line and "3 waits were skipped" in _wait_line and _no_wait == "",
+          f"{_wait_line} / {_no_wait!r}")
+    check("the free tiers' own refusal words are reported",
+          "groq said «Rate limit reached: 4 per minute»" in _limit_line
+          and "openrouter said «free-models-per-day exceeded»" in _limit_line, _limit_line)
+    _wait_ar, _wait_left = render_arabic_report(
+        "- " + _markdown_escape(_wait_line[2:].rstrip(".")) + "\\.")
+    check("the waiting line is Arabic too",
+          not _wait_left and not arabic_latin_words(_wait_ar) and "240" in _wait_ar,
+          str((_wait_left, _wait_ar)))
+    _limit_ar, _limit_left = render_arabic_report(
+        "- " + _markdown_escape(_limit_line[2:].rstrip(".")) + "\\.")
+    check("the free-tier limit line is Arabic too",
+          not _limit_left and not arabic_latin_words(_limit_ar)
+          and "«free-models-per-day exceeded»" in _limit_ar,
+          str((_limit_left, _limit_ar)))
     check("a deep stage with no cooldowns carries no cooldown line",
           _no_cd == "", _no_cd)
     check("the cooldowns that pushed the deep stage onto the lite keys are counted",
