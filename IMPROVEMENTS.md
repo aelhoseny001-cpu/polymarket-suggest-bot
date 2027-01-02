@@ -7085,3 +7085,11 @@ Two couplings this exposed and fixed. `framing_edges` read the primary framing's
 **The change.** The rule takes the bullet off and puts it back on the Arabic line, and drops the escapes before matching. The check now builds the line the way the writer builds it - bullet, escaped by `_markdown_escape` - so it fails on the shape the page actually carries.
 
 **Measured.** Suite 1,895 checks, green on a fresh clone of the pushed commit with run 203's own report in the tree (the previous green was on a clone taken before the runner's report commit landed, which is how the break got out). Proven to bite: removing the bullet handling reddens the Arabic-template check with the page's own line, `- The batch stage priced 400 of 816 visible markets: ... books\\.`
+
+## Round 382 - The model line said who answered, not why the strong ones did not
+
+**What was wrong.** The deep stage's model line names which tiers answered and how many calls each took, and that is the number Ahmed asked for - but on its own it reads as a choice. Run 203's line showed four calls on Groq and 57 on the lite keys; nothing on the page said the lite keys were there because Groq had been rate limited. A reader could not tell a stage that picked the lite model from one the minute limits pushed onto it, which is the whole question the line exists to answer.
+
+**The change.** The run counts rate-limit cooldowns per stage, and the report carries a line when the deep stage had any: "The free tiers were rate limited 3 times in the deep stage; each time the key cooled for a minute and came back." No cooldowns, no line. It is Arabic too.
+
+**Measured.** Suite 1,898 checks, green on a fresh clone of the pushed commit, taken after the runner's report commit landed rather than before it (was 1,895). Three checks hold it: no cooldowns means no line, the count reads "1 time" and "3 times", and the line is Arabic. Proven to bite - pinning the counter to zero reddens two of them and leaves a bare bullet on the Arabic page.

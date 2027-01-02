@@ -5274,6 +5274,20 @@ def model_provider_line():
     return "not used this run"
 
 
+def deep_stage_cooldown_line():
+    """How often a free tier was cooled down during the deep stage.
+
+    The model line says which tiers answered; this says why the stronger ones did
+    not. A deep stage that ran on the lite keys because Groq kept hitting its
+    minute limit is a different fact from one that chose them.
+    """
+    count = _int_or_zero(_STAGE_COOLDOWNS.get("deep"))
+    if not count:
+        return ""
+    return (f"- The free tiers were rate limited {_count(count, 'time')} in the deep "
+            "stage; each time the key cooled for a minute and came back.")
+
+
 def deep_stage_model_line():
     """Which models carried the deep stage this run, and how many calls each.
 
@@ -5385,6 +5399,10 @@ _STAGE = [None]
 # Calls answered per stage, by "tier (model)": the report says which model carried
 # the deep stage, not only which one answered last.
 _STAGE_CALLS = {"batch": {}, "deep": {}}
+# Rate-limit cooldowns per stage: a deep stage that fell back to the lite model
+# because the free tiers kept being cooled has to say so, or the model line reads
+# as a preference rather than a limit.
+_STAGE_COOLDOWNS = {"batch": 0, "deep": 0}
 
 
 def _provider_rank(name, stage=None):
@@ -5655,6 +5673,8 @@ def ask_model(prompt, system=SYSTEM_PROMPT, budget=None, max_tokens=None, temper
                 _COOLDOWN_SEEN[0][provider["name"]] = True
                 _PROVIDER_COOLDOWN[0][provider["name"]] = (
                     time.monotonic() + FREE_TIER_COOLDOWN_SECONDS)
+                if _STAGE[0] in _STAGE_COOLDOWNS:
+                    _STAGE_COOLDOWNS[_STAGE[0]] += 1
                 quota_seen = True
                 log(f"{provider['name']} is rate limited; cooling "
                     f"{FREE_TIER_COOLDOWN_SECONDS}s before it is offered again")
@@ -8841,6 +8861,20 @@ def _deep_model_arabic(line):
     return "- مزوّد المرحلة العميقة: " + "، ".join(parts)
 
 
+def _cooldown_arabic(line):
+    """The cooldown sentence, in Arabic."""
+    text = line.strip()
+    if text.startswith("- "):
+        text = text[2:]
+    text = text.replace("\\", "")
+    match = re.match(r"^The free tiers were rate limited (\d+) times? in the deep "
+                     r"stage; each time the key cooled for a minute and came back\.$", text)
+    if not match:
+        return None
+    return (f"- المفاتيح المجانية اتحدّت {match.group(1)} مرة في المرحلة العميقة؛ "
+            "وكل مرة المفتاح برد دقيقة ورجع.")
+
+
 def _ar_structural(line):
     """The lines whose shape depends on data, translated by rule."""
     # Run 199 wrote three lines the exact-shape map could not hold, and all three
@@ -9403,6 +9437,10 @@ def render_arabic_report(english):
             continue
         if line.startswith("Whole feed, by category: "):
             out.append(_ar_category_list(line, "كل السوق، بالمجل"))
+            continue
+        _cool_ar = _cooldown_arabic(line.strip())
+        if _cool_ar:
+            out.append(_cool_ar)
             continue
         _deep_model_ar = _deep_model_arabic(line.strip())
         if _deep_model_ar:
@@ -11036,6 +11074,7 @@ def build_latest_report(run_started, counts, quota_hit, suggestions, state,
           else []),
         f"- Model provider: {model_provider_line()}",
         *([deep_stage_model_line()] if deep_stage_model_line() else []),
+        *([deep_stage_cooldown_line()] if deep_stage_cooldown_line() else []),
         *([f"- Model keys today: {keys_line}"] if keys_line else []),
         "",
         "Markets passing the filters, by category: "
@@ -12602,6 +12641,8 @@ def reset_run_globals(state):
     _STAGE[0] = None
     for _stage_name in _STAGE_CALLS:
         _STAGE_CALLS[_stage_name].clear()
+    for _stage_name in _STAGE_COOLDOWNS:
+        _STAGE_COOLDOWNS[_stage_name] = 0
     _MODEL_ATTEMPTS[0] = 0
     _MODEL_REFUSALS[0] = 0
     _NO_PROVIDER_LOGGED[0] = False
@@ -29598,6 +29639,28 @@ def cmd_selftest():
         for _k in _STAGE_CALLS:
             _STAGE_CALLS[_k].clear()
             _STAGE_CALLS[_k].update(_stage_saved[_k])
+    # A deep stage that ran on the lite keys because the stronger tiers kept being
+    # cooled is a different fact from one that chose them.
+    _cd_saved = dict(_STAGE_COOLDOWNS)
+    try:
+        _STAGE_COOLDOWNS["deep"] = 0
+        _no_cd = deep_stage_cooldown_line()
+        _STAGE_COOLDOWNS["deep"] = 3
+        _cd_line = deep_stage_cooldown_line()
+        _STAGE_COOLDOWNS["deep"] = 1
+        _one_cd = deep_stage_cooldown_line()
+    finally:
+        _STAGE_COOLDOWNS.update(_cd_saved)
+    check("a deep stage with no cooldowns carries no cooldown line",
+          _no_cd == "", _no_cd)
+    check("the cooldowns that pushed the deep stage onto the lite keys are counted",
+          "3 times" in _cd_line and "1 time" in _one_cd and "1 times" not in _one_cd,
+          f"{_cd_line} / {_one_cd}")
+    _cd_ar, _cd_left = render_arabic_report(
+        "- " + _markdown_escape(_cd_line[2:].rstrip(".")) + "\\.")
+    check("the cooldown line is Arabic too",
+          not _cd_left and not arabic_latin_words(_cd_ar) and "3" in _cd_ar,
+          str((_cd_left, _cd_ar)))
     check("the report names the models that carried the deep stage",
           "groq (openai/gpt-oss-120b) 40 calls" in _dm_line
           and "fallback-2 (gemini-3.5-flash-lite) 17 calls" in _dm_line, _dm_line)
