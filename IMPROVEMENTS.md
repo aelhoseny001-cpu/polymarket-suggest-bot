@@ -7159,3 +7159,34 @@ no-view rate does not get worse.
 **What the bot can now do that it could not before:** state what one deep call
 costs in tokens, part by part, so a prompt change can be priced before it ships
 instead of argued about after.
+
+## Round 387 - the deep stage may wait half an hour, and the lean prompt is measured on the same markets
+
+**The fault (behaviour).** Run 206 spent 23 seconds waiting in the whole deep
+stage and still sent 44 of its 48 deep markets to the lite model. The stage was
+not losing the strong models to Groq's throughput: 24 deep calls at ~2,246 tokens
+is about 54K tokens, and 8K a minute clears that in seven minutes. It was losing
+them to its own 900-second total wait budget, which it never came close to using.
+
+**The change.** The stage's total wait goes from 900 to 1,800 seconds. The
+per-call cap stays at 90 seconds and the run clock stays at 90 minutes, so a pass
+still cannot walk into the job's 120-minute ceiling. In the same pass, the lean
+prompt from round 386 is now asked on the first six markets the deep stage
+answered - including the ones it declined, because a comparison that only looked
+at markets the shipped prompt priced would report a shipped no-view rate of zero
+by construction. The lean arm's answers never replace the shipped arm's: they are
+counted and printed beside them.
+
+The report gains one line:
+`- Lean prompt on the same 6 markets: it gave a number on 4 where the shipped prompt gave one on 6 (0 and 2 no-views); 2 agreed on direction and 2 did not; it named a dated event on 2 against 6.`
+in English and Arabic, and nothing is printed on a pass that ran no probe.
+
+**The measured result.** Six new checks, 1,915 green on a fresh clone of b5cb92e.
+The two that matter were mutated back to prove they bite: setting the budget to
+900 reddens the wait check, and lifting the probe cap reddens both the counter
+check and the line check. What the split actually does at 1,800 seconds is the
+next pass's to say, and it will be on the model line, not inferred from here.
+
+**What the bot can now do that it could not before:** say, from one pass, whether
+the lean prompt abstains more often than the shipped one on the same markets - and
+spend up to half an hour of patience on the strong models instead of 15 minutes.
