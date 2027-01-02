@@ -8735,6 +8735,16 @@ def _batch_stop_arabic(sentence):
     return sentence
 
 
+def _batch_cap_arabic(line):
+    """The line a pass owes the reader when the batch stage prices a capped pool."""
+    match = re.match(r"^The batch stage priced (\d+) of (\d+) visible markets: the "
+                     r"ones settling soonest first, then the busiest books\.$", line)
+    if not match:
+        return None
+    return (f"مرحلة الدفعة سعّرت {match.group(1)} من {match.group(2)} سوق ظاهر: "
+            "اللي بيحسم أقرب الأول، وبعدهم أكتر الكتب حركة.")
+
+
 def _ar_structural(line):
     """The lines whose shape depends on data, translated by rule."""
     # Run 199 wrote three lines the exact-shape map could not hold, and all three
@@ -9297,6 +9307,10 @@ def render_arabic_report(english):
             continue
         if line.startswith("Whole feed, by category: "):
             out.append(_ar_category_list(line, "كل السوق، بالمجل"))
+            continue
+        _capped_ar = _batch_cap_arabic(line.strip())
+        if _capped_ar:
+            out.append(_capped_ar)
             continue
         shape, tokens = _report_shape(line)
         template = AR_SENTENCES.get(shape)
@@ -12663,6 +12677,37 @@ def market_is_dead(raw):
     return False
 
 
+# How many markets one pass prices. Run 202 priced all 721 visible markets in 29
+# batches, spent 3,568s of model time and 74 minutes of wall clock there, and lost
+# 181 of them to cut-off answers - while the shortlist comes from a ranking that
+# costs no model calls at all. The cap keeps a pass inside its slot; the markets
+# settling soonest stay whatever their rank, because they are what the measurement
+# record scores first.
+BATCH_MARKETS_PER_PASS = _env_int("BATCH_MARKETS_PER_PASS", 400)
+BATCH_NEAR_SETTLING_DAYS = 2.0
+
+
+def batch_pool_for_pass(items, limit=None, near_days=BATCH_NEAR_SETTLING_DAYS):
+    """The markets one pass prices: the near-settling ones, then the busiest books.
+
+    Returns the whole list when it already fits. Nothing is dropped from the feed -
+    a market left out is priced by a later pass, and the report says how many were
+    left for it.
+    """
+    items = list(items or [])
+    limit = BATCH_MARKETS_PER_PASS if limit is None else int(limit)
+    if limit <= 0 or len(items) <= limit:
+        return items
+    def _near(item):
+        days = item.get("days")
+        return days is not None and days <= near_days
+    near = [item for item in items if _near(item)]
+    rest = [item for item in items if not _near(item)]
+    rest.sort(key=lambda item: (-_float_or_zero(item.get("liquidity")),
+                                -abs(_float_or_zero(item.get("move_1d")))))
+    return (near + rest)[:limit]
+
+
 def batch_visible(raw_markets):
     """Every open market the feed returned, in the shape a batch prompt needs.
 
@@ -15708,7 +15753,15 @@ def cmd_scan():
         _last_pass = {}
     if not skip_model_stage:
         try:
-            _batch_items = batch_visible(raw_markets)
+            _visible_items = batch_visible(raw_markets)
+            _batch_items = batch_pool_for_pass(_visible_items)
+            if len(_batch_items) < len(_visible_items):
+                run_notes.append(
+                    f"The batch stage priced {len(_batch_items)} of "
+                    f"{len(_visible_items)} visible markets: the ones settling "
+                    "soonest first, then the busiest books.")
+                log(f"batch stage capped: {len(_batch_items)} of "
+                    f"{len(_visible_items)} visible markets")
             # The deep stage's calls are held back before the first batch is paid
             # for. A run that spends its ceiling on batches leaves the stage that
             # produces a pick with nothing to ask.
@@ -29359,6 +29412,10 @@ def cmd_selftest():
     _batch_at = _scan_code.find("estimate_all_markets(_batch_items, budget)")
     _reserve_off_at = _scan_code.find("budget.reserve = 0", max(0, _batch_at))
     _deep_at = _scan_code.find("for context in shortlist:")
+    _pool_at = _scan_code.find("batch_pool_for_pass(_visible_items)")
+    check("the pass prices the capped pool, not the whole visible feed",
+          _pool_at > 0 and _scan_code.find("_visible_items = batch_visible(raw_markets)") < _pool_at
+          < _batch_at, f"pool {_pool_at} batch {_batch_at}")
     check("the deep stage's calls are held before the batch stage spends",
           -1 not in (_reserve_set_at, _batch_at, _reserve_off_at, _deep_at)
           and _reserve_set_at < _batch_at < _reserve_off_at < _deep_at,
@@ -29434,6 +29491,33 @@ def cmd_selftest():
                          {"question": "no condition id"},
                          {"conditionId": "ok", "question": "Will X happen?"}])
           == batch_visible([{"conditionId": "ok", "question": "Will X happen?"}]), "")
+    # Run 202 priced 721 markets in 29 batches and spent 59 of its 74 minutes
+    # there, losing 181 to cut-off answers. A pass now prices a capped pool, and
+    # the markets settling soonest are kept whatever their rank.
+    _pool_items = [{"condition_id": f"c{i}", "question": f"Q{i}?", "days": i * 0.1,
+                    "liquidity": float(i)} for i in range(50)]
+    _pool_keep = batch_pool_for_pass(_pool_items, limit=10)
+    check("a pass prices a capped pool, the near-settling markets first",
+          len(_pool_keep) == 10
+          and all(item["days"] <= BATCH_NEAR_SETTLING_DAYS for item in _pool_keep),
+          f"{len(_pool_keep)} kept, days {[round(i['days'],1) for i in _pool_keep]}")
+    _pool_short = batch_pool_for_pass(_pool_items, limit=100)
+    check("a pool that already fits is left alone",
+          _pool_short == _pool_items and len(_pool_short) == 50, str(len(_pool_short)))
+    _pool_mixed = [{"condition_id": "near1", "days": 0.5, "liquidity": 10.0},
+                   {"condition_id": "near2", "days": 1.5, "liquidity": 5.0},
+                   {"condition_id": "busy", "days": 40.0, "liquidity": 900000.0},
+                   {"condition_id": "quiet", "days": 40.0, "liquidity": 100.0}]
+    check("the cap keeps a near-settling market ahead of a busier distant one",
+          [i["condition_id"] for i in batch_pool_for_pass(_pool_mixed, limit=3)]
+          == ["near1", "near2", "busy"],
+          str([i["condition_id"] for i in batch_pool_for_pass(_pool_mixed, limit=3)]))
+    _cap_ar, _cap_left = render_arabic_report(
+        "The batch stage priced 400 of 721 visible markets: the ones settling soonest "
+        "first, then the busiest books.")
+    check("the capped pool is said in Arabic too",
+          not _cap_left and not arabic_latin_words(_cap_ar) and "400" in _cap_ar
+          and "721" in _cap_ar, str((_cap_left, _cap_ar)))
     check("a repeated market in the feed is counted once",
           len(batch_visible([{"conditionId": "dup", "question": "A?",
                               "outcomePrices": json.dumps([0.5, 0.5])},

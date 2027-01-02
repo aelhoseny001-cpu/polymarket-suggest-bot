@@ -423,6 +423,7 @@ this list cannot quietly go out of date.
 | `NEWS_CLEAN_CALLS_BEFORE_SPEEDUP` | `5` | Clean searches in a row before the pace tightens; any 429 resets it. |
 | `GDELT_MAX_CALLS` | `4` | Fallback news searches per run, used only when Google News refuses. |
 | `SCHEDULE_INTERVAL_MINUTES` | `120` | Read from the workflow's cron at startup, not typed into the code; the cron's offer, not the cadence the bot keeps. |
+| `BATCH_MARKETS_PER_PASS` | `400` | Markets one pass prices. The markets settling soonest are kept whatever their rank, then the busiest books; a market left out is priced by a later pass and the report says how many were left. |
 | `MIN_RUN_GAP_MINUTES` | `720` | The floor between passes: a slot sooner than this after the last finished pass exits without doing or writing anything. |
 | `RUN_DUE_INTERVAL_MINUTES` | `720` | The larger of the cron interval and the floor - the interval the report measures lost passes against. |
 | `REDIRECT_BLOCK_AFTER` | `3` | Consecutive redirect refusals before the article reader stops for the run. |
