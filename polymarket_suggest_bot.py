@@ -9184,9 +9184,12 @@ def _deep_ab_arabic(line):
         dated = f"وذكر حدثًا بتاريخ في {lean_dated} مقابل {cur_dated}"
     else:
         dated = f"وذكر حدثًا بتاريخ في {lean_dated} منها"
+    # Every number the English line prints is printed here too, including the
+    # no-view pair: the Arabic page is checked against the English one number by
+    # number, and a dropped count reds the run.
     return (f"- البرومبت الأخف على نفس {n} أسواق: أعطى رقمًا في {lean} مقابل {cur} "
-            f"للبرومبت الحالي؛ اتفقا على الاتجاه في {agree} واختلفا في {disagree}؛ "
-            f"{dated}.")
+            f"للبرومبت الحالي (بلا رأي: {int(n) - int(cur)} و{int(n) - int(lean)})؛ "
+            f"اتفقا على الاتجاه في {agree} واختلفا في {disagree}؛ {dated}.")
 
 
 def _keys_line_arabic(line):
