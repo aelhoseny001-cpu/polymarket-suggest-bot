@@ -24940,12 +24940,8 @@ def cmd_selftest():
         # ceiling at or above the ninety minutes a full pass needs and below the
         # point where a stuck run would block two slots - a range, not a number,
         # so the workflow can move without the suite going red on the way.
-        # The range widens for one push while the workflow moves from 75 to 120:
-        # the token cannot write workflow files, so the two changes cannot land in
-        # one commit, and a fixed number on either side reddens whichever pass
-        # lands in the gap.
         check("the workflow's ceiling leaves room for a full pass",
-              bool(_timeout) and 75 <= int(_timeout.group(1)) <= 180,
+              bool(_timeout) and 90 <= int(_timeout.group(1)) <= 180,
               _job_head[-200:])
         # A push that fails because the repo moved between checkout and commit
         # loses the run's state entirely: no report, no record, no trace.
