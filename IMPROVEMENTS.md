@@ -7326,3 +7326,33 @@ a guess to ship.
 finding. The change that looked obvious from the counts was measured on real
 markets and does not hold, so the bot keeps the query it has and the 46% stands
 with its reason attached.
+
+## Round 391 - every deep edge is counted in its band, and the lean-prompt probe is off
+
+**The fault (behaviour).** Asked where the deep estimates land against the
+six-point bar, the record could not say. The report keeps an average distance from
+the price, and the log prints an edge only when a market FAILS the bar. A
+distribution built from those lines is conditioned on failing, so it always reports
+zero markets clearing six points - true by construction, and useless as an answer.
+
+**The change.** Every deep market that gets a number now has its edge after fees
+counted where the edge is computed, in the bands asked for: under 0, under 1, 1-2,
+2-3, 3-4, 4-5, 5-6, over 6. The bands are stored with the run's counts, so the next
+passes answer the question from the record instead of from the log's failures. The
+lean-prompt probe is off behind `DEEP_AB_ENABLED = False`: run 208 answered it (the
+lean arm gave a number on 4 of the 6 markets the shipped prompt answered 6 of), and
+six calls a pass on a rejected arm is six calls.
+
+**The measured result.** 1,927 checks green on a fresh clone of 5a9c6b0. Two new
+checks pin the banding, including that a market with no edge is not counted in any
+band, and one pins the probe off.
+
+What the failed-edge lines from runs 206, 207 and 208 already show, as a lower
+bound and not as the distribution: 36 markets reached the edge test and failed it -
+9 negative after fees, 7 under a point, 2 at 1-2, 5 at 2-3, 3 at 3-4, 1 at 4-5, 9 at
+5-6. A quarter of the failures sit within one point of the bar, which is worth
+knowing and is not the same as the bar being the binding constraint.
+
+**What the bot can now do that it could not before:** say where every deep estimate
+lands against the bar it is judged by, instead of only where the ones that lost
+landed.
