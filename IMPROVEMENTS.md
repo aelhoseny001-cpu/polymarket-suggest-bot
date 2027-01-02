@@ -7231,3 +7231,50 @@ cannot carry this stage. It stays on the lite model, and it stops being optimise
 **What the bot can now do that it could not before:** tell a model that answered
 "no view" from a model whose answer it could not read, instead of printing the
 second as the first.
+
+## Round 389 - the deep stage stops spending calls on markets whose answer is a live datum
+
+**The fault (behaviour).** Across the three passes whose logs carry per-market
+blocks (202, 203, 207) the deep stage sent 131 calls and got 60 no-views, 46%. The
+no-views were not spread evenly. By what the market asks for:
+
+| what the market asks for | deep calls | no-views | rate |
+| --- | --- | --- | --- |
+| weather (an exact temperature for a city on a date) | 23 | 17 | 74% |
+| post counts | 3 | 3 | 100% |
+| box office | 2 | 2 | 100% |
+| odds values | 2 | 2 | 100% |
+| asset spot price | 3 | 1 | 33% |
+| sports matches | 60 | 19 | 32% |
+| everything else | 38 | 16 | 42% |
+| **total** | **131** | **60** | **46%** |
+
+Those datum markets are 33 calls of 131 and 25 no-views of 60. Forty-two of the 60
+no-views had the full eight stories, so the search was not returning too little: it
+was returning stories that cannot carry the number the question asks for. None of
+the 60 cited ambiguous rules, and the price band (5%-95%) plus the spread of the
+day's 64 no-view prices (median 45%, only 3 of 64 above 80%) rules out the
+near-zero and near-one bucket.
+
+**The change.** The deep stage skips a market whose question asks for a live datum:
+an exact temperature, a post count, a box-office gross, an odds value, a spot
+price. It keeps its batch estimate and stays in the report with the reason "Its
+answer is a live datum no article supplies", counted in the run breakdown like any
+other gate and printed on its own line with the kinds. This is the deep stage
+choosing not to spend a scarce call where reporting cannot move the answer; no news
+gate and no price gate changed.
+
+**The measured result.** 1,924 checks green on a fresh clone. The predicate is
+checked against the six shapes the record actually carried and against three
+ordinary markets it must leave alone, the line and its Arabic are checked, and the
+guard is pinned to the counter it guards - a branch made dead with "and False"
+keeps every string in place and would pass an order-only check, so that mutation is
+in the suite as the proof.
+
+What this does to the no-view rate is the next pass's to say, and it is the honest
+comparison to make: 46% over three passes and 27% in run 207 alone are the numbers
+before it, and the pass after this change is the number after.
+
+**What the bot can now do that it could not before:** tell a market whose answer a
+news story can settle from one that needs a number nobody writes about, and stop
+spending its scarcest calls on the second.
