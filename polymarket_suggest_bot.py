@@ -829,7 +829,7 @@ DEEP_WAIT_RUN_LIMIT_MINUTES = 90
 DEEP_AB_MARKETS = 6
 _DEEP_AB = {"markets": 0, "current_number": 0, "lean_number": 0, "agree": 0,
             "disagree": 0, "lean_dated": 0, "current_dated": 0,
-            "current_reasoned": 0, "errors": 0}
+            "current_reasoned": 0, "lean_unparsed": 0, "errors": 0}
 _RUN_STARTED = [None]
 _STAGE_WAITED = {"batch": 0.0, "deep": 0.0}
 _STAGE_WAIT_SKIPS = {"batch": 0, "deep": 0}
@@ -5410,13 +5410,37 @@ def deep_prompt_ab(counts, context, deep, budget):
         _DEEP_AB["errors"] += 1
         log(f"  lean prompt probe failed: {exc.__class__.__name__}")
         return
-    vote = parse_strict_vote(raw, known) if isinstance(raw, str) else None
-    lean_p = (vote or {}).get("p")
+    # The lean arm answers the deep prompt's schema, so it is read by the deep
+    # prompt's parser. Run 207 read it with the vote parser, which requires an
+    # entirely different key set, so all six answers failed to parse and the report
+    # printed that as six no-views - the comparison said the lean prompt abstained
+    # on every market when it had never been read at all.
+    # "It did not answer this question" and "it said no view" are different facts,
+    # and only the second is a no-view rate. The deep prompt asks for
+    # speaks_to_question; an object without it was answering something else, so it
+    # is counted as unreadable rather than as an abstention.
+    # The shipped arm's own number is counted before the lean answer is read: an
+    # unreadable lean answer used to return early and take the shipped count with
+    # it, which would have understated the very rate the line is about.
     deep = deep if isinstance(deep, dict) else {}
     cur_p = deep.get("combined")
     price = (context.get("market") or {}).get("market_yes_price")
     if cur_p is not None:
         _DEEP_AB["current_number"] += 1
+    cur_reason = str(deep.get("reason") or deep.get("why_price_is_wrong") or "")
+    if cur_reason.strip():
+        _DEEP_AB["current_reasoned"] += 1
+        if DATE_PATTERN.search(cur_reason):
+            _DEEP_AB["current_dated"] += 1
+    _obj = _load_json_object(raw) if isinstance(raw, str) else None
+    if not isinstance(_obj, dict) or "speaks_to_question" not in _obj:
+        _DEEP_AB["lean_unparsed"] += 1
+        return
+    answer = parse_model_answer(raw, len(known or ()))
+    if answer is None:
+        _DEEP_AB["lean_unparsed"] += 1
+        return
+    lean_p = answer.get("probability_yes")
     if lean_p is not None:
         _DEEP_AB["lean_number"] += 1
     if cur_p is not None and lean_p is not None and isinstance(price, (int, float)):
@@ -5424,13 +5448,8 @@ def deep_prompt_ab(counts, context, deep, budget):
             _DEEP_AB["agree"] += 1
         else:
             _DEEP_AB["disagree"] += 1
-    if DATE_PATTERN.search(str((vote or {}).get("reason") or "")):
+    if DATE_PATTERN.search(str(answer.get("reason") or "")):
         _DEEP_AB["lean_dated"] += 1
-    cur_reason = str(deep.get("reason") or deep.get("why_price_is_wrong") or "")
-    if cur_reason.strip():
-        _DEEP_AB["current_reasoned"] += 1
-        if DATE_PATTERN.search(cur_reason):
-            _DEEP_AB["current_dated"] += 1
 
 
 def deep_prompt_ab_line():
@@ -5438,6 +5457,10 @@ def deep_prompt_ab_line():
     n = _int_or_zero(_DEEP_AB.get("markets"))
     if not n:
         return ""
+    unparsed = _int_or_zero(_DEEP_AB.get("lean_unparsed"))
+    if unparsed and unparsed >= n:
+        return (f"- Lean prompt on the same {_count(n, 'market')}: none of its answers "
+                "parsed, so there is no comparison yet.")
     lean = _int_or_zero(_DEEP_AB.get("lean_number"))
     cur = _int_or_zero(_DEEP_AB.get("current_number"))
     agree = _int_or_zero(_DEEP_AB.get("agree"))
@@ -5452,6 +5475,8 @@ def deep_prompt_ab_line():
             f"{lean} where the shipped prompt gave one on {cur} ({n - cur} and "
             f"{n - lean} no-views); {agree} agreed on direction and {disagree} did "
             f"not; {dated}.")
+    if unparsed:
+        line += f" {unparsed} of its answers did not parse."
     errors = _int_or_zero(_DEEP_AB.get("errors"))
     if errors:
         line += f" {_count(errors, 'probe')} failed to answer."
@@ -9142,6 +9167,11 @@ def _deep_ab_arabic(line):
     if text.startswith("- "):
         text = text[2:]
     text = text.replace("\\", "")
+    _none = re.match(r"^Lean prompt on the same (\d+) markets?: none of its answers "
+                     r"parsed, so there is no comparison yet\.$", text)
+    if _none:
+        return (f"- البرومبت الأخف على نفس {_none.group(1)} أسواق: مفيش إجابة منه "
+                "اتفهمت، فمفيش مقارنة لسه.")
     match = re.match(r"^Lean prompt on the same (\d+) markets?: it gave a number on "
                      r"(\d+) where the shipped prompt gave one on (\d+) \(\d+ and "
                      r"\d+ no-views\); (\d+) agreed on direction and (\d+) did not; "
@@ -30224,22 +30254,33 @@ def cmd_selftest():
     # the probe counts the four facts the decision needs: views on both arms,
     # direction agreement, and whether either arm names a dated event.
     _ab_saved = (dict(_DEEP_AB), globals()["ask_model"],
-                 globals()["strict_repeat_prompt"], globals()["parse_strict_vote"])
+                 globals()["strict_repeat_prompt"])
     _ab_ctx = {"market": {"condition_id": "ab1", "market_yes_price": 0.40},
                "evidence": [], "newest_news_ts": 1767225600}
     _ab_systems = []
-    globals()["strict_repeat_prompt"] = lambda ctx: ("the prompt", ["1"])
+    globals()["strict_repeat_prompt"] = lambda ctx: ("the prompt", ["1", "2"])
+    # The lean arm's answers go through the real deep-answer parser, in the schema
+    # the deep prompt asks for. Run 207 stubbed this with the vote parser and the
+    # check agreed with the bug.
+    _ab_raw = [
+        '{"speaks_to_question": true, "probability_yes": 0.55, "confidence": "medium",'
+        ' "reason": "On 2026-12-30 the filing landed.", "base_rate": "x",'
+        ' "why_price_is_wrong": null, "flip": "y", "resolution_risk": "clear",'
+        ' "resolution_note": "the filing", "used_sources": [1]}',
+        '{"speaks_to_question": false, "probability_yes": null, "confidence": "low",'
+        ' "reason": "the reporting does not speak to it", "resolution_risk": "clear",'
+        ' "resolution_note": "the date", "used_sources": []}',
+        '{"speaks_to_question": true, "probability_yes": 0.30, "confidence": "low",'
+        ' "reason": "no event named here", "base_rate": "x",'
+        ' "why_price_is_wrong": null, "flip": "y", "resolution_risk": "clear",'
+        ' "resolution_note": "z", "used_sources": [1]}',
+    ]
 
     def _ab_ask(prompt, system=None, budget=None, temperature=None):
         _ab_systems.append(system)
-        return "raw"
+        return _ab_raw[(len(_ab_systems) - 1) % len(_ab_raw)]
 
     globals()["ask_model"] = _ab_ask
-    _ab_votes = [{"p": 0.55, "reason": "On 2026-12-30 the filing landed."},
-                 {"p": None, "reason": "the reporting does not speak to it"},
-                 {"p": 0.30, "reason": "no event named here"}]
-    globals()["parse_strict_vote"] = (
-        lambda raw, known: _ab_votes[(len(_ab_systems) - 1) % len(_ab_votes)])
     for _i in range(DEEP_AB_MARKETS + 2):
         deep_prompt_ab({}, _ab_ctx,
                        {"combined": 0.50, "reason": "On 2027-01-01 the vote passed."},
@@ -30253,6 +30294,7 @@ def cmd_selftest():
           and _DEEP_AB["current_number"] == DEEP_AB_MARKETS
           and _DEEP_AB["lean_number"] == 4 and _DEEP_AB["agree"] == 2
           and _DEEP_AB["disagree"] == 2 and _DEEP_AB["lean_dated"] == 2
+          and _DEEP_AB["lean_unparsed"] == 0
           and _DEEP_AB["current_dated"] == DEEP_AB_MARKETS, str(_DEEP_AB))
     _ab_line = deep_prompt_ab_line()
     check("the lean prompt's line states both arms' views and the disagreement",
@@ -30260,16 +30302,41 @@ def cmd_selftest():
           and "gave a number on 4 where the shipped prompt gave one on 6" in _ab_line
           and "(0 and 2 no-views)" in _ab_line
           and "2 agreed on direction and 2 did not" in _ab_line
-          and "named a dated event on 2 against 6" in _ab_line, _ab_line)
+          and "named a dated event on 2 against 6" in _ab_line
+          and "did not parse" not in _ab_line, _ab_line)
     _ab_ar, _ab_left = render_arabic_report(
         "- " + _markdown_escape(_ab_line[2:].rstrip(".")) + "\\.")
     check("the lean prompt's line is Arabic too",
           not _ab_left and not arabic_latin_words(_ab_ar) and "4" in _ab_ar,
           str((_ab_left, _ab_ar)))
+    # The bug run 207 shipped: an answer in the wrong schema is an unparsed answer,
+    # never a no-view. The vote schema is the wrong schema for this arm.
+    for _ab_key in _DEEP_AB:
+        _DEEP_AB[_ab_key] = 0
+    _ab_systems.clear()
+    globals()["ask_model"] = (
+        lambda *a, **k: '{"p_yes": 0.6, "evidence_status": "sufficient",'
+                        ' "resolution_status": "clear", "evidence_ids": ["1"],'
+                        ' "reason": "r"}')
+    for _i in range(2):
+        deep_prompt_ab({}, _ab_ctx, {"combined": 0.50}, None)
+    check("an answer in the vote schema is counted as unparsed, not as a no-view",
+          _DEEP_AB["lean_unparsed"] == 2 and _DEEP_AB["lean_number"] == 0
+          and _DEEP_AB["agree"] == 0
+          and _DEEP_AB["current_number"] == 2, str(_DEEP_AB))
+    check("the line refuses to compare when none of the lean answers parsed",
+          deep_prompt_ab_line() == ("- Lean prompt on the same 2 markets: none of "
+                                    "its answers parsed, so there is no comparison "
+                                    "yet."), deep_prompt_ab_line())
+    _ab_none_ar, _ab_none_left = render_arabic_report(
+        "- " + _markdown_escape(deep_prompt_ab_line()[2:].rstrip(".")) + "\\.")
+    check("the no-comparison line is Arabic too",
+          not _ab_none_left and not arabic_latin_words(_ab_none_ar),
+          str((_ab_none_left, _ab_none_ar)))
     for _ab_key, _ab_val in _ab_saved[0].items():
         _DEEP_AB[_ab_key] = _ab_val
-    (globals()["ask_model"], globals()["strict_repeat_prompt"],
-     globals()["parse_strict_vote"]) = _ab_saved[1], _ab_saved[2], _ab_saved[3]
+    (globals()["ask_model"],
+     globals()["strict_repeat_prompt"]) = _ab_saved[1], _ab_saved[2]
     check("a pass with no lean-prompt probe carries no comparison line",
           deep_prompt_ab_line() == "", deep_prompt_ab_line())
     check("the report names the models that carried the deep stage",
